@@ -108,38 +108,6 @@ pub(super) fn cli_beside_test_binary(_current: &Path) -> Option<PathBuf> {
 /// `deps/` plus that path, newest first, and each is asked what it is: a test
 /// harness answers `--list` with its test names, and the CLI refuses the flag.
 /// One exec per candidate, once per test run.
-fn cargo_profile_of_test_binary(current: &Path) -> Option<PathBuf> {
-    // The test launcher may be a copied Tauri sidecar in build/*/out,
-    // a libtest under deps/, or an external runner mounting the binary
-    // without the sibling deps directory. Profile naming is stable even
-    // when that directory is absent.
-    current.ancestors()
-        .find(|dir| dir.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == "debug" || name == "release"))
-        .map(Path::to_path_buf)
-}
-
-#[test]
-fn finds_cli_profile_from_both_regular_deps_and_tauri_sidecar_out_dir() {
-    let root = std::env::temp_dir().join(format!(
-        "lm-cli-profile-{}-{}",
-        std::process::id(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let profile = root.join("target").join("debug");
-    // No deps directory on purpose: a copied Tauri harness can run without
-    // its build root attached and must still identify the Cargo profile.
-    std::fs::create_dir_all(&profile).expect("create profile");
-    std::fs::create_dir_all(profile.join("build").join("little-monkey").join("hash").join("out"))
-        .expect("create Tauri build out");
-    let normal = profile.join("deps").join("monkey_cli-hash");
-    let tauri_copy = profile.join("build").join("little-monkey").join("hash").join("out").join("monkey-cli");
-    assert_eq!(cargo_profile_of_test_binary(&normal), Some(profile.clone()));
-    assert_eq!(cargo_profile_of_test_binary(&tauri_copy), Some(profile.clone()));
-    std::fs::remove_dir_all(root).expect("cleanup fixture");
-}
-
 fn locate_cli_binary() -> PathBuf {
     // CI and external integration harnesses may build the genuine CLI before
     // running Rust tests. The compiled test executable can live under a Cargo
@@ -157,22 +125,12 @@ fn locate_cli_binary() -> PathBuf {
         return manifest_bin;
     }
     let current = std::env::current_exe().expect("test binary path");
-    // tauri-build copies externalBin into target/<profile>/build/<crate>/<hash>/out
-    // as part of ordinary cargo test compilation. A test process may be
-    // running from that copied harness, not target/<profile>/deps. Ascend to
-    // the real Cargo profile directory rather than assuming the immediate
-    // parent is deps (which made five daemon E2Es fail on all OSes).
-    let profile = cargo_profile_of_test_binary(&current)
-        .unwrap_or_else(|| {
-            // Tauri build artifacts sometimes run outside Cargo's profile
-            // hierarchy. The source manifest remains stable at compile time.
-            // Cargo's explicit target directory, when configured, wins.
-            let target = std::env::var_os("CARGO_TARGET_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target"));
-            let profile_name = if cfg!(debug_assertions) { "debug" } else { "release" };
-            target.join(profile_name)
-        });
+    // Cargo may relocate test binaries into build/<crate>/<hash>/out
+    // (including when custom artifact dirs or compiled-test isolation is in
+    // effect). The executable's immediate parent is then NOT target/<profile>/deps.
+    // Walk up to the actual Cargo profile via either 'build' or 'deps',
+    // preserving support for custom target directories and profile names.
+    let profile = cargo_profile_root(&current);
     let deps = profile.join("deps");
     let name = if cfg!(windows) {
         "monkey-cli.exe"
@@ -180,8 +138,10 @@ fn locate_cli_binary() -> PathBuf {
         "monkey-cli"
     };
 
+    // Cargo's redirected test artifact directory can have no deps/ at
+    // all. The standalone binary is built by test:rust and is the preferred
+    // candidate; refusing an absent deps/ avoids failing before trying it.
     let mut candidates: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(&deps)
-        .ok()
         .into_iter()
         .flatten()
         .flatten()
@@ -199,8 +159,8 @@ fn locate_cli_binary() -> PathBuf {
         .filter_map(|path| Some((path.metadata().ok()?.modified().ok()?, path)))
         .collect();
     candidates.sort_by(|left, right| right.0.cmp(&left.0));
-    let mut ordered: Vec<PathBuf> = candidates.into_iter().map(|(_, path)| path).collect();
-    ordered.push(profile.join(name));
+    let mut ordered: Vec<PathBuf> = vec![profile.join(name)];
+    ordered.extend(candidates.into_iter().map(|(_, path)| path));
 
     for candidate in &ordered {
         if is_the_cli(candidate) {
@@ -208,10 +168,33 @@ fn locate_cli_binary() -> PathBuf {
         }
     }
     panic!(
-        "no monkey-cli binary found beside the test harness in {}; \
-         build it with `cargo build --bin monkey-cli`",
+        "no real monkey-cli binary found at {} or among {} artifacts; \
+         build it with `cargo build --bin monkey-cli` before testing",
+        profile.join(name).display(),
         deps.display()
     );
+}
+
+fn cargo_profile_root(current: &Path) -> PathBuf {
+    current
+        .ancestors()
+        .find(|ancestor| {
+            ancestor.file_name().is_some_and(|name| name == "build" || name == "deps")
+        })
+        .and_then(Path::parent)
+        .or_else(|| current.parent())
+        .expect("Cargo test binary must have a parent directory")
+        .to_path_buf()
+}
+
+#[test]
+fn cli_artifact_locator_finds_cargo_profile_from_relocated_test_binary() {
+    let profile = PathBuf::from("sandbox").join("target").join("ci-profile");
+    let ordinary = profile.join("deps").join("monkey_cli-test-hash");
+    let relocated = profile.join("build").join("little-monkey")
+        .join("build-hash").join("out").join("monkey_cli-test-hash");
+    assert_eq!(cargo_profile_root(&ordinary), profile);
+    assert_eq!(cargo_profile_root(&relocated), profile);
 }
 
 /// True when `candidate` is the CLI rather than a test harness: libtest
