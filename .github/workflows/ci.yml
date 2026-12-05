@@ -142,11 +142,28 @@ jobs:
           node scripts/swarm-repository-repair-live-acceptance.mjs --self-check
           node --test scripts/swarm-repository-repair-acceptance.contract.test.mjs
 
+      - name: Issue-to-PR autonomous runner, restart recovery, and token budget regressions
+        run: pnpm exec vitest run src/lib/issueToPrRunner.test.ts src/store/issueToPrStore.test.ts src/components/IssueToPr/IssueToPrTimeline.test.ts src/lib/headlessAgentRunner.test.ts
+
       - name: Production build and bundle budget
         run: pnpm build:budget
 
+      - name: Real-Git issue-to-PR repair acceptance (simulated GitHub)
+        run: node --test scripts/issue-to-pr-ci-acceptance.test.mjs
+
       - name: Frontend tests
         run: pnpm test
+
+      - name: Durable session frontend acceptance and evidence
+        run: pnpm test:durable-sessions --frontend-only
+
+      - name: Upload durable session frontend acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: durable-sessions-frontend
+          path: test-results/durable-session-acceptance.json
+          if-no-files-found: ignore
 
       - name: i18n key-lint and locale key-set sync
         # Two gates, not one. `keyLint` fails on a key used but absent from the
@@ -284,7 +301,7 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential dbus-x11 gnome-keyring btrfs-progs ffmpeg
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential dbus-x11 gnome-keyring libsecret-tools btrfs-progs ffmpeg
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
 
@@ -303,23 +320,10 @@ jobs:
       - name: Install frontend deps
         run: pnpm install --frozen-lockfile
 
-      - name: Bootstrap Tauri build-script sidecar path before actual CLI compilation
+      - name: Stage required Tauri CLI sidecar bootstrap placeholder
+        # cargo build --bin monkey-cli still runs this Tauri crate's build.rs.
+        # It needs an externalBin path before the real CLI can be compiled.
         run: node scripts/ensure-cli-sidecar-placeholder.mjs
-
-      - name: Build actual CLI used by the daemon E2E tests on every OS
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            # Git Bash /d/a/... is not a native Win32 path; Windows Rust
-            # std::path needs a drive-qualified path for the daemon child.
-            cli="$(pwd -W)/src-tauri/target/debug/monkey-cli.exe"
-          else
-            cli="$PWD/src-tauri/target/debug/monkey-cli"
-          fi
-          test -f "$cli"
-          echo "LM_CHANNEL_E2E_CLI=$cli" >> "$GITHUB_ENV"
 
       - name: Provision Linux reflink test volume
         if: startsWith(matrix.os, 'ubuntu')
@@ -442,6 +446,11 @@ jobs:
           dbus-run-session -- bash -lc '
             set -euo pipefail
             unset GNOME_KEYRING_CONTROL
+            # The pre-existing login collection on a hosted runner may be locked
+            # even after the daemon has acquired org.freedesktop.secrets.
+            # Isolate a fresh empty-password keyring for the disposable CI run.
+            export XDG_DATA_HOME="$(mktemp -d "$RUNNER_TEMP/lm-rust-keyring.XXXXXXXX")"
+            chmod 700 "$XDG_DATA_HOME"
             eval "$(printf "\\n" | gnome-keyring-daemon --unlock --replace --components=secrets)"
             # Wait for the name to actually be on the bus before running the
             # suite, the same way the secure-store E2E workflow does. Starting
@@ -461,12 +470,32 @@ jobs:
               busctl --user --no-pager list --acquired || true
               exit 1
             fi
+            # Verify an actual storage round trip, not merely DBus ownership.
+            # This prevents seven unrelated OAuth tests from failing with
+            # org.freedesktop.Secret.Error.IsLocked late in a long Rust suite.
+            secret_id="lm-ci-$$"
+            printf "ci-keyring-probe" | timeout 15s secret-tool store --label="Little Monkey CI probe" ci-service "$secret_id"
+            stored="$(timeout 15s secret-tool lookup ci-service "$secret_id")"
+            test "$stored" = "ci-keyring-probe" || { echo "CI keyring round-trip failed" >&2; exit 1; }
+            secret-tool clear ci-service "$secret_id"
             # The hosted OAuth keyring integration tests in mcp_http access
             # libsecret. gnome-keyring-daemon can crash if independent Rust
             # test threads negotiate Secret Service sessions concurrently,
             # invalidating the session DBus connection for both tests.
             # Run every test (not a skip) serially against this real daemon.
+            # Channel-agent E2E tests spawn the real CLI. Build it first;
+            # cargo test alone produces a test harness, not the CLI executable.
+            cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
+            # Preserve the REAL executable through the next tauri-build
+            # externalBin copy; an empty bootstrap placeholder could
+            # otherwise replace the already-linked CLI during cargo test.
+            node scripts/ensure-cli-sidecar-placeholder.mjs
+            src-tauri/target/debug/monkey-cli --version
+            export LM_CHANNEL_E2E_CLI="$(pwd)/src-tauri/target/debug/monkey-cli"
             RUST_TEST_THREADS=1 pnpm test:rust
+            # Focused, machine-readable recovery evidence: use the same real
+            # Secret Service and cgroup context as the broad Rust suite.
+            RUST_TEST_THREADS=1 pnpm test:durable-sessions --rust-only
             # Three ACTUAL independently running daemon installations over
             # signed/pinned TLS on loopback, private SQLite and OS keychain.
             # This test owns only disposable GitHub-hosted runner state.
@@ -481,9 +510,38 @@ jobs:
             cat "$RUNNER_TEMP/native-swarm-three-process-acceptance.json"
           '
 
+      - name: Build executable for cross-platform daemon E2E
+        if: ${{ !startsWith(matrix.os, 'ubuntu') }}
+        shell: bash
+        run: |
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
+          node scripts/ensure-cli-sidecar-placeholder.mjs
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            src-tauri/target/debug/monkey-cli.exe --version
+            cli="$(node -p 'require("path").resolve("src-tauri/target/debug/monkey-cli.exe")')"
+          else
+            src-tauri/target/debug/monkey-cli --version
+            cli="$(pwd)/src-tauri/target/debug/monkey-cli"
+          fi
+          # Test harnesses may be copied by Tauri into arbitrary directories.
+          # Record the exact verified real executable, never a libtest harness.
+          echo "LM_CHANNEL_E2E_CLI=$cli" >> "$GITHUB_ENV"
+
       - name: Rust tests
         if: ${{ !startsWith(matrix.os, 'ubuntu') }}
         run: pnpm test:rust
+
+      - name: Durable session Rust acceptance (macOS and Windows)
+        if: ${{ !startsWith(matrix.os, 'ubuntu') }}
+        run: pnpm test:durable-sessions --rust-only
+
+      - name: Upload durable session Rust acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: durable-sessions-rust-${{ matrix.os }}
+          path: test-results/durable-session-acceptance.json
+          if-no-files-found: ignore
 
       - name: Paired peer live TLS loopback E2E
         if: startsWith(matrix.os, 'ubuntu')
