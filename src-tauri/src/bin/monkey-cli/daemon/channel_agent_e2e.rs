@@ -141,19 +141,27 @@ fn finds_cli_profile_from_both_regular_deps_and_tauri_sidecar_out_dir() {
 }
 
 fn locate_cli_binary() -> PathBuf {
+    // CI and external integration harnesses may build the genuine CLI before
+    // running Rust tests. The compiled test executable can live under a Cargo
+    // build-script out/ directory instead of target/debug/deps, so deriving
+    // the CLI from current_exe() alone is not reliable across toolchains.
+    if let Some(configured) = std::env::var_os(CLI_ENV) {
+        let path = PathBuf::from(configured);
+        assert!(is_the_cli(&path), "{CLI_ENV} is not the real executable CLI: {}", path.display());
+        return path;
+    }
+    let manifest_bin = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("target").join("debug")
+        .join(if cfg!(windows) { "monkey-cli.exe" } else { "monkey-cli" });
+    if is_the_cli(&manifest_bin) {
+        return manifest_bin;
+    }
     let current = std::env::current_exe().expect("test binary path");
     // tauri-build copies externalBin into target/<profile>/build/<crate>/<hash>/out
     // as part of ordinary cargo test compilation. A test process may be
     // running from that copied harness, not target/<profile>/deps. Ascend to
     // the real Cargo profile directory rather than assuming the immediate
     // parent is deps (which made five daemon E2Es fail on all OSes).
-    // Prefer an explicitly provided real executable (GitHub CI and
-    // installed-service harnesses supply it). Verify the executable's
-    // identity instead of treating a path supplied by the environment as
-    // inherently trusted.
-    if let Some(explicit) = std::env::var_os(CLI_ENV).map(PathBuf::from) {
-        if is_the_cli(&explicit) { return explicit; }
-    }
     let profile = cargo_profile_of_test_binary(&current)
         .unwrap_or_else(|| {
             // Tauri build artifacts sometimes run outside Cargo's profile
