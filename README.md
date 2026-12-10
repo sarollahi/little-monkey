@@ -8,18 +8,18 @@
 
 Give an agent a real repository task, control what tools it can use, and inspect the tests and diff before accepting a result. Use a model on your machine or a provider you configure.
 
-[![CI on develop](https://github.com/AA-Box/little-monkey/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/AA-Box/little-monkey/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/AA-Box/little-monkey?label=stable)](https://github.com/AA-Box/little-monkey/releases/latest)
+[![Release](https://github.com/sarollahi/little-monkey/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/sarollahi/little-monkey/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/sarollahi/little-monkey?label=stable)](https://github.com/sarollahi/little-monkey/releases/latest)
 [![MIT](https://img.shields.io/badge/license-MIT-6f4e37)](LICENSE)
 [![macOS, Windows, Linux](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-6f4e37)](docs/setup.md)
 
-### [Download the latest stable release](https://github.com/AA-Box/little-monkey/releases/latest) · [Try a real coding task](docs/first-run.md) · [Check limitations](docs/limitations.md)
+### [Download the latest stable release](https://github.com/sarollahi/little-monkey/releases/latest) · [Try a real coding task](docs/first-run.md) · [Check limitations](docs/limitations.md)
 
 [Quick start](#quick-start) · [Features](docs/features.md) · [Security](docs/security.md) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
 </div>
 
-> **Release vs. development:** You are reading the `develop` branch. Its feature and limitation docs describe the **development tree**, which can contain changes not included in the latest published installer. Before relying on a capability in an installed version, check the [latest release notes](https://github.com/AA-Box/little-monkey/releases/latest) and select that release's tag in GitHub to read its matching documentation. `main` is the release branch; `develop` is not a release promise.
+> **Release vs. development:** You are reading the `develop` branch. Its feature and limitation docs describe the **development tree**, which can contain changes not included in the latest published installer. Before relying on a capability in an installed version, check the [latest release notes](https://github.com/sarollahi/little-monkey/releases/latest) and select that release's tag in GitHub to read its matching documentation. `main` is the release branch; `develop` is not a release promise.
 
 ## Watch the workflow, then try it
 
@@ -39,7 +39,7 @@ Independently rerun the test before accepting changes
 
 **[Follow the reproducible first-run walkthrough →](docs/first-run.md)**
 
-There is not yet a checked-in recording of a real desktop run. The [recording protocol](docs/adoption.md#publish-a-real-demo-not-a-mockup) explains what must be captured before a video or screenshot can honestly be shown here.
+There is not yet a checked-in recording of a real desktop run. The [recording protocol](docs/adoption.md#publish-a-real-demo-not-a-mockup) explains what must be captured before a video or screenshot can honestly be shown here. The reproducible [baseline and verification recorder](docs/first-run.md#4-capture-independently-verified-acceptance-evidence) stores actual Node output, a scoped Git diff and an explicit list of unverified steps. **A passing fixture is not proof of model or platform readiness.**
 
 ## Why use Little Monkey for repository work?
 
@@ -81,15 +81,27 @@ flowchart LR
 
 Nothing reaches a runtime without passing the middle row. That is the whole design: a tool call, a scheduled recipe and a request from a paired phone are the same kind of thing by the time they arrive.
 
+## Release acceptance status
+
+The [security release register](docs/security-release-blockers-2026-11-15.md) records how every open RustSec vulnerability was remediated (none waived or ignored); `cargo audit` must stay clean on the exact release commit. A successful installer smoke test does not substitute for that audit. The [release-readiness audit](docs/release-readiness-2026-11-15.md) and
+[physical acceptance procedure](docs/release-acceptance.md) identify which
+checks must pass before the next release. Candidate package checks and an
+opt-in real-model/daemon first-run harness are available, but neither proves
+all operating systems and hardware configurations. Publication now requires
+an explicit manual run and acceptance sign-off rather than a push to `main`. Development docs are not a claim
+that the latest stable installer passed those checks. Startup/first-token/
+memory/task/cancellation numbers are shown **only** when recorded by an
+actual execution on identified hardware.
+
 ## Install
 
-Take the installer for your platform from the [**latest release**](https://github.com/AA-Box/little-monkey/releases/latest):
+Take the installer for your platform from the [**latest release**](https://github.com/sarollahi/little-monkey/releases/latest):
 
 | macOS | Windows | Linux |
 | :-- | :-- | :-- |
 | `.dmg` — Apple Silicon, Intel | `.exe`, `.msi` — x64, arm64 | `.AppImage`, `.deb`, `.rpm` — x86_64, aarch64 |
 
-Bundles ship a pinned, checksum-verified `llama.cpp` runtime and install the `monkey` command on first launch without elevation. Every release carries per-asset signatures, the signing public key and a CycloneDX SBOM. Optional runtimes are listed in **[Setup](docs/setup.md)**.
+Release bundles are designed to ship a pinned, checksum-verified `llama.cpp` runtime and install the `monkey` command on first launch without elevation. v1.12.0 publishes updater signatures, Linux detached signatures, a public key and a CycloneDX SBOM. The signing/trust policy differs by platform; **a digest or generated signature asset alone does not prove OS-level code-signing or a successful physical installation**. Validate the exact downloaded asset using its release metadata and the instructions in [Setup](docs/setup.md). Optional runtimes are listed in **[Setup](docs/setup.md)**.
 
 Release assets also include the versioned IDE clients: `little-monkey-vscode-1.0.0.vsix` for VS Code and `little-monkey-jetbrains-1.0.0.zip` for JetBrains IDEs. Install them from the release page; marketplace publishing is not automatic.
 
@@ -191,7 +203,7 @@ monkey security egress-evidence     # allowed destinations beside refused ones
 monkey security admission-trail     # the run behind each scheduling decision
 ```
 
-Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go through a [private advisory](https://github.com/AA-Box/little-monkey/security/advisories/new), never a public issue — see [SECURITY.md](SECURITY.md).
+Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go through a [private advisory](https://github.com/sarollahi/little-monkey/security/advisories/new), never a public issue — see [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
