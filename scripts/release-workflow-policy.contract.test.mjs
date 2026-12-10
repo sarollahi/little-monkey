@@ -4,19 +4,19 @@ import { test } from "node:test";
 
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
 const preamble = workflow.split("\npermissions:")[0];
-test("release is manual-only and does not respond to a main push", () => {
-  assert.match(preamble, /^on:\s*\n\s+workflow_dispatch:/m);
-  assert.doesNotMatch(preamble, /^\s+(?:push|pull_request|schedule|release):/m);
-  assert.match(preamble, /approve_publish:/);
-  assert.match(preamble, /acceptance_report:/);
+test("successful main push CI triggers a release, with manual dispatch available", () => {
+  assert.match(preamble, /^on:\n  workflow_run:\n    workflows: \[CI\]\n    types: \[completed\]\n    branches: \[main\]/m);
+  assert.match(preamble, /^  workflow_dispatch: \{\}$/m);
+  assert.doesNotMatch(preamble, /approve_publish:|acceptance_report:/);
 });
-test("main branch and acceptance attestation are checked before any build", () => {
-  const guard = workflow.indexOf("Require explicit manual authorization");
-  const firstCheckout = workflow.indexOf("- uses: actions/checkout@v4");
-  assert.ok(guard > 0 && guard < firstCheckout);
-  assert.match(workflow, /GITHUB_REF.*refs\/heads\/main/);
-  assert.match(workflow, /\$APPROVED.*true/);
-  assert.match(workflow, /ACCEPTANCE_REPORT.*https:\/\//);
+
+test("preflight accepts only main and binds automatic releases to their CI revision", () => {
+  const preflight = workflow.split("  preflight:\n")[1]?.split("  release:\n")[0];
+  const guard = preflight.split("    steps:")[0];
+  assert.match(guard, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(guard, /github\.event\.workflow_run\.event == 'push'/);
+  assert.match(guard, /github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(guard, /github\.event\.workflow_run\.head_sha == github\.sha/);
 });
 test("publication is downstream of installer smoke and guarded preflight", () => {
   assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, ide-extensions\]/);

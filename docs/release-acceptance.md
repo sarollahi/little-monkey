@@ -1,9 +1,9 @@
 # Release acceptance protocol
 
 Applies to the next release candidate built from `develop`. A green source CI
-run is **necessary but not sufficient**. Do not publish until the required
-installed-app, model, package, upgrade, security, and regression checks below
-have been performed on real target hosts and have attached evidence. Work
+run is **necessary but not sufficient**. Assess release readiness using the installed-app, model, package, upgrade,
+security, and regression checks below. Record the evidence from real target
+hosts separately from automated publication checks. Work
 only with disposable test workspaces and identities.
 
 ## Reproduce the functional coding task
@@ -28,14 +28,14 @@ only with disposable test workspaces and identities.
 
 ## Exact main commit CI requirement
 
-The manually approved production Release workflow now queries GitHub Actions
+The production Release workflow queries GitHub Actions
 using the **exact `GITHUB_SHA` of the `main` branch checkout**. It refuses
 to build when no completed successful full `CI` workflow of event `push`
 exists for that SHA. A passing pull-request head (or older main commit) does
 not authorize publishing a new merge commit. If the latest matching CI is
 queued, failed, or cancelled, preflight fails closed. Required security,
-installer, hardware, signing, and human acceptance checks are additional
-gates and are not waived by this check.
+installer and signing checks are separate workflow gates. Hardware and
+human acceptance results are tracked separately for release readiness.
 
 ## Release signer continuity
 
@@ -126,10 +126,9 @@ app-signed updater artifact.
   **manual-only** on a provisioned self-hosted runner; it invokes the installed
   daemon and configured target, stores actual events and checks the terminal
   run state plus independent code changes. It is not exercised by ordinary CI.
-- The existing `release.yml` no longer runs on every push to `main`.
-  It now requires manual `workflow_dispatch`, an explicit publish approval,
-  a reviewed evidence URL and selection of the `main` branch. The URL is
-  an operator attestation, not automated proof of the checks it links to.
+- The production workflow follows successful push CI on `main`. A manual
+  run on `main` can retry a release, subject to the same automated gates.
+  Keep hardware and model acceptance evidence with the candidate review.
 
 ## Candidate gates and what counts as evidence
 

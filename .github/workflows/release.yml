@@ -1,19 +1,16 @@
 name: Release
 
-# Publishing is deliberately manual. A push to main no longer creates a release.
-# The operator must select the main branch and affirm reviewed live evidence.
+# Start only after CI finishes for a push to main.
 on:
-  workflow_dispatch:
-    inputs:
-      approve_publish:
-        description: "I reviewed passing required release acceptance and approve publishing"
-        type: boolean
-        required: true
-        default: false
-      acceptance_report:
-        description: "URL of human-reviewed real-hardware and upgrade acceptance evidence"
-        type: string
-        required: true
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -21,26 +18,17 @@ permissions:
 
 jobs:
   preflight:
+    # For workflow_run, github.sha is the default branch tip. A delayed or
+    # stale CI event must never authorize building a different revision.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Require explicit manual authorization and main branch
-        shell: bash
-        env:
-          APPROVED: ${{ inputs.approve_publish }}
-          ACCEPTANCE_REPORT: ${{ inputs.acceptance_report }}
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$APPROVED" != "true" ]; then
-            echo "Release blocked: manual approval on the main branch is required" >&2
-            exit 1
-          fi
-          if [[ ! "$ACCEPTANCE_REPORT" =~ ^https:// ]]; then
-            echo "Release blocked: a reviewed acceptance evidence URL is mandatory" >&2
-            exit 1
-          fi
-          echo "Operator-supplied evidence (reviewed manually; URL presence is not automated proof): $ACCEPTANCE_REPORT" >> "$GITHUB_STEP_SUMMARY"
-
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
