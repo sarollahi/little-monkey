@@ -77,9 +77,9 @@ the Linux signing step also fails instead of silently skipping signatures.
 The separate unpublished candidate-package test disables updater signing
 *only* for its isolated test bundle and can never publish to a release.
 
-Publishing now requires an explicitly approved **manual** Release workflow run
-on the `main` branch with a reviewed acceptance-evidence URL. After approval,
-the `publish` job flips the draft only once all required build/smoke jobs pass.
+The **Release** workflow starts after successful CI for a push to `main`.
+You can also run it manually on `main` to retry. The workflow verifies CI on
+the exact source commit and publishes after all required build and smoke jobs pass.
 
 To (re)do the setup from scratch:
 
@@ -105,10 +105,8 @@ To (re)do the setup from scratch:
    (`includeUpdaterJson: true`). A missing password secret fails the signing
    step, so both are required.
 
-4. After reviewing real install/model/upgrade acceptance, manually run the
-   **Release** GitHub Actions workflow on `main`, check `approve_publish`,
-   and provide a URL to that reviewed acceptance report. Merely setting the
-   flag or providing a URL is an attestation, not automated proof of tests.
+4. Merge the version bump to `main`. When CI passes, the **Release** workflow
+   verifies the source commit and builds the installers and updater artifacts.
    `tauri-action` still creates the release
    as a draft (`releaseDraft: true`), because six matrix jobs write to one
    release and publishing from inside the matrix would expose whichever
