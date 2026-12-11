@@ -101,7 +101,6 @@ pub const LLAMA: ManagedRuntimeSpec = ManagedRuntimeSpec {
     override_env: "LITTLE_MONKEY_LLAMA_RUNTIME",
     supported_targets: &[
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
         "aarch64-pc-windows-msvc",
@@ -112,7 +111,7 @@ pub const LLAMA: ManagedRuntimeSpec = ManagedRuntimeSpec {
     trusted_manifest_sha256: TRUSTED_RUNTIME_MANIFEST_SHA256,
 };
 
-/// llama.cpp again, pinned separately for speech. Same six targets and the
+/// llama.cpp again, pinned separately for speech. Same five targets and the
 /// same plain CPU archives as [`LLAMA`], but its own directory, its own trusted
 /// manifest digest and its own install lock, so the two versions coexist and
 /// either can move without the other.
@@ -124,7 +123,6 @@ pub const LLAMA_TTS: ManagedRuntimeSpec = ManagedRuntimeSpec {
     override_env: "LITTLE_MONKEY_TTS_RUNTIME",
     supported_targets: &[
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
         "aarch64-pc-windows-msvc",
@@ -137,8 +135,7 @@ pub const LLAMA_TTS: ManagedRuntimeSpec = ManagedRuntimeSpec {
 
 /// stable-diffusion.cpp — image and video generation. Every desktop release
 /// target has a managed runtime: upstream Metal/Vulkan archives where they are
-/// published and pinned CPU source builds for Intel macOS, Linux arm64, and
-/// Windows arm64.
+/// published and pinned source builds for Linux and Windows arm64.
 pub const STABLE_DIFFUSION: ManagedRuntimeSpec = ManagedRuntimeSpec {
     id: "sd",
     manifest_runtime: "stable-diffusion.cpp",
@@ -147,7 +144,6 @@ pub const STABLE_DIFFUSION: ManagedRuntimeSpec = ManagedRuntimeSpec {
     override_env: "LITTLE_MONKEY_SD_RUNTIME",
     supported_targets: &[
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
         "aarch64-pc-windows-msvc",
@@ -213,8 +209,6 @@ pub fn managed_runtime_dir(app_data_dir: &Path) -> PathBuf {
 fn host_target() -> Option<&'static str> {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("aarch64-apple-darwin")
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        Some("x86_64-apple-darwin")
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
         Some("aarch64-unknown-linux-gnu")
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {

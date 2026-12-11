@@ -45,12 +45,9 @@ export function inspectReleaseDraft(metadata, version) {
   exact("little-monkey-sbom.cyclonedx.json");
   check("VS Code package", (s) => /^little-monkey-vscode-.+\.vsix$/.test(s));
   check("JetBrains package", (s) => /^little-monkey-jetbrains-.+\.zip$/.test(s));
-  for (const arch of ["aarch64", "x64"]) {
-    check("macOS " + arch + " DMG", (s) => new RegExp("^Little[.]Monkey_" + versioned + "_" + arch + "[.]dmg$").test(s));
-    const tar = check("macOS " + arch + " app updater", (s) =>
-      new RegExp("^Little[.]Monkey_" + arch + "[.]app[.]tar[.]gz$").test(s));
-    if (tar) updater.push(tar);
-  }
+  exact("Little.Monkey_" + version + "_aarch64.dmg");
+  const macUpdater = exact("Little.Monkey_aarch64.app.tar.gz");
+  if (macUpdater) updater.push(macUpdater);
   for (const arch of ["arm64", "x64"]) {
     const exe = check("Windows " + arch + " NSIS", (s) =>
       new RegExp("^Little[.]Monkey_" + versioned + "_" + arch + "-setup[.]exe$").test(s));

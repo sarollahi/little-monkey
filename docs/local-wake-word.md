@@ -279,15 +279,8 @@ The operating system's own microphone prompt is the one thing no test can
 click. Both of its answers are covered above; the click itself is the
 operator's.
 
-The dedicated Local Wake Word workflow runs the native runtime on five of the
-six supported desktop targets — macOS arm64, Linux arm64 and x86_64, Windows
-arm64 and x86_64 — rather than compiling all of them and executing one. Intel
-macOS is compiled against its own authenticated archive and not run, because
-GitHub's `macos-13` image is retired and is cancelled without executing a step;
-that is stated as a compile, never as a verified runtime. Five runtime-verified
-targets and one compile-verified target is the claim, and it is not rounded up
-to six.
-Each host authenticates its own archive, stages the verified model, opens the
+The dedicated Local Wake Word workflow exercises the native runtime on all
+five supported desktop targets. Each host authenticates its own archive, stages the verified model, opens the
 real runtime, runs the positive/negative, KWS-to-Whisper and long-armed-session
 tests, and then the fifteen-step walkthrough. There is no compile-only matrix:
 compiling proved the archive mapping and nothing about whether the model opens.
@@ -314,7 +307,6 @@ quarters of an hour building an installer is a bad place to discover that an
 unreadable listing passes. Packaging is asked per bundler because it fails per
 bundler: a `.deb` proving the resource glob resolved on Debian says nothing
 about `Contents/Resources` in a `.app` or `$INSTDIR` in an NSIS installer.
-Intel macOS has no packaging job either, for the same missing host.
 
 ### What no test performs
 
