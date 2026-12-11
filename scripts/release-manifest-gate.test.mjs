@@ -10,9 +10,7 @@ const base = [
   "little-monkey-vscode-1.0.0.vsix",
   "little-monkey-jetbrains-1.0.0.zip",
   "Little.Monkey_1.12.0_aarch64.dmg",
-  "Little.Monkey_1.12.0_x64.dmg",
   "Little.Monkey_aarch64.app.tar.gz",
-  "Little.Monkey_x64.app.tar.gz",
   "Little.Monkey_1.12.0_arm64-setup.exe",
   "Little.Monkey_1.12.0_x64-setup.exe",
   "Little.Monkey_1.12.0_amd64.deb",
@@ -37,8 +35,15 @@ test("complete real-format draft package inventory passes structural gate", () =
   const m = fixture();
   const result = inspectReleaseDraft(m, version);
   assert.equal(result.pass, true, result.failures.join("\n"));
-  assert.equal(result.requiredUpdaterSignaturePairs, 6);
+  assert.equal(result.requiredUpdaterSignaturePairs, 5);
   assert.equal(result.requiredLinuxDetachedSignatures, 6);
+});
+test("Apple Silicon installer and updater signature remain required", () => {
+  for (const name of ["Little.Monkey_1.12.0_aarch64.dmg", "Little.Monkey_aarch64.app.tar.gz.sig"]) {
+    const m = fixture();
+    m.assets = m.assets.filter((asset) => asset.name !== name);
+    assert.ok(inspectReleaseDraft(m, version).failures.some((failure) => failure.includes(name)), name);
+  }
 });
 test("missing signed updater blocks publication", () => {
   const m = fixture();

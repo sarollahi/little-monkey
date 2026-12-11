@@ -133,9 +133,6 @@ jobs:
           - platform: macos-latest
             target: aarch64-apple-darwin
             label: macOS arm64
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            label: macOS x86_64
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             label: Linux x86_64
@@ -212,9 +209,7 @@ jobs:
         env:
           MANAGED_RUNTIME_TARGET: ${{ matrix.target }}
 
-      # stable-diffusion.cpp publishes binaries for three of these six
-      # targets. The script skips the rest by design, so Studio is simply
-      # absent from those builds rather than failing them.
+      # Stage the upstream binary or build the pinned source for this target.
       - name: Verify and stage managed stable-diffusion.cpp runtime
         run: pnpm stage:runtime:sd
         env:
@@ -269,7 +264,7 @@ jobs:
 
             Download the asset for your platform below.
 
-            - **macOS** — `.dmg` (`aarch64` for Apple silicon, `x64` for Intel)
+            - **macOS** — `.dmg` (Apple Silicon)
             - **Windows** — `-setup.exe` or `_en-US.msi` (`arm64` or `x64`)
             - **Linux** — `.AppImage`, `.deb`, or `.rpm` (`aarch64`/`arm64` or `amd64`/`x86_64`)
 
@@ -283,7 +278,7 @@ jobs:
             gpg --verify <installer>.asc <installer>
             ```
           generateReleaseNotes: true
-          # Draft only while the matrix runs. Six jobs write to one release, so
+          # Draft only while the matrix runs. Five jobs write to one release, so
           # publishing here would expose a release carrying whichever platform
           # finished first — and an incomplete `latest.json` with it. The
           # `publish` job below flips it once every target has uploaded.

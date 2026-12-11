@@ -115,20 +115,6 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib local_wake_word::tests::a_long_armed_session_never_places_the_keyword_before_the_audio_that_revealed_it -- --nocapture
       - name: Fifteen-step acceptance walkthrough across both runtimes
         run: pnpm test:wake-walkthrough
-      # There is no working Intel macOS runner here: `macos-13` is retired and
-      # is cancelled without running a single step in this repository's other
-      # workflows too, so that target cannot execute the runtime at all. It gets
-      # the authenticated archive and a compile instead, and
-      # docs/limitations.md says plainly that it is compiled rather than run.
-      - name: Cross-check the Intel macOS target, which has no runtime host
-        if: matrix.os == 'macos-latest'
-        env:
-          CLI_SIDECAR_TARGET: x86_64-apple-darwin
-        run: |
-          rustup target add x86_64-apple-darwin
-          pnpm stage:cli:placeholder
-          node scripts/stage-sherpa-runtime.mjs x86_64-apple-darwin
-          cargo check --locked --manifest-path src-tauri/Cargo.toml --lib --target x86_64-apple-darwin
 
   # One built installer per release target that has a runner, inspected for the
   # model files the wake word cannot work without.
@@ -140,10 +126,6 @@ jobs:
   # its own question, with one shared rule
   # (`scripts/verify-packaged-wake-assets.mjs`) reading whatever listing that
   # platform's tooling can produce.
-  #
-  # Intel macOS is absent for the same reason it is absent above: `macos-13` is
-  # retired and cancelled without executing a step, so there is no host to
-  # build it on. docs/limitations.md says so rather than implying six.
   bundle:
     name: installer carries verified KWS assets (${{ matrix.label }})
     strategy:

@@ -56,7 +56,7 @@ that key, nor does it replace an OS code-signature or provenance check.
 
 The production release now fails early if Apple Developer ID certificate,
 identity, account, team or notarization credentials are missing. After the
-actual macOS Tauri build, both Intel and Apple Silicon jobs inspect the
+actual macOS Tauri build, the Apple Silicon job inspects the
 bundled `.app`, verify its code signature, assert a Developer ID Application
 authority and the configured team ID, and require a successful macOS
 Gatekeeper `spctl --assess`. This is a real CI trust check for the built
@@ -70,7 +70,7 @@ Do not imply that Tauri's updater signature is a Windows OS code signature.
 
 Before `release.yml` makes a draft public, it now fetches that exact draft's
 GitHub asset metadata and runs `scripts/release-manifest-gate.mjs`. This checks
-all six installer families, macOS signed updater archives, Windows and Linux
+all five installer families, macOS signed updater archives, Windows and Linux
 updater signatures, Linux detached signatures, `latest.json`, the GPG key,
 SBOM and IDE plugins, with nonempty assets and SHA-256 digest fields. The
 expected matrix is tested against the real v1.12.0 release's format. The
@@ -145,9 +145,9 @@ app-signed updater artifact.
 | Platform/accessibility | Installer launch, updater, clipboard and accessibility/screen-grant behavior by host OS | Only jsdom lint / headless policy |
 | Performance | Actual app startup, idle memory, first-token latency, agent task runtime and cancellation cleanup, with samples and provenance | Estimated, fabricated, or reused numbers |
 
-**Scope:** Linux x86_64/aarch64, macOS Intel/Apple Silicon, Windows x64/arm64
+**Scope:** Linux x86_64/aarch64, macOS Apple Silicon, Windows x64/arm64
 are advertised bundle targets. An Ubuntu x64 hosted CI runner cannot certify
-the other five installation paths. Model/driver-specific hardware paths also
+the other four installation paths. Model/driver-specific hardware paths also
 require real supported GPU/OS combinations; external services need actual
 credentials/availability but must never be recorded publicly.
 
