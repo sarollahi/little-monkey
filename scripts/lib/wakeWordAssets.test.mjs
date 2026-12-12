@@ -35,13 +35,12 @@ function scratchDirectory(prefix) {
   return mkdtempSync(join(cache, prefix));
 }
 
-test("wake assets pin one runtime for all six desktop targets", () => {
+test("wake assets pin one runtime for all five desktop targets", () => {
   assert.equal(RUNTIME_VERSION, "1.13.3");
   assert.deepEqual(Object.keys(RUNTIME_ARCHIVES).sort(), [
     "aarch64-apple-darwin",
     "aarch64-pc-windows-msvc",
     "aarch64-unknown-linux-gnu",
-    "x86_64-apple-darwin",
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
   ]);
@@ -144,18 +143,6 @@ test("runtime verification rejects an archive with the right size but wrong dige
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
-
-test("the Intel macOS cross-check stages its target-specific CLI sidecar", () => {
-  const workflow = readFileSync(
-    join(process.cwd(), ".github/workflows/local-wake-word.yml"),
-    "utf8",
-  );
-  const crossCheck = workflow.split("Cross-check the Intel macOS target")[1] ?? "";
-  assert.match(crossCheck, /CLI_SIDECAR_TARGET: x86_64-apple-darwin/);
-  const stage = crossCheck.indexOf("pnpm stage:cli:placeholder");
-  const cargo = crossCheck.indexOf("cargo check --locked");
-  assert.ok(stage >= 0 && cargo > stage);
 });
 
 /**

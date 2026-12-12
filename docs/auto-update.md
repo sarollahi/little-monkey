@@ -108,7 +108,7 @@ To (re)do the setup from scratch:
 4. Merge the version bump to `main`. When CI passes, the **Release** workflow
    verifies the source commit and builds the installers and updater artifacts.
    `tauri-action` still creates the release
-   as a draft (`releaseDraft: true`), because six matrix jobs write to one
+   as a draft (`releaseDraft: true`), because five matrix jobs write to one
    release and publishing from inside the matrix would expose whichever
    platform finished first along with an incomplete `latest.json`. The
    `publish` job then runs `gh release edit <version> --draft=false --latest`

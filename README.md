@@ -99,9 +99,11 @@ Take the installer for your platform from the [**latest release**](https://githu
 
 | macOS | Windows | Linux |
 | :-- | :-- | :-- |
-| `.dmg` — Apple Silicon, Intel | `.exe`, `.msi` — x64, arm64 | `.AppImage`, `.deb`, `.rpm` — x86_64, aarch64 |
+| `.dmg` — Apple Silicon | `.exe`, `.msi` — x64, arm64 | `.AppImage`, `.deb`, `.rpm` — x86_64, aarch64 |
 
 Release bundles are designed to ship a pinned, checksum-verified `llama.cpp` runtime and install the `monkey` command on first launch without elevation. v1.12.0 publishes updater signatures, Linux detached signatures, a public key and a CycloneDX SBOM. The signing/trust policy differs by platform; **a digest or generated signature asset alone does not prove OS-level code-signing or a successful physical installation**. Validate the exact downloaded asset using its release metadata and the instructions in [Setup](docs/setup.md). Optional runtimes are listed in **[Setup](docs/setup.md)**.
+
+Intel Macs are supported through 1.13.0. Subsequent macOS releases require Apple Silicon.
 
 Release assets also include the versioned IDE clients: `little-monkey-vscode-1.0.0.vsix` for VS Code and `little-monkey-jetbrains-1.0.0.zip` for JetBrains IDEs. Install them from the release page; marketplace publishing is not automatic.
 

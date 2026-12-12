@@ -18,4 +18,4 @@ a distinct foreground socket path and does not inherit the desktop wake model.
 
 Legacy `whisperBinary` and `whisperModel` configuration fields remain readable/writable only for compatibility with older persisted config files and clients. The built-in local backend ignores them, and stale legacy paths cannot prevent startup or make Talk report itself unconfigured.
 
-The release targets covered by CI are macOS arm64/x86_64, Linux arm64/x86_64, and Windows arm64/x86_64. The local-speech workflow compiles the application for all six, performs a real end-to-end transcription of both WAV and WebM/Opus audio including checksum verification, and builds an installable package to prove the model is actually inside what a user installs.
+The release targets covered by CI are macOS arm64, Linux arm64/x86_64, and Windows arm64/x86_64. The local-speech workflow compiles the application for all five, performs a real end-to-end transcription of both WAV and WebM/Opus audio including checksum verification, and builds an installable package to prove the model is actually inside what a user installs.
