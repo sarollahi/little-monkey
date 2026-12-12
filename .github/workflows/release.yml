@@ -500,6 +500,34 @@ jobs:
             --metadata "$RUNNER_TEMP/release-assets.json" \
             --artifacts artifacts
 
+      - name: Install Linux smoke-test runtime dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The smoke test extracts Debian packages without apt, so install
+          # their declared dependencies separately before running the CLI.
+          arch="$(dpkg --print-architecture)"
+          shopt -s nullglob
+          candidates=(artifacts/*_"$arch".deb)
+          if (( ${#candidates[@]} != 1 )); then
+            echo "::error::Expected one Debian release installer for $arch"
+            exit 1
+          fi
+          requirements=()
+          for package in "${candidates[@]}" previous/*_"$arch".deb; do
+            for field in Pre-Depends Depends; do
+              requirement="$(dpkg-deb -f "$package" "$field")"
+              if [[ -n "$requirement" ]]; then
+                requirements+=("$requirement")
+              fi
+            done
+          done
+          if (( ${#requirements[@]} > 0 )); then
+            sudo apt-get update
+            sudo apt-get -y satisfy "${requirements[@]}"
+          fi
+
       - name: Clean install and upgrade smoke test
         shell: bash
         run: |
