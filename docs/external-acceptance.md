@@ -34,11 +34,9 @@ cargo check --locked --manifest-path src-tauri/Cargo.toml
 
 Inspect the staged `sd-server --help` version and the staging digest output.
 Success requires the declared release revision and asset SHA-256 to match the
-pin; a command exit code of zero alone does not prove image inference. Repeat
-the runtime stage and Rust check on an Intel Mac when Intel support is being
-accepted. CI's platform matrix supplies compilation and smoke coverage for
-other architectures; record the exact job result instead of claiming a local
-machine ran it.
+pin. The CI platform matrix supplies compilation and smoke coverage for the
+other architectures. Record the exact job result and verify image inference
+separately.
 
 ## Windows runtime
 
@@ -92,7 +90,7 @@ node scripts/updater-acceptance-preflight.mjs \
   --artifact /absolute/path/to/Little.Monkey_aarch64.app.tar.gz
 ```
 
-Other platform values are `darwin-x86_64`, `windows-aarch64`,
+Other platform values are `windows-aarch64`,
 `windows-x86_64`, `linux-aarch64`, and `linux-x86_64`. For offline fixture
 testing, add `--manifest-file /absolute/path/to/latest.json`. Exit code zero
 with `manifestValidated: true` validates the selected version, release URL,

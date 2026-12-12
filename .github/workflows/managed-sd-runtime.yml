@@ -36,9 +36,6 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             source_build: false
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            source_build: true
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             source_build: true
@@ -119,7 +116,6 @@ jobs:
           NODE
 
       - name: Smoke-test native runtime executable
-        if: matrix.target != 'x86_64-apple-darwin'
         env:
           MANAGED_RUNTIME_TARGET: ${{ matrix.target }}
         shell: bash
@@ -154,10 +150,3 @@ jobs:
             throw new Error("staged sd-server does not expose --diffusion-model");
           }
           NODE
-
-      - name: Verify Intel macOS source-build architecture
-        if: matrix.target == 'x86_64-apple-darwin'
-        shell: bash
-        run: |
-          directory="$(node --input-type=module -e 'import { managedRuntime, stagedRuntimeDirectory } from "./scripts/lib/managedRuntimeManifest.mjs"; process.stdout.write(stagedRuntimeDirectory(managedRuntime("sd")));')"
-          file "src-tauri/resources/managed-runtime/${directory}/sd-server" | grep -E 'x86_64|x86-64'

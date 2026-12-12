@@ -48,10 +48,6 @@ export const MANAGED_LLAMA_ASSETS = Object.freeze({
     archive: `llama-${MANAGED_LLAMA_VERSION}-bin-macos-arm64.tar.gz`,
     sha256: "72a93f3e68c31de3e438d462669aad1fcdb423b995e9c41033cc7d27a9a3ac69",
   },
-  "x86_64-apple-darwin": {
-    archive: `llama-${MANAGED_LLAMA_VERSION}-bin-macos-x64.tar.gz`,
-    sha256: "71743f8db0958e7c266cceb7add7b16aa418a964667e471094aa6ae65b9c8298",
-  },
   "aarch64-unknown-linux-gnu": {
     archive: `llama-${MANAGED_LLAMA_VERSION}-bin-ubuntu-arm64.tar.gz`,
     sha256: "211d9e9ee738698beb7ca271be82661ae2b5da3fbb489cf7d9e4e6ed601be106",
@@ -70,17 +66,13 @@ export const MANAGED_LLAMA_ASSETS = Object.freeze({
   },
 });
 
-// The speech tree. Same six targets and the same CPU archives as the chat
+// The speech tree. Same five targets and the same CPU archives as the chat
 // runtime — TTS is small enough that the CPU build is not the bottleneck, and
 // staying on the plain archives keeps this pin trivial to move.
 export const MANAGED_TTS_ASSETS = Object.freeze({
   "aarch64-apple-darwin": {
     archive: `llama-${MANAGED_TTS_VERSION}-bin-macos-arm64.tar.gz`,
     sha256: "7b007be069f9b4509453813ceeb82643db38e329ee5ae2c59d767a82897d9d88",
-  },
-  "x86_64-apple-darwin": {
-    archive: `llama-${MANAGED_TTS_VERSION}-bin-macos-x64.tar.gz`,
-    sha256: "f935a12e1f15414c46090e4ffd861120e5561190a3be2eb09926f4709513a6fe",
   },
   "aarch64-unknown-linux-gnu": {
     archive: `llama-${MANAGED_TTS_VERSION}-bin-ubuntu-arm64.tar.gz`,
@@ -109,11 +101,6 @@ export const MANAGED_SD_ASSETS = Object.freeze({
   "aarch64-apple-darwin": {
     archive: "sd-master-e41fbcf-bin-Darwin-macOS-26.6.2-arm64.zip",
     sha256: "933fb5b622b578df7a0d22c41f39bc83791d40b876648a084fe1c4cbff2ef36c",
-  },
-  "x86_64-apple-darwin": {
-    sourceCommit: MANAGED_SD_SOURCE_COMMIT,
-    backend: "cpu",
-    cmakeArgs: ["-DCMAKE_OSX_ARCHITECTURES=x86_64"],
   },
   "aarch64-unknown-linux-gnu": {
     sourceCommit: MANAGED_SD_SOURCE_COMMIT,

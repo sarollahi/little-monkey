@@ -12,7 +12,6 @@ import {
 
 const RELEASE_TARGETS = [
   "aarch64-apple-darwin",
-  "x86_64-apple-darwin",
   "aarch64-unknown-linux-gnu",
   "x86_64-unknown-linux-gnu",
   "aarch64-pc-windows-msvc",
@@ -20,14 +19,12 @@ const RELEASE_TARGETS = [
 ];
 
 const SOURCE_BUILD_TARGETS = [
-  "x86_64-apple-darwin",
   "aarch64-unknown-linux-gnu",
   "x86_64-unknown-linux-gnu",
   "aarch64-pc-windows-msvc",
 ];
 
 const CPU_FALLBACK_TARGETS = [
-  "x86_64-apple-darwin",
   "aarch64-unknown-linux-gnu",
   "aarch64-pc-windows-msvc",
 ];
@@ -95,12 +92,6 @@ test("unpublished architectures use portable CPU builds", () => {
     assert.ok(!args.includes("-DSD_METAL=ON"), target);
     assert.ok(!args.includes("-DSD_VULKAN=ON"), target);
   }
-
-  assert.ok(
-    managedRuntimeSourceCmakeArgs(MANAGED_SD_ASSETS["x86_64-apple-darwin"]).includes(
-      "-DCMAKE_OSX_ARCHITECTURES=x86_64",
-    ),
-  );
 });
 
 test("Linux x64 is built with Vulkan on the Ubuntu 22.04 compatibility baseline", () => {

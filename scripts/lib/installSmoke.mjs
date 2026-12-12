@@ -30,7 +30,7 @@ export const OUTCOME = Object.freeze({
  * quietly doing nothing.
  */
 export function installPlanFor(platform, assets, arch = process.arch) {
-  // All six release targets share one release page. Never extract or execute
+  // All release targets share one release page. Never extract or execute
   // an arm64 installer on an x64 runner (or vice versa) just because it sorts
   // first in the downloaded asset list.
   if (arch !== "arm64" && arch !== "x64") return null;
