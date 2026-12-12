@@ -441,10 +441,13 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     permissions:
-      contents: read
+      # GitHub requires write access to discover and download draft releases.
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -458,11 +461,7 @@ jobs:
           set -euo pipefail
           VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
           mkdir -p artifacts
-          # A draft release's assets are only reachable with a token, which is
-          # the whole reason this runs inside the workflow rather than against
-          # the public download URL.
-          gh release download "$VERSION" --dir artifacts --clobber || \
-            echo "no assets downloaded for $VERSION — the smoke test will report SKIPPED with that reason"
+          gh release download "$VERSION" --dir artifacts --clobber
 
       - name: Download the previous release's installers
         env:
@@ -493,7 +492,10 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          gh api "repos/${{ github.repository }}/releases/tags/$VERSION" > "$RUNNER_TEMP/release-assets.json"
+          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" |
+            jq -se --arg version "$VERSION" '
+              [.[][] | select(.draft and .tag_name == $version)] |
+              if length == 1 then .[0] else error("Expected exactly one release draft") end' > "$RUNNER_TEMP/release-assets.json"
           node scripts/release-asset-integrity.mjs \
             --metadata "$RUNNER_TEMP/release-assets.json" \
             --artifacts artifacts
@@ -547,7 +549,10 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="$(jq -r .version src-tauri/tauri.conf.json)"
-          gh api "repos/${{ github.repository }}/releases/tags/$VERSION" \
+          gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" |
+            jq -se --arg version "$VERSION" '
+              [.[][] | select(.draft and .tag_name == $version)] |
+              if length == 1 then .[0] else error("Expected exactly one release draft") end' \
             > "$RUNNER_TEMP/release-prepublish.json"
           node scripts/release-manifest-gate.mjs \
             --metadata "$RUNNER_TEMP/release-prepublish.json" \
