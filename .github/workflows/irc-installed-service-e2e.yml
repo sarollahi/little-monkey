@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install build dependencies
         run: |
@@ -68,7 +68,7 @@ jobs:
       IRC_E2E_SERVER: ${{ inputs.server }}
       IRC_E2E_PORT: ${{ inputs.port }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install native service dependencies
         run: |

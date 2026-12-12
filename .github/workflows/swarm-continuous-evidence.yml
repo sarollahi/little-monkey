@@ -15,7 +15,7 @@ jobs:
   contracts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Independent grading and official cost parsers
         run: |
           node --check scripts/swarm-continuous-quality.mjs
@@ -38,7 +38,7 @@ jobs:
       OPENAI_ADMIN_KEY: ${{ secrets.OPENAI_ADMIN_KEY }}
       ANTHROPIC_ADMIN_KEY: ${{ secrets.ANTHROPIC_ADMIN_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Require installed approved runtime and actual model targets
         shell: bash
         run: |
@@ -75,7 +75,7 @@ jobs:
           fi
       - name: Archive redacted grader and cost receipts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: operator-owned-swarm-quality-and-billing
           retention-days: 30
