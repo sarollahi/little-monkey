@@ -156,7 +156,7 @@ jobs:
       LITTLE_MONKEY_KEEP_EVAL_REPO: "0"
     steps:
       - name: Checkout the reviewed Little Monkey branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Verify actual operator-installed runtime and pairing
         shell: bash
         run: |
@@ -398,7 +398,7 @@ jobs:
             > "$RUNNER_TEMP/native-swarm-metered-source.json"
       - name: Publish real-run verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: native-swarm-acceptance-${{ inputs.sender_runner }}
           if-no-files-found: warn
@@ -426,7 +426,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout the same reviewed acceptance code
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Query the receiver installation's OWN SQLite-backed daemon
         shell: bash
         env:
@@ -443,7 +443,7 @@ jobs:
             > "$RUNNER_TEMP/native-swarm-independent-metering.json"
       - name: Store actual independent receiver receipt
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: native-swarm-independent-receiver-${{ inputs.sender_runner }}
           if-no-files-found: warn

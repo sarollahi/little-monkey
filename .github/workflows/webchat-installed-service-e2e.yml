@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install build dependencies
         run: |
@@ -56,7 +56,7 @@ jobs:
     env:
       LITTLE_MONKEY_REQUIRE_WEBCHAT_INSTALLED_SERVICE_E2E: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       # `openssl` mints the loopback certificate the visitor pins. Nothing else
       # external is involved, which is why this job runs on pull_request too.

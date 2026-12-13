@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Syntax-check owned Python workers
         run: |
           python3 -m py_compile scripts/studio-vdn-h3-worker.py scripts/studio-vdn-fast-worker.py scripts/studio_vdn_sampler.py scripts/studio_vdn_temporal.py scripts/studio_vdn_temporal_store.py scripts/studio_vdn_chain.py scripts/studio_vdn_segment_cache.py scripts/studio_vdn_identity.py scripts/studio_vdn_lowmem.py scripts/studio_vdn_disk_loader.py scripts/studio_vdn_native_shards.py scripts/studio_vdn_decoder.py scripts/studio_vdn_learned_upscaler.py scripts/studio_vdn_stream_encode.py
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
