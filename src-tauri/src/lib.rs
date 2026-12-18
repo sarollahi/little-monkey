@@ -2158,6 +2158,8 @@ pub fn run() {
             generation_commands::generation_remove_backend,
             generation_commands::generation_run,
             studio_video_jobs::generation_video_submit,
+            studio_video_jobs::generation_image_submit,
+            studio_video_jobs::generation_image_jobs,
             studio_video_jobs::generation_video_jobs,
             studio_video_jobs::generation_video_resume,
             studio_video_jobs::generation_video_cancel,

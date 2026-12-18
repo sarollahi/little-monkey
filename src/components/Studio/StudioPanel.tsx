@@ -39,6 +39,7 @@ import { ModelFiles } from "./ModelFiles";
 import { SettingsCard } from "./SettingsCard";
 import type { StudioMode } from "./StudioNav";
 import { ToolPanel } from "./ToolPanel";
+import { ImageJobsPanel } from "./ImageJobsPanel";
 import { VideoJobsPanel } from "./VideoJobsPanel";
 import { useT } from "../../lib/i18n";
 import { MAX_STUDIO_QUEUE, useStudioRunStore } from "../../store/studioRunStore";
@@ -1713,6 +1714,7 @@ export function StudioPanel({ mode, railSlot, onOpenModels, onOpenTools }: Props
       ) : null}
 
       {mode === "video" && <VideoJobsPanel />}
+      {mode !== "video" && mode !== "models" && <ImageJobsPanel />}
 
       {/* The canvas keeps the prompt, the button and the result together where
           the work happens. The rail of controls that used to sit beside it is
