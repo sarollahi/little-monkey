@@ -504,25 +504,25 @@ async fn benchmark_with_context(
     let mut peak_memory = PeakMemory::measure(pid, before, after);
     peak_memory.unavailable.extend(memory_notes);
 
+    let quantization = model_before.local_path.as_ref()
+        .filter(|_| model_before.digest.is_some())
+        .and_then(|path| crate::quantization::sniff_gguf_file(path).ok())
+        .and_then(|header| header.file_type)
+        .and_then(crate::quantization::gguf_quantization_name)
+        .map(|name| format!("{name} (GGUF general.file_type)"));
     let mut report = benchmark::summarize(
         request,
-        // Genuinely unavailable rather than skipped: no runtime here reports a
-        // quantization scheme for a loaded model, and a GGUF's own
-        // `general.quantization_version` is a format version ("2"), not the
-        // scheme ("Q4_K_M") a reader would take it for. Naming the model's file
-        // is not the same as knowing how it was quantized.
-        None,
+        quantization,
         benchmark::WARMUP_REPEATS,
         samples,
         peak_memory,
     );
-    report.unavailable.push(TraceFieldNote {
-        field: "quantization".to_string(),
-        reason: "neither this runtime's inventory nor the model's GGUF header reports a \
-                 quantization scheme, so the benchmarked triple is identified by model and \
-                 runtime only"
-            .to_string(),
-    });
+    if report.quantization.is_none() {
+        report.unavailable.push(TraceFieldNote {
+            field: "quantization".to_string(),
+            reason: "no recognized general.file_type in a digest-identified local GGUF; quantization is unknown".to_string(),
+        });
+    }
 
     let completed_measured_repeats = report.samples.iter().filter(|sample| {
         !sample.warmup && sample.timings.error.is_none()
