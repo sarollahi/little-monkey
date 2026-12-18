@@ -35,13 +35,26 @@ export function isCompactionMarker(message: ChatMessage): boolean {
 }
 
 function estimateMessageTokens(message: ChatMessage): number {
-  if (typeof message.content === 'string') {
-    return Math.ceil(message.content.length / CHARS_PER_TOKEN_ESTIMATE);
+  const contentTokens = typeof message.content === 'string'
+    ? Math.ceil(message.content.length / CHARS_PER_TOKEN_ESTIMATE)
+    : message.content.reduce((sum, part) => sum + (part.type === 'text'
+      ? Math.ceil(part.text.length / CHARS_PER_TOKEN_ESTIMATE) : IMAGE_TOKEN_ESTIMATE), 0);
+  const toolTokens = (message.tool_calls ?? []).reduce((sum, call) =>
+    sum + Math.ceil((call.function.name.length + call.function.arguments.length) / CHARS_PER_TOKEN_ESTIMATE), 0);
+  return contentTokens + toolTokens;
+}
+
+/** A cut after an exchange is safe only once every announced tool has replied. */
+function completedExchangeBoundaries(history: ChatMessage[], from: number): number[] {
+  const pending = new Set<string>();
+  const boundaries: number[] = [];
+  for (let index = from; index < history.length; index += 1) {
+    const message = history[index];
+    for (const call of message.tool_calls ?? []) pending.add(call.id);
+    if (message.role === 'tool' && message.tool_call_id) pending.delete(message.tool_call_id);
+    if (pending.size === 0 && message.role === 'tool') boundaries.push(index + 1);
   }
-  return message.content.reduce((sum, part) => {
-    if (part.type === 'text') return sum + Math.ceil(part.text.length / CHARS_PER_TOKEN_ESTIMATE);
-    return sum + IMAGE_TOKEN_ESTIMATE;
-  }, 0);
+  return boundaries;
 }
 
 /** Approximate token count for the whole history — see the module doc's caveat about this being an estimate, not an exact tokenizer count. */
@@ -81,10 +94,10 @@ function renderForSummary(messages: ChatMessage[]): string {
       const toolCalls = message.tool_calls ?? [];
       const text = textContent(message.content).slice(0, MAX_SUMMARY_SOURCE_CHARS);
       const hasImage = typeof message.content !== 'string' && message.content.some((part) => part.type === 'image_url');
-      const parts = [text, hasImage ? '[image attached]' : '', ...toolCalls.map((tc) => `[called tool ${tc.function.name}(${tc.function.arguments})]`)];
+      const parts = [text, hasImage ? '[image attached]' : '', ...toolCalls.map((tc) => `[called tool ${tc.function.name}(${tc.function.arguments.slice(0, MAX_SUMMARY_SOURCE_CHARS)})]`)];
       return `${message.role}: ${parts.filter(Boolean).join(' ')}`;
     })
-    .join('\n');
+    .join('\n').slice(0, 16000);
 }
 
 export interface CompactionResult {
@@ -110,9 +123,15 @@ export interface CompactionOptions {
  * than forced.
  */
 export async function applyContextCompaction(history: ChatMessage[], options: CompactionOptions): Promise<CompactionResult> {
-  const prefixLen = leadingSystemPrefixLength(history);
-  const boundaries = userTurnBoundaries(history, prefixLen);
-  if (boundaries.length < 2) return { messages: history, changed: false };
+  let prefixLen = leadingSystemPrefixLength(history);
+  let boundaries = userTurnBoundaries(history, prefixLen);
+  if (boundaries.length === 1) {
+    // Keep the initiating request verbatim. Only completed tool exchanges may
+    // be summarized inside its turn, so recovery cannot replay a pending call.
+    prefixLen = boundaries[0] + 1;
+    boundaries = completedExchangeBoundaries(history, prefixLen);
+  }
+  if (boundaries.length === 0) return { messages: history, changed: false };
 
   const targetPercent = options.thresholdPercent * TARGET_HEADROOM_FACTOR;
 
@@ -135,7 +154,7 @@ export async function applyContextCompaction(history: ChatMessage[], options: Co
   let markerText: string;
   if (options.strategy === 'summarize') {
     try {
-      const summary = await options.sendForSummary(dropped);
+      const summary = (await options.sendForSummary(dropped)).slice(0, MAX_SUMMARY_SOURCE_CHARS);
       markerText = `${COMPACTION_MARKER_PREFIX} Summarized ${dropped.length} earlier messages:\n${summary}`;
     } catch {
       markerText = `${COMPACTION_MARKER_PREFIX} Removed ${dropped.length} earlier messages to fit the context window (summarization failed, dropped instead).`;
