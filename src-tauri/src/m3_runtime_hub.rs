@@ -2140,10 +2140,9 @@ impl M3RuntimeDriver for RuntimeAdapterM3Driver {
             can_logs: source.can_tail_logs,
             can_metrics: true,
             can_infer: true,
-            // Ollama's daemon serves an OpenAI-compatible `/v1/embeddings`
-            // endpoint alongside chat; the managed llama.cpp chat instance
-            // is started without `--embeddings` and therefore cannot.
-            can_embed: self.descriptor.kind == M3RuntimeKind::Ollama,
+            // Both production HTTP engines implement /v1/embeddings. Individual
+            // models remain gated by their reconciled capability inventory.
+            can_embed: matches!(self.descriptor.kind, M3RuntimeKind::Ollama | M3RuntimeKind::LlamaCpp),
             settings: source.settings,
         }
     }
