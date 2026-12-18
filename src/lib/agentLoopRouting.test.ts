@@ -124,20 +124,16 @@ describe("routeFromActive", () => {
     expect(routed.decision.changedFromActive).toBe(false);
   });
 
-  it("keeps the active target when the policy it matched excludes everything", () => {
-    useRoutingPolicyStore
-      .getState()
-      .addPolicy({ name: "Local only", enabled: true, sensitivity: "local_only" });
-
-    const routed = routeFromActive(activeTarget, chat);
-
-    // No Ollama model is configured here, so nothing satisfies it — the turn
-    // must still run.
-    expect(routed.target).toBe(activeTarget);
-    expect(routed.decision.chosenKey).toBeNull();
-    expect(routed.decision.changedFromActive).toBe(false);
-    expect(routed.decision.reason).toContain("no configured model satisfies it");
-  });
+  it.each(['chat', 'summarize', 'subagent_explore', 'subagent_code'] as const)(
+    'blocks %s before dispatch when local-only has no eligible local model', (taskClass) => {
+      useRoutingPolicyStore.getState().addPolicy({
+        name: "Local only", enabled: true, sensitivity: "local_only",
+      });
+      expect(() => routeFromActive(activeTarget, { ...chat, taskClass })).toThrow('requires local execution');
+      expect(useRoutingPolicyStore.getState().lastDecision?.reason).toContain('Select a compatible model');
+      expect(invokeMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("scopes a policy to its task class", () => {
     useRoutingPolicyStore.getState().addPolicy({
