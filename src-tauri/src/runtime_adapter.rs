@@ -2563,10 +2563,14 @@ impl ManagedLlamaCppAdapter {
             _ => None,
         };
 
+        let mut effective_settings = request.settings.clone();
+        if model.capabilities.embeddings {
+            effective_settings.insert("embeddings".into(), SettingValue::Boolean { value: true });
+        }
         let args = llama_args(
             model_path,
             self.port,
-            &request.settings,
+            &effective_settings,
             draft_model_path.as_deref(),
         )?;
         let spec = ManagedProcessSpec {
@@ -5268,6 +5272,22 @@ mod tests {
             timeout.status(&timeout_context).await,
             Err(RuntimeAdapterError::Timeout { timeout_ms: 5, .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn managed_embedding_model_launches_with_embeddings_enabled() {
+        let controller = Arc::new(MockController::default());
+        controller.push_port(Ok(None));
+        controller.push_launch(Ok(process_handle()));
+        let mut adapter = llama(controller.clone());
+        adapter.models[0].capabilities.embeddings = true;
+        adapter.load_model(&load_request("alpha"), &context()).await.unwrap();
+        let calls = controller.calls.lock().unwrap();
+        let spec = calls.iter().find_map(|call| match call {
+            ControllerCall::Launch(spec) => Some(spec), _ => None,
+        }).unwrap();
+        assert!(spec.args.iter().any(|arg| arg == "--embeddings"));
+        assert!(spec.args.windows(2).any(|args| args == ["--host", "127.0.0.1"]));
     }
 
     #[tokio::test]
