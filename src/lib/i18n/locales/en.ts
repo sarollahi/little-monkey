@@ -1860,6 +1860,8 @@ export const en: Record<string, string> = {
   "PermissionModal.denyButton": "Deny",
   "PermissionModal.allowOnceButton": "Allow Once",
   "PermissionModal.allowForSessionButton": "Allow for Session",
+  "PermissionModal.decideLaterButton": "Decide later",
+  "PermissionModal.answerWaitingButton": "Answer the waiting permission request",
   "SessionGrantBanner.unattendedAccessGranted": "Unattended access granted for this session:",
   "SessionGrantBanner.dismissAriaLabel": "Dismiss",
   "WorkspaceBar.workspaceLockedTitle": "Workspace locked once the chat has started",

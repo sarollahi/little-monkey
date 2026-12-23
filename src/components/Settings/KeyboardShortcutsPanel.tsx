@@ -3,7 +3,7 @@ import { Command, Monitor, Pencil, Plus, RotateCcw, Save, Search, Trash2 } from 
 
 import { useT } from "../../lib/i18n";
 import { DEFAULT_PALETTE_SHORTCUT, paletteClient } from "../../lib/paletteClient";
-import { usePermissionStore } from "../../store/permissionStore";
+import { selectPermissionPrompting, usePermissionStore } from "../../store/permissionStore";
 import {
   defaultShortcutBindings,
   detectShortcutPlatform,
@@ -158,7 +158,7 @@ export function KeyboardShortcutsPanel() {
         ? "KeyboardShortcutsPanel.platformWindows"
         : "KeyboardShortcutsPanel.platformLinux",
   );
-  const permissionPending = usePermissionStore((state) => state.pending !== null);
+  const permissionPending = usePermissionStore(selectPermissionPrompting);
 
   const overrides = useShortcutStore((state) => state.overrides);
   const recordingId = useShortcutStore((state) => state.recordingId);
