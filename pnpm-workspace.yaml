@@ -18,12 +18,26 @@ overrides:
   # GHSA-p98j-92pf-mc4p / GHSA-6688-9rhm-gjv2, GHSA-238p-pmpm-9mq7.
   nanoid: ^3.3.18
   source-map-js: ^1.2.2
-  postcss-selector-parser: ^7.1.6
+  postcss-selector-parser: ^7.1.8
   dompurify: ^3.5.0
   katex: ^0.18.2
   # dompurify (under mermaid) and ws (under jsdom, the vitest environment) are
-  # transitive too. mermaid asks only for dompurify ^3.4.17 and jsdom 26 only
-  # for ws ^8.18.0, so both parents' ranges already admit the fixes but leave
+  # transitive too. mermaid asks only for dompurify ^3.4.17 and jsdom 27 only
+  # for ws ^8.18.3, so both parents' ranges already admit the fixes but leave
   # the lockfile on vulnerable pins. dompurify 3.5.0 fixes GHSA-hrxw-jjj6-2g2j
   # and GHSA-qm7q-q8h9-jg8q; ws 8.23.0 fixes GHSA-37g9-w4hg-h9qr.
   ws: ^8.23.0
+  # Transitive again, with fixes inside the ranges their parents already accept.
+  # es-toolkit (under mermaid) ships in the app: 1.53.1 fixes
+  # GHSA-mc5p-3gj7-h877. postcss-selector-parser 7.1.8 above fixes
+  # GHSA-67xj-gfww-g738 and semver 6.3.2 (under @babel/core) fixes
+  # GHSA-rfgr-cjwv-66j6; both are build-time only.
+  es-toolkit: ^1.53.1
+  semver@^6.0.0: ^6.3.2
+  # tauri-liquid-icon (the macOS icon script) asks for plist ^3.1.0, and the fix
+  # for GHSA-rwwr-mcmf-whxp starts at 5.0.1. plist 5 has named exports only, so
+  # the patch below changes how the script imports it.
+  tauri-liquid-icon>plist: ^5.0.1
+
+patchedDependencies:
+  tauri-liquid-icon@1.1.0: patches/tauri-liquid-icon@1.1.0.patch

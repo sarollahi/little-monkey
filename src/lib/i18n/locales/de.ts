@@ -1416,6 +1416,8 @@ const translated: Record<string, string> = {
   "PermissionModal.denyButton": "Ablehnen",
   "PermissionModal.allowOnceButton": "Einmal erlauben",
   "PermissionModal.allowForSessionButton": "Für Sitzung erlauben",
+  "PermissionModal.decideLaterButton": "Später entscheiden",
+  "PermissionModal.answerWaitingButton": "Wartende Berechtigungsanfrage beantworten",
   "SessionGrantBanner.unattendedAccessGranted": "Unbeaufsichtigter Zugriff für diese Sitzung gewährt:",
   "SessionGrantBanner.dismissAriaLabel": "Ausblenden",
   "WorkspaceBar.workspaceLockedTitle": "Arbeitsbereich gesperrt, sobald der Chat begonnen hat",

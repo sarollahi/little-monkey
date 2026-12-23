@@ -1415,6 +1415,8 @@ const translated: Record<string, string> = {
   "PermissionModal.denyButton": "거부",
   "PermissionModal.allowOnceButton": "한 번 허용",
   "PermissionModal.allowForSessionButton": "세션 동안 허용",
+  "PermissionModal.decideLaterButton": "나중에 결정",
+  "PermissionModal.answerWaitingButton": "대기 중인 권한 요청에 응답",
   "SessionGrantBanner.unattendedAccessGranted": "이번 세션에서 부여된 무인 접근 권한:",
   "SessionGrantBanner.dismissAriaLabel": "닫기",
   "WorkspaceBar.workspaceLockedTitle": "채팅이 시작되면 워크스페이스가 잠깁니다",
