@@ -7,6 +7,11 @@ export const CompareView = lazy(() => import("../components/Chat/CompareView"));
 export const CrewView = lazy(() =>
   import("../components/Chat/CrewView").then(({ CrewView }) => ({ default: CrewView })),
 );
+export const CheckpointPreviewModal = lazy(() =>
+  import("../components/Chat/CheckpointPreviewModal").then(({ CheckpointPreviewModal }) => ({
+    default: CheckpointPreviewModal,
+  })),
+);
 export const RunCenter = lazy(() =>
   import("../components/Runs/RunCenter").then(({ RunCenter }) => ({ default: RunCenter })),
 );
