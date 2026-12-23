@@ -1416,6 +1416,8 @@ const translated: Record<string, string> = {
   "PermissionModal.denyButton": "Refuser",
   "PermissionModal.allowOnceButton": "Autoriser une fois",
   "PermissionModal.allowForSessionButton": "Autoriser pour la session",
+  "PermissionModal.decideLaterButton": "Décider plus tard",
+  "PermissionModal.answerWaitingButton": "Répondre à la demande de permission en attente",
   "SessionGrantBanner.unattendedAccessGranted": "Accès sans surveillance accordé pour cette session :",
   "SessionGrantBanner.dismissAriaLabel": "Fermer",
   "WorkspaceBar.workspaceLockedTitle": "Espace de travail verrouillé une fois la discussion commencée",
