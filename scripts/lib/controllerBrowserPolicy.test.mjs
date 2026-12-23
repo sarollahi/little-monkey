@@ -41,7 +41,8 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -177,6 +178,22 @@ export function findBrowser(env = process.env, exists = existsSync) {
 }
 
 /**
+ * Deletes a browser profile, waiting for Chrome's helper processes to let go.
+ *
+ * They outlive the main process for a moment and keep writing there, which
+ * failed the run with ENOTEMPTY. This is called from `finally`, so throwing
+ * would also replace the failure that matters; a leftover temporary directory
+ * is worth a warning, never a verdict on the policy.
+ */
+async function removeProfile(profile) {
+  try {
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } catch (error) {
+    console.warn(`left the browser profile behind: ${error.message}`);
+  }
+}
+
+/**
  * The smallest DevTools client that can answer this question: launch, open one
  * page per URL, evaluate one expression in it, and shut down.
  */
@@ -240,7 +257,7 @@ class Chrome {
       // A launch/attachment failure happened before the caller received a
       // Chrome handle. Clean up here or Chromium keeps the CI process alive.
       child.kill("SIGKILL");
-      rmSync(profile, { recursive: true, force: true });
+      await removeProfile(profile);
       throw error;
     }
   }
@@ -352,7 +369,7 @@ class Chrome {
         ]);
       }
     }
-    rmSync(this.profile, { recursive: true, force: true });
+    await removeProfile(this.profile);
   }
 }
 
