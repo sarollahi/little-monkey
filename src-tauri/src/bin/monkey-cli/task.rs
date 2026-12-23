@@ -194,9 +194,17 @@ fn autonomous_workspace_revision(path: &Path) -> Result<String, String> {
     Ok(sha256_hex(&material))
 }
 
+/// Every path that differs from HEAD. `--no-renames` lists a move as a deletion
+/// and an addition, so the scope check sees the path it was moved away from.
 fn autonomous_changed_files(path: &Path) -> Result<Vec<String>, String> {
     let output = Command::new("git")
-        .args(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+        .args([
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+        ])
         .current_dir(path)
         .output()
         .map_err(|error| format!("could not inspect changed files: {error}"))?;
@@ -207,17 +215,9 @@ fn autonomous_changed_files(path: &Path) -> Result<Vec<String>, String> {
         ));
     }
     let mut files = Vec::new();
-    let mut skip_rename_source = false;
     for record in output.stdout.split(|byte| *byte == 0) {
-        if skip_rename_source {
-            skip_rename_source = false;
-            continue;
-        }
         if record.len() < 4 {
             continue;
-        }
-        if matches!(record[0], b'R' | b'C') {
-            skip_rename_source = true;
         }
         files.push(String::from_utf8_lossy(&record[3..]).to_string());
     }
@@ -6178,6 +6178,27 @@ mod tests {
             );
             let _ = std::fs::remove_dir_all(root);
         }
+    }
+
+    /// A move leaves a deletion behind, and the scope check has to see it even
+    /// when only the new name was announced to git (`git add -N`).
+    #[test]
+    fn autonomous_delta_reports_the_path_a_file_was_moved_away_from() {
+        let root = autonomous_test_repo("moved");
+        std::fs::create_dir(root.join("locked")).unwrap();
+        std::fs::write(root.join("locked/b.txt"), "one\ntwo\nthree\n").unwrap();
+        autonomous_test_git(&root, &["add", "--", "locked/b.txt"]);
+        autonomous_test_git(&root, &["commit", "-qm", "add locked"]);
+        let baseline = autonomous_workspace_baseline(&root).unwrap();
+
+        std::fs::rename(root.join("locked/b.txt"), root.join("b.txt")).unwrap();
+        autonomous_test_git(&root, &["add", "-N", "--", "b.txt"]);
+
+        assert_eq!(
+            autonomous_workspace_delta(&root, &baseline).unwrap(),
+            vec!["b.txt".to_string(), "locked/b.txt".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
