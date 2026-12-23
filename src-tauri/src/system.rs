@@ -59,7 +59,38 @@ pub(crate) fn available_memory_bytes() -> u64 {
     pages.saturating_mul(page_size as u64)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Physical memory the OS can hand out to a new process without swapping.
+///
+/// Deliberately not `system_memory::available()` on Linux either. That crate
+/// returns `sysinfo.freeram`, which is only the pages holding nothing at all.
+/// Linux keeps that figure near zero on purpose by filling idle memory with page
+/// cache it drops on demand, so a machine with gigabytes to give reports almost
+/// none. Admission then subtracts its reserve from that, lands on a budget of
+/// zero, and holds every local model however small. `MemAvailable` is the
+/// kernel's own estimate of what a new process can have.
+#[cfg(target_os = "linux")]
+pub(crate) fn available_memory_bytes() -> u64 {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|meminfo| parse_mem_available(&meminfo))
+        // Kernels before 3.14 have no `MemAvailable`, and a sandbox can hide
+        // `/proc`. Fall back to the crate's figure, which understates but is
+        // measured, rather than reporting zero or reconstructing an estimate.
+        .unwrap_or_else(system_memory::available)
+}
+
+/// `MemAvailable` from the text of `/proc/meminfo`, in bytes. The kernel prints
+/// the unit as `kB` but means KiB.
+#[cfg(target_os = "linux")]
+fn parse_mem_available(meminfo: &str) -> Option<u64> {
+    let value = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemAvailable:"))?;
+    let kib: u64 = value.trim().strip_suffix("kB")?.trim_end().parse().ok()?;
+    kib.checked_mul(1024)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn available_memory_bytes() -> u64 {
     system_memory::available()
 }
@@ -243,5 +274,34 @@ mod tests {
         let available = available_memory_bytes();
         assert!(available > 0, "a running machine has some memory to hand out");
         assert!(available <= system_memory::total());
+    }
+
+    /// Figures from a 16 GB machine whose daemon held a 0.5B model for want of
+    /// "1.0 GiB more system memory" with over 6 GiB available: `MemFree` was the
+    /// number being read.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_available_memory_counts_reclaimable_cache() {
+        let meminfo = "MemTotal:       16273280 kB\n\
+                       MemFree:          803552 kB\n\
+                       MemAvailable:    6577232 kB\n\
+                       Buffers:         1034592 kB\n\
+                       Cached:          6569256 kB\n";
+        assert_eq!(parse_mem_available(meminfo), Some(6_577_232 * 1024));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_meminfo_without_a_usable_mem_available_is_not_guessed() {
+        for meminfo in [
+            "",
+            "MemTotal:       16273280 kB\nMemFree:          803552 kB\n",
+            "MemAvailable:\n",
+            "MemAvailable:    lots kB\n",
+            "MemAvailable:    6577232\n",
+            "MemAvailable:    18446744073709551615 kB\n",
+        ] {
+            assert_eq!(parse_mem_available(meminfo), None, "{meminfo:?}");
+        }
     }
 }
