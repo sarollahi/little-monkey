@@ -1,0 +1,12 @@
+diff --git a/cli.js b/cli.js
+--- a/cli.js
++++ b/cli.js
+@@ -3,7 +3,7 @@
+ import { execSync } from 'child_process';
+ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
+ import { join, dirname, basename, resolve } from 'path';
+-import plist from 'plist';
++import * as plist from 'plist';
+ 
+ // TODO: User needs to make sure the icon name matches with the legacy .icns name if they have one.
+ 
