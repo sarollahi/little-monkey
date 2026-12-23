@@ -2059,9 +2059,11 @@ mod tests {
             vec!["a.txt".to_string()]
         );
         restore_workspace_paths(&data, &repo, &saved.id, &["a.txt".to_string()]).unwrap();
+        // Git records only the executable bit; the rest of a restored file's
+        // mode comes from the umask, so 0o644 held only where that is 022.
         assert_eq!(
-            std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777,
-            0o644
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o111,
+            0
         );
     }
 
