@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { APPROVAL_LAYER } from "../../lib/overlayLayers";
 import { AlertTriangle, Brain, FilePenLine, FileText, Folder, Globe, Plug, Search, TerminalSquare } from "lucide-react";
-import { usePermissionStore, type PermissionRequest } from "../../store/permissionStore";
+import { selectPermissionPrompting, usePermissionStore, type PermissionRequest } from "../../store/permissionStore";
 import { sessionDisplayTitle, useSessionStore } from "../../store/sessionStore";
 import { Button, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
 import { useT } from "../../lib/i18n";
+import { errorMessage } from "../../lib/errors";
 
 /** Maps a risk level to the `StatusPill` tone used for its badge — a floored
  * path is always shown as `danger` regardless of its (always `"high"`, see
@@ -95,19 +96,41 @@ export function canRememberForSession(pending: PermissionRequest): boolean {
  * Centered dialog shown whenever the agent needs the user's sign-off
  * before running a sensitive tool (write_file / edit_file / run_shell / remember / web_fetch / web_search).
  * Mirrors permissionStore.pending exactly — {id, tool, detail} | null.
+ *
+ * When the backend refuses the answer (e.g. the active team member's role may
+ * not approve), the agent is still waiting, so the dialog stays, says why, and
+ * can be collapsed to a small button until the user is able to answer.
  */
 export function PermissionModal() {
   const pending = usePermissionStore((s) => s.pending);
+  const prompting = usePermissionStore(selectPermissionPrompting);
   const respond = usePermissionStore((s) => s.respond);
+  const setAside = usePermissionStore((s) => s.setAside);
   const sessions = useSessionStore((s) => s.sessions);
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
   const splitSessionId = useSessionStore((s) => s.splitSessionId);
   const turnSessions = useSessionStore((s) => s.turnSessions);
   const [entered, setEntered] = useState(false);
+  // Keyed by request, so one prompt's refusal never shows on the next one.
+  const [refusal, setRefusal] = useState<{ id: string; message: string } | null>(null);
   const { t } = useT();
 
+  const pendingId = pending?.id;
+  const answer = useCallback(
+    async (allow: boolean, remember: boolean) => {
+      if (!pendingId) return;
+      setRefusal(null);
+      try {
+        await respond(allow, remember);
+      } catch (error) {
+        setRefusal({ id: pendingId, message: errorMessage(error) });
+      }
+    },
+    [pendingId, respond],
+  );
+
   useEffect(() => {
-    if (!pending) return;
+    if (!prompting) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (
         e.key === "Escape" &&
@@ -120,25 +143,43 @@ export function PermissionModal() {
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        respond(false, false);
+        void answer(false, false);
       }
     }
     // Capture gives a visible permission prompt first ownership of Escape;
     // lower Settings/session-menu listeners must not react to the same key.
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [pending, respond]);
+  }, [prompting, answer]);
 
   // Small mount transition (opacity/scale) — duration collapses to ~0 under
   // prefers-reduced-motion via the global rule in src/index.css.
   useEffect(() => {
-    if (!pending) return;
+    if (!prompting) return;
     setEntered(false);
     const raf = requestAnimationFrame(() => setEntered(true));
     return () => cancelAnimationFrame(raf);
-  }, [pending?.id]);
+  }, [pendingId, prompting]);
 
   if (!pending) return null;
+
+  // On the approval layer so it stays reachable above Settings, where the
+  // active team member is switched.
+  if (!prompting) {
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        className={`fixed left-1/2 top-14 ${APPROVAL_LAYER} -translate-x-1/2 shadow-xl`}
+        onClick={() => setAside(false)}
+      >
+        <AlertTriangle size={14} className="shrink-0 text-warning" />
+        {t("PermissionModal.answerWaitingButton")}
+      </Button>
+    );
+  }
+
+  const refusalMessage = refusal?.id === pending.id ? refusal.message : null;
 
   const showRememberButton = canRememberForSession(pending);
   const isMcpTool = pending.tool.startsWith("mcp:");
@@ -222,14 +263,30 @@ export function PermissionModal() {
           )}
         </div>
 
+        {refusalMessage && (
+          <div className="mt-4 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
+            <p role="alert" className="break-words">{refusalMessage}</p>
+            <button
+              type="button"
+              className="mt-1.5 font-medium underline"
+              onClick={() => {
+                setRefusal(null);
+                setAside(true);
+              }}
+            >
+              {t("PermissionModal.decideLaterButton")}
+            </button>
+          </div>
+        )}
+
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="secondary" onClick={() => respond(false, false)}>
+          <Button type="button" variant="secondary" onClick={() => void answer(false, false)}>
             {t("PermissionModal.denyButton")}
           </Button>
           <Button
             type="button"
             variant="primary"
-            onClick={() => respond(true, false)}
+            onClick={() => void answer(true, false)}
             autoFocus
           >
             {t("PermissionModal.allowOnceButton")}
@@ -239,7 +296,7 @@ export function PermissionModal() {
               type="button"
               variant="secondary"
               className="border-warning/40 text-warning hover:bg-warning-soft"
-              onClick={() => respond(true, true)}
+              onClick={() => void answer(true, true)}
             >
               {t("PermissionModal.allowForSessionButton")}
             </Button>

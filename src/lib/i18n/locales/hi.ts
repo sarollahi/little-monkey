@@ -1415,6 +1415,8 @@ const translated: Record<string, string> = {
   "PermissionModal.denyButton": "अस्वीकार करें",
   "PermissionModal.allowOnceButton": "एक बार अनुमति दें",
   "PermissionModal.allowForSessionButton": "सत्र के लिए अनुमति दें",
+  "PermissionModal.decideLaterButton": "बाद में तय करें",
+  "PermissionModal.answerWaitingButton": "लंबित अनुमति अनुरोध का उत्तर दें",
   "SessionGrantBanner.unattendedAccessGranted": "इस सत्र के लिए बिना निगरानी वाली पहुंच दी गई है:",
   "SessionGrantBanner.dismissAriaLabel": "खारिज करें",
   "WorkspaceBar.workspaceLockedTitle": "चैट शुरू होने के बाद वर्कस्पेस लॉक हो जाता है",
