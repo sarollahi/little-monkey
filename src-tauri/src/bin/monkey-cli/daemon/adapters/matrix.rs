@@ -2014,7 +2014,7 @@ mod tests {
         /// `mock_who_am_i` answers with this user, so the account under test is
         /// it. Nothing about the adapter cares which id it is.
         fn our_user() -> &'static UserId {
-            user_id!("@joe:example.org")
+            user_id!("@alice:server.name")
         }
         fn our_device() -> &'static DeviceId {
             device_id!("MONKEYDEVICE")
@@ -2208,7 +2208,7 @@ mod tests {
             let keys: StdArc<StdMutex<PendingToDeviceMessages>> = Default::default();
             let key_guard = fixture
                 .server
-                .capture_put_to_device_traffic(our_user(), keys.clone())
+                .capture_put_to_device_traffic(keys.clone())
                 .await;
             let (captured, send_mock) = fixture
                 .server
@@ -2259,7 +2259,7 @@ mod tests {
             let keys: StdArc<StdMutex<PendingToDeviceMessages>> = Default::default();
             let key_guard = fixture
                 .server
-                .capture_put_to_device_traffic(bob_user(), keys.clone())
+                .capture_put_to_device_traffic(keys.clone())
                 .await;
             let (captured, send_mock) = fixture
                 .server
@@ -2319,7 +2319,7 @@ mod tests {
             let keys: StdArc<StdMutex<PendingToDeviceMessages>> = Default::default();
             let key_guard = fixture
                 .server
-                .capture_put_to_device_traffic(bob_user(), keys.clone())
+                .capture_put_to_device_traffic(keys.clone())
                 .await;
             let (captured, send_mock) = fixture
                 .server
@@ -2403,7 +2403,7 @@ mod tests {
             let keys: StdArc<StdMutex<PendingToDeviceMessages>> = Default::default();
             let key_guard = fixture
                 .server
-                .capture_put_to_device_traffic(our_user(), keys.clone())
+                .capture_put_to_device_traffic(keys.clone())
                 .await;
             let (captured, send_mock) = fixture
                 .server
@@ -2512,7 +2512,7 @@ mod tests {
             let keys: StdArc<StdMutex<PendingToDeviceMessages>> = Default::default();
             let key_guard = fixture
                 .server
-                .capture_put_to_device_traffic(our_user(), keys.clone())
+                .capture_put_to_device_traffic(keys.clone())
                 .await;
             let (captured, send_mock) = fixture
                 .server
@@ -2572,7 +2572,7 @@ mod tests {
             let keys: StdArc<StdMutex<PendingToDeviceMessages>> = Default::default();
             let key_guard = fixture
                 .server
-                .capture_put_to_device_traffic(our_user(), keys.clone())
+                .capture_put_to_device_traffic(keys.clone())
                 .await;
             let (captured, send_mock) = fixture
                 .server
