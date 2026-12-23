@@ -1415,6 +1415,8 @@ const translated: Record<string, string> = {
   "PermissionModal.denyButton": "拒否",
   "PermissionModal.allowOnceButton": "今回のみ許可",
   "PermissionModal.allowForSessionButton": "セッション中は許可",
+  "PermissionModal.decideLaterButton": "後で決める",
+  "PermissionModal.answerWaitingButton": "保留中の権限リクエストに回答",
   "SessionGrantBanner.unattendedAccessGranted": "このセッションで付与された無人アクセス:",
   "SessionGrantBanner.dismissAriaLabel": "閉じる",
   "WorkspaceBar.workspaceLockedTitle": "チャット開始後はワークスペースがロックされます",
