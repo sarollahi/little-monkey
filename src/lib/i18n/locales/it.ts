@@ -1416,6 +1416,8 @@ const translated: Record<string, string> = {
   "PermissionModal.denyButton": "Nega",
   "PermissionModal.allowOnceButton": "Consenti una volta",
   "PermissionModal.allowForSessionButton": "Consenti per la sessione",
+  "PermissionModal.decideLaterButton": "Decidi più tardi",
+  "PermissionModal.answerWaitingButton": "Rispondi alla richiesta di autorizzazione in attesa",
   "SessionGrantBanner.unattendedAccessGranted": "Accesso automatico concesso per questa sessione:",
   "SessionGrantBanner.dismissAriaLabel": "Ignora",
   "WorkspaceBar.workspaceLockedTitle": "Area di lavoro bloccata una volta avviata la chat",
