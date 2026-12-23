@@ -1460,11 +1460,6 @@ mod tests {
         buffer.extend_from_slice(value.as_bytes());
     }
 
-    /// Builds a small, real, structurally valid GGUF v3 file: a handful of
-    /// `general.*` string metadata entries and one tiny F32 tensor. Not a
-    /// loadable model (no real architecture tensors) — just enough to
-    /// exercise header/metadata/tensor-table parsing and the passthrough
-    /// backend end to end.
     #[test]
     fn reads_quantization_recipe_from_metadata_and_rejects_unknown_codes() {
         let original = build_minimal_gguf("llama", None);
@@ -1480,9 +1475,17 @@ mod tests {
         assert_eq!(gguf_quantization_name(1024), None);
         assert_eq!(gguf_quantization_name(u32::MAX), None);
         assert_eq!(sniff_gguf_header(std::io::Cursor::new(original)).unwrap().file_type, None);
-        assert!(sniff_gguf_header(std::io::Cursor::new(&bytes[..bytes.len() - 10])).is_err());
+        // Cut inside the recipe's own value. The end of the file is tensor data,
+        // which the header parser never reads, so trimming there changes nothing.
+        let file_type_end = 24 + 8 + "general.file_type".len() + 4 + 4;
+        assert!(sniff_gguf_header(std::io::Cursor::new(&bytes[..file_type_end - 2])).is_err());
     }
 
+    /// Builds a small, real, structurally valid GGUF v3 file: a handful of
+    /// `general.*` string metadata entries and one tiny F32 tensor. Not a
+    /// loadable model (no real architecture tensors) — just enough to
+    /// exercise header/metadata/tensor-table parsing and the passthrough
+    /// backend end to end.
     fn build_minimal_gguf(architecture: &str, license: Option<&str>) -> Vec<u8> {
         build_minimal_gguf_with_template(architecture, license, None)
     }
