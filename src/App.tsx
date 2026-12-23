@@ -798,7 +798,18 @@ function App() {
     // that stop bubbling for their own local Enter/Escape handling.
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [newSession, openCommandPalette, openFeaturePanel, openSettingsTab, permissionPending, resetFeaturePanels]);
+  }, [
+    newSession,
+    openCommandPalette,
+    openFeaturePanel,
+    openRightTab,
+    openSettingsTab,
+    permissionPending,
+    resetFeaturePanels,
+    // Changes with the panel's state; without it a second press sees the panel
+    // as still closed and opens it again.
+    toggleRightTab,
+  ]);
 
   // The OS-level global shortcut (works even when Little Monkey isn't the
   // focused app) is registered in Rust and, on press, shows/focuses this
