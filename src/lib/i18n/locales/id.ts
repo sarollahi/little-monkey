@@ -1459,6 +1459,8 @@ const translated: Record<string, string> = {
   "PermissionModal.denyButton": "Tolak",
   "PermissionModal.allowOnceButton": "Izinkan Sekali",
   "PermissionModal.allowForSessionButton": "Izinkan untuk Sesi Ini",
+  "PermissionModal.decideLaterButton": "Putuskan Nanti",
+  "PermissionModal.answerWaitingButton": "Jawab permintaan izin yang menunggu",
   "SessionGrantBanner.unattendedAccessGranted": "Akses tanpa pengawasan diberikan untuk sesi ini:",
   "SessionGrantBanner.dismissAriaLabel": "Tutup",
   "WorkspaceBar.workspaceLockedTitle": "Ruang kerja terkunci setelah obrolan dimulai",

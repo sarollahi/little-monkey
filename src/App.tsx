@@ -34,7 +34,7 @@ import { primaryRoot, useWorkspaceStore } from "./store/workspaceStore";
 import { useModelStore } from "./store/modelStore";
 import { useMcpStore } from "./store/mcpStore";
 import { useArtifactStore } from "./store/artifactStore";
-import { usePermissionStore } from "./store/permissionStore";
+import { selectPermissionPrompting, usePermissionStore } from "./store/permissionStore";
 import { useShortcutStore } from "./store/shortcutStore";
 import { useRecipeStore, subscribeToRecipeChanges } from "./store/recipeStore";
 import { subscribeToLocalAppsChanges, subscribeToLocalAppRunRequests } from "./store/localAppsStore";
@@ -284,7 +284,10 @@ function App() {
   const refreshMcp = useMcpStore((s) => s.refresh);
   const connectMcp = useMcpStore((s) => s.connect);
   const activeArtifact = useArtifactStore((s) => s.active);
-  const permissionPending = usePermissionStore((s) => s.pending !== null);
+  // `Pending` is a prompt covering the window right now; `Waiting` also counts
+  // one the user put aside.
+  const permissionPending = usePermissionStore(selectPermissionPrompting);
+  const permissionWaiting = usePermissionStore((s) => s.pending !== null);
   const hasCompletedOnboarding = useOnboardingStore((s) => s.hasCompletedOnboarding);
   const restartOnboarding = useOnboardingStore((s) => s.restartOnboarding);
 
@@ -390,7 +393,7 @@ function App() {
    * always sits above the app's DOM — so it must be told to hide whenever
    * something would cover it (settings, palette, permission prompts). */
   const browserPaneObscured =
-    settingsOpen || commandPaletteOpen || permissionPending || approvalChainPending;
+    settingsOpen || commandPaletteOpen || permissionWaiting || approvalChainPending;
 
   // The fixed dock-toggle cluster (top-right, below) floats ABOVE whatever
   // column happens to be rightmost, so that column's h-11 tab strip must not
@@ -1750,7 +1753,7 @@ function App() {
           />
         </Suspense>
       )}
-      {permissionPending && (
+      {permissionWaiting && (
         <Suspense fallback={null}>
           <PermissionModal />
         </Suspense>
