@@ -177,7 +177,9 @@ use `pnpm test:durable-sessions --frontend-only` or `--rust-only`. The command
 fails on the first real error and writes structured evidence to
 `test-results/durable-session-acceptance.json` (ignored by Git). Each check
 records the exact command, exit code, elapsed time, platform, architecture and
-Git SHA. Linux also exercises adoption of a live OS worker across a daemon
+Git SHA. The Rust cases run in one `cargo test` call, and the command fails
+unless every named case is seen to pass, so a renamed test cannot drop out
+unnoticed. Linux also exercises adoption of a live OS worker across a daemon
 replacement. These tests use fixtures, not paid models or external mutations.
 
 This **does not substitute for live fault injection** on an actual installed
