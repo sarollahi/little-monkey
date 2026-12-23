@@ -187,6 +187,12 @@ request:
   on each, so `#[cfg(target_os = ...)]` arms actually get compiled rather than
   stripped before the compiler sees them.
 
+A pull request that changes only `src/` or `docs/` runs `rust-tests` and
+`computer-use-e2e` on Linux alone, unless Rust reads one of the changed files.
+macOS runners are scarce, and those jobs would test the same Rust code as the
+base branch. The `rust-scope` job decides and logs why. Pushes to `develop` and
+`main` always run every platform.
+
 A separate workflow verifies artifact/IPC isolation. If you add a surface that
 renders remote content, expect to extend it.
 
