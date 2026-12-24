@@ -1,0 +1,104 @@
+name: macOS Rust tests
+description: >
+  Everything the macOS leg of `rust-tests` runs, on an Apple Silicon Mac that
+  already has this repository checked out at the workspace root. `ci.yml` and
+  the macOS helper repository both use it, so the steps are always those of the
+  commit under test.
+
+inputs:
+  save-cache:
+    description: >
+      Whether this run may write dependency caches. The helper allows it only
+      for pushes to `develop`, because all branches share its caches.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set the build environment
+      shell: bash
+      run: |
+        {
+          # Keep target/ small enough for the 14 GB hosted-runner disk
+          echo "CARGO_PROFILE_DEV_DEBUG=0"
+          echo "CARGO_PROFILE_TEST_DEBUG=0"
+          # Run the native clone path, not only its ordinary-copy fallback.
+          echo "LITTLE_MONKEY_REQUIRE_COW_TESTS=1"
+        } >> "$GITHUB_ENV"
+
+    - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version: 24
+        # This action cannot restore without also saving.
+        cache: ${{ inputs.save-cache == 'true' && 'pnpm' || '' }}
+
+    - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+
+    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      with:
+        workspaces: src-tauri
+        key: macos-latest-portable-cxxabi0
+        save-if: ${{ inputs.save-cache == 'true' }}
+
+    - name: Install frontend deps
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Stage required Tauri CLI sidecar bootstrap placeholder
+      # cargo build --bin monkey-cli still runs this Tauri crate's build.rs.
+      # It needs an externalBin path before the real CLI can be compiled.
+      shell: bash
+      run: node scripts/ensure-cli-sidecar-placeholder.mjs
+
+    - name: Build executable for cross-platform daemon E2E
+      shell: bash
+      run: |
+        cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
+        node scripts/ensure-cli-sidecar-placeholder.mjs
+        src-tauri/target/debug/monkey-cli --version
+        # Test harnesses may be copied by Tauri into arbitrary directories.
+        # Record the exact verified real executable, never a libtest harness.
+        echo "LM_CHANNEL_E2E_CLI=$(pwd)/src-tauri/target/debug/monkey-cli" >> "$GITHUB_ENV"
+
+    - name: Rust tests
+      shell: bash
+      run: pnpm test:rust
+
+    - name: Durable session Rust acceptance
+      shell: bash
+      run: pnpm test:durable-sessions --rust-only
+
+    - name: Upload durable session Rust acceptance evidence
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: durable-sessions-rust-macos-latest
+        path: test-results/durable-session-acceptance.json
+        if-no-files-found: ignore
+
+    - name: Apple-Silicon MLX full-ladder transaction
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "runner architecture: $(uname -m)"
+        test "$(uname -m)" = "arm64"
+        cargo test --manifest-path src-tauri/Cargo.toml --lib \
+          m3_commands::tests::mlx_full_ladder::catalog_to_signed_mlx_runtime_install_is_transactional \
+          -- --exact --list | \
+          grep 'm3_commands::tests::mlx_full_ladder::catalog_to_signed_mlx_runtime_install_is_transactional'
+        cargo test \
+          --manifest-path src-tauri/Cargo.toml \
+          --lib \
+          m3_commands::tests::mlx_full_ladder::catalog_to_signed_mlx_runtime_install_is_transactional \
+          -- --exact --nocapture
+
+    - name: The CLI reports this runner's resource-enforcement backend
+      # A required gate, for the reasons given on the same step in `ci.yml`.
+      shell: bash
+      run: pnpm stage:cli:placeholder && cargo run --manifest-path src-tauri/Cargo.toml --bin monkey-cli -- processes limits
+
+    - name: Contract ABI gate
+      shell: bash
+      run: pnpm contract:check
