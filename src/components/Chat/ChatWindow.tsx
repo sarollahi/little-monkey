@@ -29,7 +29,7 @@ import { selectSessionMessages, selectTurnRunning, sessionMessages, useSessionSt
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { usePromptStore } from "../../store/promptStore";
 import { useShortcutStore } from "../../store/shortcutStore";
-import MessageList from "./MessageList";
+import MessageList, { type MessageListProps } from "./MessageList";
 import RunningTasksChip from "./RunningTasksChip";
 import TaskSuggestionChips from "./TaskSuggestionChips";
 import { MentionAutocomplete } from "./MentionAutocomplete";
@@ -365,8 +365,14 @@ export function shouldAutoOpenTalk(voice: VoiceConfig): boolean {
   return voice.alwaysListening;
 }
 
+/** Reads the transcript here instead of in `ChatWindow`, so that a streamed
+ * chunk redraws the message list and not the composer with it. */
+function SessionTranscript(props: Omit<MessageListProps, "messages">) {
+  const messages = useSessionStore(selectSessionMessages(props.sessionId));
+  return <MessageList {...props} messages={messages} />;
+}
+
 export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsTab, headerActionsSlot, onOpenBackgroundTasks, onOpenPmCopilot, onOpenStudio }: ChatWindowProps) {
-  const messages = useSessionStore(selectSessionMessages(sessionId));
   const persistError = useSessionStore((state) => state.persistError);
   const roots = useWorkspaceStore((state) => state.roots);
   const { t } = useT();
@@ -1676,9 +1682,10 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <MessageList
+      {/* Keyed so a chat opens at its end, whatever was scrolled to before. */}
+      <SessionTranscript
+        key={sessionId}
         sessionId={sessionId}
-        messages={messages}
         onEditUserMessage={handleEditMessage}
         editingDisabled={sending || recoveryOnly}
         onRetry={handleRetry}

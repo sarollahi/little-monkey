@@ -38,9 +38,9 @@ const LEGACY_STORAGE_KEY = "little-monkey-chat-sessions";
  * each other's chats. */
 const SESSIONS_CHANGED_EVENT = "sessions://changed";
 
-/** How long after the last mutation the debounced file write fires. Streaming
- * mutates the last message on every delta — persisting each one would issue
- * an IPC file write per token, so writes are coalesced instead. */
+/** How long after the last mutation the debounced file write fires.
+ * Streaming mutates the last message on every delta — persisting each one
+ * would issue an IPC file write per token, so writes are coalesced instead. */
 const PERSIST_DEBOUNCE_MS = 400;
 
 /** Default title assigned to a freshly created session, before its first
@@ -1535,10 +1535,22 @@ function parsePersisted(raw: string | null, interruptRunning: boolean): Persiste
 // per-token `updateLastMessage` calls coalesce into one file write per
 // PERSIST_DEBOUNCE_MS. `flushPersist` always writes the LATEST snapshot, so
 // nothing is ever lost to coalescing, only delayed.
+//
+// The snapshot is kept as references and only becomes JSON when it is written.
+// That is safe because the store never edits a session in place, and it is what
+// keeps a mutation cheap: serializing here meant converting the whole history
+// for each streamed chunk, only for the next chunk to throw the result away.
 // ---------------------------------------------------------------------------
 
+interface PersistedSnapshot {
+  sessions: ChatSession[];
+  activeSessionId: string;
+  groups: SessionGroup[];
+  crews: CrewDefinition[];
+}
+
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingPayload: string | null = null;
+let pendingSnapshot: PersistedSnapshot | null = null;
 // File saves must be FIFO: a slow earlier write must never overwrite a
 // completed workflow checkpoint written later. Awaitable barriers share this
 // queue with the ordinary debounced chat saves.
@@ -1549,9 +1561,19 @@ function flushPersist(): Promise<void> {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  const payload = pendingPayload;
-  pendingPayload = null;
-  if (payload === null) return persistenceQueue;
+  const snapshot = pendingSnapshot;
+  pendingSnapshot = null;
+  if (snapshot === null) return persistenceQueue;
+
+  let payload: string;
+  try {
+    payload = JSON.stringify(snapshot);
+  } catch (err) {
+    useSessionStore.setState({ persistError: errorMessage(err) });
+    const failed = Promise.reject(err);
+    void failed.catch(() => undefined);
+    return failed;
+  }
 
   const next = persistenceQueue.catch(() => undefined).then(async () => {
     try {
@@ -1589,12 +1611,7 @@ function persist(
   // sessions live in memory only, and attempting the invoke would surface a
   // persist-error banner on every mutation.
   if (!isTauri()) return;
-  try {
-    pendingPayload = JSON.stringify({ sessions, activeSessionId, groups, crews });
-  } catch (err) {
-    useSessionStore.setState({ persistError: errorMessage(err) });
-    return;
-  }
+  pendingSnapshot = { sessions, activeSessionId, groups, crews };
   if (persistTimer === null) {
     persistTimer = setTimeout(() => { void flushPersist(); }, PERSIST_DEBOUNCE_MS);
   }
@@ -1691,7 +1708,7 @@ async function listenForOtherWindowSaves(): Promise<void> {
     // now would visibly discard it (e.g. a just-typed user message). Skip —
     // our imminent flush notifies the other window instead, and subsequent
     // events converge us onto whoever saved last.
-    if (pendingPayload !== null) return;
+    if (pendingSnapshot !== null) return;
     void rehydrateFromFile();
   });
 }

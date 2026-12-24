@@ -416,12 +416,10 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     }
   }, []);
 
-  // Deliberately no dependency on `t`: useT() returns a fresh function every
-  // render, and depending on it would give `refresh` a new identity per
-  // render — which made the `[base, refresh]` effect below refetch
-  // `git_review` on every parent re-render (visibly "refreshing" during
-  // sidebar resize drags). The error is stored as an i18n key and
-  // translated at render time instead.
+  // Deliberately no dependency on `t`: it changes with the language, and a new
+  // identity for `refresh` makes the `[base, refresh]` effect below fetch
+  // `git_review` again. The error is stored as an i18n key and translated at
+  // render time instead.
   const refresh = useCallback(async (nextBase: ReviewBase) => {
     if (!isTauri()) {
       setError("ReviewPanel.desktopOnly");

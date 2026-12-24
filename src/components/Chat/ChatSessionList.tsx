@@ -38,6 +38,7 @@ import {
   type SessionRow,
 } from "./sessionListView";
 import { sessionsAwaitingPermission, sessionStatus, type SessionStatus } from "./sessionStatus";
+import { useSidebarSessions } from "./sidebarSessions";
 
 interface GitStatusSnapshot {
   is_repo: boolean;
@@ -170,7 +171,7 @@ function SectionHeading({ title, action }: { title: string; action?: ReactNode }
 }
 
 export default function ChatSessionList() {
-  const sessions = useSessionStore((state) => state.sessions);
+  const sessions = useSidebarSessions();
   const groups = useSessionStore((state) => state.groups);
   const activeSessionId = useSessionStore((state) => state.activeSessionId);
   const runningTurns = useSessionStore((state) => state.runningTurns);

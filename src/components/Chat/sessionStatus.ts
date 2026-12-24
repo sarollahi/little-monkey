@@ -64,7 +64,7 @@ export function sessionStatus(
  * standing request, and would otherwise pin an "attention" dot on the row
  * forever.
  */
-function awaitsPlanApproval(session: ChatSession): boolean {
+export function awaitsPlanApproval(session: ChatSession): boolean {
   for (let i = session.messages.length - 1; i >= 0; i -= 1) {
     const message = session.messages[i];
     if (message.role === "user") return false;

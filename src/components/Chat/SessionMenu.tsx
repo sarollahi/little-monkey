@@ -197,7 +197,9 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
           extensions: [extension],
         }],
       });
-      if (path) await exportPortableSession(path, session, format);
+      // The row's copy can lag behind a reply that is still being written.
+      const current = useSessionStore.getState().sessions.find((entry) => entry.id === session.id) ?? session;
+      if (path) await exportPortableSession(path, current, format);
     } catch (error) {
       setExportError(errorMessage(error));
     } finally {

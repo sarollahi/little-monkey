@@ -1630,6 +1630,64 @@ export interface AttemptResult {
   usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
 }
 
+/** Shortest gap between two writes of a growing reply: 25 a second still reads
+ * as continuous text. */
+const DELTA_MIN_INTERVAL_MS = 40;
+const DELTA_MAX_INTERVAL_MS = 400;
+/** Gap to leave after a slow redraw, as a multiple of what it cost, so a reply
+ * that is expensive to draw leaves most of the thread to typing and scrolling. */
+const DELTA_COST_FACTOR = 3;
+
+/**
+ * Hands a growing reply to `onDelta` at a rate the UI can draw.
+ *
+ * A fast model sends hundreds of fragments a second and each one redraws the
+ * message, so the first goes out at once and the rest are merged. Every call
+ * carries the whole reply so far, which is why dropping the ones in between
+ * loses nothing. `flush` must run before the attempt ends: it writes what is
+ * still held back and stops the timer, so nothing arrives after the caller has
+ * moved on to the next message.
+ */
+export function paceDeltas(onDelta: (content: string) => void): {
+  push: (content: string) => void;
+  flush: () => void;
+} {
+  let latest: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastAt = Number.NEGATIVE_INFINITY;
+  let intervalMs = DELTA_MIN_INTERVAL_MS;
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (latest === null) return;
+    const content = latest;
+    latest = null;
+    const startedAt = performance.now();
+    lastAt = startedAt;
+    onDelta(content);
+    // React draws a store update in a microtask, so by the next task the
+    // redraw this caused is over and can be measured.
+    setTimeout(() => {
+      const cost = (performance.now() - startedAt) * DELTA_COST_FACTOR;
+      intervalMs = Math.min(DELTA_MAX_INTERVAL_MS, Math.max(DELTA_MIN_INTERVAL_MS, cost));
+    }, 0);
+  };
+
+  return {
+    push: (content) => {
+      latest = content;
+      if (timer !== null) return;
+      const wait = lastAt + intervalMs - performance.now();
+      if (wait <= 0) flush();
+      else timer = setTimeout(flush, wait);
+    },
+    flush,
+  };
+}
+
 /**
  * Streams one chat-completion attempt against `target` and reports what
  * happened, without touching the session transcript itself — the caller
@@ -1738,13 +1796,14 @@ export async function attemptStream(
           maxTokens,
         );
 
+  const deltas = onDelta ? paceDeltas(onDelta) : null;
   try {
     for await (const event of events) {
       if (event.type === 'delta') {
         firstFragmentAtMs ??= Date.now();
         contentStarted = true;
         content += event.content;
-        onDelta?.(content);
+        deltas?.push(content);
         // Feeds the status line's live token estimate while the answer is
         // being written — `usage` doesn't arrive until the stream's final
         // chunk, so this is the only signal there is until then. Batched:
@@ -1809,6 +1868,8 @@ export async function attemptStream(
     }
   } catch (err) {
     streamError = errorMessage(err);
+  } finally {
+    deltas?.flush();
   }
 
   // A model that wrote its tool call as prose rather than emitting it on the

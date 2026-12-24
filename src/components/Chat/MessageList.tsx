@@ -1,4 +1,4 @@
-import { memo, Suspense, useEffect, useId, useRef, useState } from "react";
+import { memo, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { reapplyCheckpoint, revertCheckpoint } from "../../lib/checkpointCompensation";
 import {
@@ -71,7 +71,12 @@ import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore"
 import type { SettingsTab } from "../Settings/SettingsModal";
 import { isCompactionMarker } from "../../lib/contextTrimmer";
 import { isBtwNotice, isCommandNotice, parseCommandNotice, type CommandNotice } from "../../lib/slashCommands";
-import { selectRunningVerifyLabel, selectTurnRunning, useSessionStore } from "../../store/sessionStore";
+import {
+  selectRunningVerifyLabel,
+  selectTurnRunning,
+  useSessionStore,
+  type MessageTranslation,
+} from "../../store/sessionStore";
 import { liveTurnTokens, selectTurnStatus, useTurnStatusStore, type TurnStatus } from "../../store/turnStatusStore";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
 import { useCheckpointStore } from "../../store/checkpointStore";
@@ -86,6 +91,8 @@ import SubagentGroupCard, { type SubagentGroupTask } from "./SubagentGroupCard";
 import WorkflowChatCard from "./WorkflowChatCard";
 import { CheckpointPreviewModal } from "../../app/lazyComponents";
 import { useT } from "../../lib/i18n";
+import { samePlainData } from "./samePlainData";
+import { useRecentRows } from "./useRecentRows";
 import { StepCopyButton, ToolStepRow, TOOL_STEP_LIST_CLASSES } from "./ToolStepRow";
 import {
   activityCallCommandLine,
@@ -1277,6 +1284,161 @@ function canRetry(messages: ChatMessage[]): boolean {
   return messages.some((m) => m.role === "user");
 }
 
+interface TimelineRowProps
+  extends Pick<
+    MessageListProps,
+    | "sessionId"
+    | "onEditUserMessage"
+    | "editingDisabled"
+    | "onStartSideTask"
+    | "onEditGeneratedImage"
+    | "onOpenBackgroundTasks"
+    | "onOpenSettingsTab"
+  > {
+  item: TimelineItem;
+  /** Only read by a checkpoint row; see `checkpointAnchorValid`. */
+  anchorValid: boolean;
+  translations: readonly MessageTranslation[] | undefined;
+  preferredTranslationLocale: string | null;
+}
+
+/**
+ * One entry of the transcript. `buildTimeline` makes new items on every render,
+ * so rows compare them by content: while a reply streams, the finished part of
+ * a long coding turn (hundreds of tool rows) is left alone.
+ */
+const TimelineRow = memo(function TimelineRow({
+  item,
+  sessionId,
+  anchorValid,
+  translations,
+  preferredTranslationLocale,
+  onEditUserMessage,
+  editingDisabled,
+  onStartSideTask,
+  onEditGeneratedImage,
+  onOpenBackgroundTasks,
+  onOpenSettingsTab,
+}: TimelineRowProps) {
+  if (item.kind === "bubble") {
+    const editable = item.message.role === "user" && onEditUserMessage;
+    const bubble = (
+      <MessageBubble
+        message={item.message}
+        index={item.index}
+        sessionId={sessionId}
+        onEditMessage={editable ? onEditUserMessage : undefined}
+        editDisabled={editingDisabled}
+        translations={translations}
+        preferredTranslationLocale={preferredTranslationLocale}
+        onStartSideTask={onStartSideTask}
+      />
+    );
+    // A message pinned as a chapter (see `MessageActions.tsx`)
+    // carries its own divider, so a long transcript reads as
+    // labelled sections instead of one undifferentiated scroll.
+    if (item.message.chapter === undefined) return bubble;
+    return (
+      <div className="flex flex-col gap-6">
+        <div className="flex items-center gap-2 text-faint">
+          <span className="h-px flex-1 bg-border" />
+          <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide">
+            <Pin size={11} />
+            {item.message.chapter}
+          </span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        {bubble}
+      </div>
+    );
+  }
+  if (item.kind === "activity") {
+    // An activity line belongs to the answer around it, so it sits
+    // 8px from both neighbours rather than the list's own 24px.
+    return (
+      <div className="-mt-4 -mb-4 space-y-3">
+        <ActivityRow calls={item.calls} />
+        {item.calls.map((call) => {
+          if (call.name !== "generate_image") return null;
+          const path = argsImageFilename(call.args);
+          if (!path) return null;
+          return (
+            <GeneratedImageCard
+              key={`generated-image-${call.id}`}
+              path={path}
+              prompt={item.prompt}
+              result={call.result}
+              failed={call.result !== undefined && resultLooksLikeError(call.result)}
+              onEdit={onEditGeneratedImage}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+  if (item.kind === "subagent") {
+    return (
+      <SubagentRow sessionId={sessionId} taskId={item.taskId} args={item.args} result={item.result} />
+    );
+  }
+  if (item.kind === "workflow") {
+    return (
+      <WorkflowChatCard
+        sessionId={sessionId}
+        runId={item.runId}
+        args={item.args}
+        result={item.result}
+        onOpenPanel={onOpenBackgroundTasks}
+      />
+    );
+  }
+  if (item.kind === "subagentGroup") {
+    return <SubagentGroupCard sessionId={sessionId} tasks={item.tasks} onOpenPanel={onOpenBackgroundTasks} />;
+  }
+  if (item.kind === "notice") {
+    return <NoticeRow text={item.text} />;
+  }
+  if (item.kind === "command") {
+    return <CommandRow notice={item.notice} />;
+  }
+  if (item.kind === "checkpoint") {
+    return (
+      <CheckpointRow
+        sessionId={sessionId}
+        notice={item.notice}
+        messageIndex={item.messageIndex}
+        anchorValid={anchorValid}
+      />
+    );
+  }
+  if (item.kind === "memory") {
+    return (
+      <MemoryRow sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
+    );
+  }
+  if (item.kind === "plan") {
+    return (
+      <PlanCard sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
+    );
+  }
+  if (item.kind === "verify") {
+    return <VerifyRow notice={item.notice} />;
+  }
+  if (item.kind === "learning") {
+    return <LearningRow notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
+  }
+  if (item.kind === "saveSkill") {
+    return <SaveSkillRow notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
+  }
+  if (item.kind === "sources") {
+    return <SourcesRow notice={item.notice} />;
+  }
+  if (item.kind === "recipe") {
+    return <RecipeRow notice={item.notice} />;
+  }
+  return <TypingIndicator />;
+}, samePlainData);
+
 /**
  * Memoized because its host re-renders for reasons that have nothing to do
  * with the transcript — every keystroke in the composer, and every frame of
@@ -1298,20 +1460,15 @@ function MessageList({
 }: MessageListProps) {
   const { t } = useT();
   const containerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (el && stickToBottomRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages]);
 
   const handleScroll = () => {
     const el = containerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     stickToBottomRef.current = distanceFromBottom < 96;
+    onScrolled();
   };
 
   const showRetry = Boolean(onRetry) && !editingDisabled && canRetry(messages);
@@ -1322,9 +1479,23 @@ function MessageList({
   // entirely — the typing item only survives for MessageList hosts whose
   // turns never register with `turnStatusStore` (e.g. crew actor panes).
   const items = buildTimeline(messages, messageIndexOffset).filter((item) => !(turnStatus && item.kind === "typing"));
-  const session = useSessionStore((state) => state.sessions.find((candidate) => candidate.id === sessionId));
-  const messageTranslations = session?.messageTranslations ?? [];
-  const preferredTranslationLocale = session?.displayTranslationLocale ?? null;
+  // Two narrow subscriptions rather than the session itself, which changes
+  // with every streamed chunk.
+  const messageTranslations = useSessionStore(
+    (state) => state.sessions.find((candidate) => candidate.id === sessionId)?.messageTranslations,
+  );
+  const preferredTranslationLocale = useSessionStore(
+    (state) => state.sessions.find((candidate) => candidate.id === sessionId)?.displayTranslationLocale ?? null,
+  );
+  const { firstRow, onScrolled } = useRecentRows({ containerRef, contentRef, stickToBottomRef, total: items.length });
+
+  // Before paint, so opening a chat never shows its top first.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (el && stickToBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages]);
 
   return (
     <div
@@ -1335,129 +1506,23 @@ function MessageList({
       {items.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="mx-auto flex max-w-3xl flex-col gap-6">
-          {items.map((item) => {
-            if (item.kind === "bubble") {
-              const editable = item.message.role === "user" && onEditUserMessage;
-              const bubble = (
-                <MessageBubble
-                  key={item.key}
-                  message={item.message}
-                  index={item.index}
-                  sessionId={sessionId}
-                  onEditMessage={editable ? onEditUserMessage : undefined}
-                  editDisabled={editingDisabled}
-                  translations={messageTranslations}
-                  preferredTranslationLocale={preferredTranslationLocale}
-                  onStartSideTask={onStartSideTask}
-                />
-              );
-              // A message pinned as a chapter (see `MessageActions.tsx`)
-              // carries its own divider, so a long transcript reads as
-              // labelled sections instead of one undifferentiated scroll.
-              if (item.message.chapter === undefined) return bubble;
-              return (
-                <div key={item.key} className="flex flex-col gap-6">
-                  <div className="flex items-center gap-2 text-faint">
-                    <span className="h-px flex-1 bg-border" />
-                    <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide">
-                      <Pin size={11} />
-                      {item.message.chapter}
-                    </span>
-                    <span className="h-px flex-1 bg-border" />
-                  </div>
-                  {bubble}
-                </div>
-              );
-            }
-            if (item.kind === "activity") {
-              // An activity line belongs to the answer around it, so it sits
-              // 8px from both neighbours rather than the list's own 24px.
-              return (
-                <div key={item.key} className="-mt-4 -mb-4 space-y-3">
-                  <ActivityRow calls={item.calls} />
-                  {item.calls.map((call) => {
-                    if (call.name !== "generate_image") return null;
-                    const path = argsImageFilename(call.args);
-                    if (!path) return null;
-                    return (
-                      <GeneratedImageCard
-                        key={`generated-image-${call.id}`}
-                        path={path}
-                        prompt={item.prompt}
-                        result={call.result}
-                        failed={call.result !== undefined && resultLooksLikeError(call.result)}
-                        onEdit={onEditGeneratedImage}
-                      />
-                    );
-                  })}
-                </div>
-              );
-            }
-            if (item.kind === "subagent") {
-              return (
-                <SubagentRow key={item.key} sessionId={sessionId} taskId={item.taskId} args={item.args} result={item.result} />
-              );
-            }
-            if (item.kind === "workflow") {
-              return (
-                <WorkflowChatCard
-                  key={item.key}
-                  sessionId={sessionId}
-                  runId={item.runId}
-                  args={item.args}
-                  result={item.result}
-                  onOpenPanel={onOpenBackgroundTasks}
-                />
-              );
-            }
-            if (item.kind === "subagentGroup") {
-              return <SubagentGroupCard key={item.key} sessionId={sessionId} tasks={item.tasks} onOpenPanel={onOpenBackgroundTasks} />;
-            }
-            if (item.kind === "notice") {
-              return <NoticeRow key={item.key} text={item.text} />;
-            }
-            if (item.kind === "command") {
-              return <CommandRow key={item.key} notice={item.notice} />;
-            }
-            if (item.kind === "checkpoint") {
-              return (
-                <CheckpointRow
-                  key={item.key}
-                  sessionId={sessionId}
-                  notice={item.notice}
-                  messageIndex={item.messageIndex}
-                  anchorValid={checkpointAnchorValid(messages, item.notice)}
-                />
-              );
-            }
-            if (item.kind === "memory") {
-              return (
-                <MemoryRow key={item.key} sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
-              );
-            }
-            if (item.kind === "plan") {
-              return (
-                <PlanCard key={item.key} sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
-              );
-            }
-            if (item.kind === "verify") {
-              return <VerifyRow key={item.key} notice={item.notice} />;
-            }
-            if (item.kind === "learning") {
-              return <LearningRow key={item.key} notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
-            }
-            if (item.kind === "saveSkill") {
-              return <SaveSkillRow key={item.key} notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
-            }
-            if (item.kind === "sources") {
-              return <SourcesRow key={item.key} notice={item.notice} />;
-            }
-            if (item.kind === "recipe") {
-              return <RecipeRow key={item.key} notice={item.notice} />;
-            }
-            return <TypingIndicator key={item.key} />;
-          })}
+        <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
+          {items.slice(firstRow).map((item) => (
+            <TimelineRow
+              key={item.key}
+              item={item}
+              sessionId={sessionId}
+              anchorValid={item.kind === "checkpoint" && checkpointAnchorValid(messages, item.notice)}
+              translations={messageTranslations}
+              preferredTranslationLocale={preferredTranslationLocale}
+              onEditUserMessage={onEditUserMessage}
+              editingDisabled={editingDisabled}
+              onStartSideTask={onStartSideTask}
+              onEditGeneratedImage={onEditGeneratedImage}
+              onOpenBackgroundTasks={onOpenBackgroundTasks}
+              onOpenSettingsTab={onOpenSettingsTab}
+            />
+          ))}
           {runningVerifyLabel && <VerifyRunningRow label={runningVerifyLabel} />}
           {/* Hidden while the verify row shows — one live row at a time,
               and "thinking…" would be wrong during a verify command. */}
