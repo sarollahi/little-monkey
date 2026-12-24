@@ -6022,10 +6022,9 @@ async fn run_inner(
 
     if iterations_capped {
         recorder.emit(RunEvent::Failed {
-            code: if final_message
-                .as_deref()
-                .is_some_and(|message| message.starts_with(crate::turn_limits::REPEAT_MESSAGE_PREFIX))
-            {
+            code: if final_message.as_deref().is_some_and(|message| {
+                message.starts_with(crate::turn_limits::REPEAT_MESSAGE_PREFIX)
+            }) {
                 "repeated_tool_calls"
             } else {
                 "iteration_limit"
@@ -6192,8 +6191,7 @@ mod tests {
     /// does not.
     #[test]
     fn only_some_kinds_of_run_may_compact_their_context() {
-        let compacts =
-            |kind| context_cache::context_policy(classify(&kind, 0)).compacts();
+        let compacts = |kind| context_cache::context_policy(classify(&kind, 0)).compacts();
         assert!(compacts(RunKind::Interactive));
         assert!(compacts(RunKind::Workflow));
         assert!(!compacts(RunKind::AutonomousTask));

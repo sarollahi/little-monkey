@@ -433,7 +433,9 @@ fn plan_one(
         return Err("old_string must not be empty".to_string());
     }
     if edit.old_string == edit.new_string {
-        return Err("old_string and new_string are identical, so there is nothing to change".into());
+        return Err(
+            "old_string and new_string are identical, so there is nothing to change".into(),
+        );
     }
 
     let mut attempts = vec![(edit.old_string.clone(), edit.new_string.clone(), None)];
@@ -825,13 +827,16 @@ fn closest_region(content: &str, lines: &[&str], old_lines: &[&str]) -> Option<u
             .iter()
             .enumerate()
             .map(|(index, line)| (index, similarity(&wanted, line)))
-            .fold((0, 0.0), |best: (usize, f64), next| {
-                if next.1 > best.1 {
-                    next
-                } else {
-                    best
-                }
-            });
+            .fold(
+                (0, 0.0),
+                |best: (usize, f64), next| {
+                    if next.1 > best.1 {
+                        next
+                    } else {
+                        best
+                    }
+                },
+            );
         if best.1 >= 0.5 {
             *votes.entry(best.0.saturating_sub(offset)).or_default() += best.1;
         }
@@ -1012,7 +1017,11 @@ mod tests {
     #[test]
     fn copied_line_numbers_are_removed_from_both_sides() {
         let content = "fn a() {\n    one();\n}\n";
-        let plan = plan(content, "1\tfn a() {\n2\t    one();", "1\tfn a() {\n2\t    two();");
+        let plan = plan(
+            content,
+            "1\tfn a() {\n2\t    one();",
+            "1\tfn a() {\n2\t    two();",
+        );
         assert_eq!(plan.updated, "fn a() {\n    two();\n}\n");
         assert_eq!(plan.edits[0].kind, MatchKind::LineNumbers);
 
@@ -1064,7 +1073,11 @@ mod tests {
         assert!(describe_for_permission("f.txt", &added).contains("+         x = 2"));
 
         // And the other way round, when the model indented too much.
-        let removed = plan("if x:\n    y()\n", "  if x:\n      y()", "  if z:\n      y()");
+        let removed = plan(
+            "if x:\n    y()\n",
+            "  if x:\n      y()",
+            "  if z:\n      y()",
+        );
         assert_eq!(removed.updated, "if z:\n    y()\n");
     }
 
@@ -1097,9 +1110,15 @@ mod tests {
     fn different_words_never_match_however_close_they_are() {
         let content = "fn a() {\n    let total = sum(items);\n}\n";
         let error = plan_error(content, "    let total = sum(item);", "    let total = 0;");
-        assert!(error.starts_with("old_string not found in 'f.txt'"), "{error}");
+        assert!(
+            error.starts_with("old_string not found in 'f.txt'"),
+            "{error}"
+        );
         assert!(error.contains("lines 2-2"), "{error}");
-        assert!(error.contains("\n2\t    let total = sum(items);"), "{error}");
+        assert!(
+            error.contains("\n2\t    let total = sum(items);"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1111,7 +1130,10 @@ mod tests {
             "x",
         );
         assert!(error.contains(secret), "{error}");
-        assert!(!error.lines().next().unwrap().contains("hunter2"), "{error}");
+        assert!(
+            !error.lines().next().unwrap().contains("hunter2"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1124,7 +1146,10 @@ mod tests {
     #[test]
     fn a_failure_with_nothing_similar_says_so() {
         let error = plan_error("alpha\nbeta\n", "completely unrelated words", "x");
-        assert!(error.contains("nothing in the file closely resembles it"), "{error}");
+        assert!(
+            error.contains("nothing in the file closely resembles it"),
+            "{error}"
+        );
         assert!(!error.contains("lines"), "{error}");
     }
 
@@ -1154,7 +1179,10 @@ mod tests {
         let detail = describe_for_permission("f.txt", &plan);
         assert!(detail.starts_with("Edit f.txt (3 changes)\n"), "{detail}");
         for expected in ["change 1 of 3", "change 2 of 3", "change 3 of 3", "+ 3"] {
-            assert!(detail.contains(expected), "{expected} missing from {detail}");
+            assert!(
+                detail.contains(expected),
+                "{expected} missing from {detail}"
+            );
         }
 
         let edits = collect_edits(
@@ -1206,7 +1234,10 @@ mod tests {
         let edits = edit("a();\nb();", "c();");
         let approved = plan_edits("f.txt", "a();\nb();\n", &edits).unwrap();
         let error = confirm_plan("f.txt", "    a();\n    b();\n", &edits, &approved).unwrap_err();
-        assert!(error.contains("different from what was approved"), "{error}");
+        assert!(
+            error.contains("different from what was approved"),
+            "{error}"
+        );
 
         // Every occurrence was approved as "all 2", so three is a new question.
         let all = collect_edits("x".into(), "y".into(), true, Vec::new()).unwrap();

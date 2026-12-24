@@ -65,7 +65,8 @@ async fn serve(
                     None => ("404 Not Found", String::new()),
                 }
             } else {
-                let request: Value = serde_json::from_slice(&raw[body_at..body_at + length]).unwrap();
+                let request: Value =
+                    serde_json::from_slice(&raw[body_at..body_at + length]).unwrap();
                 let index = seen.lock().unwrap().len();
                 let reply = answer(&request, index);
                 seen.lock().unwrap().push(request);
@@ -157,7 +158,10 @@ async fn run(
         &workspace.state,
         &mut perms,
         &mut history,
-        &chat::ChatOptions { quiet: true, ..options },
+        &chat::ChatOptions {
+            quiet: true,
+            ..options
+        },
         None,
         &[],
         &[],
@@ -217,10 +221,17 @@ async fn a_turn_far_longer_than_the_context_window_still_finishes() {
     result.unwrap();
     assert_eq!(history.last().unwrap()["content"], "All done.");
     let requests = server.requests.lock().unwrap();
-    assert_eq!(usage.model_calls as usize, requests.len(), "summaries are counted");
+    assert_eq!(
+        usage.model_calls as usize,
+        requests.len(),
+        "summaries are counted"
+    );
     assert!(requests.iter().any(is_summary_request));
     for request in requests.iter() {
-        assert!(request.to_string().len() as u64 / 4 <= WINDOW, "request too large");
+        assert!(
+            request.to_string().len() as u64 / 4 <= WINDOW,
+            "request too large"
+        );
         if is_summary_request(request) {
             assert!(request.get("tools").is_none() && request.get("tool_choice").is_none());
             continue;
@@ -231,7 +242,10 @@ async fn a_turn_far_longer_than_the_context_window_still_finishes() {
     }
     let last = requests.last().unwrap()["messages"].to_string();
     assert!(last.contains("SUMMARY: read some files"));
-    assert!(last.contains("file 39 says"), "the newest result has to survive");
+    assert!(
+        last.contains("file 39 says"),
+        "the newest result has to survive"
+    );
 }
 
 #[tokio::test]
@@ -274,11 +288,18 @@ async fn nothing_is_removed_when_compaction_is_off() {
     let workspace = Workspace::with_files(12, 20_000);
     let server = serve(Some(32_768), |request, index| {
         assert!(!is_summary_request(request));
-        if index < 12 { read(index) } else { Reply::Text("Done.") }
+        if index < 12 {
+            read(index)
+        } else {
+            Reply::Text("Done.")
+        }
     })
     .await;
     let options = chat::ChatOptions {
-        context: compaction::CompactionSettings { enabled: false, ..Default::default() },
+        context: compaction::CompactionSettings {
+            enabled: false,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let (result, history, _) = run(&server, &workspace, options).await;
@@ -297,13 +318,19 @@ async fn running_out_of_rounds_ends_with_a_progress_report() {
         }
     })
     .await;
-    let options = chat::ChatOptions { max_rounds: Some(3), ..Default::default() };
+    let options = chat::ChatOptions {
+        max_rounds: Some(3),
+        ..Default::default()
+    };
     let (result, history, usage) = run(&server, &workspace, options).await;
 
     result.unwrap();
     let message = history.last().unwrap()["content"].as_str().unwrap();
     assert!(turn_limits::stopped_early(message), "{message}");
-    assert!(message.contains("limit of 3 tool-calling iterations"), "{message}");
+    assert!(
+        message.contains("limit of 3 tool-calling iterations"),
+        "{message}"
+    );
     assert!(message.ends_with("Next: the fourth."), "{message}");
     // The request for the report is the loop's own, not part of the conversation.
     assert_eq!(history.len(), 2 + 3 * 2 + 1);
@@ -329,7 +356,10 @@ async fn a_failed_progress_report_does_not_fail_the_turn() {
         }
     })
     .await;
-    let options = chat::ChatOptions { max_rounds: Some(2), ..Default::default() };
+    let options = chat::ChatOptions {
+        max_rounds: Some(2),
+        ..Default::default()
+    };
     let (result, history, _) = run(&server, &workspace, options).await;
     result.unwrap();
     assert_eq!(
@@ -353,12 +383,19 @@ async fn a_model_going_in_circles_is_told_and_then_stopped() {
 
     result.unwrap();
     let message = history.last().unwrap()["content"].as_str().unwrap();
-    assert!(message.starts_with(turn_limits::REPEAT_MESSAGE_PREFIX), "{message}");
+    assert!(
+        message.starts_with(turn_limits::REPEAT_MESSAGE_PREFIX),
+        "{message}"
+    );
     assert_eq!(usage.model_calls, 7, "six rounds and the report");
     let warned: Vec<usize> = history
         .iter()
         .enumerate()
-        .filter(|(_, m)| m["content"].as_str().is_some_and(|c| c.ends_with(turn_limits::REPEAT_WARNING)))
+        .filter(|(_, m)| {
+            m["content"]
+                .as_str()
+                .is_some_and(|c| c.ends_with(turn_limits::REPEAT_WARNING))
+        })
         .map(|(index, _)| index)
         .collect();
     assert_eq!(warned, [7], "once, on the third result");

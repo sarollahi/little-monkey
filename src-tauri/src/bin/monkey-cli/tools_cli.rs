@@ -487,16 +487,23 @@ mod tests {
     #[test]
     fn read_file_numbers_lines_and_honours_a_range() {
         let workspace = TestWorkspace::new();
-        std::fs::write(workspace.root.join("src/main.rs"), "one\ntwo\nthree\nfour\n").unwrap();
+        std::fs::write(
+            workspace.root.join("src/main.rs"),
+            "one\ntwo\nthree\nfour\n",
+        )
+        .unwrap();
         let read = |args: serde_json::Value| read_file(&workspace.state, &args);
 
         let whole = read(serde_json::json!({ "path": "src/main.rs" })).unwrap();
         assert_eq!(whole, "1\tone\n2\ttwo\n3\tthree\n4\tfour\n");
-        let part = read(serde_json::json!({ "path": "src/main.rs", "start_line": 2, "end_line": 3 })).unwrap();
+        let part =
+            read(serde_json::json!({ "path": "src/main.rs", "start_line": 2, "end_line": 3 }))
+                .unwrap();
         assert!(part.starts_with("2\ttwo\n3\tthree\n"), "{part}");
         assert!(part.contains("[Showing lines 2-3 of 4.]"), "{part}");
 
-        let error = read(serde_json::json!({ "path": "src/main.rs", "start_line": "2" })).unwrap_err();
+        let error =
+            read(serde_json::json!({ "path": "src/main.rs", "start_line": "2" })).unwrap_err();
         assert_eq!(error, "start_line must be a whole number");
     }
 
@@ -511,7 +518,9 @@ mod tests {
             "path": "src/main.rs", "old_string": "one", "new_string": "1",
             "additional_edits": [{ "old_string": "missing", "new_string": "x" }]
         });
-        let error = edit_file(&workspace.state, &mut perms, &failing, None).await.unwrap_err();
+        let error = edit_file(&workspace.state, &mut perms, &failing, None)
+            .await
+            .unwrap_err();
         assert!(!error.is_empty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\nthree\n");
 
@@ -519,14 +528,18 @@ mod tests {
             "path": "src/main.rs", "old_string": "one", "new_string": "1",
             "additional_edits": [{ "old_string": "three", "new_string": "3" }]
         });
-        let message = edit_file(&workspace.state, &mut perms, &working, None).await.unwrap();
+        let message = edit_file(&workspace.state, &mut perms, &working, None)
+            .await
+            .unwrap();
         assert!(message.starts_with("Edited src/main.rs"), "{message}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "1\ntwo\n3\n");
 
         let malformed = serde_json::json!({
             "path": "src/main.rs", "old_string": "1", "new_string": "one", "additional_edits": "two"
         });
-        let error = edit_file(&workspace.state, &mut perms, &malformed, None).await.unwrap_err();
+        let error = edit_file(&workspace.state, &mut perms, &malformed, None)
+            .await
+            .unwrap_err();
         assert!(error.starts_with("Invalid additional_edits"), "{error}");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "1\ntwo\n3\n");
     }

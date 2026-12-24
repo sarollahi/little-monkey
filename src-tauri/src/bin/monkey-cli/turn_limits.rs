@@ -86,7 +86,10 @@ pub struct RepeatGuard {
 impl RepeatGuard {
     /// Records one finished round, given as (tool, arguments, result) triples.
     pub fn observe(&mut self, round: &[(&str, &str, &str)]) -> Repetition {
-        if round.iter().any(|(name, arguments, _)| is_waiting(name, arguments)) {
+        if round
+            .iter()
+            .any(|(name, arguments, _)| is_waiting(name, arguments))
+        {
             self.recent.clear();
             self.warned = false;
             return Repetition::None;
@@ -153,8 +156,12 @@ mod tests {
         vec![("read_file", format!("{{\"path\":\"{path}\"}}"), "same")]
     }
 
-    fn observe(guard: &mut RepeatGuard, round: &[(&'static str, String, &'static str)]) -> Repetition {
-        let round: Vec<(&str, &str, &str)> = round.iter().map(|(a, b, c)| (*a, b.as_str(), *c)).collect();
+    fn observe(
+        guard: &mut RepeatGuard,
+        round: &[(&'static str, String, &'static str)],
+    ) -> Repetition {
+        let round: Vec<(&str, &str, &str)> =
+            round.iter().map(|(a, b, c)| (*a, b.as_str(), *c)).collect();
         guard.observe(&round)
     }
 
@@ -200,7 +207,10 @@ mod tests {
         }
         let mut guard = RepeatGuard::default();
         for index in 0..200 {
-            assert_eq!(observe(&mut guard, &read(&index.to_string())), Repetition::None);
+            assert_eq!(
+                observe(&mut guard, &read(&index.to_string())),
+                Repetition::None
+            );
         }
     }
 
@@ -209,7 +219,11 @@ mod tests {
         for round in [
             ("shell_output", "{\"id\":\"1\"}", "still running"),
             ("mcp__ci__status", "{}", "pending"),
-            ("run_shell", "{\"command\":\"sleep 30; gh run view\"}", "in progress"),
+            (
+                "run_shell",
+                "{\"command\":\"sleep 30; gh run view\"}",
+                "in progress",
+            ),
         ] {
             let mut guard = RepeatGuard::default();
             for _ in 0..50 {
@@ -221,8 +235,13 @@ mod tests {
     #[test]
     fn only_the_loops_own_notices_read_as_stopped_early() {
         assert!(stopped_early(&round_limit_message(100)));
-        assert!(stopped_early(&format!("{}\n\nProgress so far", repeat_message())));
-        assert!(!stopped_early("I stopped the server and finished the change."));
+        assert!(stopped_early(&format!(
+            "{}\n\nProgress so far",
+            repeat_message()
+        )));
+        assert!(!stopped_early(
+            "I stopped the server and finished the change."
+        ));
         assert!(!stopped_early(""));
     }
 }

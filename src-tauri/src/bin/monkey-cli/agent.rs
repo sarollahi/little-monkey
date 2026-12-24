@@ -253,8 +253,16 @@ fn account_for_compaction(
         },
     )?;
     add_model_calls(usage, compacted.model_calls)?;
-    add_usage(&mut usage.input_tokens, compacted.input_tokens, "input token")?;
-    add_usage(&mut usage.output_tokens, compacted.output_tokens, "output token")?;
+    add_usage(
+        &mut usage.input_tokens,
+        compacted.input_tokens,
+        "input token",
+    )?;
+    add_usage(
+        &mut usage.output_tokens,
+        compacted.output_tokens,
+        "output token",
+    )?;
     record_usage(perms, usage)
 }
 
@@ -2519,13 +2527,20 @@ async fn run_tool_loop(
             .iter()
             .zip(&results)
             .map(|(call, content)| {
-                (call.name.as_str(), call.arguments.as_str(), content.as_str())
+                (
+                    call.name.as_str(),
+                    call.arguments.as_str(),
+                    content.as_str(),
+                )
             })
             .collect();
         match repeats.observe(&round) {
             Repetition::None => {}
             Repetition::Warn => {
-                statusln!(options, "\n[repeating the same tool calls; telling the model]");
+                statusln!(
+                    options,
+                    "\n[repeating the same tool calls; telling the model]"
+                );
                 // On the last tool result rather than as a message of its own:
                 // several chat templates refuse anything but an assistant
                 // message after a tool's.
