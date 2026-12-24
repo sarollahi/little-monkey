@@ -1756,14 +1756,8 @@ impl OpenAiCompatibleM3InferenceEngine {
         parse_openai_sse(response, request, sink, cancellation, context).await
     }
 
-    /// Real `POST {endpoint}/v1/embeddings` call. This is the genuine gap
-    /// closer: Ollama's local daemon serves an OpenAI-compatible embeddings
-    /// endpoint alongside chat on the same base URL, so this engine
-    /// (constructed with `OLLAMA_ENDPOINT`) produces real vectors. The same
-    /// engine constructed with `LLAMA_ENDPOINT` (the managed llama.cpp chat
-    /// instance, started without `--embeddings`) will reach a real HTTP
-    /// endpoint that itself returns an honest error — never a fabricated
-    /// vector.
+    /// Calls the selected local runtime's real OpenAI-compatible embedding
+    /// endpoint. Managed embedding models are launched with --embeddings.
     async fn embed_inner(
         &self,
         request: &CanonicalEmbeddingRequest,
@@ -1961,6 +1955,14 @@ impl CapabilityCheckedInferenceEngine {
                 "model {} does not advertise embeddings",
                 request.model
             )));
+        }
+        if self.adapter.descriptor().kind == RuntimeKind::LlamaCpp {
+            let running = self.adapter.running_models(&runtime_context).await.map_err(runtime_error)?;
+            if !running.iter().any(|loaded| loaded.model_id == request.model) {
+                return Err(M3HubError::Unsupported(format!(
+                    "Load embedding model {} in Runtime Hub before requesting embeddings", request.model
+                )));
+            }
         }
         Ok(())
     }
@@ -2259,6 +2261,8 @@ fn parse_openai_embeddings_response(
         )));
     }
     let mut items = Vec::with_capacity(data.len());
+    let mut dimensions = None;
+    let mut indices = BTreeSet::new();
     for (expected_index, datum) in data.iter().enumerate() {
         let index = datum
             .get("index")
@@ -2277,8 +2281,17 @@ fn parse_openai_embeddings_response(
                 })
             })
             .collect::<M3HubResult<Vec<f32>>>()?;
+        if index >= request.input.len() || !indices.insert(index) {
+            return Err(M3HubError::Runtime("embedding indices are duplicated or out of range".into()));
+        }
+        if embedding.is_empty() || embedding.iter().any(|value| !value.is_finite())
+            || dimensions.is_some_and(|size| size != embedding.len()) {
+            return Err(M3HubError::Runtime("embedding vectors must be finite, nonempty and consistently sized".into()));
+        }
+        dimensions = Some(embedding.len());
         items.push(CanonicalEmbeddingDatum { index, embedding });
     }
+    items.sort_by_key(|item| item.index);
     let model = value
         .get("model")
         .and_then(Value::as_str)
@@ -4682,6 +4695,27 @@ mod tests {
 
     /// Startup reads this file. A row it cannot decode — a newer publisher's
     /// field, or a hand edit — must cost that row, not the process.
+    #[test]
+    fn embedding_parser_preserves_order_and_rejects_bad_vectors() {
+        let request = CanonicalEmbeddingRequest {
+            schema_version: 1, request_id: "test".into(), model: "local".into(),
+            input: vec!["a".into(), "b".into()], metadata: json!({}),
+        };
+        let valid = json!({"data":[
+            {"index":1,"embedding":[3.0,4.0]}, {"index":0,"embedding":[1.0,2.0]}
+        ]});
+        let response = parse_openai_embeddings_response(&valid, &request).unwrap();
+        assert_eq!(response.data[0].embedding, vec![1.0,2.0]);
+        for invalid in [
+            json!({"data":[{"index":0,"embedding":[1.0]},{"index":0,"embedding":[2.0]}]}),
+            json!({"data":[{"index":0,"embedding":[]},{"index":1,"embedding":[]}]}),
+            json!({"data":[{"index":0,"embedding":[1.0]},{"index":1,"embedding":[2.0,3.0]}]}),
+            json!({"data":[{"index":0,"embedding":[1e100]},{"index":1,"embedding":[2.0]}]}),
+        ] {
+            assert!(parse_openai_embeddings_response(&invalid, &request).is_err());
+        }
+    }
+
     #[test]
     fn a_registry_row_this_build_cannot_read_is_skipped_not_fatal() {
         let root = TestRoot::new("registry-unreadable-row");
