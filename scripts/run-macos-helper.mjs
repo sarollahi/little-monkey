@@ -13,6 +13,8 @@ export const HELPER_REPOSITORY = "AA-Box/little-monkey-ci";
 const WORKFLOW = "macos.yml";
 const CHECKS = ["rust-tests", "computer-use-e2e"];
 const LOG_LINES = 200;
+/** Before this version, starting a workflow does not say which run it started. */
+const API_VERSION = "2026-03-10";
 
 class HelperError extends Error {}
 
@@ -47,6 +49,7 @@ export async function runOnHelper(settings, { pollMs = 30_000, retryMs = 10_000,
         Accept: "application/vnd.github+json",
         Authorization: `Bearer ${settings.token}`,
         "User-Agent": "little-monkey-ci",
+        "X-GitHub-Api-Version": API_VERSION,
       },
       signal: abort ? AbortSignal.any([abort, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
     });
@@ -124,7 +127,7 @@ async function describeFailure(call, id) {
     const steps = (job.steps ?? []).filter((step) => step.conclusion === "failure").map((step) => step.name);
     parts.push(`${job.name}: ${job.conclusion}${steps.length ? ` in "${steps.join('", "')}"` : ""}`);
     if (!steps.length) continue;
-    const text = await (await call(`/jobs/${job.id}/logs`)).text();
+    const text = await call(`/jobs/${job.id}/logs`).then((log) => log.text()).catch((error) => error.message);
     parts.push(text.trimEnd().split("\n").slice(-LOG_LINES).join("\n"));
   }
   return parts.join("\n");

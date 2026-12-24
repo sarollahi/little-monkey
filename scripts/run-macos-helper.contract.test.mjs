@@ -20,6 +20,10 @@ async function github(t, answers) {
     for await (const chunk of request) body += chunk;
     const key = `${request.method} ${request.url.replace(ROOT, "")}`;
     requests.push({ key, body: body && JSON.parse(body), token: request.headers.authorization });
+    // GitHub's default version starts the workflow but answers without a body.
+    if (key.endsWith("/dispatches") && request.headers["x-github-api-version"] !== "2026-03-10") {
+      return response.writeHead(204).end();
+    }
     const [status, reply] = answers[key]?.(requests.filter((entry) => entry.key === key).length) ?? [404, {}];
     response.writeHead(status, { "Content-Type": "application/json" });
     response.end(typeof reply === "string" ? reply : JSON.stringify(reply));
@@ -69,6 +73,19 @@ test("reports the failed step and its log", async (t) => {
   assert.equal(result.conclusion, "failure");
   assert.match(result.failure, /rust-tests: failure in "Rust tests"/);
   assert.match(result.failure, /agent::works \.\.\. FAILED/);
+});
+
+test("still names the failed step when its log cannot be read", async (t) => {
+  const { api } = await github(t, {
+    "POST /workflows/macos.yml/dispatches": started,
+    "GET /runs/42": () => [200, { status: "completed", conclusion: "failure" }],
+    "GET /runs/42/jobs": () => [200, {
+      jobs: [{ id: 9, name: "rust-tests", conclusion: "failure", steps: [{ name: "Rust tests", conclusion: "failure" }] }],
+    }],
+    "GET /jobs/9/logs": () => [500, {}],
+  });
+  const { failure } = await runOnHelper(readSettings(environment(api)), quick);
+  assert.match(failure, /rust-tests: failure in "Rust tests"\nGitHub answered 500/);
 });
 
 test("rides out short API trouble", async (t) => {
@@ -126,7 +143,7 @@ test("cancels the helper run when this job is cancelled", { skip: process.platfo
     "POST /runs/42/cancel": () => [202, {}],
   });
   const { child, closed, output } = runScript(api);
-  await waiting;
+  await Promise.race([waiting, closed.then(() => assert.fail(`ended before it waited: ${output()}`))]);
   child.kill("SIGINT");
   assert.equal((await closed)[0], 1);
   assert.equal(requests.at(-1).key, "POST /runs/42/cancel");
