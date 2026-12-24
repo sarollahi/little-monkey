@@ -30,7 +30,7 @@ name = "little-monkey-imessage-helper"
 path = "src/imessage_helper/main.rs"
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", features = ["codegen"] }
 sha2 = "0.10.9"
 cc = "1"
 

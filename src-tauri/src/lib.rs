@@ -2246,7 +2246,7 @@ pub fn run() {
             runtime_pr_watcher::runtime_pr_watcher_state,
             runtime_pr_watcher::runtime_pr_watcher_check_now,
         ])
-        .build(tauri::generate_context!())
+        .build(tauri::tauri_build_context!())
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
