@@ -1405,7 +1405,7 @@ function App() {
             rightOpen
               ? rightFullscreen
                 ? "fixed inset-x-0 bottom-0 top-11 z-40 w-full border"
-                : "shrink-0 border-l transition-[width] duration-200 ease-out"
+                : "app-right-region shrink-0 border-l transition-[width] duration-200 ease-out"
               : "w-0 shrink-0 border-l-0 transition-[width] duration-200 ease-out"
           }`}
           style={rightOpen && !rightFullscreen ? { width: rightMenuWidth } : undefined}

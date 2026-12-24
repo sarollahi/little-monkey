@@ -343,6 +343,28 @@ body {
   transition: width 180ms ease-out;
 }
 
+/* The empty layout shown until the app has loaded its chats (index.html). */
+.boot-shell {
+  display: none;
+}
+
+:root[data-boot-shell] .boot-shell {
+  display: flex;
+  height: 100vh;
+  background: var(--c-background);
+}
+
+.boot-shell > .app-session-sidebar {
+  background: var(--c-surface);
+  border-right: 1px solid var(--c-border);
+}
+
+/* However wide it was dragged, the right region leaves the chat enough room to
+ * read and type in when the window gets narrow. */
+.app-right-region {
+  max-width: calc(100vw - var(--app-sidebar-width) - 22rem);
+}
+
 /* Studio's column holds the run settings — sliders, number steppers, a mask
  * canvas — not a list of session titles, so it needs more room than chat does.
  * `max` rather than a flat width so the density setting can still widen it, and
@@ -412,8 +434,12 @@ body {
   box-shadow: 0 0 0 2px var(--c-background), 0 0 0 5px var(--c-accent-soft) !important;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .app-session-sidebar {
     width: min(var(--app-sidebar-width), 15rem);
+  }
+
+  .app-right-region {
+    max-width: calc(100vw - min(var(--app-sidebar-width), 15rem) - 22rem);
   }
 }
