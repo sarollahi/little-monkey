@@ -868,7 +868,7 @@ fn known_main_model(app: &AppHandle, path: &Path) -> Result<(), String> {
 /// every live entry from the external registry (a `.gguf` file or an MLX
 /// weights directory outside the app's models directory, registered via
 /// `models_add_external` or `models_add_external_folder`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn models_list_installed(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
     let dir = models_dir(&app)?;
     let curated = curated_models();

@@ -1573,7 +1573,7 @@ pub struct WorkspacePathsResult {
 /// non-sensitive metadata (paths only, no file contents) — like
 /// [`tool_list_dir`] and [`tool_grep`], it is intentionally NOT
 /// permission-gated.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_workspace_paths(
     state: tauri::State<'_, AppState>,
 ) -> Result<WorkspacePathsResult, String> {

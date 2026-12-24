@@ -2285,6 +2285,7 @@ pub fn run() {
         // either process needs) — is the only chance those child processes
         // get to actually be killed before the process itself exits.
         if let tauri::RunEvent::Exit = event {
+            sessions::finish_pending_save();
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();

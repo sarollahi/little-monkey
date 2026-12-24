@@ -1688,11 +1688,23 @@ fn audit(
     );
 }
 
-#[tauri::command]
+/// Keeps the commands below one at a time. They run off the main thread so a
+/// slow `git` cannot freeze the window, and that thread is also what used to
+/// stop two of them from changing the same repository at once.
+static COMMAND_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    COMMAND_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[tauri::command(async)]
 pub fn worktree_create(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<AgentWorktreeRecord, String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     let workspace_root = workspace::primary_root_canon(state.inner())?;
     let result = create(&data_root, &workspace_root);
@@ -1712,66 +1724,72 @@ pub fn worktree_create(
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_status(app: tauri::AppHandle, path: String) -> Result<AgentWorktreeStatus, String> {
     let data_root = profile_data_root(&app)?;
     status(&data_root, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_workspace_revision(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<String, String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     let workspace_root = workspace::primary_root_canon(state.inner())?;
     workspace_revision(&data_root, &workspace_root)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_workspace_snapshot(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<WorkspaceSnapshot, String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     let workspace_root = workspace::primary_root_canon(state.inner())?;
     snapshot(&data_root, &workspace_root)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_workspace_changed_files_since_snapshot(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     snapshot_id: String,
 ) -> Result<Vec<String>, String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     let workspace_root = workspace::primary_root_canon(state.inner())?;
     changed_files_since_snapshot(&data_root, &workspace_root, &snapshot_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_workspace_restore_paths(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     snapshot_id: String,
     paths: Vec<String>,
 ) -> Result<(), String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     let workspace_root = workspace::primary_root_canon(state.inner())?;
     restore_workspace_paths(&data_root, &workspace_root, &snapshot_id, &paths)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_workspace_snapshot_discard(
     app: tauri::AppHandle,
     snapshot_id: String,
 ) -> Result<(), String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     discard_snapshot(&data_root, &snapshot_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_remove(app: tauri::AppHandle, path: String, force: bool) -> Result<(), String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     let result = remove(&data_root, &path, force);
     audit(
@@ -1787,8 +1805,9 @@ pub fn worktree_remove(app: tauri::AppHandle, path: String, force: bool) -> Resu
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_apply(app: tauri::AppHandle, path: String) -> Result<Vec<String>, String> {
+    let _one_at_a_time = one_at_a_time();
     let data_root = profile_data_root(&app)?;
     let result = apply(&data_root, &path);
     audit(
