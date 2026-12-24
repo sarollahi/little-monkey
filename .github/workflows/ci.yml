@@ -354,6 +354,12 @@ jobs:
       # Linux and Windows must run the native clone path, not silently exercise
       # only its ordinary-copy fallback.
       LITTLE_MONKEY_REQUIRE_COW_TESTS: 1
+      # Leave the CLI sidecar out of this job's builds; nothing here bundles the
+      # app. tauri-build watches the staged CLI, and `cargo build` and
+      # `cargo test` link different ones because dev-dependencies turn on
+      # test-only features, so each restage recompiled the whole crate. The
+      # computer-use jobs below still build with the sidecar.
+      TAURI_CONFIG: '{"bundle":{"externalBin":null}}'
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -386,11 +392,6 @@ jobs:
 
       - name: Install frontend deps
         run: pnpm install --frozen-lockfile
-
-      - name: Stage required Tauri CLI sidecar bootstrap placeholder
-        # cargo build --bin monkey-cli still runs this Tauri crate's build.rs.
-        # It needs an externalBin path before the real CLI can be compiled.
-        run: node scripts/ensure-cli-sidecar-placeholder.mjs
 
       - name: Provision Linux reflink test volume
         if: startsWith(matrix.os, 'ubuntu')
@@ -553,10 +554,6 @@ jobs:
             # Channel-agent E2E tests spawn the real CLI. Build it first;
             # cargo test alone produces a test harness, not the CLI executable.
             cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
-            # Preserve the REAL executable through the next tauri-build
-            # externalBin copy; an empty bootstrap placeholder could
-            # otherwise replace the already-linked CLI during cargo test.
-            node scripts/ensure-cli-sidecar-placeholder.mjs
             src-tauri/target/debug/monkey-cli --version
             export LM_CHANNEL_E2E_CLI="$(pwd)/src-tauri/target/debug/monkey-cli"
             RUST_TEST_THREADS=1 pnpm test:rust
@@ -582,7 +579,6 @@ jobs:
         shell: bash
         run: |
           cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
-          node scripts/ensure-cli-sidecar-placeholder.mjs
           if [ "$RUNNER_OS" = "Windows" ]; then
             src-tauri/target/debug/monkey-cli.exe --version
             cli="$(node -p 'require("path").resolve("src-tauri/target/debug/monkey-cli.exe")')"
@@ -690,10 +686,7 @@ jobs:
         # probe, so what CI reports is exactly what a user reading their own
         # machine would see.
         #
-        # After the tests, and through `stage:cli:placeholder`, because a bare
-        # `cargo run` here fails: `build.rs` calls `tauri-build`, which wants a
-        # sidecar binary that does not exist until that script stages a
-        # placeholder.
+        # After the tests, so it runs the CLI they already compiled.
         #
         # This step used to carry `continue-on-error: true`, and that is what
         # let `monkey-cli` sit broken on Windows: every invocation died with
@@ -702,7 +695,7 @@ jobs:
         # outcome and passes here; a command that will not run is not, and now
         # fails the build. `tests/cli_processes_limits.rs` asserts the same rule
         # from the test suite so it is not only CI that holds it.
-        run: pnpm stage:cli:placeholder && cargo run --manifest-path src-tauri/Cargo.toml --bin monkey-cli -- processes limits
+        run: cargo run --manifest-path src-tauri/Cargo.toml --bin monkey-cli -- processes limits
 
       - name: The delegated-cgroup leg really used cgroup v2
         if: startsWith(matrix.os, 'ubuntu')
