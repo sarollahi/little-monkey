@@ -136,6 +136,18 @@ pub enum Reservation {
     /// bound it does not use. That is the difference between a scheduler and a
     /// queue that counts to four.
     Remote,
+    /// A local model that a server this run did not start is already serving.
+    ///
+    /// The run only connects to it, so it makes nothing resident: the weights
+    /// and the context were allocated when that server started, and the hardware
+    /// probe's free figure is already lower by that much. Reserving the model
+    /// here would ask for the same memory twice, and hold a desktop turn forever
+    /// behind the very model that is loaded to answer it.
+    ///
+    /// It has no model key on purpose. Whoever started the server owns that
+    /// memory, so this run must not let a later job that *does* load the model
+    /// be admitted as though the bytes had been paid for.
+    Served,
     /// A local model whose footprint nothing installed on this machine knows.
     ///
     /// Deliberately a third case rather than a zero-byte [`Self::Local`].
@@ -171,7 +183,7 @@ impl Reservation {
     /// The resident model this job holds, if it holds one.
     pub fn model_key(&self) -> Option<&str> {
         match self {
-            Self::Remote | Self::Unmeasured { .. } => None,
+            Self::Remote | Self::Served | Self::Unmeasured { .. } => None,
             Self::Local { model_key, .. } => Some(model_key),
         }
     }
@@ -519,7 +531,7 @@ pub fn fit(
     profile_ceiling_bytes: Option<u64>,
 ) -> Fit {
     let model = match reservation {
-        Reservation::Remote => {
+        Reservation::Remote | Reservation::Served => {
             return Fit::Fits {
                 claim: ZERO_MEMORY,
                 devices: Vec::new(),
