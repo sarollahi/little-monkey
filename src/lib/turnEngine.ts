@@ -80,6 +80,9 @@ export interface ToolExecutionContext {
   onCompleted?: (toolCall: ToolCall, result: string) => void | Promise<void>;
   /** Shared run-wide native Computer Use counters and deadline. */
   computerUseBudget?: ComputerUseRunBudget;
+  /** The caller is a program, not a model: `read_file` returns the file's plain
+   * text, without the line numbers and size limit a model's context needs. */
+  plainFileReads?: boolean;
 }
 
 /** The canonical execution identity shared by run_program and its recorder. */
@@ -495,6 +498,8 @@ interface ReservedArgContext {
   workspaceRootOverride?: string;
   /** This turn's durable run id — see the `run_id` entry in `RESERVED_ARGS`. */
   learningRunId?: string;
+  /** See `ToolExecutionContext.plainFileReads`. */
+  plainFileReads?: boolean;
   /** Immutable native-skill provenance injected into a resource read after
    * the corresponding skill was invoked. Model-supplied values are scrubbed. */
   skillResourceSnapshot?: { sha256: string; sourcePath: string };
@@ -571,6 +576,11 @@ const RESERVED_ARGS: ReadonlyArray<{ key: string; resolve: (ctx: ReservedArgCont
   // worktree (`agent_worktrees::resolve_with_override`), so even a forged
   // value could only ever name a directory this app created for this purpose.
   { key: 'workspace_root_override', resolve: (ctx) => (WORKTREE_OVERRIDE_TOOLS.has(ctx.name) ? ctx.workspaceRootOverride : undefined) },
+  // Asks Rust for the numbered, size-limited rendering of a file rather than
+  // its raw text. Frontend-owned because the same command also serves the
+  // app's own UI, and because a model that could turn the limit off could end
+  // its own turn with one read of a large file.
+  { key: 'agent_view', resolve: (ctx) => (ctx.name === 'read_file' && !ctx.plainFileReads ? true : undefined) },
   // Binds a `manage_skill_learning` call to the run it was actually made
   // from. Frontend-owned like everything else here: a model-supplied
   // `run_id` is scrubbed, and even the injected value can only ever APPEND
@@ -1010,6 +1020,7 @@ async function executeToolCallInner(
     riskClassification,
     workspaceRootOverride,
     learningRunId: skill?.runId,
+    plainFileReads: executionContext?.plainFileReads,
     skillResourceSnapshot: name === 'read_skill_resource' && typeof args.command === 'string'
       ? skill?.invokedSkillSnapshots?.get(args.command.trim().replace(/^\//, '').toLowerCase())
     : undefined,

@@ -123,7 +123,7 @@ export const TOOLS: ToolDef[] = [
     function: {
       name: 'read_file',
       description:
-        'Read the full text contents of a file in the workspace. Path is resolved relative to the workspace root and must not escape it.',
+        'Read a text file in the workspace. Every line comes back as its line number, a tab, then the text; long files are returned in parts, ending with a note that names the next start_line. Pass start_line and end_line to read only the lines you need, for example around a grep match. Path is resolved relative to the workspace root and must not escape it.',
       parameters: {
         type: 'object',
         properties: {
@@ -131,6 +131,14 @@ export const TOOLS: ToolDef[] = [
             type: 'string',
             description:
               "Path to the file, relative to the primary workspace folder. If a secondary folder is attached, prefix the path with its label to target it instead, e.g. 'other-folder/src/index.ts'.",
+          },
+          start_line: {
+            type: 'integer',
+            description: 'First line to read, counting from 1. Defaults to the start of the file.',
+          },
+          end_line: {
+            type: 'integer',
+            description: 'Last line to read, inclusive. Defaults to the end of the file.',
           },
         },
         required: ['path'],
@@ -167,7 +175,7 @@ export const TOOLS: ToolDef[] = [
     function: {
       name: 'edit_file',
       description:
-        'Replace a single unique occurrence of old_string with new_string in an existing file. Fails if old_string is not found or is not unique. Requires user permission.',
+        'Replace old_string with new_string in an existing file. old_string must match one place in the file, so include enough surrounding lines, or set replace_all to change every occurrence. Copy the text without the line numbers read_file adds. Use additional_edits to make more replacements in the same file in one call; if any replacement cannot be placed, nothing is changed. Requires user permission.',
       parameters: {
         type: 'object',
         properties: {
@@ -178,11 +186,38 @@ export const TOOLS: ToolDef[] = [
           },
           old_string: {
             type: 'string',
-            description: 'The exact, unique text to find in the file.',
+            description: 'The text to find in the file, copied from it.',
           },
           new_string: {
             type: 'string',
             description: 'The text to replace old_string with.',
+          },
+          replace_all: {
+            type: 'boolean',
+            description: 'Replace every occurrence of old_string instead of requiring exactly one. Defaults to false.',
+          },
+          additional_edits: {
+            type: 'array',
+            description: 'Further replacements in the same file, applied in order after the first.',
+            items: {
+              type: 'object',
+              properties: {
+                old_string: {
+                  type: 'string',
+                  description: 'The text to find in the file, copied from it.',
+                },
+                new_string: {
+                  type: 'string',
+                  description: 'The text to replace old_string with.',
+                },
+                replace_all: {
+                  type: 'boolean',
+                  description: 'Replace every occurrence of old_string instead of requiring exactly one. Defaults to false.',
+                },
+              },
+              required: ['old_string', 'new_string'],
+              additionalProperties: false,
+            },
           },
         },
         required: ['path', 'old_string', 'new_string'],

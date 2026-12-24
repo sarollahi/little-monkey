@@ -556,6 +556,27 @@ describe("executeToolCall / present_plan", () => {
     await executeToolCall(call("read_file", { path: "a.txt" }), null, "turn-1", emptyMcpRegistry);
     expect(invokeMock).toHaveBeenCalledWith("tool_read_file", expect.objectContaining({ path: "a.txt" }));
   });
+
+  it("asks for the size-limited view of a file on every model read, whatever the model says", async () => {
+    invokeMock.mockResolvedValue("1\tone\n");
+    await executeToolCall(
+      call("read_file", { path: "a.txt", start_line: 5, end_line: 9, agent_view: false, agentView: false }),
+      null, "turn-1", emptyMcpRegistry,
+    );
+    expect(invokeMock).toHaveBeenCalledWith("tool_read_file", { path: "a.txt", start_line: 5, end_line: 9, agent_view: true });
+  });
+
+  it("gives a program the plain text of a file, and never adds the flag to another tool", async () => {
+    invokeMock.mockResolvedValue("one\n");
+    await executeToolCall(
+      call("read_file", { path: "a.txt" }), null, "turn-1", emptyMcpRegistry,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      { plainFileReads: true },
+    );
+    expect(invokeMock).toHaveBeenLastCalledWith("tool_read_file", { path: "a.txt" });
+    await executeToolCall(call("list_dir", { path: "." }), null, "turn-1", emptyMcpRegistry);
+    expect(invokeMock).toHaveBeenLastCalledWith("tool_list_dir", { path: "." });
+  });
 });
 
 // `allowed_stack_names` is the server-side enforcement point for

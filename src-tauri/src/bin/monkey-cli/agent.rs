@@ -4,8 +4,9 @@
 //! them through `tools_cli.rs` (permission-gated the same way the GUI's
 //! Tauri commands are, just via terminal prompts instead of a modal), feed
 //! the results back as `tool` messages, and repeat. Ends as soon as a turn
-//! produces a plain answer with no tool calls, or after MAX_ITERATIONS round
-//! trips as a safety cap against a runaway/looping model.
+//! produces a plain answer with no tool calls. `turn_limits.rs` holds what
+//! stops a runaway or looping model, `compaction.rs` what keeps a long turn
+//! inside the model's context window.
 
 use std::io::Write;
 use std::sync::LazyLock;
@@ -23,6 +24,7 @@ use little_monkey_lib::AppState;
 
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
+use crate::compaction::{self, Compacted, ContextBudget};
 use crate::durable_run::{
     bounded_single_line, model_delta_chunks, redacted_tool_arguments, safe_protocol_id, sha256_hex,
     zero_usage,
@@ -32,6 +34,7 @@ use crate::permission::{self, PermissionMode, TerminalPermissions};
 use crate::stacks_cli;
 use crate::tools_cli;
 use crate::tools_def::{self, McpToolRegistry};
+use crate::turn_limits::{self, RepeatGuard, Repetition};
 use crate::verify_cli;
 use crate::web_cli;
 
@@ -46,7 +49,6 @@ macro_rules! statusln {
     };
 }
 
-const MAX_ITERATIONS: usize = 25;
 const WORKSPACE_TOOL_NAMES: [&str; 11] = [
     "read_file",
     "write_file",
@@ -149,6 +151,113 @@ fn add_usage(total: &mut u64, increment: u64, field: &str) -> Result<(), String>
     Ok(())
 }
 
+fn add_model_calls(usage: &mut UsageSnapshot, calls: u32) -> Result<(), String> {
+    usage.model_calls = usage
+        .model_calls
+        .checked_add(calls)
+        .ok_or_else(|| "model call usage counter overflow".to_string())?;
+    Ok(())
+}
+
+type DeltaObserver<'a> = &'a mut dyn FnMut(&str) -> Result<(), String>;
+
+/// One request for the model's next message, with everything around it that
+/// every loop in this file needs: room in the context window first, usage
+/// counted, and one second try when the endpoint says the request was too long.
+///
+/// `history` may come back shorter than it went in; `turn_start`, the index of
+/// the message this turn answers, is kept pointing at it.
+#[allow(clippy::too_many_arguments)]
+async fn next_reply(
+    client: &reqwest::Client,
+    target: &Target,
+    options: &chat::ChatOptions,
+    perms: &TerminalPermissions,
+    history: &mut Vec<serde_json::Value>,
+    turn_start: &mut usize,
+    tools: &[serde_json::Value],
+    budget: &mut ContextBudget,
+    usage: &mut UsageSnapshot,
+    mut observer: Option<DeltaObserver<'_>>,
+) -> Result<chat::TurnResult, String> {
+    if let Some(compacted) = budget
+        .make_room(client, target, options, history, turn_start)
+        .await
+    {
+        account_for_compaction(&compacted, perms, usage)?;
+    }
+    loop {
+        add_model_calls(usage, 1)?;
+        record_usage(perms, usage)?;
+        let estimate = compaction::estimate_history(history);
+        let reply = chat::stream_turn_observed(
+            client,
+            target,
+            history.as_slice(),
+            tools,
+            options,
+            match observer {
+                Some(ref mut observer) => Some(&mut **observer),
+                None => None,
+            },
+        )
+        .await;
+        let error = match reply {
+            Ok(result) => {
+                if let Some(turn_usage) = &result.usage {
+                    budget.record_prompt_tokens(estimate, turn_usage.prompt_tokens);
+                    add_usage(
+                        &mut usage.input_tokens,
+                        turn_usage.prompt_tokens,
+                        "input token",
+                    )?;
+                    add_usage(
+                        &mut usage.output_tokens,
+                        turn_usage.completion_tokens,
+                        "output token",
+                    )?;
+                }
+                record_usage(perms, usage)?;
+                return Ok(result);
+            }
+            Err(error) => error,
+        };
+        if !compaction::is_context_overflow(&error) {
+            return Err(error);
+        }
+        match budget
+            .recover(client, target, options, history, turn_start)
+            .await
+        {
+            Some(compacted) => account_for_compaction(&compacted, perms, usage)?,
+            None => return Err(error),
+        }
+    }
+}
+
+fn account_for_compaction(
+    compacted: &Compacted,
+    perms: &TerminalPermissions,
+    usage: &mut UsageSnapshot,
+) -> Result<(), String> {
+    let summary = compacted.describe();
+    eprintln!("[context] {summary}");
+    // Recorded on the run, not only printed: for work nobody is watching, this
+    // is how whoever acts on the result later learns that it got thinner.
+    emit_run_event(
+        perms,
+        RunEvent::ModelDelta {
+            message_id: "context-compaction".to_string(),
+            channel: OutputChannel::Status,
+            text: format!("Context compacted: {summary}"),
+        },
+    )?;
+    add_model_calls(usage, compacted.model_calls)?;
+    add_usage(&mut usage.input_tokens, compacted.input_tokens, "input token")?;
+    add_usage(&mut usage.output_tokens, compacted.output_tokens, "output token")?;
+    record_usage(perms, usage)
+}
+
 fn is_mutating_tool(name: &str) -> bool {
     matches!(name, "write_file" | "edit_file" | "run_shell" | "remember")
         || name.starts_with("mcp__")
@@ -174,18 +283,10 @@ fn tool_outcome(content: &str) -> ToolOutcome {
     }
 }
 
-/// Prefix of the message pushed to history (and printed) when the
-/// tool-calling loop hits its iteration cap without a final answer — the
-/// loop still returns `Ok(())` in that case (an ordinary, if incomplete,
-/// chat turn), so `task.rs`'s `task run` checks the last history entry
-/// against this prefix to tell "hit the cap" apart from "answered normally"
-/// for its own exit-code discipline (design doc slice 1: exit 3).
-pub(crate) const ITERATION_CAP_MESSAGE_PREFIX: &str = "Stopped after reaching the safety limit of";
-
 /// Cap on how many model/tool round trips a `task`-delegated subagent (see
 /// [`run_subagent_turn`]) may take before it's forced to stop and report
 /// whatever it has — a Rust port of `subagent.ts`'s `MAX_SUBAGENT_ITERATIONS`
-/// (docs/roadmap/p3-subagents.md). Smaller than [`MAX_ITERATIONS`] because a
+/// (docs/roadmap/p3-subagents.md). Smaller than a turn's own limit because a
 /// subagent's job is one scoped, disjoint task, not an open-ended session.
 const MAX_SUBAGENT_ITERATIONS: usize = 15;
 
@@ -313,8 +414,7 @@ async fn execute_subagent_tool_call(
     };
 
     let result: Result<serde_json::Value, String> = match name {
-        "read_file" => tools_cli::read_file(state, args["path"].as_str().unwrap_or_default())
-            .map(serde_json::Value::String),
+        "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
             .map(serde_json::Value::Array),
         "glob" => tools_cli::glob(
@@ -334,16 +434,9 @@ async fn execute_subagent_tool_call(
         )
         .await
         .map(serde_json::Value::String),
-        "edit_file" if profile.is_code() => tools_cli::edit_file(
-            state,
-            perms,
-            args["path"].as_str().unwrap_or_default(),
-            args["old_string"].as_str().unwrap_or_default(),
-            args["new_string"].as_str().unwrap_or_default(),
-            checkpoint_id,
-        )
-        .await
-        .map(serde_json::Value::String),
+        "edit_file" if profile.is_code() => tools_cli::edit_file(state, perms, &args, checkpoint_id)
+            .await
+            .map(serde_json::Value::String),
         "run_shell" if profile.is_code() => tools_cli::run_shell(
             state,
             perms,
@@ -413,47 +506,26 @@ async fn run_subagent_turn(
         .map(|root| root.to_string_lossy().to_string())
         .unwrap_or_else(|_| "workspace-unavailable".to_string());
 
+    let mut budget = ContextBudget::new(&options.context, &tools_vec);
+    let mut turn_start = history.len() - 1;
     for round_index in 0..MAX_SUBAGENT_ITERATIONS {
-        usage.model_calls = match usage.model_calls.checked_add(1) {
-            Some(value) => value,
-            None => {
-                return serde_json::json!({ "error": "model call usage counter overflow" })
-                    .to_string()
-            }
-        };
-        if let Err(error) = record_usage(perms, usage) {
-            return serde_json::json!({ "error": error }).to_string();
-        }
-        let result = match chat::stream_turn(
+        let result = match next_reply(
             client,
             target,
-            history.as_slice(),
-            &tools_vec,
             options,
+            perms,
+            &mut history,
+            &mut turn_start,
+            &tools_vec,
+            &mut budget,
+            usage,
+            None,
         )
         .await
         {
             Ok(r) => r,
             Err(e) => return serde_json::json!({ "error": e }).to_string(),
         };
-        if let Some(turn_usage) = &result.usage {
-            if let Err(error) = add_usage(
-                &mut usage.input_tokens,
-                turn_usage.prompt_tokens,
-                "input token",
-            )
-            .and_then(|()| {
-                add_usage(
-                    &mut usage.output_tokens,
-                    turn_usage.completion_tokens,
-                    "output token",
-                )
-            })
-            .and_then(|()| record_usage(perms, usage))
-            {
-                return serde_json::json!({ "error": error }).to_string();
-            }
-        }
         statusln!(options);
 
         let mut assistant_message =
@@ -1053,7 +1125,7 @@ async fn run_cli_workflow(
                 &prompt, profile, checkpoint_id, usage, mutated_files,
             ).await;
             let failed = report.trim().is_empty()
-                || report.starts_with(ITERATION_CAP_MESSAGE_PREFIX)
+                || turn_limits::stopped_early(&report)
                 || serde_json::from_str::<serde_json::Value>(&report).ok()
                     .and_then(|v| v.get("error").and_then(serde_json::Value::as_str).map(str::to_owned))
                     .is_some();
@@ -1445,8 +1517,7 @@ async fn execute_tool_call(
     }
 
     let result: Result<serde_json::Value, String> = match name {
-        "read_file" => tools_cli::read_file(state, args["path"].as_str().unwrap_or_default())
-            .map(serde_json::Value::String),
+        "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
             .map(serde_json::Value::Array),
         "glob" => tools_cli::glob(
@@ -1471,16 +1542,9 @@ async fn execute_tool_call(
         )
         .await
         .map(serde_json::Value::String),
-        "edit_file" => tools_cli::edit_file(
-            state,
-            perms,
-            args["path"].as_str().unwrap_or_default(),
-            args["old_string"].as_str().unwrap_or_default(),
-            args["new_string"].as_str().unwrap_or_default(),
-            checkpoint_id,
-        )
-        .await
-        .map(serde_json::Value::String),
+        "edit_file" => tools_cli::edit_file(state, perms, &args, checkpoint_id)
+            .await
+            .map(serde_json::Value::String),
         "run_shell" => {
             tools_cli::run_shell(
                 state,
@@ -1817,12 +1881,16 @@ fn mutation_tool_failure_reason(result_content: &str) -> Option<String> {
         .get("error")?
         .as_str()?
         .trim()
+        // A failed edit quotes the closest file text on the lines after its
+        // first. That is for the model, not for a run's recorded outcome.
+        .lines()
+        .next()?
         .to_string();
     (!error.is_empty()).then(|| error.chars().take(500).collect())
 }
 
 /// Same as [`run_turn`], but lets a caller cap the tool-calling loop below
-/// (or, in principle, above) the default [`MAX_ITERATIONS`] — `monkey-cli
+/// or above the default [`turn_limits::DEFAULT_MAX_ROUNDS`] — `monkey-cli
 /// task run` uses this to honor a recipe's own `max_iterations` field
 /// (design doc slice 1). `None` behaves exactly like plain `run_turn`.
 /// Returns the checkpoint's recorded files-changed list (empty when no
@@ -2163,7 +2231,14 @@ async fn run_tool_loop(
         .map(|root| root.to_string_lossy().to_string())
         .unwrap_or_else(|_| "workspace-unavailable".to_string());
 
-    let max_iterations = max_iterations_override.unwrap_or(MAX_ITERATIONS);
+    let max_iterations = max_iterations_override
+        .or(options.max_rounds)
+        .unwrap_or(turn_limits::DEFAULT_MAX_ROUNDS);
+    let mut stop_notice = turn_limits::round_limit_message(max_iterations);
+    let mut repeats = RepeatGuard::default();
+    let mut budget = ContextBudget::new(&options.context, &tools_vec);
+    // Callers hand over a history that ends with the message to answer.
+    let mut turn_start = history.len().saturating_sub(1);
     let mut received_local_notes=std::collections::HashSet::new();
     for round_index in 0..max_iterations {
         if let Some(peer)=local_peer.as_ref(){
@@ -2173,11 +2248,6 @@ async fn run_tool_loop(
                 eprintln!("Resident peer mailbox delivery deferred: {error}");
             }
         }
-        usage.model_calls = usage
-            .model_calls
-            .checked_add(1)
-            .ok_or_else(|| "model call usage counter overflow".to_string())?;
-        record_usage(perms, usage)?;
         let message_id = format!("assistant-round-{}", round_index + 1);
         let event_sink = perms.event_sink();
         let mut observe_delta = |delta: &str| -> Result<(), String> {
@@ -2193,28 +2263,19 @@ async fn run_tool_loop(
             }
             Ok(())
         };
-        let result = chat::stream_turn_observed(
+        let result = next_reply(
             client,
             target,
-            history.as_slice(),
-            &tools_vec,
             options,
+            perms,
+            history,
+            &mut turn_start,
+            &tools_vec,
+            &mut budget,
+            usage,
             Some(&mut observe_delta),
         )
         .await?;
-        if let Some(turn_usage) = &result.usage {
-            add_usage(
-                &mut usage.input_tokens,
-                turn_usage.prompt_tokens,
-                "input token",
-            )?;
-            add_usage(
-                &mut usage.output_tokens,
-                turn_usage.completion_tokens,
-                "output token",
-            )?;
-        }
-        record_usage(perms, usage)?;
 
         statusln!(options);
         if let (true, Some(metrics)) = (options.verbose, &result.metrics) {
@@ -2324,6 +2385,7 @@ async fn run_tool_loop(
             })
             .collect::<Vec<_>>());
         history.push(assistant_message);
+        let mut results: Vec<String> = Vec::with_capacity(result.tool_calls.len());
 
         for (call_index, call) in result.tool_calls.iter().enumerate() {
             let observed_tool_call_id = tool_call_id_for(round_index, call_index);
@@ -2449,16 +2511,128 @@ async fn run_tool_loop(
             } else {
                 serde_json::json!({ "role": "tool", "tool_call_id": call.id, "content": model_content })
             });
+            results.push(content);
+        }
+
+        let round: Vec<(&str, &str, &str)> = result
+            .tool_calls
+            .iter()
+            .zip(&results)
+            .map(|(call, content)| {
+                (call.name.as_str(), call.arguments.as_str(), content.as_str())
+            })
+            .collect();
+        match repeats.observe(&round) {
+            Repetition::None => {}
+            Repetition::Warn => {
+                statusln!(options, "\n[repeating the same tool calls; telling the model]");
+                // On the last tool result rather than as a message of its own:
+                // several chat templates refuse anything but an assistant
+                // message after a tool's.
+                if let Some(last) = history.last_mut() {
+                    let content = last["content"].as_str().unwrap_or_default();
+                    last["content"] =
+                        serde_json::json!(format!("{content}\n\n{}", turn_limits::REPEAT_WARNING));
+                }
+            }
+            Repetition::Stop => {
+                stop_notice = turn_limits::repeat_message();
+                break;
+            }
         }
     }
 
-    let message =
-        format!("{ITERATION_CAP_MESSAGE_PREFIX} {max_iterations} tool-calling iterations without a final answer.");
+    let message = stop_with_report(
+        client,
+        target,
+        options,
+        perms,
+        history.clone(),
+        turn_start,
+        &tools_vec,
+        &mut budget,
+        usage,
+        stop_notice,
+    )
+    .await?;
     history.push(serde_json::json!({ "role": "assistant", "content": message }));
-    statusln!(options, "\n{message}");
 
     Ok(())
 }
+
+/// Ends a turn that ran out of rounds: `notice`, then the model's own account
+/// of where things stand.
+///
+/// Without the second half there is nothing to continue from. The desktop keeps
+/// only the text of a finished turn, so whoever typed "continue" after a bare
+/// notice got a model with no memory of the work. A failure to write the report
+/// is not a failure of the turn, which is over either way.
+#[allow(clippy::too_many_arguments)]
+async fn stop_with_report(
+    client: &reqwest::Client,
+    target: &Target,
+    options: &chat::ChatOptions,
+    perms: &TerminalPermissions,
+    mut history: Vec<serde_json::Value>,
+    mut turn_start: usize,
+    tools: &[serde_json::Value],
+    budget: &mut ContextBudget,
+    usage: &mut UsageSnapshot,
+    notice: String,
+) -> Result<String, String> {
+    let sink = perms.event_sink();
+    let mut observe = |delta: &str| -> Result<(), String> {
+        let Some(sink) = sink.as_ref() else {
+            return Ok(());
+        };
+        for text in model_delta_chunks(delta) {
+            sink.emit(RunEvent::ModelDelta {
+                message_id: "assistant-stopped".to_string(),
+                channel: OutputChannel::Assistant,
+                text,
+            })?;
+        }
+        Ok(())
+    };
+    statusln!(options, "\n{notice}\n");
+    observe(&format!("\n\n{notice}\n\n"))?;
+
+    history.push(serde_json::json!({
+        "role": "user",
+        "content": turn_limits::PROGRESS_REPORT_REQUEST,
+    }));
+    let mut options = options.clone();
+    options.answer_only = true;
+    options.format = None;
+    let report = next_reply(
+        client,
+        target,
+        &options,
+        perms,
+        &mut history,
+        &mut turn_start,
+        tools,
+        budget,
+        usage,
+        Some(&mut observe),
+    )
+    .await;
+    statusln!(options);
+    match report {
+        Ok(result) if !result.content.trim().is_empty() => {
+            Ok(format!("{notice}\n\n{}", result.content.trim()))
+        }
+        Ok(_) => Ok(notice),
+        Err(error) => {
+            eprintln!("[the model could not write a progress report: {error}]");
+            Ok(notice)
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "agent_long_turn_tests.rs"]
+mod long_turn_tests;
 
 #[cfg(test)]
 mod tests {

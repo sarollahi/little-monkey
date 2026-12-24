@@ -10,6 +10,14 @@
  * compaction happened instead of history silently vanishing. This means
  * compaction is a one-time transformation that persists, like Claude Code's
  * own `/compact`, rather than being redone from scratch every turn.
+ *
+ * Earlier turns go first. When the current turn is too long on its own — an
+ * agent forty tool calls into a refactor — its oldest finished exchanges go
+ * next, while the request that started it and its latest exchange stay.
+ *
+ * Turns handed to the resident runner are compacted there while they run
+ * (`src-tauri/src/bin/monkey-cli/compaction.rs`, same rules); this module still
+ * decides about the transcript they start from.
  */
 import { textContent, type ChatMessage } from './llamaClient';
 import type { ContextTrimStrategy } from '../store/settingsStore';
@@ -29,19 +37,30 @@ const MIN_RECENT_MESSAGES_KEPT = 4;
 const TARGET_HEADROOM_FACTOR = 0.7;
 /** Cap on how much of any single dropped message's text is inlined into the summarization prompt, so one huge tool result can't blow up the summary request itself. */
 const MAX_SUMMARY_SOURCE_CHARS = 2000;
+/** Cap on the summarization prompt as a whole, for the same reason. */
+const MAX_SUMMARY_PROMPT_CHARS = 48_000;
+/** Cap on the summary that comes back. */
+const MAX_SUMMARY_CHARS = 6000;
 
 export function isCompactionMarker(message: ChatMessage): boolean {
   return message.role === 'system' && typeof message.content === 'string' && message.content.startsWith(COMPACTION_MARKER_PREFIX);
 }
 
 function estimateMessageTokens(message: ChatMessage): number {
+  // Arguments count too: a turn that writes files carries every file it wrote
+  // in the calls, and none of that text is in `content`.
+  const calls = (message.tool_calls ?? []).reduce(
+    (sum, call) =>
+      sum + Math.ceil((call.function.name.length + (call.function.arguments ?? '').length) / CHARS_PER_TOKEN_ESTIMATE),
+    0,
+  );
   if (typeof message.content === 'string') {
-    return Math.ceil(message.content.length / CHARS_PER_TOKEN_ESTIMATE);
+    return calls + Math.ceil(message.content.length / CHARS_PER_TOKEN_ESTIMATE);
   }
   return message.content.reduce((sum, part) => {
     if (part.type === 'text') return sum + Math.ceil(part.text.length / CHARS_PER_TOKEN_ESTIMATE);
     return sum + IMAGE_TOKEN_ESTIMATE;
-  }, 0);
+  }, calls);
 }
 
 /** Approximate token count for the whole history — see the module doc's caveat about this being an estimate, not an exact tokenizer count. */
@@ -57,8 +76,25 @@ export function shouldTrim(history: ChatMessage[], contextLimit: number | null, 
 
 function leadingSystemPrefixLength(history: ChatMessage[]): number {
   let i = 0;
-  while (i < history.length && history[i].role === 'system') i++;
+  // An earlier compaction's marker is not part of it: the next compaction folds
+  // that summary into its own instead of stacking one on top of the other.
+  while (i < history.length && history[i].role === 'system' && !isCompactionMarker(history[i])) i++;
   return i;
+}
+
+/** Indices after `from` where one of a turn's own exchanges can begin: an
+ * assistant message by which every earlier tool call has its result. A cut
+ * anywhere else would leave a call without its result, which providers reject. */
+function exchangeBoundaries(history: ChatMessage[], from: number): number[] {
+  const pending = new Set<string>();
+  const indices: number[] = [];
+  for (let i = from; i < history.length; i++) {
+    const message = history[i];
+    if (message.role === 'assistant' && pending.size === 0 && i > from) indices.push(i);
+    for (const call of message.tool_calls ?? []) pending.add(call.id);
+    if (message.role === 'tool' && message.tool_call_id) pending.delete(message.tool_call_id);
+  }
+  return indices;
 }
 
 /** Indices (>= `from`) of every `user`-role message — each one safely starts a self-contained turn, since a user message can never be the tool-result half of an orphaned tool_call/tool-result pair. */
@@ -81,10 +117,12 @@ function renderForSummary(messages: ChatMessage[]): string {
       const toolCalls = message.tool_calls ?? [];
       const text = textContent(message.content).slice(0, MAX_SUMMARY_SOURCE_CHARS);
       const hasImage = typeof message.content !== 'string' && message.content.some((part) => part.type === 'image_url');
-      const parts = [text, hasImage ? '[image attached]' : '', ...toolCalls.map((tc) => `[called tool ${tc.function.name}(${tc.function.arguments})]`)];
+      const parts = [text, hasImage ? '[image attached]' : '', ...toolCalls.map((tc) => `[called tool ${tc.function.name}(${(tc.function.arguments ?? '').slice(0, MAX_SUMMARY_SOURCE_CHARS)})]`)];
       return `${message.role}: ${parts.filter(Boolean).join(' ')}`;
     })
-    .join('\n');
+    .join('\n')
+    // The newest of what is being dropped matters most to what comes next.
+    .slice(-MAX_SUMMARY_PROMPT_CHARS);
 }
 
 export interface CompactionResult {
@@ -104,38 +142,45 @@ export interface CompactionOptions {
  * Picks the oldest safe run of complete turns to drop (or summarize) so the
  * remaining history lands comfortably under the threshold, and returns the
  * new message array with a visible marker in place of what was removed.
- * Returns `{changed: false}` untouched if there aren't at least two user
- * turns after any leading system message(s) — trimming a single ongoing
- * turn would destroy the only context the model has, so it's skipped rather
- * than forced.
+ * Returns `{changed: false}` untouched when there is nothing that can go: the
+ * latest user message and the exchange after it always stay.
  */
 export async function applyContextCompaction(history: ChatMessage[], options: CompactionOptions): Promise<CompactionResult> {
   const prefixLen = leadingSystemPrefixLength(history);
   const boundaries = userTurnBoundaries(history, prefixLen);
-  if (boundaries.length < 2) return { messages: history, changed: false };
+  if (boundaries.length === 0) return { messages: history, changed: false };
 
   const targetPercent = options.thresholdPercent * TARGET_HEADROOM_FACTOR;
+  const fits = (messages: ChatMessage[], limit: number) =>
+    (estimateHistoryTokens(messages) / limit) * 100 <= targetPercent;
 
   let cut = boundaries[0];
   for (const boundaryIndex of boundaries) {
     if (history.length - boundaryIndex < MIN_RECENT_MESSAGES_KEPT) break;
     cut = boundaryIndex;
-    if (options.contextLimit) {
-      const remainderEstimate = estimateHistoryTokens(history.slice(boundaryIndex));
-      if ((remainderEstimate / options.contextLimit) * 100 <= targetPercent) break;
+    if (options.contextLimit && fits(history.slice(boundaryIndex), options.contextLimit)) break;
+  }
+
+  const pinnedPrefix = history.slice(0, prefixLen);
+  let dropped = history.slice(prefixLen, cut);
+  let kept = history.slice(cut);
+
+  // Dropping whole turns was not enough, so the latest turn is too long itself.
+  if (options.contextLimit && !fits(kept, options.contextLimit)) {
+    const turnStart = boundaries[boundaries.length - 1];
+    for (const boundaryIndex of exchangeBoundaries(history, turnStart + 1)) {
+      dropped = [...history.slice(prefixLen, turnStart), ...history.slice(turnStart + 1, boundaryIndex)];
+      kept = [history[turnStart], ...history.slice(boundaryIndex)];
+      if (fits(kept, options.contextLimit)) break;
     }
   }
 
-  if (cut <= prefixLen) return { messages: history, changed: false };
-
-  const pinnedPrefix = history.slice(0, prefixLen);
-  const dropped = history.slice(prefixLen, cut);
-  const kept = history.slice(cut);
+  if (dropped.every(isCompactionMarker)) return { messages: history, changed: false };
 
   let markerText: string;
   if (options.strategy === 'summarize') {
     try {
-      const summary = await options.sendForSummary(dropped);
+      const summary = (await options.sendForSummary(dropped)).slice(0, MAX_SUMMARY_CHARS);
       markerText = `${COMPACTION_MARKER_PREFIX} Summarized ${dropped.length} earlier messages:\n${summary}`;
     } catch {
       markerText = `${COMPACTION_MARKER_PREFIX} Removed ${dropped.length} earlier messages to fit the context window (summarization failed, dropped instead).`;
@@ -146,6 +191,13 @@ export async function applyContextCompaction(history: ChatMessage[], options: Co
 
   const marker: ChatMessage = { role: 'system', content: markerText };
   return { messages: [...pinnedPrefix, marker, ...kept], changed: true };
+}
+
+/** Whether a model endpoint's error means the request was too long. Every
+ * runtime words it differently and few send a code. */
+export function isContextOverflowError(error: string): boolean {
+  return /context_length_exceeded|exceed_context_size|context (?:size|window|length)|maximum context|prompt (?:is )?too long|input is too long|reduce the length/i
+    .test(error);
 }
 
 /** Exported for `agentLoop.ts`'s `sendForSummary` implementation, which needs to turn the dropped chunk into the actual summarization prompt text. */

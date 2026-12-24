@@ -297,6 +297,41 @@ describe("settingsStore.verifyEnabled", () => {
   });
 });
 
+describe("settingsStore.maxToolRounds", () => {
+  beforeEach(() => {
+    useSettingsStore.setState({ maxToolRounds: 100 });
+  });
+
+  it("clamps to 5-500, rounds, and ignores a value that is not a number", () => {
+    const { setMaxToolRounds } = useSettingsStore.getState();
+    setMaxToolRounds(1);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(5);
+    setMaxToolRounds(9_000);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(500);
+    setMaxToolRounds(60.4);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(60);
+    setMaxToolRounds(Number.NaN);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(60);
+  });
+
+  it("falls back to 100 when nothing valid is stored", async () => {
+    try {
+      for (const [stored, expected] of [[{}, 100], [{ maxToolRounds: 0 }, 100], [{ maxToolRounds: "50" }, 100], [{ maxToolRounds: 50 }, 50]]) {
+        vi.stubGlobal("localStorage", {
+          getItem: (key: string) => (key === STORAGE_KEY ? JSON.stringify(stored) : null),
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        });
+        vi.resetModules();
+        const fresh = await import("./settingsStore");
+        expect(fresh.useSettingsStore.getState().maxToolRounds).toBe(expected);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("settingsStore.verifyMaxRounds", () => {
   beforeEach(() => {
     useSettingsStore.setState({ verifyMaxRounds: 1 });

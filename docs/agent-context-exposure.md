@@ -4,6 +4,9 @@ The real `executeToolCall` dispatch performs native reads/grep as normal, then
 compacts only **byte-for-byte identical** successful tool responses already
 returned to the same agent within the same turn/worktree. The model receives
 a small `already_exposed` receipt rather than a duplicate long blob.
+A read of one line range is never answered with a receipt for another, and
+compacting a session's history clears its entries, since the text a receipt
+points at may be gone.
 Edits, writes, and shell operations invalidate this turn's cache. A new turn
 always gets full fresh context; no content is reused as an authorization or
 filesystem-access shortcut. Failed or oversized results remain untouched.

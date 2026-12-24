@@ -371,9 +371,16 @@ async fn ordinary_tool_regression_uses_the_real_workspace_resolver() {
     let harness = Harness::new();
     std::fs::write(harness.workspace.join("ordinary.txt"), "ordinary tool").unwrap();
 
-    let result = tools::tool_read_file(harness.state(), "ordinary.txt".to_string(), None)
-        .await
-        .unwrap();
+    let result = tools::tool_read_file(
+        harness.state(),
+        "ordinary.txt".to_string(),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(result, "ordinary tool");
 }

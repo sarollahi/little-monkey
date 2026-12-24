@@ -18,6 +18,7 @@ import {
   LoaderCircle,
   MessageSquareX,
   Pin,
+  Play,
   Plug,
   RefreshCw,
   Search,
@@ -29,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { textContent, type ChatMessage } from "../../lib/llamaClient";
+import { canContinue } from "../../lib/turnLimits";
 import { StatusPill } from "../ui";
 import {
   checkpointAnchorValid,
@@ -119,6 +121,8 @@ export interface MessageListProps {
   /** Called when the user asks to regenerate the last turn — omit to hide
    * the affordance. */
   onRetry?: () => void;
+  /** Sends the follow-up that picks a stopped turn up again. */
+  onContinue?: () => void;
   /** Real transcript index represented by `messages[0]`. Comparison cards
    * render only their branch suffix, but artifact/checkpoint actions still
    * need indices into the full persisted transcript. */
@@ -1285,6 +1289,7 @@ function MessageList({
   onEditUserMessage,
   editingDisabled,
   onRetry,
+  onContinue,
   messageIndexOffset = 0,
   onStartSideTask,
   onEditGeneratedImage,
@@ -1310,6 +1315,7 @@ function MessageList({
   };
 
   const showRetry = Boolean(onRetry) && !editingDisabled && canRetry(messages);
+  const showContinue = Boolean(onContinue) && !editingDisabled && canContinue(messages);
   const runningVerifyLabel = useSessionStore(selectRunningVerifyLabel(sessionId));
   const turnStatus = useTurnStatusStore(selectTurnStatus(sessionId));
   // While the status line is live it replaces the bouncing-dots bubble
@@ -1456,16 +1462,26 @@ function MessageList({
           {/* Hidden while the verify row shows — one live row at a time,
               and "thinking…" would be wrong during a verify command. */}
           {turnStatus && !runningVerifyLabel && <TurnStatusLine status={turnStatus} />}
-          {showRetry && (
-            <div className="-mt-4 flex justify-start">
-              <button
+          {(showRetry || showContinue) && (
+            <div className="-mt-4 flex justify-start gap-1">
+              {showContinue && (
+                <button
+                  type="button"
+                  onClick={onContinue}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-foreground transition-colors duration-150 hover:bg-surface-2"
+                >
+                  <Play size={12} />
+                  {t("MessageList.continueButton")}
+                </button>
+              )}
+              {showRetry && <button
                 type="button"
                 onClick={onRetry}
                 className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-faint transition-colors duration-150 hover:bg-surface-2 hover:text-foreground"
               >
                 <RefreshCw size={12} />
                 {t("MessageList.regenerateButton")}
-              </button>
+              </button>}
             </div>
           )}
         </div>

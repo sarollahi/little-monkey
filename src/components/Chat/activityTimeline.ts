@@ -499,15 +499,31 @@ export function activityCallDiff(call: ActivityCall): ActivityDiff | null {
     };
   }
 
-  const oldString = args.old_string;
-  const newString = args.new_string;
-  if (typeof oldString !== "string" || typeof newString !== "string") return null;
+  const replacements = editReplacements(args);
+  if (replacements.length === 0) return null;
   return {
     kind: "edit",
     state,
-    before: capActivityText(oldString, DIFF_MAX_CHARS, DIFF_MAX_LINES),
-    after: capActivityText(newString, DIFF_MAX_CHARS, DIFF_MAX_LINES),
+    before: capActivityText(replacements.map((entry) => entry.before).join(REPLACEMENT_SEPARATOR), DIFF_MAX_CHARS, DIFF_MAX_LINES),
+    after: capActivityText(replacements.map((entry) => entry.after).join(REPLACEMENT_SEPARATOR), DIFF_MAX_CHARS, DIFF_MAX_LINES),
   };
+}
+
+/** Marks the gap between one call's separate replacements in its preview. */
+const REPLACEMENT_SEPARATOR = "\n⋯\n";
+
+/** Every replacement an `edit_file` call asked for: its own, then each of its
+ * `additional_edits`. Empty when the call has no usable first replacement. */
+export function editReplacements(args: Record<string, unknown>): { before: string; after: string }[] {
+  const further = Array.isArray(args.additional_edits) ? args.additional_edits : [];
+  const replacements: { before: string; after: string }[] = [];
+  for (const entry of [args, ...further]) {
+    if (!entry || typeof entry !== "object") continue;
+    const { old_string: before, new_string: after } = entry as Record<string, unknown>;
+    if (typeof before === "string" && typeof after === "string") replacements.push({ before, after });
+    else if (entry === args) return [];
+  }
+  return replacements;
 }
 
 export interface ActivityDiffStat {
@@ -532,8 +548,10 @@ export function activityDiffStat(calls: ActivityCall[]): ActivityDiffStat {
     if (call.name === "write_file") {
       added += countLines(stringArg(args, "content"));
     } else if (call.name === "edit_file") {
-      added += countLines(stringArg(args, "new_string"));
-      removed += countLines(stringArg(args, "old_string"));
+      for (const { before, after } of editReplacements(args)) {
+        added += countLines(after);
+        removed += countLines(before);
+      }
     }
   }
   return { added, removed };

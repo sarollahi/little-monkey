@@ -6,7 +6,7 @@
  * and whenever the model asks for tool calls, execute them through Tauri's
  * sandboxed + permission-gated commands (see src-tauri/src/tools.rs), feed
  * the results back as `tool` messages, and repeat. The loop ends as soon as
- * a turn produces a plain answer with no tool calls, or after MAX_ITERATIONS
+ * a turn produces a plain answer with no tool calls, or after `maxToolRounds`
  * round trips as a safety cap against runaway/looping models.
  *
  * On top of that base loop, this module also owns three client-side
@@ -42,7 +42,15 @@ import { cachedLearningMode, skillLearningClient } from './skillLearningClient';
 import { mcpToolDefs } from './mcpTools';
 import { executableExtensionToolDefs } from './executableExtensionTools';
 import { isVisionCapableLocalModel, isVisionCapableOllamaModel, isVisionCapableProviderModel } from './visionModels';
-import { applyContextCompaction, renderForSummary, shouldTrim } from './contextTrimmer';
+import {
+  applyContextCompaction,
+  estimateHistoryTokens,
+  isContextOverflowError,
+  renderForSummary,
+  shouldTrim,
+} from './contextTrimmer';
+import { desktopContextExposure } from './contextExposure';
+import { REPEAT_MESSAGE, REPEAT_WARNING, RepeatGuard, roundLimitMessage, stoppedEarly } from './turnLimits';
 import {
   abortedPromise,
   attemptStream,
@@ -170,9 +178,6 @@ import {
   type ProgrammaticNestedToolResult,
   type ProgrammaticToolContext,
 } from "./programmaticExecution";
-
-/** Hard cap on model/tool round trips for a single call to runAgentTurn. */
-const MAX_ITERATIONS = 25;
 
 /** Prefix identifying a synthetic model-switch notice (auto-failover or
  * vision auto-switch) inserted into the transcript — mirrors
@@ -1214,6 +1219,31 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
   if (sessionState.runningTurns[sessionId]) {
     throw new Error("Stop the active turn before compacting this chat.");
   }
+  return compactTranscript(sessionId, 100);
+}
+
+/** Compacts a transcript that is over the user's threshold before a resident
+ * turn starts from it. The runner would otherwise do it itself, but only for
+ * that run: it cannot write to this transcript, so a long chat would pay for
+ * the same summary again on every message. */
+async function compactTranscriptBeforeTurn(sessionId: string, signal: AbortSignal): Promise<void> {
+  const settings = useSettingsStore.getState();
+  if (!settings.contextTrimEnabled) return;
+  const { contextLimit } = useUsageStore.getState();
+  if (!shouldTrim(sessionMessages(sessionId), contextLimit, settings.contextTrimThreshold)) return;
+  try {
+    await compactTranscript(sessionId, settings.contextTrimThreshold, signal);
+  } catch (error) {
+    // The turn can still run; the runner compacts its own copy.
+    console.warn('Could not compact the transcript before the turn:', error);
+  }
+}
+
+async function compactTranscript(
+  sessionId: string,
+  thresholdPercent: number,
+  signal?: AbortSignal,
+): Promise<{ changed: boolean; removedMessages: number }> {
   const history = sessionMessages(sessionId);
   if (history.length === 0) return { changed: false, removedMessages: 0 };
 
@@ -1234,7 +1264,7 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
   const result = await applyContextCompaction(history, {
     strategy: settings.contextTrimStrategy,
     contextLimit: useUsageStore.getState().contextLimit,
-    thresholdPercent: 100,
+    thresholdPercent,
     sendForSummary: async (dropped) => {
       let summaryMessages: ChatMessage[] = [
         {
@@ -1281,7 +1311,7 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
         target,
         summaryMessages,
         [],
-        undefined,
+        signal,
         effortForTarget(target),
         sessionId,
         undefined,
@@ -1295,7 +1325,7 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
       return summary.content.trim() || '(summary unavailable)';
     },
   });
-  if (!result.changed) return { changed: false, removedMessages: 0 };
+  if (!result.changed || signal?.aborted) return { changed: false, removedMessages: 0 };
   useSessionStore.getState().replaceMessages(sessionId, result.messages);
   return {
     changed: true,
@@ -1988,6 +2018,11 @@ function daemonProjectionContent(
     return projection.output || projection.status || 'Background turn stopped.';
   }
   const error = projection.error || projection.status || 'The resident agent did not complete the turn.';
+  if (stoppedEarly(error)) {
+    // Out of rounds is not a fault, and the notice with its progress report has
+    // normally been streamed as part of the output already.
+    return stoppedEarly(projection.output) ? projection.output.trimStart() : `${projection.output}\n\n${error}`.trimStart();
+  }
   return projection.output ? `${projection.output}\n\n[Background run error: ${error}]` : `[Background run error: ${error}]`;
 }
 
@@ -2111,9 +2146,11 @@ async function runDaemonAgentTurn(
   mutationRequired: boolean,
 ): Promise<void> {
   const store = useSessionStore.getState();
-  const priorMessages = sessionMessages(sessionId);
-  const anchorIndex = priorMessages.length;
   store.addMessage(sessionId, { role: 'user', content: userText });
+  const sentMessage = sessionMessages(sessionId).slice(-1)[0];
+  await compactTranscriptBeforeTurn(sessionId, signal);
+  const anchorIndex = sessionMessages(sessionId).indexOf(sentMessage);
+  const priorMessages = sessionMessages(sessionId).slice(0, anchorIndex);
 
   const { textRefs, images, unresolved } = await resolveReferences(userText, attachments);
   const frozenStandards = await freezeStandardsForTask(
@@ -2319,6 +2356,14 @@ async function runDaemonAgentTurn(
     memoryEnabled: settings.memoryEnabled,
     verifyEnabled: settings.verifyEnabled,
     verifyMaxRounds: settings.verifyMaxRounds,
+    maxToolRounds: settings.maxToolRounds,
+    contextPolicy: {
+      enabled: settings.contextTrimEnabled,
+      // The runner accepts whole percentages from 10; the setting goes to 1.
+      threshold_percent: Math.min(100, Math.max(10, Math.round(settings.contextTrimThreshold))),
+      summarize: settings.contextTrimStrategy === 'summarize',
+      limit_tokens: useUsageStore.getState().contextLimit || null,
+    },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
     subagentsEnabled: settings.subagentsEnabled,
     effort: effortForTarget(resolvedTarget) ?? null,
@@ -3388,7 +3433,32 @@ async function runAgentTurnBody(
   // `userHooks.ts`'s failure posture).
   const userPromptHookContext = await collectUserPromptSubmitContext(sessionId);
 
-  for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+  const maxToolRounds = settings.maxToolRounds;
+  const repeatGuard = new RepeatGuard();
+  let repeatWarningPending = false;
+  let stopNotice = roundLimitMessage(maxToolRounds);
+  let contextRecoveryUsed = false;
+
+  /** Compacts the stored transcript; returns the shorter history, or `null` if
+   * nothing could go. */
+  const compactHistory = async (
+    current: ChatMessage[],
+    limit: number,
+    thresholdPercent: number,
+  ): Promise<ChatMessage[] | null> => {
+    const result = await applyContextCompaction(current, {
+      strategy: settings.contextTrimStrategy,
+      contextLimit: limit,
+      thresholdPercent,
+      sendForSummary,
+    });
+    if (!result.changed) return null;
+    replaceMessages(result.messages);
+    desktopContextExposure.forgetSession(sessionId);
+    return result.messages;
+  };
+
+  for (let iteration = 0; iteration < maxToolRounds; iteration++) {
     if (signal) await parkHere();
     // Stop button fired while a tool call was executing (between model
     // round trips, where there's no stream to abort) — don't start another.
@@ -3402,23 +3472,10 @@ async function runAgentTurnBody(
       catch(error) { console.warn('Live peer mail remains durable and pending:',error); }
     }
 
-    if (settings.contextTrimEnabled) {
-      const current = sessionMessages(sessionId);
-      if (shouldTrim(current, useUsageStore.getState().contextLimit, settings.contextTrimThreshold)) {
-        const result = await applyContextCompaction(current, {
-          strategy: settings.contextTrimStrategy,
-          contextLimit: useUsageStore.getState().contextLimit,
-          thresholdPercent: settings.contextTrimThreshold,
-          sendForSummary,
-        });
-        if (result.changed) replaceMessages(result.messages);
-      }
-    }
-
     // Snapshot the history to send *before* appending this turn's in-progress
     // assistant placeholder, so the placeholder's (currently empty) content
     // never gets sent back to the model as part of its own history.
-    const history: ChatMessage[] = sessionMessages(sessionId);
+    let history: ChatMessage[] = sessionMessages(sessionId);
 
     // The system prompt (identity, workspace roots, OS, tool guidance,
     // MONKEY.md rules/facts, and the active persona — see systemPrompt.ts) is
@@ -3545,6 +3602,26 @@ async function runAgentTurnBody(
         .join('\n\n'),
     };
 
+    // What the history may use is the window less what every request carries
+    // anyway: the system prompt, the tool schemas, and room for the reply.
+    const { contextLimit } = useUsageStore.getState();
+    const historyBudget = contextLimit
+      ? Math.max(
+        1,
+        contextLimit
+          - estimateHistoryTokens([systemMessage])
+          - Math.ceil(JSON.stringify(toolsForTurn).length / 4)
+          - Math.min(8192, Math.floor(contextLimit / 8)),
+      )
+      : null;
+    if (
+      settings.contextTrimEnabled
+      && historyBudget !== null
+      && shouldTrim(history, historyBudget, settings.contextTrimThreshold)
+    ) {
+      history = await compactHistory(history, historyBudget, settings.contextTrimThreshold) ?? history;
+    }
+
     // Build the wire payload for this request: the system prompt first, then
     // `history` — identical to the stored transcript unless this turn's user
     // message had text references to expand, in which case that one message
@@ -3552,7 +3629,7 @@ async function runAgentTurnBody(
     // itself (and what's stored/rendered) is left untouched. No substitution
     // is needed when there were no text references (`wireContent === null`):
     // `storedUserMessage` already carries any images directly.
-    const fullWireHistory: ChatMessage[] = [
+    const buildWireHistory = (): ChatMessage[] => [
       systemMessage,
       ...(wireContent !== null
         ? history.map((message) => (message === storedUserMessage ? { ...message, content: wireContent } : message))
@@ -3560,11 +3637,13 @@ async function runAgentTurnBody(
       ...(mutationCorrectionPending
         ? [{ role: 'system' as const, content: WORKSPACE_MUTATION_CORRECTION }]
         : []),
+      ...(repeatWarningPending ? [{ role: 'system' as const, content: REPEAT_WARNING }] : []),
     ]
       // `/btw` side-question exchanges are display-only: stored in the
       // transcript but never part of the conversation a model sees.
       .filter((message) => !isBtwNotice(message))
       .map(hardenSourcesNoticeForModel);
+    let fullWireHistory = buildWireHistory();
     // Strips any image content left over from earlier turns when `target`
     // can't see images — see `stripImagesForTextOnlyTarget`'s doc comment.
     const wireHistoryFor = (t: ResolvedTarget): ChatMessage[] => stripImagesForTextOnlyTarget(fullWireHistory, t);
@@ -3576,7 +3655,7 @@ async function runAgentTurnBody(
     );
     if (!preparedWire) return;
     target = preparedWire.target;
-    const outboundWireHistory =
+    let outboundWireHistory =
       target === targetBeforePrivacyGate
         ? preparedWire.messages
         : wireHistoryFor(target);
@@ -3599,6 +3678,53 @@ async function runAgentTurnBody(
       true,
       { preGated: true },
     );
+
+    // The estimate above can be wrong, and a cloud model's window may not be
+    // known at all. When the endpoint itself says the request was too long,
+    // compact and ask the same target once more.
+    if (
+      attempt.streamError !== null
+      && !attempt.contentStarted
+      && settings.contextTrimEnabled
+      && !contextRecoveryUsed
+      && isContextOverflowError(attempt.streamError)
+    ) {
+      contextRecoveryUsed = true;
+      const shorter = await compactHistory(
+        history,
+        Math.min(historyBudget ?? Infinity, estimateHistoryTokens(history)),
+        50,
+      );
+      if (shorter) {
+        if (attempt.usage) {
+          durable.recorder?.recordUsage(attempt.usage.promptTokens, attempt.usage.completionTokens);
+        }
+        history = shorter;
+        fullWireHistory = buildWireHistory();
+        const targetBeforeRecovery = target;
+        const prepared = await privacyGateWireForTarget(targetBeforeRecovery, wireHistoryFor(targetBeforeRecovery));
+        if (!prepared) return;
+        target = prepared.target;
+        outboundWireHistory = target === targetBeforeRecovery ? prepared.messages : wireHistoryFor(target);
+        // Compacting replaced the transcript, placeholder included.
+        addMessage({ role: 'assistant', content: '' });
+        consumeComputerUseModelCall();
+        attempt = await attemptStream(
+          target,
+          outboundWireHistory,
+          toolsForTurn,
+          signal,
+          effort,
+          sessionId,
+          (content) => updateLastMessage({ content }),
+          true,
+          undefined,
+          durable.recorder?.runId,
+          true,
+          { preGated: true },
+        );
+      }
+    }
 
     // Some cloud routes (notably free-tier OpenRouter models) reject a
     // request outright just because tools were offered, even when the model
@@ -3712,6 +3838,7 @@ async function runAgentTurnBody(
     // model round trip (including any failover attempts above). Never persist
     // it into the transcript or let it bias later turns.
     mutationCorrectionPending = false;
+    repeatWarningPending = false;
 
     const { content, toolCalls, streamError } = attempt;
     const messageId = `message-${turnId}-${iteration}`;
@@ -3862,7 +3989,9 @@ ${failure.output}`,
               parsed.status !== 'succeeded' &&
               parsed.failure;
             if (parsed && typeof parsed === 'object' && parsed.error) {
-              durable.toolFailures.push(`${toolCall.function.name}: ${errorMessage(parsed.error).slice(0, 200)}`);
+              // First line only: a failed edit quotes nearby file text on
+              // the lines after it, for the model rather than the record.
+              durable.toolFailures.push(`${toolCall.function.name}: ${errorMessage(parsed.error).split('\n', 1)[0].slice(0, 200)}`);
             } else if (programFailure) {
               durable.toolFailures.push(
                 `${toolCall.function.name}: ${String(programFailure.category ?? 'failed')} - ${String(programFailure.message ?? 'Program failed').slice(0, 180)}`,
@@ -3947,7 +4076,7 @@ ${failure.output}`,
             undefined,
             extensionRegistry,
             undefined,
-            toolExecutionContext,
+            { ...toolExecutionContext, plainFileReads: true },
           );
           const cancelled = nestedResult === CANCELLED_TOOL_RESULT || nestedSignal.aborted;
           await recorder?.recordToolFinished(nestedToolCallId, nestedResult, Date.now() - nestedStartedAt, cancelled);
@@ -4014,12 +4143,24 @@ ${failure.output}`,
     if (signal) await parkHere();
     if (signal?.aborted) return;
 
+    const repetition = repeatGuard.observe(toolCalls.map((call, index) => ({
+      name: call.function.name,
+      arguments: call.function.arguments ?? '',
+      result: results[index],
+    })));
+    if (repetition === 'stop') {
+      stopNotice = REPEAT_MESSAGE;
+      break;
+    }
+    if (repetition === 'warn') repeatWarningPending = true;
+
     // Loop again: the model gets the tool results appended to its history.
   }
 
-  // Safety cap reached: the model kept requesting tools without ever
-  // settling on a final answer. Surface this clearly instead of looping
-  // forever or silently truncating.
+  // Out of rounds, or going in circles: the model kept requesting tools without
+  // ever settling on a final answer. Say so clearly instead of looping forever
+  // or silently truncating. Unlike a resident turn this needs no progress
+  // report: the tool calls stay in the transcript for "Continue" to build on.
   if (enforceMutation && (!mutationSucceeded || unresolvedMutationFailures.size > 0)) {
     const unresolvedFailure = unresolvedMutationFailures.values().next().value as string | undefined;
     const failureMessage = unresolvedFailure !== undefined
@@ -4029,9 +4170,6 @@ ${failure.output}`,
     addMessage({ role: 'assistant', content: failureMessage });
     return;
   }
-  durable.failure = `Reached the safety limit of ${MAX_ITERATIONS} tool-calling iterations.`;
-  addMessage({
-    role: 'assistant',
-    content: `Stopped after reaching the safety limit of ${MAX_ITERATIONS} tool-calling iterations without a final answer.`,
-  });
+  durable.failure = stopNotice;
+  addMessage({ role: 'assistant', content: stopNotice });
 }

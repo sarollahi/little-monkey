@@ -67,6 +67,7 @@ pub mod managed_runtime;
 pub mod self_integrity;
 // Shared bounded lexical declaration hints for coding-agent grep.
 pub mod structural_grep;
+pub mod file_tools;
 pub mod update_rollback;
 // The stack registry and the embedding path, shared by v1 Knowledge Stacks
 // (`stacks`) and Knowledge 2.0 (`knowledge_service`/`knowledge_pipeline`).

@@ -29,6 +29,7 @@ import {
   workspaceToRunWire,
 } from "./durableRun";
 import { ingressTurnResume, ingressTurnShow, isRefusedResume } from "./ingressClient";
+import { turnTimeoutSeconds } from "./turnLimits";
 import type { ModelTargetSnapshot } from "./modelTargets";
 import type { PermissionMode } from "../store/permissionStore";
 import type { WorkspaceRootInfo } from "../store/workspaceStore";
@@ -83,6 +84,16 @@ interface FrozenToolProfileWire {
   subagents_enabled: boolean;
 }
 
+/** The context settings the runner follows for this turn. */
+export interface FrozenContextPolicyWire {
+  enabled: boolean;
+  threshold_percent: number;
+  summarize: boolean;
+  /** What the app believes the model's window to be. The runner prefers what
+   * the model's own runtime reports. */
+  limit_tokens: number | null;
+}
+
 interface FrozenMcpServerWire {
   id: string;
   config_sha256: string;
@@ -134,6 +145,7 @@ interface DesktopTurnRecipe {
      * — not one re-derived from the prompt at execution time — and so the
      * durable policy, not this process, owns what happens when it is unmet. */
     workspace_mutation_required: boolean;
+    context_policy: FrozenContextPolicyWire;
   };
 }
 
@@ -152,6 +164,9 @@ export interface BuildDaemonDesktopRecipeOptions {
   memoryEnabled: boolean;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
+  /** Rounds of tool calls before the turn stops with a progress report. */
+  maxToolRounds: number;
+  contextPolicy: FrozenContextPolicyWire;
   standardsCheckerCommandIds?: readonly string[];
   subagentsEnabled: boolean;
   effort: FrozenGenerationSettingsWire["effort"];
@@ -350,8 +365,8 @@ export async function buildDaemonDesktopRecipe(
     system: options.systemPrompt,
     prompt: options.userText.trim() || "Attachment turn",
     params: {},
-    max_iterations: 25,
-    timeout_seconds: 30 * 60,
+    max_iterations: options.maxToolRounds,
+    timeout_seconds: turnTimeoutSeconds(options.maxToolRounds),
     output: { json: true },
     desktop_turn: {
       schema_version: DAEMON_DESKTOP_TURN_SCHEMA_VERSION,
@@ -383,6 +398,7 @@ export async function buildDaemonDesktopRecipe(
       attached_stack_names: [...options.attachedStackNames],
       attachments,
       workspace_mutation_required: options.workspaceMutationRequired,
+      context_policy: options.contextPolicy,
     },
   };
 }

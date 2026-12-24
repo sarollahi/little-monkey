@@ -14,6 +14,7 @@ import {
   type AppearanceWorkspaceOverride,
   type AppearanceWorkspaceOverrides,
 } from "../lib/appearanceProfiles";
+import { DEFAULT_MAX_TOOL_ROUNDS, MAX_MAX_TOOL_ROUNDS, MIN_MAX_TOOL_ROUNDS } from "../lib/turnLimits";
 
 /** localStorage key the full settings blob is persisted under after every mutation.
  * Exported so tests can clear it and re-import the module to genuinely
@@ -70,6 +71,8 @@ export interface SettingsState {
   verifyEnabled: boolean;
   /** How many times `runAgentTurnBody` will feed a failed verification command's output back to the model as a fix instruction and let the loop continue, before leaving the failure notice as-is. Range 0-3 (mirrors Aider's `max_reflections=3`); default 1. 0 means report-only — the same behavior as before this setting existed. */
   verifyMaxRounds: number;
+  /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
+  maxToolRounds: number;
   /** Whether `write_file`/`edit_file`/`run_shell` calls get an LLM-judged risk classification (low/medium/high + a short reason) attached to their permission prompt — see `riskJudge.ts`'s `classifyToolCall` and `agentLoop.ts`'s `runAgentTurnBody`. Default false: it costs one extra model call per mutating tool call. Purely advisory in every mode as of Phase 2 (docs/roadmap/p2-plan-act-safety.md) — turning this on changes what the permission prompt *shows*, never what gets auto-approved. */
   riskAnnotationsEnabled: boolean;
   /** Whether HTML artifacts render via the tier-2 `artifact://` protocol (`sandbox="allow-scripts"`, no `allow-same-origin` — an opaque, no-IPC, no-network origin; see `src-tauri/src/artifacts.rs`) so inline `<script>` tags actually run. Default true. When false, every artifact — including HTML with inline scripts — renders via tier-1 only (`<iframe sandbox="" srcdoc>`), where scripts are inert by construction; see `ArtifactPane.tsx`. */
@@ -179,6 +182,7 @@ export interface SettingsState {
   setWebToolsEnabled: (value: boolean) => void;
   setVerifyEnabled: (value: boolean) => void;
   setVerifyMaxRounds: (value: number) => void;
+  setMaxToolRounds: (value: number) => void;
   setRiskAnnotationsEnabled: (value: boolean) => void;
   setArtifactScriptsEnabled: (value: boolean) => void;
   setArtifactAutoPreview: (value: boolean) => void;
@@ -273,6 +277,7 @@ interface PersistedShape {
   webToolsEnabled: boolean;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
+  maxToolRounds: number;
   riskAnnotationsEnabled: boolean;
   artifactScriptsEnabled: boolean;
   artifactAutoPreview: boolean;
@@ -309,6 +314,7 @@ function defaults(): PersistedShape {
     webToolsEnabled: true,
     verifyEnabled: false,
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
+    maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     riskAnnotationsEnabled: false,
     artifactScriptsEnabled: true,
     artifactAutoPreview: false,
@@ -426,6 +432,12 @@ function hydrate(): PersistedShape {
         parsed.verifyMaxRounds <= MAX_VERIFY_MAX_ROUNDS
           ? Math.round(parsed.verifyMaxRounds)
           : fallback.verifyMaxRounds,
+      maxToolRounds:
+        typeof parsed.maxToolRounds === "number" &&
+        parsed.maxToolRounds >= MIN_MAX_TOOL_ROUNDS &&
+        parsed.maxToolRounds <= MAX_MAX_TOOL_ROUNDS
+          ? Math.round(parsed.maxToolRounds)
+          : fallback.maxToolRounds,
       riskAnnotationsEnabled:
         typeof parsed.riskAnnotationsEnabled === "boolean" ? parsed.riskAnnotationsEnabled : fallback.riskAnnotationsEnabled,
       artifactScriptsEnabled:
@@ -641,6 +653,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setVerifyMaxRounds: (value) => {
     const clamped = Math.min(MAX_VERIFY_MAX_ROUNDS, Math.max(MIN_VERIFY_MAX_ROUNDS, Math.round(value)));
     set({ verifyMaxRounds: clamped });
+    persist({ ...get() });
+  },
+
+  setMaxToolRounds: (value) => {
+    if (!Number.isFinite(value)) return;
+    const clamped = Math.min(MAX_MAX_TOOL_ROUNDS, Math.max(MIN_MAX_TOOL_ROUNDS, Math.round(value)));
+    set({ maxToolRounds: clamped });
     persist({ ...get() });
   },
 

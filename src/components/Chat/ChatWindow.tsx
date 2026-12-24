@@ -1356,6 +1356,24 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       });
   }, [sending, prepareTurnInstructions, sendTurn, sessionId, ultracodeMode]);
 
+  // An ordinary message, visible in the transcript: the stopped turn left its
+  // progress report there, and that is what the next one works from.
+  const handleContinue = useCallback(() => {
+    if (sending || preparingTurnRef.current) return;
+    const text = t("ChatWindow.continuePrompt");
+    preparingTurnRef.current = true;
+    setPreparingTurn(true);
+    void prepareTurnInstructions(text)
+      .then((skillInvocations) => sendTurn(text, [], skillInvocations, ultracodeMode))
+      .catch((turnError: unknown) => {
+        setError(turnError);
+      })
+      .finally(() => {
+        preparingTurnRef.current = false;
+        setPreparingTurn(false);
+      });
+  }, [sending, prepareTurnInstructions, sendTurn, t, ultracodeMode]);
+
   const closeMentionPopup = useCallback(() => {
     setMentionQuery(null);
     mentionStartRef.current = null;
@@ -1664,6 +1682,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         onEditUserMessage={handleEditMessage}
         editingDisabled={sending || recoveryOnly}
         onRetry={handleRetry}
+        onContinue={handleContinue}
         onStartSideTask={handleStartSideTask}
         onEditGeneratedImage={handleEditGeneratedImage}
         onOpenBackgroundTasks={onOpenBackgroundTasks}

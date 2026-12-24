@@ -82,6 +82,8 @@ describe("daemon desktop turn snapshot", () => {
       memoryEnabled: false,
       verifyEnabled: true,
       verifyMaxRounds: 2,
+      maxToolRounds: 200,
+      contextPolicy: { enabled: true, threshold_percent: 85, summarize: true, limit_tokens: 128_000 },
       subagentsEnabled: false,
       effort: "xhigh",
       mcpServers: [{
@@ -129,10 +131,12 @@ describe("daemon desktop turn snapshot", () => {
         verify_max_rounds: 2,
         subagents_enabled: false,
       },
+      context_policy: { enabled: true, threshold_percent: 85, summarize: true, limit_tokens: 128_000 },
       attached_stack_ids: ["stack-one"],
       attached_stack_names: ["Docs"],
       execution_roots: [{ canonical_path: "/workspace/project", is_primary: true }],
     });
+    expect(recipe).toMatchObject({ max_iterations: 200, timeout_seconds: 4 * 60 * 60 });
     expect(recipe.desktop_turn.execution_roots[0].root_id)
       .toBe(recipe.desktop_turn.workspace?.roots[0]?.root_id);
     expect(recipe.desktop_turn.mcp_servers).toEqual([{
@@ -164,6 +168,8 @@ describe("daemon desktop turn snapshot", () => {
       memoryEnabled: false,
       verifyEnabled: false,
       verifyMaxRounds: 0,
+      maxToolRounds: 5,
+      contextPolicy: { enabled: false, threshold_percent: 85, summarize: false, limit_tokens: null },
       subagentsEnabled: false,
       effort: null,
       mcpServers: [],

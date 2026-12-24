@@ -13,6 +13,7 @@ import {
   useSettingsStore,
   type ContextTrimStrategy,
 } from "../../store/settingsStore";
+import { MAX_MAX_TOOL_ROUNDS, MIN_MAX_TOOL_ROUNDS } from "../../lib/turnLimits";
 import { useModelStore } from "../../store/modelStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useVerifyStore, type VerifyCommand, type VerifyCommandKind } from "../../store/verifyStore";
@@ -1107,6 +1108,8 @@ export function AutomationPanel() {
   const setVerifyEnabled = useSettingsStore((s) => s.setVerifyEnabled);
   const verifyMaxRounds = useSettingsStore((s) => s.verifyMaxRounds);
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
+  const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
+  const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
   const artifactScriptsEnabled = useSettingsStore((s) => s.artifactScriptsEnabled);
   const setArtifactScriptsEnabled = useSettingsStore((s) => s.setArtifactScriptsEnabled);
   const artifactAutoPreview = useSettingsStore((s) => s.artifactAutoPreview);
@@ -1214,6 +1217,29 @@ export function AutomationPanel() {
               ))}
             </div>
           </div>
+          <label className="flex items-center justify-between gap-3 border-t border-border py-2.5 text-sm">
+            <span className="flex flex-col">
+              <span className="text-foreground">{t("AutomationPanel.maxToolRoundsLabel")}</span>
+              <span className="text-xs text-muted">{t("AutomationPanel.maxToolRoundsDescription")}</span>
+            </span>
+            {/* Applied on leaving the field: clamping every keystroke would
+                turn the "2" of "200" into the minimum. */}
+            <input
+              key={maxToolRounds}
+              type="number"
+              min={MIN_MAX_TOOL_ROUNDS}
+              max={MAX_MAX_TOOL_ROUNDS}
+              defaultValue={maxToolRounds}
+              onBlur={(event) => {
+                if (event.target.value.trim() !== "") setMaxToolRounds(Number(event.target.value));
+                event.target.value = String(useSettingsStore.getState().maxToolRounds);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              className="h-8 w-16 shrink-0 rounded-md border border-border bg-surface px-2 text-right text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+            />
+          </label>
         </div>
       </section>
 

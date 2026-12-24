@@ -10,6 +10,12 @@ describe('agent tool context exposure',()=>{
     expect(t.observe('s1:t1','read_file',{path:'a.ts'},'second')).toBe('second');
     expect(t.observe('s1:t2','read_file',{path:'a.ts'},'first')).toBe('first');
   });
+  it('treats another line range of the same file as a different read',()=>{
+    const t=new ContextExposureTracker();
+    expect(t.observe('a','read_file',{path:'f',start_line:1,end_line:2},'same')).toBe('same');
+    expect(t.observe('a','read_file',{path:'f',start_line:9,end_line:10},'same')).toBe('same');
+    expect(JSON.parse(t.observe('a','read_file',{path:'f',start_line:1,end_line:2},'same')).already_exposed).toBe(true);
+  });
   it('does not share exposure between agents, worktrees or grep queries',()=>{
     const t=new ContextExposureTracker();
     expect(t.observe('agent1','grep',{pattern:'one'},'[1]')).toBe('[1]');
@@ -27,6 +33,13 @@ describe('agent tool context exposure',()=>{
     expect(t.observe('a','read_file',{path:'a'},'ok')).toBe('ok');
     t.invalidate('a');
     expect(t.observe('a','read_file',{path:'a'},'ok')).toBe('ok');
+  });
+  it('repeats itself for one session after its history was compacted',()=>{
+    const t=new ContextExposureTracker();
+    for(const scope of ['s1::turn::::','s10::turn::::']) t.observe(scope,'read_file',{path:'a'},'text');
+    t.forgetSession('s1');
+    expect(t.observe('s1::turn::::','read_file',{path:'a'},'text')).toBe('text');
+    expect(JSON.parse(t.observe('s10::turn::::','read_file',{path:'a'},'text')).already_exposed).toBe(true);
   });
   it('evicts bounded entries and keeps the newest',()=>{
     const t=new ContextExposureTracker(2);

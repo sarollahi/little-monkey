@@ -211,7 +211,9 @@ export function mutationToolFailureReason(resultContent: string): string | null 
     if (!parsed || typeof parsed !== 'object') return null;
     const error = (parsed as { error?: unknown }).error;
     if (typeof error !== 'string' || error.trim().length === 0) return null;
-    return error.trim().slice(0, 500);
+    // A failed edit quotes the closest file text on the lines after its first.
+    // That is for the model, not for a run's recorded outcome.
+    return error.trim().split('\n', 1)[0].slice(0, 500);
   } catch {
     return null;
   }

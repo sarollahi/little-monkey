@@ -19,6 +19,7 @@ mod channels_cli;
 mod chat;
 mod checkpoints_cli;
 mod cmds;
+mod compaction;
 mod conformance_cli;
 mod connectors_cli;
 mod contract_cli;
@@ -55,6 +56,7 @@ mod telecom_audit;
 mod telecom_cli;
 mod tools_cli;
 mod tools_def;
+mod turn_limits;
 mod verify_cli;
 mod web_cli;
 mod workflow_cli;
@@ -279,6 +281,19 @@ struct ChatFlags {
     /// and normal permission gate; neither profile can delegate recursively.
     #[arg(long, global = true)]
     subagents: bool,
+
+    /// How many rounds of tool calls one turn may take before it stops with a
+    /// progress report (default 100). `task run` uses it only when the recipe
+    /// does not set its own `max_iterations`.
+    #[arg(long = "max-rounds", global = true, value_name = "N",
+          value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    max_rounds: Option<u32>,
+
+    /// Never summarize or shorten earlier messages when a conversation is
+    /// about to outgrow the model's context window; send it whole and let the
+    /// model's runtime refuse or truncate it.
+    #[arg(long = "no-compaction", global = true)]
+    no_compaction: bool,
 }
 
 impl ChatFlags {
@@ -311,6 +326,12 @@ impl ChatFlags {
             verify_max_rounds: None,
             subagents: self.subagents,
             memory_enabled: None,
+            max_rounds: self.max_rounds.map(|rounds| rounds as usize),
+            context: compaction::CompactionSettings {
+                enabled: !self.no_compaction,
+                ..Default::default()
+            },
+            answer_only: false,
             quiet: false,
         })
     }
@@ -2762,6 +2783,8 @@ mod tests {
                 verify: false,
                 no_verify: false,
                 subagents: false,
+                max_rounds: None,
+                no_compaction: false,
             },
         };
 
@@ -2992,6 +3015,8 @@ mod tests {
                 verify: false,
                 no_verify: false,
                 subagents: false,
+                max_rounds: None,
+                no_compaction: false,
             },
         };
         match chat_setup(&cli) {

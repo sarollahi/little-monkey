@@ -206,6 +206,18 @@ describe("activity detail helpers", () => {
     ).toBe("proposed");
   });
 
+  it("previews and counts every replacement of one edit call", () => {
+    const call = activity("edit_file", {
+      path: "src/a.ts",
+      old_string: "one",
+      new_string: "1\n1b",
+      additional_edits: [{ old_string: "two", new_string: "2" }, "not an edit"],
+    });
+    expect(activityCallDiff(call)?.before?.text).toBe("one\n⋯\ntwo");
+    expect(activityCallDiff(call)?.after.text).toBe("1\n1b\n⋯\n2");
+    expect(activityDiffStat([call])).toEqual({ added: 3, removed: 2 });
+  });
+
   it("derives an added-content preview for writes and caps large payloads", () => {
     const diff = activityCallDiff(
       activity("write_file", { path: "src/a.ts", content: "x".repeat(3_000) }),

@@ -1013,6 +1013,21 @@ mod tests {
             .contains("super-secret"));
     }
 
+    /// The replacements of an `edit_file` call are file content wherever they
+    /// sit in the arguments.
+    #[test]
+    fn every_replacement_of_an_edit_is_redacted() {
+        let (payload, _) = redacted_tool_arguments(
+            "edit_file",
+            r#"{"path":"a.rs","old_string":"secret-1","new_string":"secret-2",
+                "additional_edits":[{"old_string":"secret-3","new_string":"secret-4"}]}"#,
+        );
+        let stored = payload.value.to_string();
+        assert!(!stored.contains("secret-"), "{stored}");
+        assert!(stored.contains("a.rs"), "{stored}");
+        assert_eq!(payload.redaction, RedactionState::Applied);
+    }
+
     #[test]
     fn mutation_content_and_shell_commands_are_not_persisted_in_arguments() {
         let (write, _) = redacted_tool_arguments(

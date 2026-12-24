@@ -62,6 +62,19 @@ describe("textToolCallFence", () => {
         '{"name":"edit_file","arguments":{"path":"MacOS/bf6","old_string":"EXE=old","new_string":"EXE=new"}}',
       ),
     ).toEqual({ lang: "diff", body: "-EXE=old\n+EXE=new", label: "bf6" });
+    expect(
+      textToolCallFence(
+        "json",
+        '{"name":"edit_file","arguments":{"path":"a","old_string":"x","new_string":"y","additional_edits":[{"old_string":"p","new_string":"q"}]}}',
+      ),
+    ).toEqual({ lang: "diff", body: "-x\n+y\n\n-p\n+q", label: "a" });
+    // One replacement that can't be shown must not be dropped from the diff.
+    expect(
+      textToolCallFence(
+        "json",
+        '{"name":"edit_file","arguments":{"path":"a","old_string":"x","new_string":"y","additional_edits":[{"old_string":"p"}]}}',
+      ),
+    ).toBeNull();
   });
 
   it("keeps a fence that mixes kinds, or a call it cannot render, as JSON", () => {
