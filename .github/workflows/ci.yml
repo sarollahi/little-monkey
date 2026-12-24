@@ -21,6 +21,67 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether a pull request can change what the macOS and Windows Rust
+  # legs build or test. The account gets five macOS runners at a time and those
+  # legs hold them the longest, so a frontend-only change should not queue for
+  # one.
+  #
+  # The answer is "yes, run them" unless every changed file is under `src/` or
+  # `docs/`, so a new directory, a lockfile, a script, a workflow or anything in
+  # `src-tauri/` or `vendor/` runs everything without being listed here.
+  # Those two directories are not enough on their own: Rust compiles in
+  # `src/lib/redTeamFixtures.json` and a CLI test reads
+  # `src/lib/ingressClient.ts`. No Rust code walks either directory, so it can
+  # only reach such a file by naming it in a string. A changed file whose quoted
+  # name appears in the Rust tree therefore also runs everything, and that keeps
+  # working for references added later.
+  #
+  # Pushes to `develop` and `main` skip the question and always run everything.
+  rust-scope:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The pull request merge commit and its parents. The first parent is
+          # the base branch, so the diff is exactly what this PR would change.
+          fetch-depth: 2
+
+      - name: Check whether the change can reach the Rust build or its tests
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-files"
+          native=false
+          if [ ! -s "$RUNNER_TEMP/changed-files" ]; then
+            echo "No changed files found: running every leg."
+            native=true
+          fi
+          while IFS= read -r file; do
+            case "$file" in
+              src/* | docs/*) ;;
+              *)
+                echo "Outside src/ and docs/: $file"
+                native=true
+                continue
+                ;;
+            esac
+            name="${file##*/}"
+            # 1 means "no match". Anything else, a git error included, runs
+            # every leg.
+            found=0
+            git grep -qF -e "$name\"" -e "$name'" -- src-tauri vendor || found=$?
+            if [ "$found" -ne 1 ]; then
+              echo "Named in the Rust tree: $file"
+              native=true
+            fi
+          done < "$RUNNER_TEMP/changed-files"
+          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
+
   frontend:
     # TS/JS checks are platform-independent — one OS is enough, no reason to
     # triplicate tsc/vitest/i18n-lint across the Rust test matrix below.
@@ -261,6 +322,10 @@ jobs:
         run: pnpm test:updater-acceptance
 
   rust-tests:
+    needs: rust-scope
+    # Not the implicit `success()`: if the scope job breaks, its output is
+    # empty and the full matrix below runs.
+    if: ${{ !cancelled() }}
     # Real per-OS compilation + test coverage for `#[cfg(target_os = ...)]`
     # code — a single-OS CI job would silently never compile the arms that
     # don't match its own target at all (cfg-gated blocks that don't match
@@ -276,7 +341,9 @@ jobs:
         # app manifest was only being embedded into [[bin]] targets, never
         # into test binaries — fixed in src-tauri/build.rs), so the pin's
         # rationale is gone and windows-latest is fine again.
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        #
+        # Linux always runs. See `rust-scope` for when the other two do not.
+        os: ${{ fromJSON(needs.rust-scope.outputs.native == 'false' && '["ubuntu-22.04"]' || '["ubuntu-22.04", "windows-latest", "macos-latest"]') }}
 
     runs-on: ${{ matrix.os }}
 
@@ -681,11 +748,16 @@ jobs:
   # it needs an interactive desktop, accessibility permissions, and a real
   # OS provider. The executable driver creates the production grant and writes
   # machine-readable evidence; fabricated traces are not accepted.
+  #
+  # It drives the Rust provider directly and never loads the frontend, so a
+  # change that cannot reach the Rust tree cannot change its result.
   computer-use-e2e:
+    needs: rust-scope
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        os: ${{ fromJSON(needs.rust-scope.outputs.native == 'false' && '["ubuntu-22.04"]' || '["macos-latest", "windows-latest", "ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     env:
       COMPUTER_USE_E2E_RUN: 1

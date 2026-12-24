@@ -4,6 +4,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     compile_macos_dictation_bridge();
 
+    watch_staged_resources();
     emit_managed_runtime_trust();
 
     #[allow(unused_mut)]
@@ -35,6 +36,7 @@ fn main() {
         reserve_a_unix_sized_main_stack_for_the_cli();
     }
 
+    println!("cargo:rerun-if-env-changed=COMPUTER_USE_FULL_PRODUCT_E2E");
     if std::env::var("COMPUTER_USE_FULL_PRODUCT_E2E").as_deref() == Ok("1") {
         attributes = attributes.app_manifest(tauri_build::AppManifest::new().commands(&[
             "computer_use_full_product_report",
@@ -73,6 +75,21 @@ fn compile_macos_dictation_bridge() {
     println!("cargo:rustc-link-lib=framework=Foundation");
 }
 
+/// Rerun this script when something is staged into, or removed from, a directory
+/// that `bundle.resources` in `tauri.conf.json` ships. tauri-build watches the
+/// files it finds there, but not files that appear later.
+///
+/// Watch the directories, never a file that may not be staged: cargo treats a
+/// missing watched path as changed, so one absent runtime manifest recompiled
+/// this whole crate on every cargo call. Git tracks a file in each directory, so
+/// they always exist. `resources/sherpa-onnx-runtime` is left out because it is
+/// not bundled and `pnpm test:rust` fills it between two cargo calls.
+fn watch_staged_resources() {
+    for directory in ["managed-runtime", "local-whisper", "local-wake-word"] {
+        println!("cargo:rerun-if-changed=resources/{directory}");
+    }
+}
+
 /// Each staged runtime's manifest digest is baked into the binary so
 /// `managed_runtime.rs` can authenticate the tree before parsing any name or
 /// checksum out of it. The staged directory names must stay in step with
@@ -99,7 +116,6 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
         .join("managed-runtime")
         .join(staged_directory)
         .join("runtime-manifest.json");
-    println!("cargo:rerun-if-changed={}", manifest.display());
 
     // Source-only cargo builds deliberately have no staged runtime. In that
     // case the crate still compiles, but app-owned runtime discovery fails
