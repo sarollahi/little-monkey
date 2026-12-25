@@ -32,8 +32,8 @@ vi.mock("../../lib/agentLoop", async (importOriginal) => ({
 }));
 
 import { invoke } from "@tauri-apps/api/core";
-import ChatWindow from "./ChatWindow";
 import { wishForWorktree } from "../../lib/chatWorktree";
+import ChatWindow from "./ChatWindow";
 import { useMessageQueueStore } from "../../store/messageQueueStore";
 import { useSessionStore } from "../../store/sessionStore";
 
