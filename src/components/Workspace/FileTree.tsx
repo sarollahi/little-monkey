@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronRight, FileText, Folder, FolderOpen, ListTodo, Maximize2, RefreshCw } from "lucide-react";
+import { ChevronRight, FileText, Folder, FolderOpen, ListTodo, Maximize2, Pencil, RefreshCw } from "lucide-react";
 import { IconButton } from "../ui";
 import { DocumentPreview } from "./DocumentPreview";
 import { DocumentPreviewModal } from "./DocumentPreviewModal";
+import { newDraft, TextFileEditor } from "./TextFileEditor";
 import { previewKind } from "../../lib/documentPreview";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useSessionStore } from "../../store/sessionStore";
+import { draftKey, isChanged, lineEnd, useFileDraftStore } from "../../store/fileDraftStore";
 import { buildSelectedFilesSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
 import { useT } from "../../lib/i18n";
 
@@ -67,12 +69,15 @@ function TreeNode({
   path,
   depth,
   selectedPath,
+  unsaved,
   onSelectFile,
 }: {
   entry: DirEntry;
   path: string;
   depth: number;
   selectedPath: string | null;
+  /** Files with changes that are not saved. */
+  unsaved: ReadonlySet<string>;
   onSelectFile: (path: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -146,6 +151,11 @@ function TreeNode({
           <FileText size={ICON_SIZE} className="shrink-0 text-faint" />
         )}
         <span className={`truncate ${entry.is_dir ? "" : "font-mono text-xs"}`}>{entry.name}</span>
+        {unsaved.has(path) && (
+          <span role="img" aria-label={t("TextFileEditor.unsaved")} title={t("TextFileEditor.unsaved")} className="shrink-0 text-accent">
+            ●
+          </span>
+        )}
         {!entry.is_dir && entry.size > 0 && (
           <span className="ml-auto shrink-0 pl-2 font-mono text-[10px] text-faint">
             {formatSize(entry.size)}
@@ -177,6 +187,7 @@ function TreeNode({
                 path={joinPath(path, child.name)}
                 depth={depth + 1}
                 selectedPath={selectedPath}
+                unsaved={unsaved}
                 onSelectFile={onSelectFile}
               />
             ))}
@@ -271,6 +282,22 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
 
   const showsDocument = selectedPath !== null && previewKind(selectedPath) !== null;
 
+  const drafts = useFileDraftStore((state) => state.drafts);
+  const draftPrefix = draftKey(primary?.path ?? "", "");
+  const unsaved = useMemo(
+    () =>
+      new Set(
+        Object.entries(drafts)
+          .filter(([key, draft]) => key.startsWith(draftPrefix) && isChanged(draft))
+          .map(([key]) => key.slice(draftPrefix.length)),
+      ),
+    [drafts, draftPrefix],
+  );
+  const draftId = draftPrefix + selectedPath;
+  const draft = selectedPath !== null && !showsDocument ? drafts[draftId] : undefined;
+  const readable = previewContent !== null && !previewLoading && !previewError && !previewTruncated;
+  const mixedLineEnds = readable && lineEnd(previewContent) === null;
+
   return (
     <div className={`flex h-full min-h-0 flex-col ${className}`}>
       <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">
@@ -306,6 +333,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               path={entry.name}
               depth={0}
               selectedPath={selectedPath}
+              unsaved={unsaved}
               onSelectFile={(p) => void handleSelectFile(p)}
             />
           ))}
@@ -314,7 +342,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
       {selectedPath && (
         <div
           className={`flex flex-col border-t border-border bg-surface-2 ${
-            showsDocument ? "min-h-0 flex-[2]" : "max-h-72 shrink-0"
+            showsDocument || draft ? "min-h-0 flex-[2]" : "max-h-72 shrink-0"
           }`}
         >
           <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5">
@@ -329,6 +357,20 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
                   title={t("DocumentPreview.enlarge")}
                 >
                   <Maximize2 size={13} />
+                </IconButton>
+              )}
+              {!showsDocument && !draft && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    if (previewContent !== null) useFileDraftStore.getState().setDraft(draftId, newDraft(previewContent));
+                  }}
+                  disabled={!readable || mixedLineEnds}
+                  aria-label={t("TextFileEditor.edit")}
+                  title={t(mixedLineEnds ? "TextFileEditor.mixedLineEnds" : "TextFileEditor.edit")}
+                >
+                  <Pencil size={13} />
                 </IconButton>
               )}
               <IconButton
@@ -360,6 +402,18 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               {/* Only one of the two, so that a large file is not loaded twice. */}
               {!enlarged && <DocumentPreview key={selectedPath} path={selectedPath} />}
             </div>
+          ) : draft ? (
+            <TextFileEditor
+              key={draftId}
+              path={selectedPath}
+              draftId={draftId}
+              draft={draft}
+              onDone={(content) => {
+                if (content === null) return void handleSelectFile(selectedPath);
+                setPreviewContent(content);
+                setPreviewError(null);
+              }}
+            />
           ) : (
             <div className="overflow-auto p-3">
               {previewLoading && <p className="text-xs text-faint">{t("FileTree.loadingPreview")}</p>}
