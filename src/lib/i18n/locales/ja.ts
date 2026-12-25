@@ -1878,6 +1878,15 @@ const translated: Record<string, string> = {
   "ApprovalChainModal.denyButton": "拒否",
   "ApprovalChainModal.approveButton": "承認",
 
+  "KeepAwakeCard.title": "このコンピュータをスリープさせない",
+  "KeepAwakeCard.off": "オフ",
+  "KeepAwakeCard.whileWorking": "作業中のみ",
+  "KeepAwakeCard.always": "常に",
+  "KeepAwakeCard.offDescription": "コンピュータは通常どおりスリープし、エージェントの作業は中断されます。",
+  "KeepAwakeCard.whileWorkingDescription": "チャット、タスク、ワークフローの実行中はスリープを防ぎ、終わると解除します。画面は消えることがあります。",
+  "KeepAwakeCard.alwaysDescription": "Little Monkey を開いている間はスリープを防ぎ、スケジュールしたタスクを時間どおりに開始します。画面は消えることがあります。",
+  "KeepAwakeCard.active": "現在、コンピュータのスリープを防いでいます。",
+  "KeepAwakeCard.failed": "スリープを防げませんでした: {{error}}",
   // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
   "SettingsModal.tabLocalApps": "ローカルアプリ",
   "LocalAppsPanel.description": "保存したレシピを小さなローカルページとして公開します。スコープ付きトークンにより、そのレシピのみを実行でき、ワークスペースの他の部分には一切アクセスできません。",

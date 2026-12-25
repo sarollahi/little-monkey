@@ -40,6 +40,7 @@ import { deepResearchLocale } from "./deepResearch";
 import { briefStudioLocale } from "./briefStudio";
 import { crossRepoChangePlannerLocale } from "./crossRepoChangePlanner";
 import { visualEditModeLocale } from "./visualEditMode";
+import { keepAwakeLocale } from "./keepAwake";
 import { localAppsLocale } from "./localApps";
 import { studioLocale } from "./studio";
 import { compareLabLocale } from "./compareLab";
@@ -91,6 +92,7 @@ export const en: Record<string, string> = {
   ...briefStudioLocale,
   ...crossRepoChangePlannerLocale,
   ...visualEditModeLocale,
+  ...keepAwakeLocale,
   ...localAppsLocale,
   ...studioLocale,
   ...compareLabLocale,
