@@ -7,8 +7,12 @@ fn main() {
     watch_staged_resources();
     emit_managed_runtime_trust();
 
+    // Generate the app context here, for `tauri_build_context!` in `lib.rs`.
+    // `generate_context!` writes the decoded icons to OUT_DIR while the crate
+    // compiles, so cargo sees inputs newer than that compile and builds the whole
+    // crate a second time on its next call.
     #[allow(unused_mut)]
-    let mut attributes = tauri_build::Attributes::new();
+    let mut attributes = tauri_build::Attributes::new().codegen(tauri_build::CodegenContext::new());
 
     #[cfg(windows)]
     {

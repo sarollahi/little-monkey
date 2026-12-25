@@ -2257,7 +2257,7 @@ pub fn run() {
             keep_awake::keep_awake_status,
             keep_awake::keep_awake_set_mode,
         ])
-        .build(tauri::generate_context!())
+        .build(tauri::tauri_build_context!())
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
