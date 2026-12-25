@@ -1,0 +1,115 @@
+name: Managed SD runtime
+description: >
+  Stages the managed SD runtime for one target, checks its manifest and starts
+  its binary. Needs this repository checked out at the workspace root.
+
+inputs:
+  target:
+    description: Rust target triple to build for
+    required: true
+
+# Steps without a need for Bash run under PowerShell on Windows, as they did in the
+# workflow. Staging the SD runtime depends on it: Bash there puts Git's GNU tar
+# ahead of the Windows one, and `stage-managed-runtime.mjs` extracts with an
+# absolute path, which GNU tar reads as a remote host: "tar: Cannot connect to C:
+# resolve failed".
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        package-manager-cache: false
+        node-version: 24
+
+    - name: Install Linux source-build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake git
+
+    - name: Validate managed-runtime metadata and staging syntax
+      shell: bash
+      run: |
+        node --check scripts/stage-managed-runtime.mjs
+        node --test scripts/lib/managedRuntimeManifest.test.mjs
+
+    - name: Stage managed SD runtime
+      env:
+        MANAGED_RUNTIME_TARGET: ${{ inputs.target }}
+        CMAKE_BUILD_PARALLEL_LEVEL: "2"
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: node scripts/stage-managed-runtime.mjs sd
+
+    - name: Verify staged manifest and binary
+      env:
+        MANAGED_RUNTIME_TARGET: ${{ inputs.target }}
+      shell: bash
+      run: |
+        node --input-type=module <<'NODE'
+        import { readFileSync, statSync } from "node:fs";
+        import { join } from "node:path";
+        import {
+          MANAGED_SD_VERSION,
+          managedRuntime,
+          serverFileName,
+          stagedRuntimeDirectory,
+        } from "./scripts/lib/managedRuntimeManifest.mjs";
+
+        const target = process.env.MANAGED_RUNTIME_TARGET;
+        const runtime = managedRuntime("sd");
+        const directory = join(
+          "src-tauri",
+          "resources",
+          "managed-runtime",
+          stagedRuntimeDirectory(runtime),
+        );
+        const manifest = JSON.parse(
+          readFileSync(join(directory, "runtime-manifest.json"), "utf8"),
+        );
+        const server = serverFileName(runtime, target);
+        if (manifest.version !== MANAGED_SD_VERSION) throw new Error("wrong runtime version");
+        if (manifest.target !== target) throw new Error("wrong runtime target");
+        if (!/^[0-9a-f]{64}$/.test(manifest.archiveSha256)) {
+          throw new Error("invalid runtime provenance digest");
+        }
+        const entry = manifest.files.find((file) => file.name === server);
+        if (!entry?.executable) throw new Error(`manifest does not carry executable ${server}`);
+        if (statSync(join(directory, server)).size <= 0) throw new Error(`${server} is empty`);
+        NODE
+
+    - name: Smoke-test native runtime executable
+      env:
+        MANAGED_RUNTIME_TARGET: ${{ inputs.target }}
+      shell: bash
+      run: |
+        node --input-type=module <<'NODE'
+        import { spawnSync } from "node:child_process";
+        import { join, resolve } from "node:path";
+        import {
+          managedRuntime,
+          serverFileName,
+          stagedRuntimeDirectory,
+        } from "./scripts/lib/managedRuntimeManifest.mjs";
+
+        const target = process.env.MANAGED_RUNTIME_TARGET;
+        const runtime = managedRuntime("sd");
+        const binary = resolve(
+          join(
+            "src-tauri",
+            "resources",
+            "managed-runtime",
+            stagedRuntimeDirectory(runtime),
+            serverFileName(runtime, target),
+          ),
+        );
+        const result = spawnSync(binary, ["--help"], { encoding: "utf8" });
+        if (result.error) throw result.error;
+        if (result.status !== 0) {
+          throw new Error(`sd-server --help exited ${result.status}: ${result.stderr}`);
+        }
+        const output = `${result.stdout}\n${result.stderr}`;
+        if (!output.includes("--diffusion-model")) {
+          throw new Error("staged sd-server does not expose --diffusion-model");
+        }
+        NODE
