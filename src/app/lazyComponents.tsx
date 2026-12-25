@@ -91,6 +91,9 @@ export const ProcessesPanel = lazy(() =>
 export const GlobalSearch = lazy(() =>
   import("../components/Search/GlobalSearch").then(({ GlobalSearch }) => ({ default: GlobalSearch })),
 );
+export const ArtifactLibrary = lazy(() =>
+  import("../components/ArtifactLibrary/ArtifactLibrary").then(({ ArtifactLibrary }) => ({ default: ArtifactLibrary })),
+);
 export const CommandPalette = lazy(() =>
   import("../components/Palette/CommandPalette").then(({ CommandPalette }) => ({ default: CommandPalette })),
 );

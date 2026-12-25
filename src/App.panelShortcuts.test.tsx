@@ -30,6 +30,7 @@ vi.mock("./components/Chat/ChatWindow", () => ({ default: () => null }));
 vi.mock("./components/Chat/ChatSessionList", () => ({ default: () => null }));
 
 import App from "./App";
+import { useArtifactStore } from "./store/artifactStore";
 import { useTerminalStore } from "./store/terminalStore";
 import { useBrowserPaneStore } from "./store/browserPaneStore";
 
@@ -54,6 +55,7 @@ describe("panel shortcuts", () => {
       removeEventListener: () => {},
     })) as unknown as typeof window.matchMedia;
     useTerminalStore.setState({ dock: "right" });
+    useArtifactStore.setState({ active: null });
   });
   afterEach(() => {
     cleanup();
@@ -99,5 +101,18 @@ describe("panel shortcuts", () => {
       fireEvent.keyDown(window, press);
     });
     expect(tab(kind)).toBeNull();
+  });
+
+  // The preview lives in the files panel, which is closed until asked for.
+  it("opens the files panel when a code block is previewed", async () => {
+    await act(async () => {
+      render(<App />);
+    });
+    expect(tab("files")).toBeNull();
+
+    await act(async () => {
+      useArtifactStore.getState().open("a-chat", { messageIndex: 1, blockIndex: 0, fingerprint: "x" });
+    });
+    expect(tab("files")).not.toBeNull();
   });
 });
