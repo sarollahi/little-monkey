@@ -1592,6 +1592,8 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryHeading": "Datos recordados",
   "RulesMemoryPanel.memoryToggleLabel": "Permitir que el agente recuerde datos",
   "RulesMemoryPanel.memoryToggleDescription": "Si está desactivado, el agente no puede guardar datos nuevos con la herramienta remember. Los datos existentes se siguen aplicando; esto no es amnesia.",
+  "RulesMemoryPanel.chatSearchToggleLabel": "Permitir que el agente busque en chats anteriores",
+  "RulesMemoryPanel.chatSearchToggleDescription": "Desactivado de forma predeterminada. Si se activa, el agente puede consultar tus otros chats de la carpeta abierta y los chats sin carpeta, incluso los archivados. Lo que encuentra pasa a ser parte del chat actual y se envía a su modelo, que puede ser un modelo en la nube.",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "Abre una carpeta de proyecto para agregar o borrar datos específicos del proyecto.",
   "RulesMemoryPanel.memoryEmpty": "Aún no se ha recordado ningún dato.",
   "RulesMemoryPanel.memorySourceAgent": "agente",

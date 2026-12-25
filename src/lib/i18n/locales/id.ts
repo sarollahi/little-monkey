@@ -1635,6 +1635,8 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryHeading": "Fakta yang diingat",
   "RulesMemoryPanel.memoryToggleLabel": "Izinkan agen mengingat fakta",
   "RulesMemoryPanel.memoryToggleDescription": "Jika dinonaktifkan, agen tidak dapat menyimpan fakta baru dengan alat remember. Fakta yang sudah ada tetap berlaku — ini bukan amnesia.",
+  "RulesMemoryPanel.chatSearchToggleLabel": "Izinkan agen mencari di chat lama",
+  "RulesMemoryPanel.chatSearchToggleDescription": "Nonaktif secara default. Jika diaktifkan, agen dapat melihat chat Anda yang lain dari folder yang terbuka dan chat tanpa folder, termasuk yang diarsipkan. Yang ditemukan menjadi bagian dari chat saat ini dan dikirim ke modelnya, yang bisa berupa model cloud.",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "Buka folder proyek untuk menambah atau menghapus fakta khusus proyek.",
   "RulesMemoryPanel.memoryEmpty": "Belum ada fakta yang diingat.",
   "RulesMemoryPanel.memorySourceAgent": "agen",

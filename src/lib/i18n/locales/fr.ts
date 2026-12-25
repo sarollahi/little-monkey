@@ -1592,6 +1592,8 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryHeading": "Faits mémorisés",
   "RulesMemoryPanel.memoryToggleLabel": "Autoriser l'agent à mémoriser des faits",
   "RulesMemoryPanel.memoryToggleDescription": "Si désactivé, l'agent ne peut pas enregistrer de nouveaux faits avec l'outil remember. Les faits existants restent appliqués — ce n'est pas de l'amnésie.",
+  "RulesMemoryPanel.chatSearchToggleLabel": "Autoriser l'agent à chercher dans les anciens chats",
+  "RulesMemoryPanel.chatSearchToggleDescription": "Désactivé par défaut. Si activé, l'agent peut consulter vos autres chats du dossier ouvert et les chats sans dossier, y compris archivés. Ce qu'il trouve fait partie du chat en cours et est envoyé à son modèle, qui peut être un modèle cloud.",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "Ouvrez un dossier de projet pour ajouter ou effacer des faits spécifiques au projet.",
   "RulesMemoryPanel.memoryEmpty": "Aucun fait mémorisé pour l'instant.",
   "RulesMemoryPanel.memorySourceAgent": "agent",

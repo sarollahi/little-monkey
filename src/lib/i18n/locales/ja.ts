@@ -1591,6 +1591,8 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryHeading": "記憶した事実",
   "RulesMemoryPanel.memoryToggleLabel": "エージェントに事実を記憶させる",
   "RulesMemoryPanel.memoryToggleDescription": "オフにすると、エージェントはrememberツールで新しい事実を保存できなくなります。既存の事実は引き続き適用されます — 記憶喪失にはなりません。",
+  "RulesMemoryPanel.chatSearchToggleLabel": "エージェントに過去のチャットを検索させる",
+  "RulesMemoryPanel.chatSearchToggleDescription": "初期設定はオフです。オンにすると、エージェントは開いているフォルダーの他のチャットと、フォルダーのないチャットを、アーカイブ済みも含めて調べられます。見つかった内容は現在のチャットの一部となり、そのチャットのモデルに送られます。クラウドモデルの場合もあります。",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "プロジェクト固有の事実を追加または削除するにはプロジェクトフォルダを開いてください。",
   "RulesMemoryPanel.memoryEmpty": "まだ記憶された事実はありません。",
   "RulesMemoryPanel.memorySourceAgent": "エージェント",

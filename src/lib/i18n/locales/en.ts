@@ -2046,6 +2046,8 @@ export const en: Record<string, string> = {
   "RulesMemoryPanel.memoryStudioPointer": "This list covers only the current project plus global facts that currently reach the prompt. For every memory across every project — including disabled, expired, and merged-away ones, plus import/export — open the Memory Studio tab.",
   "RulesMemoryPanel.memoryToggleLabel": "Let the agent remember facts",
   "RulesMemoryPanel.memoryToggleDescription": "When off, the agent can't save new facts with the remember tool. Existing facts still apply — this isn't amnesia.",
+  "RulesMemoryPanel.chatSearchToggleLabel": "Let the agent search older chats",
+  "RulesMemoryPanel.chatSearchToggleDescription": "Off by default. When on, the agent can look something up in your other chats of the open folder and in chats without a folder, archived ones included. What it finds becomes part of the current chat and goes to that chat's model, which may be a cloud model.",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "Open a project folder to add or clear project-specific facts.",
   "RulesMemoryPanel.memoryEmpty": "No facts remembered yet.",
   "RulesMemoryPanel.memorySourceAgent": "agent",

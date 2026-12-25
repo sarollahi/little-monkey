@@ -1592,6 +1592,8 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryHeading": "Fatos memorizados",
   "RulesMemoryPanel.memoryToggleLabel": "Permitir que o agente memorize fatos",
   "RulesMemoryPanel.memoryToggleDescription": "Quando desativado, o agente não pode salvar novos fatos com a ferramenta remember. Os fatos existentes continuam válidos — isso não é amnésia.",
+  "RulesMemoryPanel.chatSearchToggleLabel": "Permitir que o agente pesquise conversas antigas",
+  "RulesMemoryPanel.chatSearchToggleDescription": "Desativado por padrão. Quando ativado, o agente pode consultar suas outras conversas da pasta aberta e as conversas sem pasta, inclusive as arquivadas. O que ele encontra passa a fazer parte da conversa atual e é enviado ao modelo dela, que pode ser um modelo na nuvem.",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "Abra uma pasta de projeto para adicionar ou limpar fatos específicos do projeto.",
   "RulesMemoryPanel.memoryEmpty": "Nenhum fato memorizado ainda.",
   "RulesMemoryPanel.memorySourceAgent": "agente",

@@ -69,6 +69,10 @@ export interface SettingsState {
   /** Explicit opt-in for post-turn model extraction of user-provided stable
    * facts and conservative correction of existing agent memories. */
   autoMemoryEnabled: boolean;
+  /** Whether the agent may look into older chats (`search_chats`, `read_chat`).
+   * Off until the user asks for it: with a cloud model, what it finds leaves
+   * the machine, also from chats that were held with a local one. */
+  chatSearchEnabled: boolean;
   /** Whether the `web_fetch`/`web_search` tools are offered to the model this turn (see `agentLoop.ts`'s `toolsForSettings` filter). Default true — DuckDuckGo search needs no key, so web research works out of the box, and the permission prompt shown for every call is the real gate. Turning this off makes both tools invisible to the model (not merely denied), mirroring `memoryEnabled`'s "disabled = not offered" treatment of `remember`. */
   webToolsEnabled: boolean;
   /** The answer style new chats start with, or `null` for the normal one. */
@@ -196,6 +200,7 @@ export interface SettingsState {
   setProcessWallBudgetHours: (value: number) => void;
   setMemoryEnabled: (value: boolean) => void;
   setAutoMemoryEnabled: (value: boolean) => void;
+  setChatSearchEnabled: (value: boolean) => void;
   setWebToolsEnabled: (value: boolean) => void;
   setAnswerStyle: (value: AnswerStyle | null) => void;
   setVerifyEnabled: (value: boolean) => void;
@@ -297,6 +302,7 @@ interface PersistedShape {
   processWallBudgetHours: number;
   memoryEnabled: boolean;
   autoMemoryEnabled: boolean;
+  chatSearchEnabled: boolean;
   webToolsEnabled: boolean;
   answerStyle: AnswerStyle | null;
   verifyEnabled: boolean;
@@ -340,6 +346,7 @@ function defaults(): PersistedShape {
     processWallBudgetHours: DEFAULT_PROCESS_WALL_BUDGET_HOURS,
     memoryEnabled: true,
     autoMemoryEnabled: false,
+    chatSearchEnabled: false,
     webToolsEnabled: true,
     answerStyle: null,
     verifyEnabled: false,
@@ -459,6 +466,7 @@ function hydrate(): PersistedShape {
           : fallback.processWallBudgetHours,
       memoryEnabled: typeof parsed.memoryEnabled === "boolean" ? parsed.memoryEnabled : fallback.memoryEnabled,
       autoMemoryEnabled: typeof parsed.autoMemoryEnabled === "boolean" ? parsed.autoMemoryEnabled : false,
+      chatSearchEnabled: parsed.chatSearchEnabled === true,
       webToolsEnabled: typeof parsed.webToolsEnabled === "boolean" ? parsed.webToolsEnabled : fallback.webToolsEnabled,
       answerStyle: asAnswerStyle(parsed.answerStyle),
       verifyEnabled: typeof parsed.verifyEnabled === "boolean" ? parsed.verifyEnabled : fallback.verifyEnabled,
@@ -678,6 +686,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   setAutoMemoryEnabled: (value) => {
     set({ autoMemoryEnabled: value });
+    persist({ ...get() });
+  },
+  setChatSearchEnabled: (value) => {
+    set({ chatSearchEnabled: value });
     persist({ ...get() });
   },
 

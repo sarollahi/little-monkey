@@ -137,6 +137,7 @@ interface SubmittedRecipe {
     session_id: string;
     history: Array<{ role: string; content: string }>;
     context_policy: Record<string, unknown>;
+    tool_profile: Record<string, unknown>;
   };
 }
 
@@ -266,6 +267,19 @@ describe("long turns and long chats", () => {
       enabled: true, threshold_percent: 70, summarize: false, limit_tokens: 32_768,
     });
     useSettingsStore.setState({ contextTrimThreshold: 85 });
+  });
+
+  it("lets only a turn sent at this window look into older chats, and only when allowed", async () => {
+    const allowed = async (origin: "desktop" | "voice" = "desktop") => {
+      mocks.submitDaemonDesktopTurn.mockClear();
+      await runAgentTurn("s-1", "what did we decide?", [], undefined, undefined, [], [], false, null, origin);
+      return "chat_search_enabled" in submittedRecipe().desktop_turn.tool_profile;
+    };
+    expect(await allowed()).toBe(false);
+    useSettingsStore.setState({ chatSearchEnabled: true });
+    expect(await allowed()).toBe(true);
+    expect(await allowed("voice")).toBe(false);
+    useSettingsStore.setState({ chatSearchEnabled: false });
   });
 
   it("shows a stopped turn's notice and progress report once, not as a run error", async () => {

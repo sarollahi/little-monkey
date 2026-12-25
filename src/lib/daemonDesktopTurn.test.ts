@@ -85,6 +85,7 @@ describe("daemon desktop turn snapshot", () => {
       maxToolRounds: 200,
       contextPolicy: { enabled: true, threshold_percent: 85, summarize: true, limit_tokens: 128_000 },
       subagentsEnabled: false,
+      chatSearchEnabled: false,
       effort: "xhigh",
       mcpServers: [{
         id: "docs",
@@ -171,6 +172,7 @@ describe("daemon desktop turn snapshot", () => {
       maxToolRounds: 5,
       contextPolicy: { enabled: false, threshold_percent: 85, summarize: false, limit_tokens: null },
       subagentsEnabled: false,
+      chatSearchEnabled: false,
       effort: null,
       mcpServers: [],
       attachedStackIds: [],

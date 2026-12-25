@@ -1591,6 +1591,8 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryHeading": "याद रखे गए तथ्य",
   "RulesMemoryPanel.memoryToggleLabel": "एजेंट को तथ्य याद रखने दें",
   "RulesMemoryPanel.memoryToggleDescription": "बंद होने पर, एजेंट remember टूल से नए तथ्य सहेज नहीं सकता। मौजूदा तथ्य फिर भी लागू होते हैं — यह भूलने जैसा नहीं है।",
+  "RulesMemoryPanel.chatSearchToggleLabel": "एजेंट को पुरानी चैट खोजने दें",
+  "RulesMemoryPanel.chatSearchToggleDescription": "डिफ़ॉल्ट रूप से बंद। चालू होने पर, एजेंट खुले फ़ोल्डर की आपकी अन्य चैट और बिना फ़ोल्डर वाली चैट में देख सकता है, संग्रहीत चैट सहित। जो मिलता है वह मौजूदा चैट का हिस्सा बनता है और उसके मॉडल को जाता है, जो क्लाउड मॉडल हो सकता है।",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "प्रोजेक्ट-विशिष्ट तथ्य जोड़ने या हटाने के लिए एक प्रोजेक्ट फ़ोल्डर खोलें।",
   "RulesMemoryPanel.memoryEmpty": "अभी तक कोई तथ्य याद नहीं रखा गया।",
   "RulesMemoryPanel.memorySourceAgent": "एजेंट",

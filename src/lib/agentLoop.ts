@@ -2399,6 +2399,8 @@ async function runDaemonAgentTurn(
     },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
     subagentsEnabled: settings.subagentsEnabled,
+    // Not for a turn that someone other than the user at this window may have started.
+    chatSearchEnabled: settings.chatSearchEnabled && interactive,
     effort: effortForTarget(resolvedTarget) ?? null,
     mcpServers: useMcpStore.getState().servers,
     attachedStackIds,
