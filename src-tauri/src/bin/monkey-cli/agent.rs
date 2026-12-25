@@ -1585,6 +1585,7 @@ async fn execute_tool_call(
                 perms,
                 args["command"].as_str().unwrap_or_default(),
                 args["cwd"].as_str(),
+                args["accept_connections"] == true,
                 checkpoint_id,
             )
             .await

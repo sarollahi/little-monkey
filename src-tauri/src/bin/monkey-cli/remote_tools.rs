@@ -89,7 +89,7 @@ impl RemoteWorkspace {
     /// What the model has to know about where it works.
     pub fn instruction(&self) -> String {
         format!(
-            "[Working folder] You work in the folder {} on another computer ({}), not on the one the user sits at. {} act there, and relative paths start in that folder. Changes there cannot be reverted from the chat, so be careful with files that are not under version control.",
+            "[Working folder] You work in the folder {} on another computer ({}), not on the one the user sits at. {} act there, and relative paths start in that folder. If it has a MONKEY.md, read that first: it holds the project's instructions. Changes there cannot be reverted from the chat, so be careful with files that are not under version control.",
             self.snapshot.path,
             self.snapshot.label,
             NAMES.join(", "),
@@ -189,7 +189,7 @@ fn connect(snapshot: &RemoteWorkspaceSnapshot) -> Result<(Connection, Opened), S
             let said = said.trim();
             let detail = if said.is_empty() { problem.as_str() } else { said };
             let hint = if ["not found", "not recognized", "No such file"].iter().any(|text| said.contains(text)) {
-                format!(" The command line program `{PROGRAM}` must be installed there.")
+                format!(" The command line program `{PROGRAM}` must be installed there, where a shell finds it without a login, such as /usr/local/bin.")
             } else {
                 String::new()
             };

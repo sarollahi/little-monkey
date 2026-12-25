@@ -1311,6 +1311,11 @@ pub(crate) fn build_seatbelt_profile_for_roots(
     build_seatbelt_profile_inner(writable_roots, readable_roots, allow_network, false)
 }
 
+/// Added to the profile of a live shell that may accept connections: from this
+/// computer only, and still without making any. The last matching rule wins.
+pub(crate) const SEATBELT_LISTEN_ONLY: &str = "(allow network-bind (local ip \"localhost:*\"))\n\
+     (allow network-inbound (local ip \"localhost:*\"))\n";
+
 fn build_seatbelt_profile_inner(
     writable_roots: &[PathBuf],
     readable_roots: &[PathBuf],

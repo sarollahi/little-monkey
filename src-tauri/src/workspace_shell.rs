@@ -73,6 +73,8 @@ struct ShellRuntime {
     workspace_root: PathBuf,
     cwd: PathBuf,
     env: Vec<(String, String)>,
+    #[cfg(target_os = "linux")]
+    listens: bool,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     readable_roots: Vec<PathBuf>,
     #[cfg(target_os = "macos")]
@@ -179,7 +181,7 @@ impl MacFdSweep {
 }
 
 impl ShellRuntime {
-    fn create(workspace_root: &Path, cwd: &Path) -> io::Result<Self> {
+    fn create(workspace_root: &Path, cwd: &Path, listens: bool) -> io::Result<Self> {
         if crate::sandbox::sandbox_enforcement() != crate::sandbox::SandboxEnforcement::OsEnforced {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -201,14 +203,19 @@ impl ShellRuntime {
         ));
         fs::create_dir(&root)?;
         let cleanup_root = root.clone();
-        let result = Self::create_in_root(workspace_root, cwd, root);
+        let result = Self::create_in_root(workspace_root, cwd, root, listens);
         if result.is_err() {
             let _ = fs::remove_dir_all(cleanup_root);
         }
         result
     }
 
-    fn create_in_root(workspace_root: PathBuf, cwd: PathBuf, root: PathBuf) -> io::Result<Self> {
+    fn create_in_root(
+        workspace_root: PathBuf,
+        cwd: PathBuf,
+        root: PathBuf,
+        #[cfg_attr(target_os = "windows", allow(unused_variables))] listens: bool,
+    ) -> io::Result<Self> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -224,11 +231,14 @@ impl ShellRuntime {
         #[cfg(target_os = "macos")]
         let profile = {
             let profile = root.join(SEATBELT_PROFILE);
-            let body = crate::sandbox::build_seatbelt_profile_for_roots(
+            let mut body = crate::sandbox::build_seatbelt_profile_for_roots(
                 &[workspace_root.clone(), root.clone()],
                 &policy.readable_roots,
                 false,
             );
+            if listens {
+                body.push_str(crate::sandbox::SEATBELT_LISTEN_ONLY);
+            }
             fs::write(&profile, body)?;
             profile
         };
@@ -238,6 +248,8 @@ impl ShellRuntime {
             workspace_root,
             cwd,
             env: policy.env,
+            #[cfg(target_os = "linux")]
+            listens,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             readable_roots: policy.readable_roots,
             #[cfg(target_os = "macos")]
@@ -591,12 +603,22 @@ fn configure_std(
         }
     }
     #[cfg(target_os = "linux")]
-    if !crate::sandbox_linux::confine_std_roots(
-        &mut command,
-        &runtime.writable_roots(),
-        &runtime.readable_roots,
-        false,
-    )? {
+    let confined = if runtime.listens {
+        crate::sandbox_linux::confine_std_roots_listening(
+            &mut command,
+            &runtime.writable_roots(),
+            &runtime.readable_roots,
+        )?
+    } else {
+        crate::sandbox_linux::confine_std_roots(
+            &mut command,
+            &runtime.writable_roots(),
+            &runtime.readable_roots,
+            false,
+        )?
+    };
+    #[cfg(target_os = "linux")]
+    if !confined {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "agent shell refused: Landlock filesystem confinement is unavailable",
@@ -718,7 +740,7 @@ pub(crate) fn spawn_foreground(
     shell_command: &str,
     limits: ProcessLimits,
 ) -> io::Result<ForegroundShell> {
-    let runtime = ShellRuntime::create(workspace_root, cwd)?;
+    let runtime = ShellRuntime::create(workspace_root, cwd, false)?;
     let mut controller =
         ResourceController::new(effective_shell_limits(ProcessKind::ForegroundShell, limits));
     #[cfg(not(target_os = "windows"))]
@@ -884,7 +906,36 @@ pub(crate) fn spawn_background(
     shell_command: &str,
     limits: ProcessLimits,
 ) -> io::Result<BackgroundSpawn> {
-    let runtime = ShellRuntime::create(workspace_root, cwd)?;
+    spawn_in_background(workspace_root, cwd, shell_command, limits, false)
+}
+
+/// [`spawn_background`] for a command that may accept connections, such as a dev
+/// server. It still cannot make any.
+pub(crate) fn spawn_listening(
+    workspace_root: &Path,
+    cwd: &Path,
+    shell_command: &str,
+    limits: ProcessLimits,
+) -> io::Result<BackgroundSpawn> {
+    // An AppContainer gets no connections from outside itself, not even local
+    // ones, without an exemption that only an administrator can set.
+    if cfg!(target_os = "windows") {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "a command of the agent cannot accept connections on Windows",
+        ));
+    }
+    spawn_in_background(workspace_root, cwd, shell_command, limits, true)
+}
+
+fn spawn_in_background(
+    workspace_root: &Path,
+    cwd: &Path,
+    shell_command: &str,
+    limits: ProcessLimits,
+    listens: bool,
+) -> io::Result<BackgroundSpawn> {
+    let runtime = ShellRuntime::create(workspace_root, cwd, listens)?;
     let mut controller =
         ResourceController::new(effective_shell_limits(ProcessKind::BackgroundShell, limits));
     #[cfg(not(target_os = "windows"))]
@@ -1260,6 +1311,68 @@ mod tests {
         assert!(spawned.child._runtime.is_none());
         assert!(!runtime_root.exists());
         assert_process_group_gone(pgid).await;
+    }
+
+    /// A dev server works, and nothing can be fetched or sent with it. In Perl,
+    /// which both systems bring along.
+    #[cfg(unix)]
+    #[test]
+    fn a_listening_command_accepts_connections_but_makes_none() {
+        use std::io::{Read, Write};
+
+        const SERVER: &str = r#"
+use strict; use Socket; use Errno; $| = 1;
+my ($s, $server, $peer, $name);
+sub try { my ($what, $make) = @_; print "$what ",
+    $make->() ? "ALLOWED" : $!{EACCES} || $!{EPERM} ? "denied" : "failed: $!", "\n"; }
+my $elsewhere = sockaddr_in(9, INADDR_LOOPBACK);
+try("udp", sub { socket($s, AF_INET, SOCK_DGRAM, 0) && send($s, "x", 0, $elsewhere) });
+try("connect", sub { socket($s, AF_INET, SOCK_STREAM, 0) && connect($s, $elsewhere) });
+if ($^O eq "linux") {
+    try("unix", sub { socket($s, AF_UNIX, SOCK_STREAM, 0) });
+    try("fast open", sub { socket($s, AF_INET, SOCK_STREAM, 0) && send($s, "x", 0x20000000, $elsewhere) });
+}
+socket($server, AF_INET, SOCK_STREAM, 0) && bind($server, sockaddr_in(0, INADDR_LOOPBACK))
+    && listen($server, 1) or die "Error: $!\n";
+print "port ", (sockaddr_in(getsockname($server)))[0], "\n";
+accept($peer, $server) or die "Error: $!\n";
+sysread($peer, $name, 16); syswrite($peer, "hello $name");
+"#;
+        if !confinement_available_for_test() {
+            return;
+        }
+        let tree = TestTree::create();
+        let workspace = tree.0.join("workspace");
+        fs::create_dir_all(&workspace).unwrap();
+        fs::write(workspace.join("server.pl"), SERVER).unwrap();
+        let run = |listen: bool| {
+            let spawn = if listen { spawn_listening } else { spawn_background };
+            spawn(&workspace, &workspace, "/usr/bin/perl server.pl 2>&1", ProcessLimits::default()).unwrap()
+        };
+
+        let mut started = run(true);
+        let mut output = io::BufReader::new(started.stdout.take().unwrap());
+        let mut said = String::new();
+        let port = loop {
+            let mut line = String::new();
+            assert_ne!(io::BufRead::read_line(&mut output, &mut line).unwrap(), 0, "{said}");
+            said.push_str(&line);
+            if let Some(port) = line.strip_prefix("port ") {
+                break port.trim().parse::<u16>().unwrap();
+            }
+        };
+        assert!(!said.contains("ALLOWED") && !said.contains("failed"), "{said}");
+        let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.write_all(b"you").unwrap();
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        assert_eq!(answer, "hello you");
+        let _ = started.child.kill();
+
+        // Without being asked for, it cannot even open the port.
+        let mut said = String::new();
+        run(false).stdout.take().unwrap().read_to_string(&mut said).unwrap();
+        assert!(!said.contains("port ") && said.contains("Error"), "{said}");
     }
 
     #[tokio::test]

@@ -34,6 +34,13 @@ pub fn offer(tools: &mut Vec<Value>, state: &AppState, perms: &TerminalPermissio
         "type": "boolean",
         "description": "Do not wait for the command. Read its output later with shell_output and stop it with shell_kill."
     });
+    // See `workspace_shell::spawn_listening`.
+    if !cfg!(windows) {
+        function["parameters"]["properties"]["accept_connections"] = json!({
+            "type": "boolean",
+            "description": "For a dev server, together with run_in_background: the command may accept connections. Let it listen on 127.0.0.1. It still cannot make any, so downloads, databases and other servers stay out of its reach."
+        });
+    }
 
     let running = workspace::primary_root_canon(state)
         .ok()
@@ -106,9 +113,15 @@ pub async fn start(
     perms: &mut TerminalPermissions,
     command: &str,
     cwd: Option<&str>,
+    listens: bool,
     checkpoint_id: Option<&str>,
 ) -> Result<Value, String> {
-    perms.request("run_shell", command).await?;
+    let question = if listens {
+        format!("{command}  # may accept network connections")
+    } else {
+        command.to_string()
+    };
+    perms.request("run_shell", &question).await?;
     checkpoints::record_shell(state, checkpoint_id)?;
     let (cwd, root) = match cwd {
         Some(cwd) => workspace::resolve_path_and_root(state, cwd)?,
@@ -121,7 +134,7 @@ pub async fn start(
     let data_dir = data_dir()?;
     let command = command.to_string();
     let task = tokio::task::spawn_blocking(move || {
-        runner_shell::start(&data_dir, &program, &command, &root, &cwd)
+        runner_shell::start(&data_dir, &program, &command, &root, &cwd, listens)
     })
     .await
     .map_err(|error| error.to_string())??;

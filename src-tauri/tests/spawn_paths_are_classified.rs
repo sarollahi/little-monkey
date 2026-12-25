@@ -447,6 +447,14 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         "re-execs this binary to attach a terminal session",
     ),
     (
+        "remote_tools.rs",
+        Class::ManagedService,
+        "`ssh` to a configured execution target or `wsl.exe` to an installed system, to run \
+         the fixed command `monkey runner tools` there. Nothing a model or a person wrote is \
+         in the arguments: the folder and the tool calls travel over stdin. The child ends \
+         with the turn",
+    ),
+    (
         "providers_cli.rs",
         Class::HostUtility,
         "interactive OpenRouter PKCE sign-in only: launches the OS browser with a \

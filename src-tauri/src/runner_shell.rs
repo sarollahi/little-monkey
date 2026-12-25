@@ -18,7 +18,8 @@
 //! - `stop`: exists once somebody asked for the command to end.
 //!
 //! The command runs in the same confinement and under the same limits as every
-//! other agent shell, and has a row in the process table. Finished commands and
+//! other agent shell, except that one started to do so may accept network
+//! connections, and has a row in the process table. Finished commands and
 //! their output are deleted after a day, or when the panel is cleared.
 
 use std::fs::{self, File, OpenOptions};
@@ -66,6 +67,9 @@ pub struct RunnerShell {
     pub command: String,
     pub cwd: PathBuf,
     pub workspace_root: PathBuf,
+    /// It may accept network connections, but not make any.
+    #[serde(default)]
+    pub listens: bool,
     pub status: BackgroundShellStatus,
     pub exit_code: Option<i32>,
     /// Why it ended, where the exit code does not say it.
@@ -251,6 +255,7 @@ pub fn start(
     command: &str,
     workspace_root: &Path,
     cwd: &Path,
+    listens: bool,
 ) -> Result<RunnerShell, String> {
     let running = list(data_dir)?.iter().filter(|task| task.is_running()).count();
     if running >= MAX_RUNNING {
@@ -263,6 +268,7 @@ pub fn start(
         command: command.to_string(),
         cwd: cwd.to_path_buf(),
         workspace_root: workspace_root.to_path_buf(),
+        listens,
         status: BackgroundShellStatus::Running,
         exit_code: None,
         reason: None,
@@ -352,13 +358,13 @@ fn run(data_dir: &Path, directory: &Path, task: &mut RunnerShell) -> Result<(), 
     .map_err(|error| error.to_string())?;
     let output = Arc::new(Mutex::new(OutputWriter::create(directory)?));
 
+    let spawn = if task.listens {
+        crate::workspace_shell::spawn_listening
+    } else {
+        crate::workspace_shell::spawn_background
+    };
     let crate::workspace_shell::BackgroundSpawn { mut child, mut controller, stdout, stderr } =
-        crate::workspace_shell::spawn_background(
-            &task.workspace_root,
-            &task.cwd,
-            &task.command,
-            ProcessLimits::default(),
-        )
+        spawn(&task.workspace_root, &task.cwd, &task.command, ProcessLimits::default())
         .map_err(|error| format!("Failed to spawn shell: {error}"))?;
     execution.running(&controller);
     // Fail-closed, like the desktop: a tree that could not be found again after a

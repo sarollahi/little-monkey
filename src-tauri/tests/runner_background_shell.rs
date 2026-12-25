@@ -23,8 +23,12 @@ const NAME: &str = "a_background_command_outlives_its_turn_until_it_is_stopped";
 const SERVER: &str = "echo ready; sh -c 'while :; do echo tick; sleep 1; done'";
 
 fn start(workspace: &Path, command: &str) -> Result<RunnerShell, String> {
+    run(workspace, command, false)
+}
+
+fn run(workspace: &Path, command: &str, listens: bool) -> Result<RunnerShell, String> {
     let program = Path::new(env!("CARGO_BIN_EXE_monkey-cli"));
-    runner_shell::start(&data_dir(), program, command, workspace, workspace)
+    runner_shell::start(&data_dir(), program, command, workspace, workspace, listens)
 }
 
 fn data_dir() -> PathBuf {
@@ -111,6 +115,26 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
     let failed = runner_shell::get(&data, &failed.id).unwrap();
     assert_eq!((failed.status, failed.exit_code), (BackgroundShellStatus::Error, Some(3)));
     assert_eq!(runner_shell::output(&data, &failed, 0).unwrap().text, "bye\n");
+
+    // A dev server can be reached, if it was started as one.
+    std::fs::write(workspace.join("index.html"), "from the server").unwrap();
+    const PAGE: &str = "exec python3 -u -m http.server --bind 127.0.0.1 0 2>&1";
+    let server = run(&workspace, PAGE, true).unwrap();
+    let mut said = String::new();
+    wait_for("the server's address", || {
+        said += &runner_shell::unread_output(&data, &server).unwrap().text;
+        said.contains(" port ")
+    });
+    let port: u16 = said.split(" port ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    std::io::Write::write_all(&mut client, b"GET / HTTP/1.0\r\n\r\n").unwrap();
+    let page = std::io::read_to_string(client).unwrap();
+    assert!(page.ends_with("from the server"), "{page}");
+    runner_shell::stop(&data, &server.id).unwrap();
+    let refused = start(&workspace, PAGE).unwrap();
+    wait_for("the other server to fail", || {
+        !runner_shell::get(&data, &refused.id).unwrap().is_running()
+    });
 
     // One whose supervisor is killed does not stay behind, in the list or alive.
     let orphan = start(&workspace, SERVER).unwrap();
