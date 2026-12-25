@@ -1,9 +1,23 @@
 # macOS checks on a helper repository
 
-`rust-tests (macos-latest)` and `computer-use-e2e (macos-latest)` can run on the
-Macs of a second repository,
+The macOS checks of pull requests can run on the Macs of a second repository,
 [AA-Box/little-monkey-ci](https://github.com/AA-Box/little-monkey-ci). They
-still appear as checks of `sarollahi/little-monkey`, under the same names.
+still appear as checks of `sarollahi/little-monkey`.
+
+| Check | Started by |
+|---|---|
+| `rust-tests`, `computer-use-e2e` | `ci.yml` |
+| `cargo-lock` | `structural-cargo-lock-verify.yml` |
+| `channel-secure-store` | `channel-secure-store-service-e2e.yml` |
+| `imessage-harness` | `imessage-installed-service-e2e.yml` |
+| `local-whisper` | `local-whisper.yml` |
+| `mlx-hardware` | `swarm-mlx-hosted-hardware.yml` |
+| `sd-runtime` | `managed-sd-runtime.yml`, `sd-runtime-qualification.yml` |
+| `sd-rust-compile` | `sd-runtime-qualification.yml` |
+| `wake-word-bundle`, `wake-word-runtime` | `local-wake-word.yml` |
+
+Release and packaging builds (`release.yml`, `mlx-package.yml` and
+`face-swap-package.yml`) need secrets, so they always use this account's Macs.
 
 ## Why
 
@@ -19,22 +33,32 @@ GitHub.
 
 ## How it works
 
-1. `rust-scope` in `ci.yml` checks whether the run can see
-   `MACOS_HELPER_TOKEN`.
-2. If so, the `macos` job runs on Linux. `scripts/run-macos-helper.mjs` starts
-   the helper's `macos.yml` with the commit id and waits for the result.
-3. The helper checks that commit out and runs the steps in the commit's own
-   `.github/actions/macos-rust-tests` or `.github/actions/macos-computer-use-e2e`.
-4. The `macos` job passes only if the helper run passed. On a failure it prints
-   the failed step and the end of its log. The full log and the uploaded
-   evidence are in the helper run it links to.
+1. The workflow calls `macos-check.yml` with the name of a check. Its first job
+   looks for `MACOS_HELPER_TOKEN`.
+2. If the token is there, that job stays on Linux. `scripts/run-macos-helper.mjs`
+   starts the helper's `macos.yml` with the commit id and waits for the result.
+3. The helper checks that commit out and runs the commit's own
+   `.github/actions/macos-check`, which knows the steps of every check.
+4. The job passes only if the helper run passed. On a failure it prints the
+   failed step and the end of its log. The full log and the uploaded evidence
+   are in the helper run it links to.
 
-Without the token, the same steps run on this account's own Macs, as before.
+`ci.yml` does the same without `macos-check.yml`: its `rust-scope` job already
+looks for the token, and its two checks have actions of their own.
+
+Without the token, the same steps run on this account's own Macs.
 That covers pull requests from forks and from Dependabot, because GitHub gives
 them no secrets. To stop using the helper, delete the secret.
 
-A newer push to a pull request replaces its older helper run, and cancelling the
-`macos` job cancels the helper run.
+Cancelling a check here cancels its helper run too.
+
+## Adding a check
+
+Add its steps to `.github/actions/macos-check/action.yml` and its name to
+`CHECKS` in `scripts/run-macos-helper.mjs`, then call `macos-check.yml` from the
+workflow. `pnpm test:macos-helper:contract` fails if one of the three is
+missing. The helper repository needs no change, unless the check needs a runner
+that its `macos.yml` does not offer yet.
 
 ## The token
 
@@ -44,8 +68,8 @@ A newer push to a pull request replaces its older helper run, and cancelling the
 - repository permission **Actions: Read and write**, nothing else
 
 It can start, read and cancel runs there. It cannot change that repository's
-files or reach any other repository. When it expires, the `macos` job fails and
-says so.
+files or reach any other repository. When it expires, the macOS checks fail and
+say so.
 
 ## Rules for the helper repository
 

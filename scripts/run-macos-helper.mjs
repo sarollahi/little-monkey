@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Runs one macOS check on the Macs of the helper repository and waits for it.
- * Exits 0 only if the check passed there. `ci.yml` calls it; the reasons and
- * the setup are in docs/macos-ci-helper.md.
+ * Exits 0 only if the check passed there. `ci.yml` and `macos-check.yml` call
+ * it; the reasons and the setup are in docs/macos-ci-helper.md.
  */
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
@@ -11,7 +11,20 @@ import { pathToFileURL } from "node:url";
 
 export const HELPER_REPOSITORY = "AA-Box/little-monkey-ci";
 const WORKFLOW = "macos.yml";
-const CHECKS = ["rust-tests", "computer-use-e2e"];
+/** The first two have an action of their own. `macos-check` runs the others. */
+export const CHECKS = [
+  "rust-tests",
+  "computer-use-e2e",
+  "cargo-lock",
+  "channel-secure-store",
+  "imessage-harness",
+  "local-whisper",
+  "mlx-hardware",
+  "sd-runtime",
+  "sd-rust-compile",
+  "wake-word-bundle",
+  "wake-word-runtime",
+];
 const LOG_LINES = 200;
 /** Before this version, starting a workflow does not say which run it started. */
 const API_VERSION = "2026-03-10";
@@ -27,11 +40,15 @@ export function readSettings(env) {
     sha: env.MACOS_HELPER_SHA || "",
     group: env.MACOS_HELPER_GROUP || "",
     saveCache: env.MACOS_HELPER_SAVE_CACHE === "true",
+    runner: env.MACOS_HELPER_RUNNER || "macos-latest",
+    minutes: env.MACOS_HELPER_MINUTES || "180",
   };
   if (!settings.token) throw new HelperError("MACOS_HELPER_TOKEN is not set.");
   if (!CHECKS.includes(settings.check)) throw new HelperError(`Unknown check: ${settings.check}`);
   if (!/^[0-9a-f]{40}$/.test(settings.sha)) throw new HelperError(`Not a full commit id: ${settings.sha}`);
   if (!/^[\w-]+$/.test(settings.group)) throw new HelperError(`Unusable group: ${settings.group}`);
+  if (!/^macos-[\w-]+$/.test(settings.runner)) throw new HelperError(`Not a macOS runner: ${settings.runner}`);
+  if (!/^[1-9]\d{0,2}$/.test(settings.minutes)) throw new HelperError(`Unusable time limit: ${settings.minutes}`);
   return settings;
 }
 
@@ -86,6 +103,8 @@ export async function runOnHelper(settings, { pollMs = 30_000, retryMs = 10_000,
             sha: settings.sha,
             group: settings.group,
             save_cache: String(settings.saveCache),
+            runner: settings.runner,
+            timeout_minutes: settings.minutes,
           },
         },
       })).json());

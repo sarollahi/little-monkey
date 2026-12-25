@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { HELPER_REPOSITORY, readSettings, runOnHelper } from "./run-macos-helper.mjs";
+import { CHECKS, HELPER_REPOSITORY, readSettings, runOnHelper } from "./run-macos-helper.mjs";
 
 const SHA = "a".repeat(40);
 const ROOT = `/repos/${HELPER_REPOSITORY}/actions`;
@@ -54,10 +55,46 @@ test("starts the requested check and waits until it passes", async (t) => {
   assert.equal(result.url, `https://github.com/${HELPER_REPOSITORY}/actions/runs/42`);
   assert.deepEqual(requests[0].body, {
     ref: "main",
-    inputs: { check: "rust-tests", sha: SHA, group: "pr-7", save_cache: "false" },
+    inputs: {
+      check: "rust-tests",
+      sha: SHA,
+      group: "pr-7",
+      save_cache: "false",
+      runner: "macos-latest",
+      timeout_minutes: "180",
+    },
   });
   assert.equal(requests[0].token, "Bearer test-token");
   assert.equal(requests.filter(({ key }) => key === "GET /runs/42").length, 3);
+});
+
+test("asks for the runner and the time limit a check needs", async (t) => {
+  const { api, requests } = await github(t, {
+    "POST /workflows/macos.yml/dispatches": started,
+    "GET /runs/42": () => [200, { status: "completed", conclusion: "success" }],
+  });
+  const needs = { MACOS_HELPER_CHECK: "mlx-hardware", MACOS_HELPER_RUNNER: "macos-15", MACOS_HELPER_MINUTES: "50" };
+  await runOnHelper(readSettings(environment(api, needs)), quick);
+  const { check, runner, timeout_minutes } = requests[0].body.inputs;
+  assert.deepEqual({ check, runner, timeout_minutes }, { check: "mlx-hardware", runner: "macos-15", timeout_minutes: "50" });
+});
+
+// A name missing from one of these places would fail its check, or worse, run
+// nothing and pass.
+test("the script, the action and the workflows agree on the checks", () => {
+  const github = new URL("../.github/", import.meta.url);
+  const action = readFileSync(new URL("actions/macos-check/action.yml", github), "utf8");
+  const viaAction = CHECKS.filter((check) => !["rust-tests", "computer-use-e2e"].includes(check));
+  const accepted = JSON.parse(/fromJSON\('(\[[^\]]+\])'\)/.exec(action)[1]);
+  assert.deepEqual(accepted, viaAction);
+  const run = [...action.matchAll(/if: inputs\.check == '([\w-]+)'/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(run)], viaAction);
+
+  const workflows = new URL("workflows/", github);
+  const called = readdirSync(workflows).flatMap((file) =>
+    [...readFileSync(new URL(file, workflows), "utf8")
+      .matchAll(/uses: \.\/\.github\/workflows\/macos-check\.yml\n +with:\n +check: ([\w-]+)/g)].map((match) => match[1]));
+  assert.deepEqual([...new Set(called)].sort(), viaAction);
 });
 
 test("reports the failed step and its log", async (t) => {
@@ -108,6 +145,8 @@ test("refuses settings it cannot use before sending anything", () => {
   assert.throws(settings({ MACOS_HELPER_CHECK: "release" }), /Unknown check/);
   assert.throws(settings({ MACOS_HELPER_SHA: "develop" }), /Not a full commit id/);
   assert.throws(settings({ MACOS_HELPER_GROUP: "a b" }), /Unusable group/);
+  assert.throws(settings({ MACOS_HELPER_RUNNER: "ubuntu-24.04" }), /Not a macOS runner/);
+  assert.throws(settings({ MACOS_HELPER_MINUTES: "0" }), /Unusable time limit/);
 });
 
 const script = fileURLToPath(new URL("./run-macos-helper.mjs", import.meta.url));
