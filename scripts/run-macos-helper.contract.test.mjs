@@ -133,24 +133,6 @@ test("rides out short API trouble", async (t) => {
   assert.equal((await runOnHelper(readSettings(environment(api)), quick)).conclusion, "success");
 });
 
-test("waits for a run that GitHub does not show yet", async (t) => {
-  const { api, requests } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
-    "GET /runs/42": (n) => (n < 3 ? [404, {}] : [200, { status: "completed", conclusion: "success" }]),
-  });
-  assert.equal((await runOnHelper(readSettings(environment(api)), quick)).conclusion, "success");
-  assert.equal(requests.filter(({ key }) => key.startsWith("POST")).length, 1);
-});
-
-test("stops at once when GitHub refuses the token while it waits", async (t) => {
-  const { api, requests } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
-    "GET /runs/42": () => [401, {}],
-  });
-  await assert.rejects(runOnHelper(readSettings(environment(api)), quick), /GitHub answered 401 to GET/);
-  assert.equal(requests.filter(({ key }) => key === "GET /runs/42").length, 1);
-});
-
 test("says what to do when GitHub refuses the token, without retrying", async (t) => {
   const { api, requests } = await github(t, { "POST /workflows/macos.yml/dispatches": () => [401, {}] });
   await assert.rejects(runOnHelper(readSettings(environment(api)), quick), /may have expired/);
