@@ -24,6 +24,9 @@ runs:
           echo "CARGO_PROFILE_TEST_DEBUG=0"
           # Run the native clone path, not only its ordinary-copy fallback.
           echo "LITTLE_MONKEY_REQUIRE_COW_TESTS=1"
+          # Leave the CLI sidecar out of these builds, for the reasons given on
+          # the same variable in `ci.yml`.
+          echo 'TAURI_CONFIG={"bundle":{"externalBin":null}}'
         } >> "$GITHUB_ENV"
 
     - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -48,17 +51,10 @@ runs:
       shell: bash
       run: pnpm install --frozen-lockfile
 
-    - name: Stage required Tauri CLI sidecar bootstrap placeholder
-      # cargo build --bin monkey-cli still runs this Tauri crate's build.rs.
-      # It needs an externalBin path before the real CLI can be compiled.
-      shell: bash
-      run: node scripts/ensure-cli-sidecar-placeholder.mjs
-
     - name: Build executable for cross-platform daemon E2E
       shell: bash
       run: |
         cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
-        node scripts/ensure-cli-sidecar-placeholder.mjs
         src-tauri/target/debug/monkey-cli --version
         # Test harnesses may be copied by Tauri into arbitrary directories.
         # Record the exact verified real executable, never a libtest harness.
@@ -99,7 +95,7 @@ runs:
     - name: The CLI reports this runner's resource-enforcement backend
       # A required gate, for the reasons given on the same step in `ci.yml`.
       shell: bash
-      run: pnpm stage:cli:placeholder && cargo run --manifest-path src-tauri/Cargo.toml --bin monkey-cli -- processes limits
+      run: cargo run --manifest-path src-tauri/Cargo.toml --bin monkey-cli -- processes limits
 
     - name: Contract ABI gate
       shell: bash
