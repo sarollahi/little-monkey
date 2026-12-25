@@ -780,9 +780,9 @@ pub struct AppState {
     /// clobbers the earlier one's change.
     pub api_server_config_lock: std::sync::Mutex<()>,
     /// Published tier-2 (interactive HTML) artifacts, keyed by a
-    /// server-generated uuid — served by the `artifact://` custom protocol
-    /// registered below. See `artifacts.rs`'s module doc for the full
-    /// security model; content lives only here in memory, never on disk.
+    /// server-generated uuid — served to the preview's frame from a local address
+    /// of their own. See `artifacts.rs`'s module doc for the full security model;
+    /// content lives only here in memory, never on disk.
     pub artifacts:
         std::sync::Mutex<std::collections::HashMap<String, artifacts::PublishedArtifact>>,
     /// Lazily opened app-private content-addressed store. The handle itself is
@@ -1115,16 +1115,6 @@ pub fn run() {
         .manage(palette_state)
         .manage(desktop_control_state)
         .manage(keep_awake::KeepAwakeState::default())
-        // Tier-2 interactive-artifact protocol — serves a previously
-        // `artifact_publish`-ed document by id with a strict per-document
-        // CSP (`connect-src 'none'`, no capability granted to this scheme —
-        // see `artifacts.rs`'s module doc for the full security argument).
-        // The frontend's consuming iframe uses `sandbox="allow-scripts"`
-        // WITHOUT `allow-same-origin`, so this protocol is never reachable
-        // with IPC/cookies/storage regardless of what it serves.
-        .register_uri_scheme_protocol("artifact", |ctx, request| {
-            artifacts::handle_request(ctx.app_handle().state::<AppState>().inner(), &request)
-        })
         .setup(move |app| {
             if full_product_e2e {
                 app.add_capability(FULL_PRODUCT_E2E_CAPABILITY)
@@ -1634,6 +1624,7 @@ pub fn run() {
             checkpoints::checkpoint_simulate_restore,
             artifacts::artifact_publish,
             artifacts::artifact_remove,
+            document_writer::document_from_text,
             artifact_commands::artifact_blob_read_base64,
             workspace::set_primary_workspace_root,
             workspace::add_secondary_workspace_root,

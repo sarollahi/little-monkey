@@ -119,6 +119,24 @@ impl Document {
     }
 }
 
+/// The bytes of a document made from a text in a chat, for the window to save
+/// where the person chose. `format` is the extension.
+#[tauri::command(async)]
+pub fn document_from_text(
+    state: tauri::State<'_, crate::AppState>,
+    format: String,
+    text: String,
+) -> Result<tauri::ipc::Response, String> {
+    let name = PathBuf::from(format!("document.{format}"));
+    let document = prepare(&name, &text, &|picture| {
+        crate::agent_worktrees::resolve_with_override(state.inner(), picture, None)
+            .map(|(resolved, _)| resolved)
+    })?;
+    document
+        .map(|document| tauri::ipc::Response::new(document.bytes))
+        .ok_or_else(|| format!("'{format}' is not a document format"))
+}
+
 /// Makes the document `path` names, or gives `None` when `path` is an ordinary
 /// text file. `resolve` turns a path the text mentions into one inside the
 /// workspace and refuses anything else.

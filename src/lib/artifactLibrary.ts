@@ -32,9 +32,9 @@ function artifactsIn(messages: ChatMessage[]): Found[] {
     untitled.add(name);
     return name;
   });
-  const byTitle = new Map<string, ArtifactBlock[]>();
-  for (const block of blocks) byTitle.set(block.title, [...(byTitle.get(block.title) ?? []), block]);
-  const found = [...byTitle.values()]
+  const series = new Map<string, ArtifactBlock[]>();
+  for (const block of blocks) series.set(block.series, [...(series.get(block.series) ?? []), block]);
+  const found = [...series.values()]
     .map((versions) => {
       const newest = versions[versions.length - 1];
       return {

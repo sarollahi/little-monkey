@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { previewFrame } from "./previewFramePlugin";
 
 const host = process.env.TAURI_DEV_HOST;
 const fullProductE2eBuild = process.env.VITE_COMPUTER_USE_FULL_PRODUCT_E2E === "1";
@@ -57,6 +58,7 @@ export default defineConfig(async () => ({
     },
     react(),
     tailwindcss(),
+    previewFrame(),
   ],
   // The full-product acceptance loads the built bundle through Tauri's local
   // asset server; relative URLs also work when that server is not rooted at
