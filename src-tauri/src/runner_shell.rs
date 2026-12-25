@@ -690,6 +690,7 @@ mod tests {
             command: "npm run dev".to_string(),
             cwd: PathBuf::from("/w"),
             workspace_root: PathBuf::from("/w"),
+            listens: false,
             status: BackgroundShellStatus::Running,
             exit_code: None,
             reason: None,

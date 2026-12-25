@@ -226,6 +226,9 @@ const LINUX_SYSTEM_READ_ROOTS: &[&str] = &[
     "/etc/services",
     "/etc/protocols",
     "/etc/localtime",
+    // Which type a file has. Python's web server fails when it exists but cannot
+    // be read.
+    "/etc/mime.types",
     "/dev/null",
     "/dev/random",
     "/dev/urandom",

@@ -1561,7 +1561,7 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         fs::write(&inside_probe, "inside-probe").expect("write inside probe");
         // Configure first: on macOS this prepares the /dev/fd handle and
         // buffer, so only child-side enumeration can see the later descriptor.
-        let runtime = ShellRuntime::create(&workspace, &workspace).expect("create shell runtime");
+        let runtime = ShellRuntime::create(&workspace, &workspace, false).expect("create shell runtime");
         let mut command = configure_tokio(
             &runtime,
             &format!(

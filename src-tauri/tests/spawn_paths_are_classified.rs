@@ -552,6 +552,12 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         "the channels end-to-end acceptance test; spawns only under `cfg(test)`, to locate \
          the CLI binary and re-exec itself as the agent under test",
     ),
+    (
+        "daemon/desktop_turn_e2e.rs",
+        Class::ResourceInfrastructure,
+        "the desktop chats' end-to-end acceptance test; spawns only under `cfg(test)`, to run \
+         the CLI binary's own commands and to end the process of a turn",
+    ),
 ];
 
 fn source_root() -> PathBuf {

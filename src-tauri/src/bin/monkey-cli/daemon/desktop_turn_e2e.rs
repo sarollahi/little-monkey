@@ -63,6 +63,13 @@ fn results(body: &str) -> usize {
     messages.iter().filter(|message| message["role"] == "tool").count()
 }
 
+/// What the model was asked, without the questions about its settings.
+fn questions(model: &HttpFixture) -> Vec<String> {
+    let mut asked = model.requests();
+    asked.retain(|request| request.contains("/chat/completions"));
+    asked
+}
+
 /// A turn as the window freezes it, working in `folder` here or in `remote`.
 fn recipe(model: &str, folder: Option<&Path>, remote: Option<RemoteWorkspaceSnapshot>) -> Value {
     let unknown = || CapabilityAssessment {
@@ -341,7 +348,7 @@ async fn cut_off(root: PathBuf) {
     assert!(runner.events(0).contains("The turn goes on in a new run"), "{}", runner.events(0));
     assert!(runner.events(1).contains("The rest is done."), "{}", runner.events(1));
     assert_eq!(std::fs::read_to_string(project.join("a.txt")).expect("a.txt"), "two\n");
-    let asked = model.requests();
+    let asked = questions(&model);
     let rest: Vec<_> = asked.iter().filter(|text| text.contains("[Interrupted turn]")).collect();
     assert_eq!((asked.len(), rest.len()), (3, 1), "{asked:?}");
     assert!(rest[0].contains("- write_file ") && rest[0].contains(": done"), "{}", rest[0]);
@@ -410,7 +417,7 @@ async fn on_another_computer(root: PathBuf) {
     let answer = std::fs::read_to_string(project.join("answer.txt"));
     assert_eq!(answer.unwrap_or_default(), "from the chat\n", "{}", runner.events(0));
 
-    let asked = model.requests();
+    let asked = questions(&model);
     assert!(asked[0].contains("[Working folder]") && asked[0].contains("The box"), "{}", asked[0]);
     assert!(asked[0].contains(r#""name":"run_shell""#), "{}", asked[0]);
     assert!(asked[1].contains("written over there"), "{}", asked[1]);
