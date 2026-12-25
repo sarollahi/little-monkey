@@ -266,6 +266,7 @@ pub mod stacks;
 // `pub` so `monkey-cli` (slice 4) can reuse `load_impl`/`PromptEntry` directly,
 // the same reasoning as `rules`/`checkpoints` above.
 pub mod prompts;
+mod pull_request;
 // Local revision history (diff/restore/branch/compare) for everything the user
 // authors — personas, snippets, skills, workflow definitions (roadmap K24 /
 // ROADMAP #3). `pub` for the same reason as `prompts`: `WorkflowService` and
@@ -1602,6 +1603,9 @@ pub fn run() {
             git::git_review,
             git::git_changed_files,
             git::git_file_diff,
+            pull_request::pull_request_status,
+            pull_request::pull_request_state,
+            pull_request::pull_request_merge,
             agent_worktrees::worktree_create,
             agent_worktrees::worktree_status,
             agent_worktrees::worktree_remove,

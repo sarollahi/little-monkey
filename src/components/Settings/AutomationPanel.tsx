@@ -1110,6 +1110,10 @@ export function AutomationPanel() {
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
   const suggestNextPrompt = useSettingsStore((s) => s.suggestNextPrompt);
   const setSuggestNextPrompt = useSettingsStore((s) => s.setSuggestNextPrompt);
+  const showPullRequest = useSettingsStore((s) => s.showPullRequest);
+  const setShowPullRequest = useSettingsStore((s) => s.setShowPullRequest);
+  const archiveFinishedChats = useSettingsStore((s) => s.archiveFinishedChats);
+  const setArchiveFinishedChats = useSettingsStore((s) => s.setArchiveFinishedChats);
   const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
   const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
   const artifactScriptsEnabled = useSettingsStore((s) => s.artifactScriptsEnabled);
@@ -1176,6 +1180,18 @@ export function AutomationPanel() {
             onChange={setSuggestNextPrompt}
             label={t("AutomationPanel.suggestNextPromptLabel")}
             description={t("AutomationPanel.suggestNextPromptDescription")}
+          />
+          <Toggle
+            checked={showPullRequest}
+            onChange={setShowPullRequest}
+            label={t("AutomationPanel.showPullRequestLabel")}
+            description={t("AutomationPanel.showPullRequestDescription")}
+          />
+          <Toggle
+            checked={archiveFinishedChats}
+            onChange={setArchiveFinishedChats}
+            label={t("AutomationPanel.archiveFinishedChatsLabel")}
+            description={t("AutomationPanel.archiveFinishedChatsDescription")}
           />
         </div>
       </section>
