@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), sendFirst: vi.fn(), openUrl: vi.fn() }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), sendFirst: vi.fn(), openUrl: vi.fn(), confirm: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: mocks.confirm }));
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...(await original<object>()), invoke: mocks.invoke }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mocks.openUrl }));
 vi.mock("../../lib/messageQueue", () => ({ sendFirst: mocks.sendFirst }));
@@ -68,16 +69,24 @@ it("turns fixing on for one chat and off again", () => {
 
 it("merges the commit on screen, after a question", async () => {
   const ready = { can_merge: true, has_conflicts: false };
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  let answer = (_yes: boolean) => {};
+  mocks.confirm.mockReset().mockImplementation(() => new Promise<boolean>((resolve) => { answer = resolve; }));
   show(ready);
   fireEvent.click(button("Merge"));
-  expect(confirm.mock.calls[0][0]).toBe("Not all checks have passed. Merge #12 into main on GitHub?");
+  expect(mocks.confirm.mock.calls[0][0]).toBe("Not all checks have passed. Merge #12 into main on GitHub?");
+  expect(button("Merge").disabled).toBe(true);
+  answer(false);
+  await waitFor(() => expect(button("Merge").disabled).toBe(false));
+  mocks.confirm.mockRejectedValueOnce("no dialog");
+  fireEvent.click(button("Merge"));
+  await screen.findByText("no dialog");
+  await waitFor(() => expect(button("Merge").disabled).toBe(false));
   expect(mocks.invoke).not.toHaveBeenCalled();
-  confirm.mockReturnValue(true);
+  mocks.confirm.mockResolvedValue(true);
   mocks.invoke.mockRejectedValueOnce("Head branch was modified");
   fireEvent.click(button("Merge"));
-  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("pull_request_merge", { url: pullRequest.url, headCommit: "abc" });
   await screen.findByText("Head branch was modified");
+  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("pull_request_merge", { url: pullRequest.url, headCommit: "abc" });
   await waitFor(() => expect(button("Merge").disabled).toBe(false));
 });
 

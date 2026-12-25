@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Wrench } from "lucide-react";
 import { useT } from "../../lib/i18n";
@@ -24,6 +25,7 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
   const working = useSessionStore((s) => Boolean(s.runningTurns[sessionId]));
   const waiting = useMessageQueueStore((s) => selectQueue(sessionId)(s).length > 0);
   const autoFix = usePullRequestStore((s) => s.autoFix[url]?.sessionId === sessionId);
+  const [asking, setAsking] = useState(false);
   const [merging, setMerging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = pullRequest.state === "OPEN";
@@ -39,13 +41,17 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
 
   async function merge() {
     const question = t("PullRequestBar.confirmMerge", { number, base });
-    if (!window.confirm(unfinished ? `${t("PullRequestBar.checksNotPassed")} ${question}` : question)) return;
-    setMerging(true);
+    setAsking(true);
     setError(null);
     try {
+      // Not `window.confirm`: in the app that is always true, without a question.
+      if (!(await confirm(unfinished ? `${t("PullRequestBar.checksNotPassed")} ${question}` : question, { kind: "warning" }))) return;
+      setMerging(true);
       await invoke("pull_request_merge", { url, headCommit: pullRequest.head_commit });
     } catch (reason) {
       setError(String(reason));
+    } finally {
+      setAsking(false);
     }
     await usePullRequestStore.getState().refresh();
     setMerging(false);
@@ -94,7 +100,7 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
               <Wrench size={13} />
             </IconButton>
             {pullRequest.can_merge && !pullRequest.is_draft && (
-              <Button size="sm" variant={unfinished ? "secondary" : "primary"} disabled={merging} onClick={() => void merge()}>
+              <Button size="sm" variant={unfinished ? "secondary" : "primary"} disabled={asking || merging} onClick={() => void merge()}>
                 <GitMerge size={13} /> {t(merging ? "PullRequestBar.merging" : "PullRequestBar.merge")}
               </Button>
             )}
