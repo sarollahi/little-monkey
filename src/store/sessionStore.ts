@@ -2028,17 +2028,10 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     return true;
   },
 
-  newSession: () => get().newSessionInGroup(""),
-
-  newSessionInGroup: (groupId) => {
+  newSession: () => {
     const state = get();
     const active = state.sessions.find((s) => s.id === state.activeSessionId);
     const session = createSession();
-    const group = state.groups.find((each) => each.id === groupId && each.kind === "folder");
-    if (group) {
-      session.groupId = group.id;
-      session.attachedStackIds = withGroupKnowledge([], group);
-    }
 
     // Mirrors Claude Desktop: the "New session" button always lands on a
     // single blank compose slate. If the active session was never started
@@ -2215,6 +2208,11 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       persist(state.sessions, state.activeSessionId, groups);
       return { groups };
     });
+  },
+
+  newSessionInGroup: (groupId) => {
+    get().newSession();
+    get().moveToGroup(get().activeSessionId, groupId);
   },
 
   moveToGroup: (sessionId, groupId) => {
