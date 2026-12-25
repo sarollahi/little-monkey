@@ -1,5 +1,5 @@
 {
-  "contract_version": "2.6.0",
+  "contract_version": "2.5.0",
   "support_window_days": 180,
   "http_routes": [
     {
@@ -976,50 +976,6 @@
         },
         "required": [
           "query"
-        ],
-        "type": "object"
-      }
-    },
-    {
-      "name": "search_chats",
-      "description": "Search the user's older chats, for when they refer to something said or decided before that is not in this conversation. Returns the best matching chats, each with its id, title, date and the matching passages. Covers chats of the open folder and chats without a folder.",
-      "availability": "chat_search_enabled",
-      "parameters": {
-        "additionalProperties": false,
-        "properties": {
-          "max_results": {
-            "description": "Maximum number of chats to return, 1-10 (default 5).",
-            "type": "integer"
-          },
-          "query": {
-            "description": "A few distinctive words that were probably used, not a question. Leave empty to list the latest chats.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "query"
-        ],
-        "type": "object"
-      }
-    },
-    {
-      "name": "read_chat",
-      "description": "Read part of an older chat that search_chats found, when its passages are not enough. Returns up to 30 messages and, if there is more, the number to go on from.",
-      "availability": "chat_search_enabled",
-      "parameters": {
-        "additionalProperties": false,
-        "properties": {
-          "chat_id": {
-            "description": "The chat_id from search_chats.",
-            "type": "string"
-          },
-          "from_message": {
-            "description": "The message number to start at (default 0, the beginning).",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "chat_id"
         ],
         "type": "object"
       }

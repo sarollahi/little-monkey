@@ -383,7 +383,8 @@ pub fn search_docs_tool_def(stack_names: &[String]) -> serde_json::Value {
 
 /// The `search_chats` and `read_chat` tools, which look into the user's older
 /// chats (see [`crate::chat_search`]). Offered only when the user has turned
-/// that on, so they are not part of [`tool_definitions`]'s base array.
+/// that on, so they are not part of [`tool_definitions`]'s base array, and not
+/// published in the contract: no third party can count on having them.
 pub fn chat_search_tool_defs() -> Vec<serde_json::Value> {
     vec![
         serde_json::json!({
