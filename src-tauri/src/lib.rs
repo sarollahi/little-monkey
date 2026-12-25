@@ -69,6 +69,8 @@ pub mod managed_runtime;
 pub mod self_integrity;
 // Shared bounded lexical declaration hints for coding-agent grep.
 pub mod file_tools;
+// Turns the text of a `write_file` call into a Word, Excel, PowerPoint or PDF file.
+pub mod document_writer;
 pub mod structural_grep;
 pub mod update_rollback;
 // Settings → Storage: what the app keeps on disk.
