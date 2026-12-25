@@ -957,6 +957,21 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let dispose: (() => void) | undefined;
+    void import("./lib/pullRequestWatch")
+      .then(({ watchPullRequests }) => {
+        if (!disposed) dispose = watchPullRequests(getCurrentWindow().label === "main");
+      })
+      .catch((error) => console.warn("The pull request watcher failed to load:", error));
+    return () => {
+      disposed = true;
+      dispose?.();
+    };
+  }, []);
+
   // Local App Builder (ROADMAP.md, Phase 3): a published app's static page
   // triggers a run over HTTP, but only the desktop app's own frontend loop
   // can actually execute a recipe (`recipeRunner.ts`'s `runRecipeNow`) — see

@@ -98,6 +98,9 @@ export interface ChatSession {
    * app-global and can change after a session is created. Falls back to
    * the current primary root at click time if null (older sessions). */
   workspacePath: string | null;
+  /** Address of the pull request this chat last worked on, so that the chat
+   * can be archived with it. */
+  pullRequestUrl?: string | null;
   /** id of a `PromptEntry` (`kind: "persona"`, see `promptStore.ts`) applied
    * on top of the base system prompt for this session, or `null` for none —
    * set via `setSessionPersona` (the `PersonaSelector` toolbar pill, or
@@ -484,6 +487,8 @@ export interface SessionStore {
   archiveSession: (id: string) => void;
   /** Restore an archived session to the main sidebar sections. */
   unarchiveSession: (id: string) => void;
+  /** Remember which pull request a session works on. */
+  setPullRequestUrl: (id: string, url: string | null) => void;
   /** Duplicate a session (title, messages, group, workspace path) as a new
    * session and switch to it. */
   forkSession: (id: string) => void;
@@ -1509,6 +1514,7 @@ function normalizeSession(raw: Partial<ChatSession>, interruptRunning: boolean):
     comparisonBranch: normalizeComparisonBranch(raw.comparisonBranch, interruptRunning),
     crewRun: normalizeCrewRun(raw.crewRun, interruptRunning),
     workspacePath: raw.workspacePath ?? null,
+    pullRequestUrl: typeof raw.pullRequestUrl === "string" ? raw.pullRequestUrl : null,
     personaId: typeof raw.personaId === "string" ? raw.personaId : null,
     attachedStackIds: Array.isArray(raw.attachedStackIds)
       ? raw.attachedStackIds.filter((id): id is string => typeof id === "string")
@@ -2247,6 +2253,15 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   unarchiveSession: (id) => {
     set((state) => {
       const sessions = state.sessions.map((s) => (s.id === id ? { ...s, archived: false } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
+  setPullRequestUrl: (id, url) => {
+    set((state) => {
+      if (!state.sessions.some((s) => s.id === id && (s.pullRequestUrl ?? null) !== url)) return state;
+      const sessions = state.sessions.map((s) => (s.id === id ? { ...s, pullRequestUrl: url } : s));
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });

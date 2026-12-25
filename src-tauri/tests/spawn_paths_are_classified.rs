@@ -364,6 +364,13 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "`gh` for pull-request delivery, with composed arguments",
     ),
     (
+        "pull_request.rs",
+        Class::HostUtility,
+        "`gh` and read-only `git` for the pull request of the open branch. Argument vectors \
+         are fixed here; the only variable values are a github.com pull-request address and \
+         a commit hash, both checked first. Merging starts from the user's own click",
+    ),
+    (
         "m5_delivery/reviewer.rs",
         Class::HostUtility,
         "`gh` review operations against a delivery this app created",

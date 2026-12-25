@@ -1114,6 +1114,10 @@ export function AutomationPanel() {
   const setNameChats = useSettingsStore((s) => s.setNameChats);
   const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
   const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
+  const showPullRequest = useSettingsStore((s) => s.showPullRequest);
+  const setShowPullRequest = useSettingsStore((s) => s.setShowPullRequest);
+  const archiveFinishedChats = useSettingsStore((s) => s.archiveFinishedChats);
+  const setArchiveFinishedChats = useSettingsStore((s) => s.setArchiveFinishedChats);
   const artifactScriptsEnabled = useSettingsStore((s) => s.artifactScriptsEnabled);
   const setArtifactScriptsEnabled = useSettingsStore((s) => s.setArtifactScriptsEnabled);
   const artifactAutoPreview = useSettingsStore((s) => s.artifactAutoPreview);
@@ -1172,6 +1176,18 @@ export function AutomationPanel() {
             onChange={setAutoVisionSwitchEnabled}
             label={t("AutomationPanel.autoVisionSwitchLabel")}
             description={t("AutomationPanel.autoVisionSwitchDescription")}
+          />
+          <Toggle
+            checked={showPullRequest}
+            onChange={setShowPullRequest}
+            label={t("AutomationPanel.showPullRequestLabel")}
+            description={t("AutomationPanel.showPullRequestDescription")}
+          />
+          <Toggle
+            checked={archiveFinishedChats}
+            onChange={setArchiveFinishedChats}
+            label={t("AutomationPanel.archiveFinishedChatsLabel")}
+            description={t("AutomationPanel.archiveFinishedChatsDescription")}
           />
           <Toggle
             checked={suggestNextPrompt}

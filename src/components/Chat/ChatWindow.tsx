@@ -96,6 +96,7 @@ import {
 } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
+import { usePullRequestStore } from "../../store/pullRequestStore";
 import { useSideChatStore } from "../../store/sideChatStore";
 import SideChatPanel from "./SideChatPanel";
 import { TASK_TOOL, PRESENT_PLAN_TOOL, buildTools, toolsForWorkspace } from "../../lib/tools";
@@ -254,6 +255,7 @@ function activeModelDescription(): string {
 }
 
 /** Loaded with the first realtime conversation; most chats never have one. */
+const PullRequestBar = lazy(() => import("./PullRequestBar").then((module) => ({ default: module.PullRequestBar })));
 const RealtimeTalkBar = lazy(() => import("./RealtimeTalkBar").then((module) => ({ default: module.RealtimeTalkBar })));
 
 /** Whether a message written now has to wait. */
@@ -403,6 +405,16 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   const recoveryOnly = useSessionStore(state =>
     state.sessions.some(session => session.id === sessionId && session.recoveryOnly === true)
   );
+  const showPullRequest = useSettingsStore((state) => state.showPullRequest);
+  const openPullRequest = usePullRequestStore((state) => state.pullRequest);
+  const pullRequestRoot = usePullRequestStore((state) => state.root);
+  // A chat about another folder has nothing to do with it. One without
+  // messages will be about the open folder.
+  const pullRequest = useSessionStore((state) => {
+    const session = state.sessions.find(({ id }) => id === sessionId);
+    return Boolean(session && !session.recoveryOnly
+      && (session.messages.length === 0 || session.workspacePath === pullRequestRoot));
+  }) && showPullRequest ? openPullRequest : null;
   const sessionCollaborationEnabled=useSettingsStore((state)=>state.sessionCollaborationEnabled);
   // Read persisted SQLite inbox rows while this chat is idle and visible.
   // The mailbox NEVER starts an autonomous model execution.
@@ -1820,6 +1832,11 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       <div className="relative shrink-0 bg-background px-4 py-3">
         <SideChatPanel sessionId={sessionId} />
         <WorkspaceBar sessionId={sessionId} />
+        {pullRequest && (
+          <Suspense fallback={null}>
+            <PullRequestBar sessionId={sessionId} pullRequest={pullRequest} />
+          </Suspense>
+        )}
         <QueuedMessages
           sessionId={sessionId}
           running={sending}
