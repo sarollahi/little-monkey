@@ -22,6 +22,7 @@ import { useT } from "../../lib/i18n";
 import { Button, IconButton } from "../ui";
 import { CriteriaCoverageSection } from "./CriteriaCoverageSection";
 import { DiffCommentBar, useDiffComments, type DiffComments } from "./DiffComments";
+import { ReviewButton, ReviewStatus, useReview } from "./ReviewChanges";
 import { DiffViewer, computeDiff, startsChange, type DiffLine } from "./DiffViewer";
 import type { ReviewCoverageInput } from "../../lib/reviewCoverage";
 
@@ -564,6 +565,11 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     };
   }, [review, rows]);
 
+  const changes = useReview(
+    rows.flatMap(({ path, content }) => (content ? [{ path, old: content.old, new: content.new }] : [])),
+    rows.filter((row) => row.content === null).map((row) => row.path),
+  );
+
   const selectedRow = filteredRows.find((row) => row.path === selectedPath) ?? null;
 
   return (
@@ -662,6 +668,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
         >
           <Folder size={14} />
         </IconButton>
+        <ReviewButton review={changes} disabled={loading || !rows.some((row) => row.content)} />
         <Button size="sm" variant="secondary" onClick={openPr} disabled={!review?.pr_url}>
           <GitPullRequest size={13} /> {t("ReviewPanel.createPr")}
         </Button>
@@ -672,6 +679,8 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
           {error.startsWith("ReviewPanel.") ? t(error) : error}
         </div>
       )}
+
+      <ReviewStatus state={changes.state} />
 
       {/* Criteria coverage over the whole change, so it spans both columns. */}
       <CriteriaCoverageSection review={coverageInput} mode={base} t={t} onRevealPath={revealFile} />

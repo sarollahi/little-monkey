@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Pencil, Send, Trash2 } from "lucide-react";
+import { Pencil, Send, Trash2, Wrench } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../lib/i18n";
 import { sendFirst } from "../../lib/messageQueue";
@@ -8,6 +8,22 @@ import { useSessionStore } from "../../store/sessionStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { Button, IconButton } from "../ui";
 import type { DiffLine } from "./DiffViewer";
+
+/** The chat comments go to: the one that is open, if it takes messages. */
+function useOpenChat() {
+  const { t } = useT();
+  // Only its id and title: the chat itself changes with every word of an answer.
+  const session = useSessionStore(useShallow((s) => {
+    const open = s.sessions.find((candidate) => candidate.id === s.activeSessionId);
+    return open && !open.recoveryOnly ? { id: open.id, title: open.title } : null;
+  }));
+  return {
+    session,
+    send: (comments: readonly DiffComment[], intro: string) => {
+      if (session) sendFirst(session.id, formatDiffComments(comments, intro, t("DiffComments.oldLine")), true);
+    },
+  };
+}
 
 const useRoot = () => useWorkspaceStore((s) => primaryRoot(s.roots)?.path ?? "");
 
@@ -46,6 +62,7 @@ function Editor({ initial = "", onSave, onCancel }: { initial?: string; onSave: 
 function Comment({ comment, moved = false }: { comment: DiffComment; moved?: boolean }) {
   const { t } = useT();
   const { edit, remove } = useDiffCommentStore.getState();
+  const { session, send } = useOpenChat();
   const [editing, setEditing] = useState(false);
   if (editing) {
     return (
@@ -56,12 +73,17 @@ function Comment({ comment, moved = false }: { comment: DiffComment; moved?: boo
       />
     );
   }
+  const label = moved ? t("DiffComments.moved", { line: comment.line }) : comment.by === "review" ? t("ReviewChanges.finding") : null;
   return (
-    <div className="flex items-start gap-1">
-      <div className="min-w-0 flex-1">
-        {moved && <p className="truncate text-[11px] text-faint">{t("DiffComments.moved", { line: comment.line })}</p>}
-        <p className="whitespace-pre-wrap break-words text-sm text-foreground">{comment.text}</p>
-      </div>
+    <div className="flex flex-wrap items-center gap-1">
+      {/* With a label, the text gets the full width below it: the panel can be narrow. */}
+      <p className={`min-w-0 whitespace-pre-wrap break-words text-sm text-foreground ${label ? "order-last basis-full" : "flex-1"}`}>{comment.text}</p>
+      {label && <p className="min-w-0 flex-1 truncate text-[11px] text-faint" title={label}>{label}</p>}
+      {comment.by === "review" && (
+        <Button size="sm" variant="secondary" disabled={!session} title={session?.title} onClick={() => { send([comment], t("ReviewChanges.fixIntro")); remove(comment.id); }}>
+          <Wrench size={12} /> {t("ReviewChanges.fix")}
+        </Button>
+      )}
       <IconButton size="sm" variant="ghost" aria-label={t("DiffComments.edit")} title={t("DiffComments.edit")} onClick={() => setEditing(true)}>
         <Pencil size={12} />
       </IconButton>
@@ -169,7 +191,7 @@ export function DiffCommentBar() {
   const { t } = useT();
   const root = useRoot();
   const own = useDiffCommentStore(useShallow((s) => s.comments.filter((comment) => comment.root === root)));
-  const session = useSessionStore((s) => s.sessions.find((candidate) => candidate.id === s.activeSessionId));
+  const { session, send } = useOpenChat();
   if (own.length === 0) return null;
   const clear = () => useDiffCommentStore.getState().clear(root);
 
@@ -182,11 +204,10 @@ export function DiffCommentBar() {
       <Button
         size="sm"
         variant="primary"
-        disabled={!session || session.recoveryOnly}
+        disabled={!session}
         title={session?.title}
         onClick={() => {
-          if (!session) return;
-          sendFirst(session.id, formatDiffComments(own, t("DiffComments.intro"), t("DiffComments.oldLine")), true);
+          send(own, t("DiffComments.intro"));
           clear();
         }}
       >
