@@ -426,6 +426,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
                   onSelectFile?.(selectedPath, content, true);
                 }
                 setSizes((prev) => new Map(prev).set(selectedPath, new TextEncoder().encode(content).length));
+                useWorkspaceStore.getState().filesChanged();
               }}
             />
           ) : (

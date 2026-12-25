@@ -56,12 +56,14 @@ describe("editing a file in the Files tab", () => {
 
   it("shows the new size and hands on the new text", async () => {
     const selected = vi.fn();
+    const before = useWorkspaceStore.getState().filesVersion;
     render(<FileTree onSelectFile={selected} />);
     await open("b.txt");
     press("Edit");
     type("b.txt", "bee é\n");
     press("Save");
     await waitFor(() => expect(selected).toHaveBeenLastCalledWith("b.txt", "bee é\n", true));
+    expect(useWorkspaceStore.getState().filesVersion).toBe(before + 1);
     const row = () => screen.getByText("b.txt", { selector: "[role=treeitem] *" }).closest("[role=treeitem]")!.textContent;
     expect(row()).toBe("b.txt7 B");
     // Reading the folder again has the last word.

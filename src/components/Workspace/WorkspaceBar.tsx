@@ -70,6 +70,8 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
   const roots = useWorkspaceStore((s) => s.roots);
   const recent = useWorkspaceStore((s) => s.recent);
   const rootsVersion = useWorkspaceStore((s) => s.rootsVersion);
+  const filesVersion = useWorkspaceStore((s) => s.filesVersion);
+  const working = useSessionStore((s) => Boolean(s.runningTurns[sessionId]));
   const openPrimary = useWorkspaceStore((s) => s.openPrimary);
   const addSecondary = useWorkspaceStore((s) => s.addSecondary);
   const removeSecondary = useWorkspaceStore((s) => s.removeSecondary);
@@ -232,9 +234,10 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
 
   useEffect(() => {
     void fetchStatus();
-    // Re-fetch whenever the primary root changes, or on mount.
+    // Re-fetch on mount, whenever the primary root changes, and when files may
+    // have changed: after saving one here, and around the agent's turns.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rootsVersion, primary?.id]);
+  }, [rootsVersion, filesVersion, working, primary?.id]);
 
   useEffect(() => {
     return () => {
