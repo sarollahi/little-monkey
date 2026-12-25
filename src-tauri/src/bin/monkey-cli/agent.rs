@@ -12,6 +12,7 @@ use std::io::Write;
 use std::sync::LazyLock;
 
 use little_monkey_lib::channels::mutation::{MutationOutcome, MUTATION_VERIFICATION_NAME};
+use little_monkey_lib::chat_search;
 use little_monkey_lib::checkpoints;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::run_protocol::{
@@ -115,6 +116,8 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "web_fetch"
             | "web_search"
             | "search_docs"
+            | "search_chats"
+            | "read_chat"
             | "task"
     ) || tool_name.starts_with("mcp__");
     if !untrusted {
@@ -1702,6 +1705,23 @@ async fn execute_tool_call(
                 .await
                 .and_then(|results| serde_json::to_value(results).map_err(|e| e.to_string()))
         }
+        // Read-only like `search_docs`. The scope was fixed when the turn was
+        // sent, so nothing the model writes can widen it.
+        "search_chats" | "read_chat" => match &options.chat_search {
+            None => Err("Searching older chats is turned off in the settings.".to_string()),
+            Some(scope) if name == "search_chats" => chat_search::search_chats(
+                scope,
+                args["query"].as_str().unwrap_or_default(),
+                args["max_results"].as_u64().map(|count| count as usize),
+            )
+            .and_then(|chats| serde_json::to_value(chats).map_err(|e| e.to_string())),
+            Some(scope) => chat_search::read_chat(
+                scope,
+                args["chat_id"].as_str().unwrap_or_default(),
+                args["from_message"].as_i64().unwrap_or_default(),
+            )
+            .and_then(|chat| serde_json::to_value(chat).map_err(|e| e.to_string())),
+        },
         other => Err(format!("Unknown tool \"{other}\"")),
     };
 
@@ -2184,6 +2204,9 @@ async fn run_tool_loop(
     // `tools_def::search_docs_tool_def`'s doc comment).
     if !attached_stacks.is_empty() {
         tools_vec.push(tools_def::search_docs_tool_def(attached_stacks));
+    }
+    if options.chat_search.is_some() {
+        tools_vec.extend(tools_def::chat_search_tool_defs());
     }
     // `task` is offered only when `--subagents` was given — mirrors the
     // desktop app's `subagentsEnabled` toggle (default off) and the

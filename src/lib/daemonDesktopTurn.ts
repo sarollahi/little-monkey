@@ -83,6 +83,8 @@ interface FrozenToolProfileWire {
   verify_max_rounds: number;
   standards_checker_command_ids: string[];
   subagents_enabled: boolean;
+  /** Only written when on: the runner takes a missing one as off. */
+  chat_search_enabled?: true;
 }
 
 /** The context settings the runner follows for this turn. */
@@ -170,6 +172,7 @@ export interface BuildDaemonDesktopRecipeOptions {
   contextPolicy: FrozenContextPolicyWire;
   standardsCheckerCommandIds?: readonly string[];
   subagentsEnabled: boolean;
+  chatSearchEnabled: boolean;
   effort: FrozenGenerationSettingsWire["effort"];
   generation?: Partial<Omit<FrozenGenerationSettingsWire, "effort">>;
   mcpServers: readonly McpServerInfo[];
@@ -396,6 +399,7 @@ export async function buildDaemonDesktopRecipe(
         verify_max_rounds: options.verifyMaxRounds,
         standards_checker_command_ids: [...new Set(options.standardsCheckerCommandIds ?? [])].sort(),
         subagents_enabled: options.subagentsEnabled,
+        ...(options.chatSearchEnabled ? { chat_search_enabled: true } : {}),
       },
       mcp_servers: await frozenMcpServers(options.mcpServers),
       attached_stack_ids: [...options.attachedStackIds],

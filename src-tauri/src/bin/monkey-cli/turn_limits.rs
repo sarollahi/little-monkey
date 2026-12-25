@@ -56,7 +56,7 @@ const MAX_PERIOD: usize = 3;
 /// Tools for which "same call, same result" means nothing was learned. Any
 /// other tool — a background shell's output, a device, an MCP server — may be
 /// being polled on purpose, so a round containing one never counts.
-const COMPARABLE_TOOLS: [&str; 9] = [
+const COMPARABLE_TOOLS: [&str; 11] = [
     "read_file",
     "list_dir",
     "glob",
@@ -65,6 +65,8 @@ const COMPARABLE_TOOLS: [&str; 9] = [
     "edit_file",
     "run_shell",
     "search_docs",
+    "search_chats",
+    "read_chat",
     "remember",
 ];
 

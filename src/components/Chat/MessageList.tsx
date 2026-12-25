@@ -17,6 +17,7 @@ import {
   Globe,
   ListChecks,
   MessageSquareX,
+  MessagesSquare,
   Pin,
   Play,
   Plug,
@@ -391,6 +392,8 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   web_fetch: Globe,
   web_search: Search,
   search_docs: BookOpen,
+  search_chats: MessagesSquare,
+  read_chat: MessagesSquare,
   // `task` (subagent delegation) is special-cased in `buildTimeline` to
   // render as a dedicated `SubagentRow` instead of a plain `ToolCallRow` —
   // kept here anyway as the icon for the "orphaned tool result" fallback

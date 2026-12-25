@@ -94,6 +94,7 @@ type SummaryKind =
   | "search-web"
   | "read-web"
   | "search-docs"
+  | "search-chats"
   | "save-memory"
   | "load-skill"
   | "read-skill-file"
@@ -125,6 +126,9 @@ function summaryKind(call: ActivityCall): SummaryKind {
       return "read-web";
     case "search_docs":
       return "search-docs";
+    case "search_chats":
+    case "read_chat":
+      return "search-chats";
     case "remember":
       return "save-memory";
     case "skill":
@@ -173,6 +177,8 @@ function formatSummaryRun(kind: SummaryKind, count: number): string {
       return count === 1 ? "Read a web page" : `Read ${count} web pages`;
     case "search-docs":
       return count === 1 ? "Searched project docs" : `Searched project docs ${count} times`;
+    case "search-chats":
+      return "Looked into older chats";
     case "save-memory":
       return count === 1 ? "Saved a memory" : `Saved ${count} memories`;
     case "load-skill":
@@ -400,6 +406,12 @@ export function activityCallSubject(call: ActivityCall): string {
     case "web_search":
     case "search_docs":
       return compactSubject(stringArg(args, "query") || "Query unavailable");
+    case "search_chats":
+      return compactSubject(stringArg(args, "query") || "Latest chats");
+    case "read_chat": {
+      const from = Number(args.from_message) || 0;
+      return from ? `From message ${from}` : "From the beginning";
+    }
     case "remember":
       return compactSubject(stringArg(args, "text") || "Memory text unavailable");
     case "skill":
@@ -451,6 +463,10 @@ export function activityCallLabel(name: string): string {
       return "Search web";
     case "search_docs":
       return "Search project docs";
+    case "search_chats":
+      return "Search older chats";
+    case "read_chat":
+      return "Read older chat";
     case "skill":
       return "Load skill";
     case "read_skill_resource":
@@ -603,6 +619,10 @@ export function liveActivityLabel(name: string): string {
       return "Searching the web";
     case "search_docs":
       return "Searching project docs";
+    case "search_chats":
+      return "Searching older chats";
+    case "read_chat":
+      return "Reading an older chat";
     case "task":
       return "Running a subagent";
     case "generate_image":

@@ -381,6 +381,46 @@ pub fn search_docs_tool_def(stack_names: &[String]) -> serde_json::Value {
     })
 }
 
+/// The `search_chats` and `read_chat` tools, which look into the user's older
+/// chats (see [`crate::chat_search`]). Offered only when the user has turned
+/// that on, so they are not part of [`tool_definitions`]'s base array.
+pub fn chat_search_tool_defs() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "search_chats",
+                "description": "Search the user's older chats, for when they refer to something said or decided before that is not in this conversation. Returns the best matching chats, each with its id, title, date and the matching passages. Covers chats of the open folder and chats without a folder.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "A few distinctive words that were probably used, not a question. Leave empty to list the latest chats." },
+                        "max_results": { "type": "integer", "description": "Maximum number of chats to return, 1-10 (default 5)." }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "read_chat",
+                "description": "Read part of an older chat that search_chats found, when its passages are not enough. Returns up to 30 messages and, if there is more, the number to go on from.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "chat_id": { "type": "string", "description": "The chat_id from search_chats." },
+                        "from_message": { "type": "integer", "description": "The message number to start at (default 0, the beginning)." }
+                    },
+                    "required": ["chat_id"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+    ]
+}
+
 /// The `device_action` tool — asks a paired physical device for one bounded
 /// thing.
 ///

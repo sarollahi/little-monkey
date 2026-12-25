@@ -1497,6 +1497,8 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryHeading": "Gemerkte Fakten",
   "RulesMemoryPanel.memoryToggleLabel": "Agent darf sich Fakten merken",
   "RulesMemoryPanel.memoryToggleDescription": "Wenn deaktiviert, kann der Agent mit dem Remember-Tool keine neuen Fakten speichern. Vorhandene Fakten gelten weiterhin — das ist kein Gedächtnisverlust.",
+  "RulesMemoryPanel.chatSearchToggleLabel": "Agent darf ältere Chats durchsuchen",
+  "RulesMemoryPanel.chatSearchToggleDescription": "Standardmäßig aus. Wenn aktiviert, kann der Agent in deinen anderen Chats des geöffneten Ordners und in Chats ohne Ordner nachsehen, auch in archivierten. Was er findet, wird Teil des aktuellen Chats und geht an dessen Modell, das auch ein Cloud-Modell sein kann.",
   "RulesMemoryPanel.memoryNoWorkspaceOpen": "Öffne einen Projektordner, um projektspezifische Fakten hinzuzufügen oder zu löschen.",
   "RulesMemoryPanel.memoryEmpty": "Noch keine Fakten gemerkt.",
   "RulesMemoryPanel.memorySourceAgent": "Agent",

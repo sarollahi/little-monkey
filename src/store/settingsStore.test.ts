@@ -142,6 +142,27 @@ describe("settingsStore.checkpointRetention", () => {
   });
 });
 
+describe("settingsStore.chatSearchEnabled", () => {
+  it("is off until the user turns it on, and stays as set", async () => {
+    // This suite runs without a browser, so the storage is a stand-in.
+    const stored = new Map([[STORAGE_KEY, JSON.stringify({ chatSearchEnabled: "yes" })]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+    const reloaded = async () => {
+      vi.resetModules();
+      return (await import("./settingsStore")).useSettingsStore;
+    };
+    const settings = await reloaded();
+    expect(settings.getState().chatSearchEnabled).toBe(false);
+    settings.getState().setChatSearchEnabled(true);
+    expect((await reloaded()).getState().chatSearchEnabled).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("settingsStore.memoryEnabled", () => {
   beforeEach(() => {
     useSettingsStore.setState({ memoryEnabled: true });

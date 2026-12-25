@@ -45,7 +45,7 @@ use crate::http_route_registry::{
 /// * **minor**: anything additive — a new route, method, tool, or optional
 ///   parameter.
 /// * **patch**: descriptions and other non-structural wording.
-pub const CONTRACT_VERSION: &str = "2.5.0";
+pub const CONTRACT_VERSION: &str = "2.6.0";
 
 /// How long a surface stays after it is announced deprecated.
 ///
@@ -716,6 +716,9 @@ fn tool_entries() -> Vec<ToolEntry> {
         &crate::agent_tools::search_docs_tool_def(&["{stack_names}".to_string()]),
         "stack_attached",
     ));
+    for definition in crate::agent_tools::chat_search_tool_defs() {
+        entries.push(tool_entry(&definition, "chat_search_enabled"));
+    }
     entries.push(tool_entry(
         &crate::agent_tools::task_tool_def(),
         "subagents_enabled",
@@ -1230,6 +1233,8 @@ mod tests {
         assert!(names.contains(&("read_file", "base")));
         assert!(names.contains(&("present_plan", "plan_mode")));
         assert!(names.contains(&("search_docs", "stack_attached")));
+        assert!(names.contains(&("search_chats", "chat_search_enabled")));
+        assert!(names.contains(&("read_chat", "chat_search_enabled")));
         assert!(names.contains(&("task", "subagents_enabled")));
         // The per-turn description is parameterized; the contract publishes
         // the placeholder, never one machine's stack names.
