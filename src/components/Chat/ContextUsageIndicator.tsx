@@ -173,7 +173,7 @@ export function ContextUsageIndicator({ sessionId }: { sessionId: string }) {
       </button>
 
       {open && (
-        <div className="absolute bottom-full right-0 z-20 mb-1 w-72 rounded-lg border border-border bg-background p-3 shadow-lg">
+        <div className="absolute bottom-full right-0 z-20 mb-1 w-80 rounded-lg border border-border bg-background p-3 shadow-lg">
           <p className="text-sm font-semibold text-foreground">{t("ContextUsageIndicator.contextWindowHeading")}</p>
 
           {!lastUsage ? (

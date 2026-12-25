@@ -1019,7 +1019,7 @@ const translated: Record<string, string> = {
   "ContextUsageIndicator.tokensUsedLimitUnknown": "{{count}}トークン使用済み - このモデルのコンテキスト上限は不明です",
   "ContextUsageIndicator.part.instructions": "指示、ルール、メモリ",
   "ContextUsageIndicator.part.tools": "組み込みツール",
-  "ContextUsageIndicator.part.connectedTools": "接続されたツール（MCP、拡張機能）",
+  "ContextUsageIndicator.part.connectedTools": "接続されたツール",
   "ContextUsageIndicator.part.messages": "メッセージ",
   "ContextUsageIndicator.part.toolResults": "ツールの結果",
   "ContextUsageIndicator.part.free": "空き",

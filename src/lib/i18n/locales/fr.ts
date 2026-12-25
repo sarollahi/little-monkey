@@ -1020,7 +1020,7 @@ const translated: Record<string, string> = {
   "ContextUsageIndicator.tokensUsedLimitUnknown": "{{count}} jetons utilisés - limite de contexte inconnue pour ce modèle",
   "ContextUsageIndicator.part.instructions": "Instructions, règles et souvenirs",
   "ContextUsageIndicator.part.tools": "Outils intégrés",
-  "ContextUsageIndicator.part.connectedTools": "Outils connectés (MCP, extensions)",
+  "ContextUsageIndicator.part.connectedTools": "Outils connectés",
   "ContextUsageIndicator.part.messages": "Messages",
   "ContextUsageIndicator.part.toolResults": "Résultats d’outils",
   "ContextUsageIndicator.part.free": "Libre",

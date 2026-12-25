@@ -1063,7 +1063,7 @@ const translated: Record<string, string> = {
   "ContextUsageIndicator.tokensUsedLimitUnknown": "{{count}} token terpakai - batas konteks tidak diketahui untuk model ini",
   "ContextUsageIndicator.part.instructions": "Instruksi, aturan, dan memori",
   "ContextUsageIndicator.part.tools": "Alat bawaan",
-  "ContextUsageIndicator.part.connectedTools": "Alat terhubung (MCP, ekstensi)",
+  "ContextUsageIndicator.part.connectedTools": "Alat terhubung",
   "ContextUsageIndicator.part.messages": "Pesan",
   "ContextUsageIndicator.part.toolResults": "Hasil alat",
   "ContextUsageIndicator.part.free": "Kosong",

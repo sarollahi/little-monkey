@@ -1020,7 +1020,7 @@ const translated: Record<string, string> = {
   "ContextUsageIndicator.tokensUsedLimitUnknown": "{{count}} Tokens verwendet – Kontextlimit für dieses Modell unbekannt",
   "ContextUsageIndicator.part.instructions": "Anweisungen, Regeln und Erinnerungen",
   "ContextUsageIndicator.part.tools": "Eingebaute Werkzeuge",
-  "ContextUsageIndicator.part.connectedTools": "Verbundene Werkzeuge (MCP, Erweiterungen)",
+  "ContextUsageIndicator.part.connectedTools": "Verbundene Werkzeuge",
   "ContextUsageIndicator.part.messages": "Nachrichten",
   "ContextUsageIndicator.part.toolResults": "Werkzeugergebnisse",
   "ContextUsageIndicator.part.free": "Frei",

@@ -557,7 +557,7 @@ export const en: Record<string, string> = {
   "ContextUsageIndicator.tokensUsedLimitUnknown": "{{count}} tokens used - context limit unknown for this model",
   "ContextUsageIndicator.part.instructions": "Instructions, rules, and memories",
   "ContextUsageIndicator.part.tools": "Built-in tools",
-  "ContextUsageIndicator.part.connectedTools": "Connected tools (MCP, extensions)",
+  "ContextUsageIndicator.part.connectedTools": "Connected tools",
   "ContextUsageIndicator.part.messages": "Messages",
   "ContextUsageIndicator.part.toolResults": "Tool results",
   "ContextUsageIndicator.part.free": "Free",

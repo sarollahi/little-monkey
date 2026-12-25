@@ -1019,7 +1019,7 @@ const translated: Record<string, string> = {
   "ContextUsageIndicator.tokensUsedLimitUnknown": "{{count}} टोकन उपयोग हुए - इस मॉडल के लिए कॉन्टेक्स्ट सीमा अज्ञात है",
   "ContextUsageIndicator.part.instructions": "निर्देश, नियम और यादें",
   "ContextUsageIndicator.part.tools": "अंतर्निहित टूल",
-  "ContextUsageIndicator.part.connectedTools": "जुड़े हुए टूल (MCP, एक्सटेंशन)",
+  "ContextUsageIndicator.part.connectedTools": "जुड़े हुए टूल",
   "ContextUsageIndicator.part.messages": "संदेश",
   "ContextUsageIndicator.part.toolResults": "टूल के परिणाम",
   "ContextUsageIndicator.part.free": "खाली",

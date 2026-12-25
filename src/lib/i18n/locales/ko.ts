@@ -1019,7 +1019,7 @@ const translated: Record<string, string> = {
   "ContextUsageIndicator.tokensUsedLimitUnknown": "{{count}} 토큰 사용됨 - 이 모델의 컨텍스트 한도를 알 수 없음",
   "ContextUsageIndicator.part.instructions": "지침, 규칙, 메모리",
   "ContextUsageIndicator.part.tools": "내장 도구",
-  "ContextUsageIndicator.part.connectedTools": "연결된 도구(MCP, 확장)",
+  "ContextUsageIndicator.part.connectedTools": "연결된 도구",
   "ContextUsageIndicator.part.messages": "메시지",
   "ContextUsageIndicator.part.toolResults": "도구 결과",
   "ContextUsageIndicator.part.free": "남은 공간",
