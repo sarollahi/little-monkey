@@ -9,7 +9,6 @@ on:
       - ".github/workflows/sd-runtime-qualification.yml"
       - ".github/actions/sd-runtime/**"
       - ".github/actions/sd-rust-compile/**"
-      - ".github/workflows/managed-sd-runtime.yml"
       - "scripts/update-managed-sd-runtime.mjs"
       - "scripts/update-managed-sd-runtime.test.mjs"
   # Future bot PRs are created with GITHUB_TOKEN, whose pull_request event is
@@ -230,73 +229,19 @@ jobs:
           pnpm a11y
           pnpm test:runtime-archive
 
-  rust-compile:
-    name: Rust compile (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ env.QUALIFY_REF }}
-
-      - uses: ./.github/actions/sd-rust-compile
-        with:
-          runner-label: ${{ matrix.os }}
-
-  rust-compile-macos:
-    name: Rust compile (macos-latest)
-    uses: ./.github/workflows/macos-check.yml
+  native:
+    name: Rust compile and SD runtime on every platform
+    uses: ./.github/workflows/helper-checks.yml
     with:
-      check: sd-rust-compile
+      set: sd-qualification
       sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_head_sha || github.sha }}
-      timeout-minutes: 45
-    secrets:
-      MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
-
-  stage-runtime:
-    name: SD runtime (${{ matrix.target }})
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: windows-11-arm
-            target: aarch64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ env.QUALIFY_REF }}
-          submodules: false
-
-      - uses: ./.github/actions/sd-runtime
-        with:
-          target: ${{ matrix.target }}
-
-  stage-runtime-macos:
-    name: SD runtime (aarch64-apple-darwin)
-    uses: ./.github/workflows/macos-check.yml
-    with:
-      check: sd-runtime
-      sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_head_sha || github.sha }}
-      timeout-minutes: 45
     secrets:
       MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
 
   merge:
     name: Merge exact qualified head
     if: github.event_name == 'workflow_dispatch'
-    needs: [scope, metadata, supply-chain, core-frontend, rust-compile, rust-compile-macos, stage-runtime, stage-runtime-macos]
+    needs: [scope, metadata, supply-chain, core-frontend, native]
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions:
