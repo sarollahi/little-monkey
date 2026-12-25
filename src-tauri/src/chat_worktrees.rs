@@ -258,6 +258,8 @@ mod tests {
                 &["init", "-q", "-b", "main"][..],
                 &["config", "user.email", "test@example.com"],
                 &["config", "user.name", "Test"],
+                // Git for Windows checks text files out with CRLF by default.
+                &["config", "core.autocrlf", "false"],
                 &["add", "-A"],
                 &["commit", "-qm", "first"],
             ] {
