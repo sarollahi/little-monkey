@@ -1,14 +1,13 @@
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { FolderPlus, Plus, Settings2 } from "lucide-react";
 
+import { GroupSettings } from "../../app/lazyComponents";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import { useExternalConversationStore } from "../../store/externalConversationStore";
 import { useSessionStore, type SessionGroup } from "../../store/sessionStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { IconButton } from "../ui";
-
-const GroupSettings = lazy(() => import("./GroupSettings").then(({ GroupSettings }) => ({ default: GroupSettings })));
 
 const ACTION =
   "shrink-0 rounded p-0.5 text-faint hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
