@@ -6,6 +6,7 @@ import {
   estimateHistoryTokens,
   isCompactionMarker,
   shouldTrim,
+  renderForSummary,
 } from './contextTrimmer';
 import type { ChatMessage } from './llamaClient';
 
@@ -89,6 +90,56 @@ describe('applyContextCompaction', () => {
     expect(marker!.content).toContain(COMPACTION_MARKER_PREFIX);
     // The most recent messages must survive.
     expect(result.messages[result.messages.length - 1]).toBe(history[history.length - 1]);
+  });
+
+  it('compacts completed exchanges within one turn while preserving its task and recent pairs', async () => {
+    const task = userMsg('Fix the failing tests');
+    const history: ChatMessage[] = [task];
+    for (let i = 0; i < 8; i++) {
+      history.push({ role: 'assistant', content: '', tool_calls: [{
+        id: `c${i}`, type: 'function', function: { name: 'read_file', arguments: '{}'},
+      }] });
+      history.push({ role: 'tool', tool_call_id: `c${i}`, content: 'x'.repeat(800) });
+    }
+    const result = await applyContextCompaction(history, {
+      strategy: 'summarize', contextLimit: 1000, thresholdPercent: 80,
+      sendForSummary: async () => 'Read files and found the bug. No edits yet.',
+    });
+    expect(result.changed).toBe(true);
+    expect(result.messages[0]).toBe(task);
+    expect(result.messages[result.messages.length - 1]).toBe(history[history.length - 1]);
+    const calls = new Set(result.messages.flatMap(m => (m.tool_calls ?? []).map(c => c.id)));
+    for (const message of result.messages) {
+      if (message.role === 'tool') expect(calls.has(message.tool_call_id!)).toBe(true);
+    }
+  });
+
+  it('never cuts inside a batch with an unresolved tool call', async () => {
+    const history: ChatMessage[] = [userMsg('task'), {
+      role: 'assistant', content: '', tool_calls: [
+        { id: 'a', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+        { id: 'b', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+      ],
+    }, { role: 'tool', tool_call_id: 'a', content: 'x'.repeat(5000) }];
+    const result = await applyContextCompaction(history, {
+      strategy: 'trim', contextLimit: 100, thresholdPercent: 50, sendForSummary: failingSummary,
+    });
+    expect(result.changed).toBe(false);
+  });
+
+  it('bounds the whole summary request including tool arguments', () => {
+    const messages: ChatMessage[] = Array.from({ length: 100 }, () => ({
+      role: 'assistant', content: 'x'.repeat(5000), tool_calls: [{
+        id: 'a', type: 'function', function: { name: 'write_file', arguments: 'x'.repeat(5000) },
+      }],
+    }));
+    expect(renderForSummary(messages).length).toBeLessThanOrEqual(16000);
+  });
+
+  it('counts tool arguments in the context budget', () => {
+    expect(estimateHistoryTokens([{ role: 'assistant', content: '', tool_calls: [{
+      id: 'large', type: 'function', function: { name: 'write_file', arguments: 'x'.repeat(4000) },
+    }] }])).toBeGreaterThanOrEqual(1000);
   });
 
   it('uses the model summary for the summarize strategy', async () => {

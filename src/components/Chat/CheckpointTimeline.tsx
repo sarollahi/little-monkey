@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { reapplyCheckpoint, revertCheckpoint } from "../../lib/checkpointCompensation";
 import { Ban, Eye, FilePenLine, GitCompareArrows, History, MessageSquareX, RefreshCw, TerminalSquare, Undo2 } from "lucide-react";
 
@@ -13,7 +13,7 @@ import {
 import { selectTurnRunning, sessionMessages, useSessionStore } from "../../store/sessionStore";
 import { useCheckpointStore, type CheckpointInfo } from "../../store/checkpointStore";
 import { CheckpointCompareModal } from "./CheckpointCompareModal";
-import { CheckpointPreviewModal } from "./CheckpointPreviewModal";
+import { CheckpointPreviewModal } from "../../app/lazyComponents";
 import { errorMessage } from "../../lib/errors";
 
 /** The three restore scopes offered per row — same semantics as
@@ -411,12 +411,14 @@ export function CheckpointTimeline({ sessionId }: { sessionId: string }) {
       )}
 
       {previewing && (
-        <CheckpointPreviewModal
-          sessionId={sessionId}
-          checkpoint={previewing}
-          onClose={() => setPreviewing(null)}
-          onChanged={() => void refresh(sessionId)}
-        />
+        <Suspense fallback={null}>
+          <CheckpointPreviewModal
+            sessionId={sessionId}
+            checkpoint={previewing}
+            onClose={() => setPreviewing(null)}
+            onChanged={() => void refresh(sessionId)}
+          />
+        </Suspense>
       )}
       {comparing && checkpoints.length >= 2 && (
         <CheckpointCompareModal checkpoints={checkpoints} onClose={() => setComparing(false)} />

@@ -42,7 +42,7 @@ import { cachedLearningMode, skillLearningClient } from './skillLearningClient';
 import { mcpToolDefs } from './mcpTools';
 import { executableExtensionToolDefs } from './executableExtensionTools';
 import { isVisionCapableLocalModel, isVisionCapableOllamaModel, isVisionCapableProviderModel } from './visionModels';
-import { applyContextCompaction, renderForSummary, shouldTrim } from './contextTrimmer';
+import { applyContextCompaction, renderForSummary, shouldTrim, estimateHistoryTokens } from './contextTrimmer';
 import {
   abortedPromise,
   attemptStream,
@@ -3388,6 +3388,7 @@ async function runAgentTurnBody(
   // `userHooks.ts`'s failure posture).
   const userPromptHookContext = await collectUserPromptSubmitContext(sessionId);
 
+  let contextRecoveryUsed = false;
   for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
     if (signal) await parkHere();
     // Stop button fired while a tool call was executing (between model
@@ -3402,23 +3403,10 @@ async function runAgentTurnBody(
       catch(error) { console.warn('Live peer mail remains durable and pending:',error); }
     }
 
-    if (settings.contextTrimEnabled) {
-      const current = sessionMessages(sessionId);
-      if (shouldTrim(current, useUsageStore.getState().contextLimit, settings.contextTrimThreshold)) {
-        const result = await applyContextCompaction(current, {
-          strategy: settings.contextTrimStrategy,
-          contextLimit: useUsageStore.getState().contextLimit,
-          thresholdPercent: settings.contextTrimThreshold,
-          sendForSummary,
-        });
-        if (result.changed) replaceMessages(result.messages);
-      }
-    }
-
     // Snapshot the history to send *before* appending this turn's in-progress
     // assistant placeholder, so the placeholder's (currently empty) content
     // never gets sent back to the model as part of its own history.
-    const history: ChatMessage[] = sessionMessages(sessionId);
+    let history: ChatMessage[] = sessionMessages(sessionId);
 
     // The system prompt (identity, workspace roots, OS, tool guidance,
     // MONKEY.md rules/facts, and the active persona — see systemPrompt.ts) is
@@ -3545,6 +3533,24 @@ async function runAgentTurnBody(
         .join('\n\n'),
     };
 
+    const contextLimit = useUsageStore.getState().contextLimit;
+    // Reserve room for the actual system prompt, schemas and generated reply.
+    // This remains an estimate until the runtime supplies exact tokenization.
+    const replyReserve = contextLimit ? Math.min(8192, Math.max(256, Math.floor(contextLimit / 4))) : 0;
+    const fixedTokens = estimateHistoryTokens([systemMessage])
+      + Math.ceil(JSON.stringify(toolsForTurn).length / 4) + replyReserve;
+    const historyBudget = contextLimit ? Math.max(1, contextLimit - fixedTokens) : null;
+    if (settings.contextTrimEnabled && shouldTrim(history, historyBudget, settings.contextTrimThreshold)) {
+      const compacted = await applyContextCompaction(history, {
+        strategy: settings.contextTrimStrategy, contextLimit: historyBudget,
+        thresholdPercent: settings.contextTrimThreshold, sendForSummary,
+      });
+      if (compacted.changed) {
+        replaceMessages(compacted.messages);
+        history = compacted.messages;
+      }
+    }
+
     // Build the wire payload for this request: the system prompt first, then
     // `history` — identical to the stored transcript unless this turn's user
     // message had text references to expand, in which case that one message
@@ -3552,7 +3558,7 @@ async function runAgentTurnBody(
     // itself (and what's stored/rendered) is left untouched. No substitution
     // is needed when there were no text references (`wireContent === null`):
     // `storedUserMessage` already carries any images directly.
-    const fullWireHistory: ChatMessage[] = [
+    let fullWireHistory: ChatMessage[] = [
       systemMessage,
       ...(wireContent !== null
         ? history.map((message) => (message === storedUserMessage ? { ...message, content: wireContent } : message))
@@ -3569,6 +3575,11 @@ async function runAgentTurnBody(
     // can't see images — see `stripImagesForTextOnlyTarget`'s doc comment.
     const wireHistoryFor = (t: ResolvedTarget): ChatMessage[] => stripImagesForTextOnlyTarget(fullWireHistory, t);
 
+    if (settings.contextTrimEnabled && contextLimit
+      && estimateHistoryTokens(fullWireHistory) + fixedTokens - estimateHistoryTokens([systemMessage]) > contextLimit) {
+      throw new Error('The task, recent tool exchange and tool schemas exceed this model’s context budget. Choose a larger context or reduce the attached content.');
+    }
+
     const targetBeforePrivacyGate = target;
     const preparedWire = await privacyGateWireForTarget(
       targetBeforePrivacyGate,
@@ -3576,7 +3587,7 @@ async function runAgentTurnBody(
     );
     if (!preparedWire) return;
     target = preparedWire.target;
-    const outboundWireHistory =
+    let outboundWireHistory =
       target === targetBeforePrivacyGate
         ? preparedWire.messages
         : wireHistoryFor(target);
@@ -3599,6 +3610,35 @@ async function runAgentTurnBody(
       true,
       { preGated: true },
     );
+
+    if (settings.contextTrimEnabled && !contextRecoveryUsed && !attempt.contentStarted
+      && attempt.streamError !== null
+      && /context_length_exceeded|context window|maximum context|prompt.{0,30}too long|exceeds.{0,30}context/i.test(attempt.streamError)) {
+      contextRecoveryUsed = true;
+      const compacted = await applyContextCompaction(history, {
+        strategy: settings.contextTrimStrategy,
+        contextLimit: historyBudget ?? Math.max(1, Math.floor(estimateHistoryTokens(history) / 2)),
+        thresholdPercent: 50, sendForSummary,
+      });
+      if (compacted.changed) {
+        if (attempt.usage) durable.recorder?.recordUsage(attempt.usage.promptTokens, attempt.usage.completionTokens);
+        replaceMessages(compacted.messages);
+        history = compacted.messages;
+        fullWireHistory = [systemMessage, ...history.map(message =>
+          wireContent !== null && message === storedUserMessage ? { ...message, content: wireContent } : message),
+          ...(mutationCorrectionPending ? [{ role: 'system' as const, content: WORKSPACE_MUTATION_CORRECTION }] : []),
+        ].filter(message => !isBtwNotice(message)).map(hardenSourcesNoticeForModel);
+        const recovered = await privacyGateWireForTarget(target, wireHistoryFor(target));
+        if (!recovered) return;
+        target = recovered.target;
+        outboundWireHistory = recovered.messages;
+        addMessage({ role: 'assistant', content: '' });
+        consumeComputerUseModelCall();
+        attempt = await attemptStream(target, recovered.messages, toolsForTurn, signal,
+          effortForTarget(target), sessionId, content => updateLastMessage({ content }),
+          true, undefined, durable.recorder?.runId, true, { preGated: true });
+      }
+    }
 
     // Some cloud routes (notably free-tier OpenRouter models) reject a
     // request outright just because tools were offered, even when the model
