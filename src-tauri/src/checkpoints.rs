@@ -617,6 +617,24 @@ fn prune_old(base_dir: &Path, max_keep: usize) {
     }
 }
 
+/// Deletes every finished checkpoint, on the user's request, and returns how
+/// many were deleted and how many are left. Those of running turns stay, as in
+/// [`prune_old`].
+pub fn clear_finished(base_dir: &Path) -> (usize, usize) {
+    let count = || {
+        std::fs::read_dir(base_dir).map_or(0, |entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.path().is_dir())
+                .count()
+        })
+    };
+    let before = count();
+    prune_old(base_dir, 0);
+    let left = count();
+    (before.saturating_sub(left), left)
+}
+
 /// Process-lifetime high-water mark for [`now_ms`] — see that function's own
 /// doc comment for why this exists.
 static LAST_NOW_MS: AtomicU64 = AtomicU64::new(0);
@@ -3591,6 +3609,37 @@ mod tests {
         assert!(remaining.contains(&ids[2]));
         assert!(remaining.contains(&ids[3]));
         assert!(remaining.contains(&id));
+    }
+
+    #[test]
+    fn clearing_the_history_spares_the_turn_that_is_running() {
+        let state = AppState::default();
+        let base = TempDir::new("base");
+        let ws = TempDir::new("ws");
+        let mut begin = || {
+            begin_impl(
+                &state,
+                &base.path,
+                "s".to_string(),
+                0,
+                "p".to_string(),
+                None,
+            )
+            .unwrap()
+        };
+        for n in 0..3 {
+            let file = ws.path.join(format!("f{n}.txt"));
+            std::fs::write(&file, "x").unwrap();
+            let id = begin();
+            record_original(&state, Some(&id), &file).unwrap();
+            std::fs::write(&file, "y").unwrap();
+            end_impl(&state, &id).unwrap();
+        }
+        let running = begin();
+
+        assert_eq!(clear_finished(&base.path), (3, 1));
+        assert!(base.path.join(&running).is_dir());
+        assert_eq!(clear_finished(&base.path.join("missing")), (0, 0));
     }
 
     #[test]

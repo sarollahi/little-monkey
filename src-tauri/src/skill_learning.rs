@@ -4815,6 +4815,8 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "glob",
     "grep",
     "search_docs",
+    "search_chats",
+    "read_chat",
     "present_plan",
     "read_skill_resource",
     "skill",

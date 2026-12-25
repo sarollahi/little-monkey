@@ -32,6 +32,8 @@ vi.mock("../../lib/agentLoop", async (importOriginal) => ({
   runAgentTurn: tauri.run,
 }));
 
+import { invoke } from "@tauri-apps/api/core";
+import { wishForWorktree } from "../../lib/chatWorktree";
 import ChatWindow from "./ChatWindow";
 import ChatSessionList from "./ChatSessionList";
 import { hasDraft } from "../../lib/composerDrafts";
@@ -70,6 +72,37 @@ async function send(text: string) {
   fireEvent.change(box(), { target: { value: text } });
   await act(async () => { fireEvent.keyDown(box(), { key: "Enter" }); });
 }
+
+describe("starting in a new worktree", () => {
+  const invoked = vi.mocked(invoke);
+  const answer = invoked.getMockImplementation()!;
+  afterEach(() => { invoked.mockImplementation(answer); });
+
+  it("opens it before the first message is sent", async () => {
+    const steps: string[] = [];
+    invoked.mockImplementation((command, args) => {
+      if (/^chat_worktree_create$|^set_primary/.test(command)) steps.push(command);
+      return command === "chat_worktree_create" ? Promise.resolve({ path: "/trees/x" }) : answer(command, args);
+    });
+    tauri.run.mockImplementation(async () => { steps.push("run"); });
+    await open();
+    act(() => wishForWorktree(id, true));
+    await send("Fix the total");
+    await waitFor(() => expect(steps).toEqual(["chat_worktree_create", "set_primary_workspace_root", "run"]));
+    expect(box().value).toBe("");
+  });
+
+  it("keeps the message in the box when that fails", async () => {
+    invoked.mockImplementation((command, args) =>
+      command === "chat_worktree_create" ? Promise.reject("not a repository") : answer(command, args));
+    await open();
+    act(() => wishForWorktree(id, true));
+    await send("Fix the total");
+    await screen.findByText(/not a repository/);
+    expect(tauri.run).not.toHaveBeenCalled();
+    expect(box().value).toBe("Fix the total");
+  });
+});
 
 describe("writing while the agent works", () => {
   beforeEach(async () => {

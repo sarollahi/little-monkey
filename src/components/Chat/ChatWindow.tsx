@@ -69,6 +69,7 @@ import {
   parseSkillTurn,
   type SkillInvocationSnapshot,
 } from "../../lib/skills";
+import { startInWorktree } from "../../lib/chatWorktree";
 import { sendNextQueued } from "../../lib/messageQueue";
 import { prepareTurnInstructions as prepareInstructions } from "../../lib/turnInstructions";
 import { attachComposer, EMPTY_DRAFT, takeDraft, type UnsentMessage } from "../../lib/composerDrafts";
@@ -86,6 +87,7 @@ import { openMicrophoneSettings } from "../../lib/microphoneAccess";
 import { TalkMenu } from "./TalkMenu";
 import { QueuedMessages } from "./QueuedMessages";
 import { useFileDrop } from "./useFileDrop";
+import "../../lib/chatTitle";
 import { useNextPrompt } from "../../lib/nextPrompt";
 import { loadGeneratedImage, loadWorkspaceImage } from "../../lib/imageGeneration";
 import {
@@ -96,6 +98,7 @@ import {
 } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
+import { usePullRequestStore } from "../../store/pullRequestStore";
 import { useSideChatStore } from "../../store/sideChatStore";
 import SideChatPanel from "./SideChatPanel";
 import { TASK_TOOL, PRESENT_PLAN_TOOL, buildTools, toolsForWorkspace } from "../../lib/tools";
@@ -254,6 +257,7 @@ function activeModelDescription(): string {
 }
 
 /** Loaded with the first realtime conversation; most chats never have one. */
+const PullRequestBar = lazy(() => import("./PullRequestBar").then((module) => ({ default: module.PullRequestBar })));
 const RealtimeTalkBar = lazy(() => import("./RealtimeTalkBar").then((module) => ({ default: module.RealtimeTalkBar })));
 
 /** Whether a message written now has to wait. */
@@ -403,6 +407,16 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   const recoveryOnly = useSessionStore(state =>
     state.sessions.some(session => session.id === sessionId && session.recoveryOnly === true)
   );
+  const showPullRequest = useSettingsStore((state) => state.showPullRequest);
+  const openPullRequest = usePullRequestStore((state) => state.pullRequest);
+  const pullRequestRoot = usePullRequestStore((state) => state.root);
+  // A chat about another folder has nothing to do with it. One without
+  // messages will be about the open folder.
+  const pullRequest = useSessionStore((state) => {
+    const session = state.sessions.find(({ id }) => id === sessionId);
+    return Boolean(session && !session.recoveryOnly
+      && (session.messages.length === 0 || session.workspacePath === pullRequestRoot));
+  }) && showPullRequest ? openPullRequest : null;
   const sessionCollaborationEnabled=useSettingsStore((state)=>state.sessionCollaborationEnabled);
   // Read persisted SQLite inbox rows while this chat is idle and visible.
   // The mailbox NEVER starts an autonomous model execution.
@@ -766,7 +780,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
 
   const sendVoiceTurn = useCallback((text: string, utteranceId: string) => {
     setError(null);
-    void runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice")
+    void startInWorktree(sessionId, text)
+      .then(() => runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice"))
       .catch((err: unknown) => {
         setError(err);
       });
@@ -1068,6 +1083,13 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       appendCommandNotice(command, "Started a fresh local chat. No model request was made.", true, newSessionId);
       return;
     }
+    if (command === "clear") {
+      requireNoArguments();
+      const store = useSessionStore.getState();
+      if (store.runningTurns[sessionId]) throw new Error("A model turn is running. Wait for it to finish or /stop it first.");
+      if (store.clearSession(sessionId) === null) throw new Error("This chat can't be cleared. Use /new to start another one.");
+      return;
+    }
     if (command === "compact") {
       requireNoArguments();
       const result = await compactSessionNow(sessionId);
@@ -1092,8 +1114,10 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         command,
         usage
           ? [
-              `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
-              `Context limit: ${usageState.contextLimit?.toLocaleString() ?? "not reported by the active runtime"}`,
+              usage.context
+                ? `In the context window: ${usage.totalTokens.toLocaleString()} tokens`
+                : `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
+              `Context limit: ${(usage.context?.limit ?? usageState.contextLimit)?.toLocaleString() ?? "not reported by the active runtime"}`,
             ].join("\n")
           : "The active runtime has not reported token usage for a completed turn in this chat yet.",
       );
@@ -1247,6 +1271,14 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
 
     preparingTurnRef.current = true;
     setPreparingTurn(true);
+    try {
+      await startInWorktree(sessionId, semanticText);
+    } catch (worktreeError) {
+      setError(worktreeError);
+      preparingTurnRef.current = false;
+      setPreparingTurn(false);
+      return;
+    }
     let skillInvocations: SkillInvocationSnapshot[];
     try {
       skillInvocations = await prepareTurnInstructions(semanticText);
@@ -1830,6 +1862,11 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       <div className="relative shrink-0 bg-background px-4 py-3">
         <SideChatPanel sessionId={sessionId} />
         <WorkspaceBar sessionId={sessionId} />
+        {pullRequest && (
+          <Suspense fallback={null}>
+            <PullRequestBar sessionId={sessionId} pullRequest={pullRequest} />
+          </Suspense>
+        )}
         <QueuedMessages
           sessionId={sessionId}
           running={sending}

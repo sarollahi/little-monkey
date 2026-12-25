@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useT } from "../../lib/i18n";
-import { useUsageStore } from "../../store/usageStore";
+import { CONTEXT_PARTS, useUsageStore, type UsageInfo } from "../../store/usageStore";
 
 function formatNumber(value: number): string {
   return value.toLocaleString("en-US");
@@ -31,6 +31,12 @@ function percentStrokeVar(percent: number): string {
   if (percent >= 90) return "var(--c-danger)";
   if (percent >= 70) return "var(--c-warning)";
   return "var(--c-accent)";
+}
+
+/** Below one percent still says that there is something. */
+function formatPercent(share: number): string {
+  if (share > 0 && share < 0.01) return "<1%";
+  return `${Math.round(share * 100)}%`;
 }
 
 const RING_RADIUS = 7;
@@ -67,17 +73,58 @@ function UsageRing({ percent }: { percent: number | null }) {
   );
 }
 
+/** What fills the window: one bar in the order of the list below it, which
+ * names every part, so nothing depends on telling the colors apart. */
+function ContextParts({ context, limit }: { context: NonNullable<UsageInfo["context"]>; limit: number | null }) {
+  const { t } = useT();
+  const parts = CONTEXT_PARTS.map((part, index) => ({
+    part,
+    tokens: context[part],
+    color: `var(--c-part-${index + 1})`,
+  })).filter(({ tokens }) => tokens > 0);
+  const used = parts.reduce((sum, { tokens }) => sum + tokens, 0);
+  const free = limit === null ? 0 : Math.max(0, limit - used);
+  const share = (tokens: number) => (limit === null ? "" : formatPercent(tokens / Math.max(limit, used)));
+  const rows = [
+    ...parts.map(({ part, tokens, color }) => ({ key: part, tokens, color, name: t(`ContextUsageIndicator.part.${part}`) })),
+    ...(limit === null ? [] : [{ key: "free", tokens: free, color: "var(--c-surface-2)", name: t("ContextUsageIndicator.part.free") }]),
+  ];
+  return (
+    <>
+      <div aria-hidden="true" className="mt-2 flex h-2 w-full gap-0.5 overflow-hidden rounded-full">
+        {rows.filter(({ tokens }) => tokens > 0).map(({ key, tokens, color }) => (
+          <div key={key} style={{ flex: `${tokens} 1 0`, background: color }} />
+        ))}
+      </div>
+      <dl className="mt-2.5 space-y-1 text-xs">
+        {rows.map(({ key, tokens, color, name }) => (
+          <div key={key} className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-sm border border-border" style={{ background: color }} />
+            <dt className="min-w-0 flex-1 text-muted">{name}</dt>
+            <dd className="tabular-nums text-foreground">{formatNumber(tokens)}</dd>
+            {limit !== null && <dd className="w-10 text-right tabular-nums text-faint">{share(tokens)}</dd>}
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-xs text-faint">{t("ContextUsageIndicator.partsAreEstimates")}</p>
+    </>
+  );
+}
+
 /**
  * Small trigger button + popover showing context-window token usage for
  * `sessionId`'s most recently completed turn, read from `usageStore` — each
  * pane shows its own session's numbers, not whichever turn reported last.
+ * A turn that says what its prompt was made of gets a list of the parts.
  * Deliberately shows ONLY context-window usage (tokens used vs. the active
  * model's context size) — there is no subscription/rate-limit concept for a
  * locally-run model, so no such data is fabricated or displayed here.
  */
 export function ContextUsageIndicator({ sessionId }: { sessionId: string }) {
   const lastUsage = useUsageStore((s) => s.usageBySession[sessionId] ?? null);
-  const contextLimit = useUsageStore((s) => s.contextLimit);
+  const activeLimit = useUsageStore((s) => s.contextLimit);
+  // The window the turn really ran in, before that of the model picked now.
+  const contextLimit = lastUsage?.context?.limit ?? activeLimit;
   const { t } = useT();
 
   const [open, setOpen] = useState(false);
@@ -126,7 +173,7 @@ export function ContextUsageIndicator({ sessionId }: { sessionId: string }) {
       </button>
 
       {open && (
-        <div className="absolute bottom-full right-0 z-20 mb-1 w-64 rounded-lg border border-border bg-background p-3 shadow-lg">
+        <div className="absolute bottom-full right-0 z-20 mb-1 w-80 rounded-lg border border-border bg-background p-3 shadow-lg">
           <p className="text-sm font-semibold text-foreground">{t("ContextUsageIndicator.contextWindowHeading")}</p>
 
           {!lastUsage ? (
@@ -137,12 +184,14 @@ export function ContextUsageIndicator({ sessionId }: { sessionId: string }) {
               const clampedPercent = Math.min(100, Math.max(0, percent));
               return (
                 <>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                    <div
-                      className={`h-full rounded-full ${percentBarClass(percent)}`}
-                      style={{ width: `${clampedPercent}%` }}
-                    />
-                  </div>
+                  {!lastUsage.context && (
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                      <div
+                        className={`h-full rounded-full ${percentBarClass(percent)}`}
+                        style={{ width: `${clampedPercent}%` }}
+                      />
+                    </div>
+                  )}
                   <p className="mt-1.5 text-xs text-muted">
                     {t("ContextUsageIndicator.tokensUsageDetail", {
                       used: formatNumber(lastUsage.totalTokens),
@@ -158,6 +207,7 @@ export function ContextUsageIndicator({ sessionId }: { sessionId: string }) {
               {t("ContextUsageIndicator.tokensUsedLimitUnknown", { count: formatNumber(lastUsage.totalTokens) })}
             </p>
           )}
+          {lastUsage?.context && <ContextParts context={lastUsage.context} limit={contextLimit || null} />}
         </div>
       )}
     </div>

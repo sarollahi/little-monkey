@@ -88,6 +88,7 @@ import { collectUserPromptSubmitContext,fireObservedHooks } from './userHooks';
 import { protectKnowledgeNoticeForModel, protectToolResult } from './untrustedContent';
 import { isBtwNotice } from './slashCommands';
 import { sessionMessages, useSessionStore } from '../store/sessionStore';
+import { groupInstructions } from './groupProject';
 import { syncSessionMailbox, syncSessionMailboxAtSafePoint } from './sessionCollaboration';
 import { effortForTarget, useModelStore } from '../store/modelStore';
 import { useUsageStore } from '../store/usageStore';
@@ -112,6 +113,7 @@ import {
   type PrivacyWireCache,
 } from './privacyWire';
 import { evaluateRateLimit, recordRequest } from './rateLimitTracker';
+import { recordRunUsage, showContext, usesProvider } from './backgroundUsage';
 import {
   assertCostBudgetAllowsRequest,
   useCostControlStore,
@@ -147,7 +149,7 @@ import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
-import { announceTurnEnd, noteTurnTarget } from './turnEnd';
+import { announceTurnEnd, noteTurnTarget, noteTurnWaiting } from './turnEnd';
 import {
   buildDaemonDesktopRecipe,
   daemonDesktopRoute,
@@ -1752,6 +1754,10 @@ export async function runAgentTurn(
   // ingress path, and the value only decides how the turn is labelled in the
   // ingress listing — see `ConversationSource` on the Rust side.
   origin: DesktopTurnSource = 'desktop',
+  // For a message that may be about changes and still ask only for words, such
+  // as comments on a diff: its text must not make a file change mandatory, or
+  // "this is fine as it is" would be thrown away as an answer.
+  changesOptional = false,
 ): Promise<void> {
   // Hard invariant: at most one turn per session, ever. Two turns streaming
   // into one transcript interleave their `updateLastMessage` patches and
@@ -1820,7 +1826,7 @@ export async function runAgentTurn(
         ? { ...candidate, activationPolicy: skillActivationPolicyFor(candidate.policyKey) }
         : candidate);
     }
-    const mutationRequired = requiresWorkspaceMutation(
+    const mutationRequired = !changesOptional && requiresWorkspaceMutation(
       userText,
       usePermissionStore.getState().mode,
     );
@@ -2057,10 +2063,25 @@ async function attachDaemonTurnToChat(
       },
       onProjection: (next) => {
         latestContent = daemonProjectionContent(next);
+        if (!observer) noteTurnWaiting(link.sessionId, !next.terminal && next.status.startsWith('Waiting for approval'));
         useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
           content: latestContent,
           steps: next.steps,
         }, observer);
+      },
+      onContext: (context) => showContext(link.sessionId, context),
+      onUsage: (run, total, atMs) => {
+        recordRunUsage(link.sessionId, run, total, atMs);
+        // A budget that pauses is checked before every request in this window.
+        // The runner cannot see it, so its turn is stopped from here instead.
+        if (observer || controller.signal.aborted || !usesProvider(run.spec.target)) return;
+        if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return;
+        try {
+          assertCostBudgetAllowsRequest(useCostControlStore.getState());
+        } catch (error) {
+          useSessionStore.getState().addMessage(link.sessionId, { role: 'system', content: errorMessage(error) });
+          controller.abort();
+        }
       },
     }, !observer);
     terminal = projection.terminal;
@@ -2355,6 +2376,8 @@ async function runDaemonAgentTurn(
         frozenStandards.promptSection,
         frozenStandards.checkerCommandIds.length > 0,
         interactive,
+        session?.answerStyle ?? null,
+        groupInstructions(useSessionStore.getState().groups, session),
       ),
       skillInvocations,
     ),
@@ -2377,6 +2400,8 @@ async function runDaemonAgentTurn(
     },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
     subagentsEnabled: settings.subagentsEnabled,
+    // Not for a turn that someone other than the user at this window may have started.
+    chatSearchEnabled: settings.chatSearchEnabled && interactive,
     effort: effortForTarget(resolvedTarget) ?? null,
     mcpServers: useMcpStore.getState().servers,
     attachedStackIds,
@@ -3503,7 +3528,8 @@ async function runAgentTurnBody(
     // same reason (a persona switch or deletion mid-turn takes effect on the
     // very next round trip, and a dangling id just resolves to no persona —
     // see `resolvePersona`).
-    const personaId = useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.personaId ?? null;
+    const { personaId = null, answerStyle = null, groupId = null } =
+      useSessionStore.getState().sessions.find((s) => s.id === sessionId) ?? {};
     // Recomputed every iteration (not just once before the loop, same
     // "rebuilt every round trip" stance as `systemMessage` below): a
     // model-invoked `skill` tool call in an EARLIER iteration of this same
@@ -3594,6 +3620,8 @@ async function runAgentTurnBody(
             frozenStandards.promptSection,
             frozenStandards.checkerCommandIds.length > 0,
             interactive,
+            answerStyle,
+            groupInstructions(useSessionStore.getState().groups, { groupId }),
           ),
           skillInvocations,
         ),

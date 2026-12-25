@@ -100,6 +100,9 @@ All of them run in CI on Linux, macOS and Windows (`pnpm test:rust` and
   TypeScript. v1 publishes the schemas both surfaces implement, generated from
   one Rust source. `contractDrift.test.ts` pins that list, so the set cannot
   grow silently — but a client cannot yet build against those six.
+* **Tools that depend on the user's private data are not published.**
+  `search_chats` and `read_chat` read the user's own older chats, exist only in
+  turns sent from the desktop window, and only after the user turned them on.
 * **Descriptions are per-surface.** The desktop tells the model about multi-root
   workspaces; the CLI, which has one root, does not. The contract publishes the
   schema, and the drift test compares schemas rather than prose.

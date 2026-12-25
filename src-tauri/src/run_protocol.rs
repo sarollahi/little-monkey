@@ -1458,6 +1458,44 @@ impl UsageSnapshot {
     }
 }
 
+/// What a run's latest prompt was made of, in tokens. The parts are shares of
+/// one total, so they add up to what the context window holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextSnapshot {
+    /// The system prompt: the app's own, project rules, memories and skills.
+    pub instructions_tokens: u64,
+    /// Definitions of the built-in tools.
+    pub tools_tokens: u64,
+    /// Definitions of tools from MCP servers and extensions.
+    pub connected_tools_tokens: u64,
+    /// What the user and the model wrote, with images and tool calls.
+    pub messages_tokens: u64,
+    pub tool_results_tokens: u64,
+    /// The size of the window, if the model or the settings say.
+    pub limit_tokens: Option<u64>,
+}
+
+impl ContextSnapshot {
+    fn validate(&self) -> ProtocolValidationResult {
+        let parts = [
+            self.instructions_tokens,
+            self.tools_tokens,
+            self.connected_tools_tokens,
+            self.messages_tokens,
+            self.tool_results_tokens,
+            self.limit_tokens.unwrap_or(0),
+        ];
+        if parts.iter().any(|tokens| *tokens > MAX_TOKENS) {
+            return Err(ProtocolValidationError::new(
+                "event.context",
+                "token count exceeds the protocol limit",
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunFailureDetails {
@@ -1711,6 +1749,10 @@ pub enum RunEvent {
     },
     UsageRecorded {
         usage: UsageSnapshot,
+        /// Present when the run's own conversation, not a subagent's, just had
+        /// a reply. Left out otherwise, so older records read and hash as before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<ContextSnapshot>,
     },
     CancellationRequested {
         requested_by: ClientIdentity,
@@ -1962,7 +2004,12 @@ impl RunEvent {
                 validate_unique_ids("event.artifact_ids", artifact_ids, MAX_REFERENCES_PER_EVENT)?;
                 validate_range_u64("event.duration_ms", *duration_ms, 0, MAX_WALL_TIME_MS)?;
             }
-            Self::UsageRecorded { usage } => usage.validate()?,
+            Self::UsageRecorded { usage, context } => {
+                usage.validate()?;
+                if let Some(context) = context {
+                    context.validate()?;
+                }
+            }
             Self::CancellationRequested {
                 requested_by,
                 reason,

@@ -18,8 +18,10 @@ import {
   type SubagentRun,
   type SubagentStatus,
 } from "../../store/subagentStore";
+import { useBrowserPaneStore } from "../../store/browserPaneStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { useT } from "../../lib/i18n";
+import { localPage } from "../../lib/localPage";
 import { cancelSubagentRun, steerSubagentRun } from "../../lib/subagent";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
 import { textContent, type ChatMessage } from "../../lib/llamaClient";
@@ -132,6 +134,7 @@ function ShellTaskCard({ task }: { task: BackgroundShellTask }) {
   const elapsed = formatElapsed((task.finished_at_ms ?? Date.now()) - task.started_at_ms);
   const tail = task.output.trimEnd();
   const lastLine = tail.length > 0 ? tail.slice(tail.lastIndexOf("\n") + 1) : "";
+  const page = useMemo(() => (running ? localPage(task.output) : null), [running, task.output]);
 
   return (
     <div className="rounded-xl border border-border bg-surface-2 p-3">
@@ -161,6 +164,16 @@ function ShellTaskCard({ task }: { task: BackgroundShellTask }) {
         {tail.length > 0 && (
           <button type="button" onClick={() => setShowOutput((prev) => !prev)} className="cursor-pointer text-accent hover:underline">
             {showOutput ? t("BackgroundTasksPanel.hideOutput") : t("BackgroundTasksPanel.viewOutput")}
+          </button>
+        )}
+        {page && (
+          <button
+            type="button"
+            onClick={() => void useBrowserPaneStore.getState().showPage(page)}
+            title={page}
+            className="cursor-pointer text-accent hover:underline"
+          >
+            {t("TerminalPanel.openPage", { address: new URL(page).host })}
           </button>
         )}
       </div>

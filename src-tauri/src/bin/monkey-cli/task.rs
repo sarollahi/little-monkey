@@ -1393,6 +1393,26 @@ fn apply_desktop_execution_roots(
     Ok(())
 }
 
+/// The older chats a desktop turn may look into, if its user allows that: the
+/// ones their own search shows with the same folders open.
+fn desktop_chat_search(
+    snapshot: &recipes::DesktopTurnSnapshot,
+    app_data: Option<PathBuf>,
+) -> Option<little_monkey_lib::chat_search::ChatSearchScope> {
+    if !snapshot.tool_profile.chat_search_enabled {
+        return None;
+    }
+    Some(little_monkey_lib::chat_search::ChatSearchScope {
+        database: app_data?.join(RUN_DATABASE_FILE),
+        current_chat: snapshot.session_id.clone(),
+        folders: snapshot
+            .execution_roots
+            .iter()
+            .map(|root| root.canonical_path.clone())
+            .collect(),
+    })
+}
+
 fn desktop_chat_options(
     generation: &recipes::DesktopGenerationSettingsSnapshot,
     tool_profile: &recipes::DesktopToolProfileSnapshot,
@@ -1429,6 +1449,8 @@ fn desktop_chat_options(
         verify_max_rounds: Some(tool_profile.verify_max_rounds),
         subagents: tool_profile.subagents_enabled,
         memory_enabled: Some(tool_profile.memory_enabled),
+        // Set by the caller, which knows the chat and its folders.
+        chat_search: None,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
         context,
@@ -5406,13 +5428,18 @@ async fn run_inner(
         // The recipe file is already the daemon's immutable private copy.
         // Never re-read current rules/memory here: `rendered.system` is the
         // exact composed desktop system prompt captured before queueing.
-        desktop_chat_options(
+        let mut options = desktop_chat_options(
             &snapshot.generation,
             &snapshot.tool_profile,
             snapshot.context_policy.as_ref(),
             rendered.system.clone(),
             json_output,
-        )
+        );
+        // A run placed here by another machine would search this one's chats.
+        if recipe.placed_run.is_none() {
+            options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
+        }
+        options
     } else {
         let mut options = chat::ChatOptions {
             system: rendered.system.clone(),
@@ -6146,6 +6173,7 @@ mod tests {
             verify_max_rounds: 3,
             standards_checker_command_ids: Vec::new(),
             subagents_enabled: false,
+            chat_search_enabled: false,
         };
         let policy = recipes::DesktopContextPolicySnapshot {
             enabled: true,
