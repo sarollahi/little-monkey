@@ -182,8 +182,8 @@ fn info(data_root: &Path, folder: &Path) -> Result<Option<ChatWorktreeInfo>, Str
 }
 
 /// Removes the folder and keeps the branch. Refuses while there is anything
-/// that is not committed.
-fn remove(data_root: &Path, folder: &Path) -> Result<(), String> {
+/// that is not committed. Returns the folder that is gone.
+fn remove(data_root: &Path, folder: &Path) -> Result<PathBuf, String> {
     let worktree = own_worktree(data_root, folder)
         .ok_or("This is not a worktree Little Monkey made for a chat")?;
     let repository = repository_of(&worktree)?;
@@ -192,7 +192,7 @@ fn remove(data_root: &Path, folder: &Path) -> Result<(), String> {
         &repository,
         &["worktree", "remove", &worktree.to_string_lossy()],
     )?;
-    Ok(())
+    Ok(worktree)
 }
 
 fn data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -235,7 +235,9 @@ pub fn chat_worktree_remove(
     {
         return Err("Open another folder first".to_string());
     }
-    remove(&data_root, Path::new(&path))
+    let removed = remove(&data_root, Path::new(&path))?;
+    workspace::forget_recent(&app, &removed);
+    Ok(())
 }
 
 #[cfg(test)]

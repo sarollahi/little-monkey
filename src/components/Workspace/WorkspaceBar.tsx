@@ -265,6 +265,7 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
         throw err;
       }
       moveSessionsToFolder(path, repository);
+      void useWorkspaceStore.getState().refreshRecent().catch(() => undefined);
       showActionMessage("success", t("WorkspaceBar.worktreeRemoved"));
     } catch (err) {
       showActionMessage("error", formatError(err));
@@ -338,6 +339,48 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
   // bar with a primary open still needs the trigger clickable so the
   // read-only utility actions (Finder/copy/terminal) stay reachable.
   const primaryMenuDisabled = locked && !primary;
+
+  const worktreePart = primary && effectiveStatus.is_worktree && (
+    <>
+      <span className="text-border-strong">|</span>
+      <GitFork size={12} className="shrink-0 text-faint" />
+      <div className="relative" ref={worktreeMenuRef}>
+        <button
+          type="button"
+          onClick={() => {
+            setPrimaryMenuOpen(false);
+            setBranchMenuOpen(false);
+            setWorktreeMenuOpen((prev) => !prev);
+            setOwnWorktree(null);
+            void invoke<ChatWorktreeInfo | null>("chat_worktree_info").then(setOwnWorktree, () => undefined);
+          }}
+          className="cursor-pointer truncate hover:text-foreground"
+        >
+          {effectiveStatus.worktree_name}
+        </button>
+        {worktreeMenuOpen && (
+          <ContextMenu
+            className="bottom-full left-0 mb-1"
+            entries={[
+              {
+                label: t("WorkspaceBar.copyWorktreeName"),
+                onClick: () => void handleCopyWorktreeName(effectiveStatus.worktree_name),
+              },
+              { separator: true },
+              {
+                label: t("WorkspaceBar.openInTerminal"),
+                icon: <SquareTerminal size={14} className="text-faint" />,
+                onClick: () => void handleOpenInTerminal(primary.path),
+              },
+              ...(ownWorktree
+                ? [{ label: t("WorkspaceBar.removeWorktree"), onClick: () => void handleRemoveWorktree() }]
+                : []),
+            ]}
+          />
+        )}
+      </div>
+    </>
+  );
 
   return (
     <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-1.5 px-1 text-xs">
@@ -437,35 +480,38 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
       {primary && effectiveStatus.is_repo && (
         <>
           {hasChanges ? (
-            <div className="relative" ref={branchMenuRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  setPrimaryMenuOpen(false);
-                  setWorktreeMenuOpen(false);
-                  setBranchMenuOpen((prev) => !prev);
-                }}
-                className="cursor-pointer truncate rounded-md px-1 py-0.5 font-mono text-muted hover:bg-surface-2"
-              >
-                {effectiveStatus.branch}
-              </button>
-              {branchMenuOpen && (
-                <ContextMenu
-                  className="left-0 top-full mt-1"
-                  entries={[
-                    {
-                      label: t("WorkspaceBar.copyBranchName"),
-                      onClick: () => void handleCopyBranchName(effectiveStatus.branch),
-                    },
-                    { separator: true },
-                    {
-                      label: t("WorkspaceBar.openInTerminal"),
-                      icon: <SquareTerminal size={14} className="text-faint" />,
-                      onClick: () => void handleOpenInTerminal(primary.path),
-                    },
-                  ]}
-                />
-              )}
+            <div className="inline-flex items-center gap-1.5 font-mono text-muted">
+              <div className="relative" ref={branchMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrimaryMenuOpen(false);
+                    setWorktreeMenuOpen(false);
+                    setBranchMenuOpen((prev) => !prev);
+                  }}
+                  className="cursor-pointer truncate rounded-md px-1 py-0.5 font-mono text-muted hover:bg-surface-2"
+                >
+                  {effectiveStatus.branch}
+                </button>
+                {branchMenuOpen && (
+                  <ContextMenu
+                    className="left-0 top-full mt-1"
+                    entries={[
+                      {
+                        label: t("WorkspaceBar.copyBranchName"),
+                        onClick: () => void handleCopyBranchName(effectiveStatus.branch),
+                      },
+                      { separator: true },
+                      {
+                        label: t("WorkspaceBar.openInTerminal"),
+                        icon: <SquareTerminal size={14} className="text-faint" />,
+                        onClick: () => void handleOpenInTerminal(primary.path),
+                      },
+                    ]}
+                  />
+                )}
+              </div>
+              {worktreePart}
             </div>
           ) : (
             <div className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-1 font-mono text-muted">
@@ -501,49 +547,7 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
                 )}
               </div>
 
-              {effectiveStatus.is_worktree && (
-                <>
-                  <span className="text-border-strong">|</span>
-                  <GitFork size={12} className="shrink-0 text-faint" />
-                </>
-              )}
-              {effectiveStatus.is_worktree && (
-                <div className="relative" ref={worktreeMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPrimaryMenuOpen(false);
-                      setBranchMenuOpen(false);
-                      setWorktreeMenuOpen((prev) => !prev);
-                      setOwnWorktree(null);
-                      void invoke<ChatWorktreeInfo | null>("chat_worktree_info").then(setOwnWorktree, () => undefined);
-                    }}
-                    className="cursor-pointer truncate hover:text-foreground"
-                  >
-                    {effectiveStatus.worktree_name}
-                  </button>
-                  {worktreeMenuOpen && (
-                    <ContextMenu
-                      className="left-0 top-full mt-1"
-                      entries={[
-                        {
-                          label: t("WorkspaceBar.copyWorktreeName"),
-                          onClick: () => void handleCopyWorktreeName(effectiveStatus.worktree_name),
-                        },
-                        { separator: true },
-                        {
-                          label: t("WorkspaceBar.openInTerminal"),
-                          icon: <SquareTerminal size={14} className="text-faint" />,
-                          onClick: () => void handleOpenInTerminal(primary.path),
-                        },
-                        ...(ownWorktree
-                          ? [{ label: t("WorkspaceBar.removeWorktree"), onClick: () => void handleRemoveWorktree() }]
-                          : []),
-                      ]}
-                    />
-                  )}
-                </div>
-              )}
+              {worktreePart}
             </div>
           )}
 

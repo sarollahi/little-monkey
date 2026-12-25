@@ -19,15 +19,16 @@ const folderOf = (id: string) => useSessionStore.getState().sessions.find((sessi
 let chat: string;
 let open: string;
 let uncommitted: number;
+let added: number;
 
 beforeEach(() => {
   localStorage.clear();
   open = WORKTREE;
-  uncommitted = 0;
+  uncommitted = added = 0;
   mocks.confirm.mockReset().mockResolvedValue(true);
   mocks.invoke.mockReset().mockImplementation(async (command: string, args?: { path: string }) => {
     if (command === "git_status") {
-      return { is_repo: true, branch: "chat/x", added: 0, deleted: 0, changed_files: 0, is_worktree: true, worktree_name: "the-worktree" };
+      return { is_repo: true, branch: "chat/x", added, deleted: 0, changed_files: 0, is_worktree: true, worktree_name: "the-worktree" };
     }
     if (command === "chat_worktree_info") return { repository: "/work/app", uncommitted };
     if (command === "set_primary_workspace_root") open = args!.path;
@@ -92,6 +93,8 @@ it("removes a worktree after a question and moves its chats", async () => {
     .toEqual(["set_primary_workspace_root", "chat_worktree_remove"]);
   expect(called("chat_worktree_remove")).toEqual([{ path: WORKTREE }]);
   expect(folderOf(chat)).toBe("/work/app");
+  // The recent folders are read again without it.
+  expect(mocks.invoke.mock.lastCall![0]).toBe("get_recent_workspaces");
 });
 
 it("does not remove one with uncommitted work, or while a chat works in it", async () => {
@@ -130,4 +133,11 @@ it("goes back to the worktree when it could not be removed", async () => {
   expect(called("set_primary_workspace_root")).toEqual([{ path: "/work/app" }, { path: WORKTREE }]);
   expect(folderOf(chat)).toBe(WORKTREE);
   expect(screen.queryByText(/which is not open/)).toBeNull();
+});
+
+it("has the worktree's menu beside changed lines too", async () => {
+  added = uncommitted = 3;
+  await clickRemove();
+  screen.getByText("+3");
+  await screen.findByText("Commit or discard the changes first.");
 });
