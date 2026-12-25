@@ -13,6 +13,11 @@ inputs:
       only for pushes to `develop`, because all branches share its caches.
     default: "true"
 
+# Every supported desktop target runs the native runtime here. There is no
+# separate compile-only matrix: compiling proved the archive mapping and
+# nothing about whether the model opens, so the hosts that can execute the
+# tests execute them, and the claim in docs/limitations.md is about hosts that
+# ran rather than hosts that built.
 runs:
   using: composite
   steps:
