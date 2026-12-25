@@ -6,9 +6,11 @@ import { Trash2, X } from "lucide-react";
 import { EMPTY_PROJECT, MAX_GROUP_INSTRUCTIONS } from "../../lib/groupProject";
 import { useT } from "../../lib/i18n";
 import { useSessionStore, type SessionGroup } from "../../store/sessionStore";
+import { useSessionListViewStore } from "../../store/sessionListViewStore";
 import { useStackStore } from "../../store/stackStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { Button, IconButton } from "../ui";
+import { DEFAULT_SESSION_LIST_PREFS } from "./sessionListView";
 
 const FIELD =
   "w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground outline-none focus-visible:border-accent";
@@ -48,7 +50,13 @@ export function GroupSettings({ group, onClose }: { group: SessionGroup | null; 
   const save = () => {
     const { createGroup, updateGroup } = useSessionStore.getState();
     if (group) updateGroup(group.id, name, project);
-    else createGroup(name, project);
+    else {
+      createGroup(name, project);
+      // A new group has no chats, so a list that is filtered or sorted by
+      // something else would not show it.
+      const { status, environments, groupBy } = DEFAULT_SESSION_LIST_PREFS;
+      useSessionListViewStore.getState().setPrefs({ status, environments, groupBy });
+    }
     onClose();
   };
 

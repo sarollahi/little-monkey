@@ -10,6 +10,7 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
 }));
 
 import { planPortableSessionImport, useSessionStore, type SessionGroup } from "../../store/sessionStore";
+import { useSessionListViewStore } from "../../store/sessionListViewStore";
 import { useStackStore } from "../../store/stackStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import ChatSessionList from "./ChatSessionList";
@@ -78,6 +79,7 @@ describe("groups as projects", () => {
 
   it("makes, changes and deletes a group in its settings", async () => {
     useSessionStore.setState({ groups: [] });
+    useSessionListViewStore.getState().setPrefs({ groupBy: "none", environments: ["/work/shop"] });
     render(<ChatSessionList />);
     fireEvent.click(screen.getByRole("button", { name: "New group" }));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "  Thesis " } });
