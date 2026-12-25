@@ -21,6 +21,9 @@ pub(crate) mod channel_tool;
 #[cfg(test)]
 mod channel_webhook_tests;
 pub(crate) mod channel_worker;
+/// Whole chat turns of the desktop app: cut off, and on another computer.
+#[cfg(all(test, unix))]
+mod desktop_turn_e2e;
 mod engine;
 #[cfg(test)]
 mod extension_provider_tests;
