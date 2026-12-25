@@ -258,6 +258,10 @@ function rightMenuMinWidth(dockReserve: number): number {
   return dockReserve > 0 ? dockReserve + 140 : 220;
 }
 
+/** What the tab strip needs beside the dock cluster: two tabs and its buttons.
+ * With less than this it gets a row of its own. */
+const MIN_STRIP_BESIDE_DOCK = 300;
+
 function App() {
   const { t } = useT();
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
@@ -653,6 +657,7 @@ function App() {
     target.addEventListener("pointerup", up);
     target.addEventListener("pointercancel", up);
   }, [rightMenuWidth, setRightMenuWidth, dockReserve]);
+  const stripBelowDock = !rightFullscreen && rightMenuWidth - dockReserve < MIN_STRIP_BESIDE_DOCK;
 
   // A persisted width from before the dock cluster was measured (or from a
   // wider window) can be narrower than the strip's reserve + viewport
@@ -1476,61 +1481,70 @@ function App() {
           ) : (
             <>
               {/* Tab strip: one chip per open tab, "+" opens the rest. The
-                  chips row scrolls horizontally in its own inner container —
-                  the "+" dropdown must live OUTSIDE that scroll container,
-                  because `overflow-x-auto` also clips absolutely-positioned
-                  children to the 44px strip. The scroll viewport also stops
+                  chips scroll horizontally in a container of their own. The
+                  buttons stay beside it, so that they are always in sight,
+                  and the menus must live outside of it, because
+                  `overflow-x-auto` also clips absolutely-positioned children
+                  to the 44px strip. The strip also stops
                   short of the fixed dock-toggle cluster (margin, not padding
                   — padding would still let mid-scroll chips slide under the
-                  transparent icons), except in fullscreen where the panel
-                  sits below the cluster and the full width is usable. */}
+                  transparent icons). It has the full width where it sits
+                  below the cluster: in fullscreen, and when the panel is too
+                  narrow for both in one row. */}
+              {stripBelowDock && <div data-tauri-drag-region className="h-11 shrink-0" />}
               <div data-panel-strip className="relative shrink-0 border-b border-border">
                 <div
-                  ref={rightTabStripRef}
                   data-tauri-drag-region
-                  className="flex h-11 items-center gap-1 overflow-x-auto px-3 [scrollbar-width:thin]"
-                  style={rightFullscreen ? undefined : { marginRight: dockReserve }}
+                  className={`flex items-center gap-1 pr-2 ${stripBelowDock ? "h-10" : "h-11"}`}
+                  style={rightFullscreen || stripBelowDock ? undefined : { marginRight: dockReserve }}
                 >
-                  {stripTabs(rightLayout).map((kind) => (
-                    <div
-                      key={kind}
-                      data-right-tab={kind}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        setRightMenuFor(kind);
-                      }}
-                      className={`group relative inline-flex max-w-44 shrink-0 items-center rounded-lg text-sm transition-colors ${
-                        rightDrag?.kind === kind ? "opacity-50" : ""
-                      } ${
-                        kind === activeRightTab ? "bg-surface-2 text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
-                      }`}
-                    >
-                      {rightDrag?.target && "before" in rightDrag.target && rightDrag.target.before === kind && (
-                        <span aria-hidden="true" className="absolute inset-y-0.5 -left-1 w-0.5 rounded-full bg-accent" />
-                      )}
-                      <button
-                        type="button"
-                        onPointerDown={(event) => startRightDrag(event, kind)}
-                        onClick={() => setRightLayout((layout) => openPanel(layout, kind))}
-                        className="inline-flex min-w-0 touch-none items-center gap-1.5 py-1.5 pl-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  <div
+                    ref={rightTabStripRef}
+                    data-tauri-drag-region
+                    className="flex h-full min-w-0 items-center gap-1 overflow-x-auto pl-3 [scrollbar-width:thin]"
+                  >
+                    {stripTabs(rightLayout).map((kind) => (
+                      <div
+                        key={kind}
+                        data-right-tab={kind}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setRightMenuFor(kind);
+                        }}
+                        className={`group relative inline-flex max-w-44 shrink-0 items-center rounded-lg text-sm transition-colors ${
+                          rightDrag?.kind === kind ? "opacity-50" : ""
+                        } ${
+                          kind === activeRightTab ? "bg-surface-2 text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                        }`}
                       >
-                        <RightTabIcon kind={kind} size={15} />
-                        <span className="truncate">{t(RIGHT_TAB_LABEL_KEYS[kind])}</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t("App.closeRightTab")}
-                        onClick={() => closeRightTab(kind)}
-                        className="ml-0.5 mr-1 rounded-sm p-0.5 text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover:opacity-100"
-                      >
-                        <X size={11} />
-                      </button>
-                    </div>
-                  ))}
+                        {rightDrag?.target && "before" in rightDrag.target && rightDrag.target.before === kind && (
+                          <span aria-hidden="true" className="absolute inset-y-0.5 -left-1 w-0.5 rounded-full bg-accent" />
+                        )}
+                        <button
+                          type="button"
+                          onPointerDown={(event) => startRightDrag(event, kind)}
+                          onClick={() => setRightLayout((layout) => openPanel(layout, kind))}
+                          className="inline-flex min-w-0 touch-none items-center gap-1.5 py-1.5 pl-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        >
+                          <RightTabIcon kind={kind} size={15} />
+                          <span className="truncate">{t(RIGHT_TAB_LABEL_KEYS[kind])}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t("App.closeRightTab")}
+                          onClick={() => closeRightTab(kind)}
+                          className="ml-0.5 mr-1 rounded-sm p-0.5 text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover:opacity-100"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                   {RIGHT_TAB_KINDS.some((kind) => !rightTabs.includes(kind)) && (
                     <IconButton
                       size="sm"
                       variant="ghost"
+                      className="shrink-0"
                       onClick={() => setPlusMenuOpen((open) => !open)}
                       aria-label={t("App.openRightSidebar")}
                     >
@@ -1541,6 +1555,7 @@ function App() {
                     <IconButton
                       size="sm"
                       variant="ghost"
+                      className="shrink-0"
                       onClick={() => setRightMenuFor(activeRightTab)}
                       aria-haspopup="menu"
                       aria-label={t("PanelLayout.menu")}

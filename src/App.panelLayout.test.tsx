@@ -77,6 +77,14 @@ it("shows a second panel below the first and takes it back, without starting eit
   expect(mounted.count).toMatchObject({ TerminalPanel: 1, SideTaskPane: 1 });
 });
 
+it("keeps the strip's buttons out of the part that scrolls", () => {
+  const scrolling = document.querySelector("[data-panel-strip] .overflow-x-auto")!;
+  expect(scrolling.querySelectorAll("[data-right-tab]")).toHaveLength(2);
+  for (const name of ["Open the right sidebar", "Panel layout"]) {
+    expect(scrolling.contains(screen.getByRole("button", { name }))).toBe(false);
+  }
+});
+
 it("closes a second panel with its own shortcut, and fills the sidebar with the one left", async () => {
   await choose("Show side by side");
   expect(area("SideTaskPane").style.left).toBe("50%");
