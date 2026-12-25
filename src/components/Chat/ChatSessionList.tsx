@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -15,7 +15,7 @@ import {
 import { type ChatSession, useSessionStore } from "../../store/sessionStore";
 import { Button } from "../ui";
 import { useT } from "../../lib/i18n";
-import { SessionMenu } from "./SessionMenu";
+import { ExternalConversationMenu, SessionMenu } from "../../app/lazyComponents";
 import { SessionListMenu, useEnvironmentLabel } from "./SessionListMenu";
 import { usePermissionStore } from "../../store/permissionStore";
 import { useSessionListViewStore } from "../../store/sessionListViewStore";
@@ -24,7 +24,6 @@ import {
   EMPTY_META,
   useExternalConversationMetaStore,
 } from "../../store/externalConversationMetaStore";
-import { ExternalConversationMenu } from "./ExternalConversationMenu";
 import { useGitDeliveryStore } from "../../store/gitDeliveryStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { REMOTE_CONTROL_ENVIRONMENT } from "../../lib/conversationsClient";
@@ -610,16 +609,18 @@ export default function ChatSessionList() {
           )}
 
           {isMenuOpen && menuAnchor && (
-            <ExternalConversationMenu
-              row={row}
-              meta={rowMeta}
-              anchorRect={menuAnchor}
-              onClose={closeMenu}
-              onRename={() => {
-                setRenameValue(row.title);
-                setRenamingId(key);
-              }}
-            />
+            <Suspense fallback={null}>
+              <ExternalConversationMenu
+                row={row}
+                meta={rowMeta}
+                anchorRect={menuAnchor}
+                onClose={closeMenu}
+                onRename={() => {
+                  setRenameValue(row.title);
+                  setRenamingId(key);
+                }}
+              />
+            </Suspense>
           )}
         </div>
       );
@@ -790,12 +791,14 @@ export default function ChatSessionList() {
         )}
 
         {isMenuOpen && menuAnchor && (
-          <SessionMenu
-            session={session}
-            anchorRect={menuAnchor}
-            onClose={closeMenu}
-            onRename={() => startRename(session)}
-          />
+          <Suspense fallback={null}>
+            <SessionMenu
+              session={session}
+              anchorRect={menuAnchor}
+              onClose={closeMenu}
+              onRename={() => startRename(session)}
+            />
+          </Suspense>
         )}
 
         {preview?.sessionId === session.id && workspacePath && (
