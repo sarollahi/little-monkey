@@ -65,7 +65,8 @@ its log.
 
 Without the token, the same checks run on this account's runners, one job each.
 That covers pull requests from forks and from Dependabot, because GitHub gives
-them no secrets. To stop using the helper, delete the secret.
+them no secrets. To stop using the helper, delete the secret. In every other run
+these jobs show as one skipped check, "backup on this account's runners".
 
 A new push to a pull request replaces the checks of the last one. To run only the
 failed checks again, use **Re-run failed jobs** in the helper run; the status

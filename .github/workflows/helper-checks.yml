@@ -89,7 +89,9 @@ jobs:
           HELPER_SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
 
   here:
-    name: ${{ matrix.check }} (${{ matrix.runner }})
+    # No expression here: this job is normally skipped, and GitHub then shows the
+    # name without filling it in. When it runs, GitHub adds the matrix values.
+    name: backup on this account's runners
     needs: helper
     if: needs.helper.outputs.available == 'false' && needs.helper.outputs.checks != '[]'
     strategy:
