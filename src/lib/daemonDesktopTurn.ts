@@ -16,10 +16,12 @@ import {
 import {
   getRun,
   loadRunEvents,
+  type ContextSnapshotWire,
   type ModelTargetSnapshotWire,
   type PermissionPolicySnapshotWire,
   type RunEventEnvelopeWire,
   type RunRecord,
+  type UsageSnapshotWire,
   type WorkspaceContextWire,
 } from "./runProtocol";
 import {
@@ -34,6 +36,7 @@ import type { ModelTargetSnapshot } from "./modelTargets";
 import type { PermissionMode } from "../store/permissionStore";
 import type { WorkspaceRootInfo } from "../store/workspaceStore";
 import type { McpServerInfo } from "../store/mcpStore";
+import { closeSteps, withStep, type TurnStep } from "./turnSteps";
 
 export const DAEMON_DESKTOP_TURN_SCHEMA_VERSION = 4 as const;
 const ACTIVE_TURNS_KEY = "little-monkey-daemon-desktop-turns-v1";
@@ -82,6 +85,8 @@ interface FrozenToolProfileWire {
   verify_max_rounds: number;
   standards_checker_command_ids: string[];
   subagents_enabled: boolean;
+  /** Only written when on: the runner takes a missing one as off. */
+  chat_search_enabled?: true;
 }
 
 /** The context settings the runner follows for this turn. */
@@ -169,6 +174,7 @@ export interface BuildDaemonDesktopRecipeOptions {
   contextPolicy: FrozenContextPolicyWire;
   standardsCheckerCommandIds?: readonly string[];
   subagentsEnabled: boolean;
+  chatSearchEnabled: boolean;
   effort: FrozenGenerationSettingsWire["effort"];
   generation?: Partial<Omit<FrozenGenerationSettingsWire, "effort">>;
   mcpServers: readonly McpServerInfo[];
@@ -185,6 +191,8 @@ export interface ActiveDaemonDesktopTurn {
   assistantIndex: number;
   lastSequence: number;
   output: string;
+  /** What `output` belongs with, from the same events. */
+  steps?: readonly TurnStep[];
   /** Which of the operator's own surfaces submitted the turn — the origin half
    * of its durable identity, needed to ask the backend about it. Absent on a
    * link stored by an older build, which was always the composer. */
@@ -197,16 +205,25 @@ export interface ActiveDaemonDesktopTurn {
 
 export interface DaemonTurnProjection {
   output: string;
+  steps: readonly TurnStep[];
   status: string;
   terminal: boolean;
   terminalStatus: RunRecord["status"] | null;
   error: string | null;
   summary: string | null;
   lastSequence: number;
+  /** All tokens the run has used so far, and when that was last measured. */
+  usage?: { total: UsageSnapshotWire; atMs: number };
+  /** What the run's latest prompt was made of. */
+  context?: ContextSnapshotWire;
 }
 
 export interface WatchDaemonTurnCallbacks {
   onProjection: (projection: DaemonTurnProjection) => void;
+  /** The run used more tokens. `total` counts from the run's start, and a
+   * replay after a restart reports it again. */
+  onUsage?: (run: RunRecord, total: UsageSnapshotWire, atMs: number) => void;
+  onContext?: (context: ContextSnapshotWire) => void;
   onLinkChanged?: (link: ActiveDaemonDesktopTurn) => void;
 }
 
@@ -392,6 +409,7 @@ export async function buildDaemonDesktopRecipe(
         verify_max_rounds: options.verifyMaxRounds,
         standards_checker_command_ids: [...new Set(options.standardsCheckerCommandIds ?? [])].sort(),
         subagents_enabled: options.subagentsEnabled,
+        ...(options.chatSearchEnabled ? { chat_search_enabled: true } : {}),
       },
       mcp_servers: await frozenMcpServers(options.mcpServers),
       attached_stack_ids: [...options.attachedStackIds],
@@ -591,6 +609,7 @@ export async function submitDurableResume(
 function emptyProjection(link: ActiveDaemonDesktopTurn): DaemonTurnProjection {
   return {
     output: link.output,
+    steps: link.lastSequence > 0 ? link.steps ?? [] : [],
     status: "Queued in the resident runner…",
     terminal: false,
     terminalStatus: null,
@@ -610,6 +629,11 @@ export function projectDaemonTurnEvents(
     if (envelope.sequence <= next.lastSequence) continue;
     next.lastSequence = envelope.sequence;
     const event = envelope.event;
+    if ((event.type === "usage_recorded" || event.type === "completed") && event.payload.usage) {
+      next.usage = { total: event.payload.usage, atMs: envelope.occurred_at_ms };
+    }
+    if (event.type === "usage_recorded" && event.payload.context) next.context = event.payload.context;
+    next.steps = withStep(next.steps, event, next.output.length);
     switch (event.type) {
       case "queued": next.status = "Queued in the resident runner…"; break;
       case "started": next.status = "Resident agent is working…"; break;
@@ -654,6 +678,7 @@ export function projectDaemonTurnEvents(
   }
   if (run?.status && ["succeeded", "failed", "cancelled", "needs_reconciliation"].includes(run.status)) {
     next.terminal = true;
+    next.steps = closeSteps(next.steps);
     next.terminalStatus = run.status;
     if (run.status === "needs_reconciliation" && !next.error) {
       next.error = "A prior external operation has an ambiguous outcome; inspection is required.";
@@ -890,8 +915,13 @@ export async function watchDaemonDesktopTurn(
       const caughtUp = typeof run.lastSequence !== "number" ||
         pageEnd >= run.lastSequence;
       const observableRun = caughtUp ? run : { ...run, status: "running" as const };
+      const { usage: usedBefore, context: contextBefore } = projection;
       projection = projectDaemonTurnEvents(projection, events, observableRun);
-      link = { ...link, lastSequence: projection.lastSequence, output: projection.output };
+      if (projection.usage && projection.usage !== usedBefore) {
+        callbacks.onUsage?.(run, projection.usage.total, projection.usage.atMs);
+      }
+      if (projection.context && projection.context !== contextBefore) callbacks.onContext?.(projection.context);
+      link = { ...link, lastSequence: projection.lastSequence, output: projection.output, steps: projection.steps };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
       callbacks.onProjection(projection);
@@ -921,6 +951,7 @@ export async function watchDaemonDesktopTurn(
           projection = {
             ...projection,
             output: "",
+            steps: projection.steps.map((step) => ({ ...step, at: 0 })),
             error: followUp.failure,
             terminalStatus: "failed",
           };

@@ -49,7 +49,7 @@ pub struct TerminalIdentity {
     pub host: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_identity() -> TerminalIdentity {
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))

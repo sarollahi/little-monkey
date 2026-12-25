@@ -169,9 +169,8 @@ export function CriteriaCoverageSection({ review, mode, t, onRevealPath }: Crite
     } finally {
       setRunning(false);
     }
-    // `t` is deliberately absent: useT() returns a fresh function each render
-    // and the parent panel documents (ReviewPanel.tsx) what depending on it
-    // costs. Errors are stored, then translated at render time.
+    // `t` is deliberately absent: it changes with the language, which must not
+    // give this a new identity. Errors are stored, then translated at render time.
   }, [criteriaText, mode, review]);
 
   const uncovered = report?.uncoveredCriterionIds.length ?? 0;

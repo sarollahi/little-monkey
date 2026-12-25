@@ -1,3 +1,4 @@
+import { asAnswerStyle } from "./answerStyles";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import { textContent, type ChatContentPart, type ChatMessage } from "./llamaClient";
@@ -612,6 +613,7 @@ function reconstructedSession(session: PortableSession, artifacts: ReadonlyMap<s
     personaId: session.personaId,
     attachedStackIds: Array.isArray(metadata.attachedStackIds) ? metadata.attachedStackIds : [],
     docChatMode: metadata.docChatMode === true,
+    answerStyle: asAnswerStyle(metadata.answerStyle),
     subagentRuns: metadata.subagentRuns && typeof metadata.subagentRuns === "object" ? metadata.subagentRuns : {},
     subagentRunMeta: metadata.subagentRunMeta && typeof metadata.subagentRunMeta === "object" ? metadata.subagentRunMeta : {},
     messageTranslations,

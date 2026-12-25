@@ -26,6 +26,7 @@ import { runAgentTurn } from "./agentLoop";
 import { isCompactionMarker } from "./contextTrimmer";
 import type { ChatMessage, ToolCall } from "./llamaClient";
 import type { AttemptResult } from "./turnEngine";
+import { onTurnEnd } from "./turnEnd";
 import { REPEAT_MESSAGE, REPEAT_WARNING, roundLimitMessage } from "./turnLimits";
 import { useModelStore } from "../store/modelStore";
 import { usePermissionStore } from "../store/permissionStore";
@@ -89,6 +90,19 @@ it("stops at the configured number of rounds", async () => {
   await runAgentTurn(SESSION_ID, "Explain this");
   expect(mocks.attemptStream).toHaveBeenCalledTimes(7);
   expect(lastMessage()).toMatchObject({ role: "assistant", content: roundLimitMessage(7) });
+});
+
+it("tells listeners which model answered, even if another is selected by then", async () => {
+  mocks.attemptStream.mockImplementation(async (...args: unknown[]) => {
+    useModelStore.setState({ activeOllamaModel: "picked-meanwhile" });
+    return answer(args, "Done.");
+  });
+  const ended = vi.fn();
+  const stop = onTurnEnd(ended);
+  await runAgentTurn(SESSION_ID, "Explain this");
+  stop();
+  expect(ended).toHaveBeenCalledTimes(1);
+  expect(ended).toHaveBeenCalledWith(SESSION_ID, "done", expect.objectContaining({ kind: "ollama", model: "limits-model:latest" }));
 });
 
 it("tells a model that repeats itself, then stops it", async () => {

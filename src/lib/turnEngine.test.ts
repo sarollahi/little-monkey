@@ -1671,6 +1671,22 @@ describe("attemptStream / privacy firewall choke point", () => {
     expect(streamProviderChatMock).not.toHaveBeenCalled();
   });
 
+  it("refuses without asking when nobody is waiting for the call", async () => {
+    invokeMock.mockImplementation(async (command: unknown) => {
+      if (command === "privacy_firewall_preview") return report({ verdict: "require_approval" });
+      throw new Error(`Unexpected invoke: ${String(command)}`);
+    });
+
+    const result = await attemptStream(
+      providerTarget, [{ role: "user", content: "protected" }], [], undefined, undefined, "session-privacy",
+      undefined, false, undefined, undefined, false, { unattended: true },
+    );
+
+    expect(result.streamError).toMatch(/blocked protected content/);
+    expect(usePrivacyFirewallStore.getState().pendingApproval).toBeNull();
+    expect(streamProviderChatMock).not.toHaveBeenCalled();
+  });
+
   it("skips the redundant second scan when the caller marked the wire preGated", async () => {
     await attemptStream(
       providerTarget,

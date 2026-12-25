@@ -88,6 +88,7 @@ import { collectUserPromptSubmitContext,fireObservedHooks } from './userHooks';
 import { protectKnowledgeNoticeForModel, protectToolResult } from './untrustedContent';
 import { isBtwNotice } from './slashCommands';
 import { sessionMessages, useSessionStore } from '../store/sessionStore';
+import { groupInstructions } from './groupProject';
 import { syncSessionMailbox, syncSessionMailboxAtSafePoint } from './sessionCollaboration';
 import { effortForTarget, useModelStore } from '../store/modelStore';
 import { useUsageStore } from '../store/usageStore';
@@ -112,6 +113,7 @@ import {
   type PrivacyWireCache,
 } from './privacyWire';
 import { evaluateRateLimit, recordRequest } from './rateLimitTracker';
+import { recordRunUsage, showContext, usesProvider } from './backgroundUsage';
 import {
   assertCostBudgetAllowsRequest,
   useCostControlStore,
@@ -147,6 +149,7 @@ import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
+import { announceTurnEnd, noteTurnTarget, noteTurnWaiting } from './turnEnd';
 import {
   buildDaemonDesktopRecipe,
   daemonDesktopRoute,
@@ -1751,6 +1754,10 @@ export async function runAgentTurn(
   // ingress path, and the value only decides how the turn is labelled in the
   // ingress listing — see `ConversationSource` on the Rust side.
   origin: DesktopTurnSource = 'desktop',
+  // For a message that may be about changes and still ask only for words, such
+  // as comments on a diff: its text must not make a file change mandatory, or
+  // "this is fine as it is" would be thrown away as an answer.
+  changesOptional = false,
 ): Promise<void> {
   // Hard invariant: at most one turn per session, ever. Two turns streaming
   // into one transcript interleave their `updateLastMessage` patches and
@@ -1769,6 +1776,9 @@ export async function runAgentTurn(
   }
   const controller = new AbortController();
   const turnId = turnIdOverride ?? crypto.randomUUID();
+  // Typed by somebody who can answer a question card. Recipes and replays
+  // bring their own turn id, and nobody reads a card aloud.
+  const interactive = turnIdOverride === undefined && origin === 'desktop';
   if (signal) {
     if (signal.aborted) controller.abort();
     else signal.addEventListener('abort', () => controller.abort(), { once: true });
@@ -1816,7 +1826,7 @@ export async function runAgentTurn(
         ? { ...candidate, activationPolicy: skillActivationPolicyFor(candidate.policyKey) }
         : candidate);
     }
-    const mutationRequired = requiresWorkspaceMutation(
+    const mutationRequired = !changesOptional && requiresWorkspaceMutation(
       userText,
       usePermissionStore.getState().mode,
     );
@@ -1884,6 +1894,7 @@ export async function runAgentTurn(
         skillInvocations,
         origin,
         mutationRequired,
+        interactive,
       );
     } else {
       await runTurnGuarded(
@@ -1897,6 +1908,7 @@ export async function runAgentTurn(
         ultracode,
         mutationRequired,
         route,
+        interactive,
       );
     }
   } catch (error) {
@@ -1924,6 +1936,7 @@ export async function runAgentTurn(
     // cancellation, with bounded metadata rather than prompt/transcript.
     fireObservedHooks('Stop',{session_id:sessionId,
       args:{turn_id:turnId,outcome:controller.signal.aborted?'cancelled':turnError?'error':'done'}});
+    announceTurnEnd(sessionId, controller.signal.aborted ? 'cancelled' : turnError ? 'error' : 'done');
     // A normal completed conversation (including daemon-backed chats) is
     // eligible for memory capture ONLY after explicit operator opt-in.
     // Extraction sees only the actual user message, not arbitrary model or
@@ -2050,15 +2063,32 @@ async function attachDaemonTurnToChat(
       },
       onProjection: (next) => {
         latestContent = daemonProjectionContent(next);
+        if (!observer) noteTurnWaiting(link.sessionId, !next.terminal && next.status.startsWith('Waiting for approval'));
         useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
           content: latestContent,
+          steps: next.steps,
         }, observer);
+      },
+      onContext: (context) => showContext(link.sessionId, context),
+      onUsage: (run, total, atMs) => {
+        recordRunUsage(link.sessionId, run, total, atMs);
+        // A budget that pauses is checked before every request in this window.
+        // The runner cannot see it, so its turn is stopped from here instead.
+        if (observer || controller.signal.aborted || !usesProvider(run.spec.target)) return;
+        if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return;
+        try {
+          assertCostBudgetAllowsRequest(useCostControlStore.getState());
+        } catch (error) {
+          useSessionStore.getState().addMessage(link.sessionId, { role: 'system', content: errorMessage(error) });
+          controller.abort();
+        }
       },
     }, !observer);
     terminal = projection.terminal;
     latestContent = daemonProjectionContent(projection);
     useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
       content: latestContent,
+      steps: projection.steps,
     }, observer);
   } catch (error) {
     const message = errorMessage(error);
@@ -2144,6 +2174,7 @@ async function runDaemonAgentTurn(
   skillInvocations: SkillInvocationSnapshot[],
   origin: DesktopTurnSource,
   mutationRequired: boolean,
+  interactive: boolean,
 ): Promise<void> {
   const store = useSessionStore.getState();
   store.addMessage(sessionId, { role: 'user', content: userText });
@@ -2344,6 +2375,9 @@ async function runDaemonAgentTurn(
         docChatMode,
         frozenStandards.promptSection,
         frozenStandards.checkerCommandIds.length > 0,
+        interactive,
+        session?.answerStyle ?? null,
+        groupInstructions(useSessionStore.getState().groups, session),
       ),
       skillInvocations,
     ),
@@ -2366,6 +2400,8 @@ async function runDaemonAgentTurn(
     },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
     subagentsEnabled: settings.subagentsEnabled,
+    // Not for a turn that someone other than the user at this window may have started.
+    chatSearchEnabled: settings.chatSearchEnabled && interactive,
     effort: effortForTarget(resolvedTarget) ?? null,
     mcpServers: useMcpStore.getState().servers,
     attachedStackIds,
@@ -2421,6 +2457,7 @@ async function runDaemonAgentTurn(
   if (!controller) throw new Error('Desktop turn controller disappeared before daemon attach.');
   registerDurableController(queued.run_id, controller, sessionId);
   await attachDaemonTurnToChat(link, controller);
+  noteTurnTarget(sessionId, resolvedTarget);
   maybeAutoPreviewNewestArtifact(sessionId, anchorIndex);
 }
 
@@ -2532,6 +2569,7 @@ async function runTurnGuarded(
   ultracode = false,
   mutationRequired = false,
   route: ConversationRoute = 'browser',
+  interactive = false,
 ): Promise<void> {
   if (route !== 'browser' || isTauri()) {
     throw new Error(
@@ -2593,6 +2631,7 @@ async function runTurnGuarded(
       availableSkills,
       ultracode,
       mutationRequired,
+      interactive,
     );
     maybeAutoPreviewNewestArtifact(sessionId, anchorIndex);
   } catch (error) {
@@ -2705,6 +2744,7 @@ async function runAgentTurnBody(
   availableSkills: SlashSkill[] = [],
   ultracode = false,
   mutationRequired = false,
+  interactive = false,
 ): Promise<void> {
   // Every transcript mutation this turn makes is pinned to the session the
   // turn was submitted from — the user may be running another turn in the
@@ -3488,7 +3528,8 @@ async function runAgentTurnBody(
     // same reason (a persona switch or deletion mid-turn takes effect on the
     // very next round trip, and a dangling id just resolves to no persona —
     // see `resolvePersona`).
-    const personaId = useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.personaId ?? null;
+    const { personaId = null, answerStyle = null, groupId = null } =
+      useSessionStore.getState().sessions.find((s) => s.id === sessionId) ?? {};
     // Recomputed every iteration (not just once before the loop, same
     // "rebuilt every round trip" stance as `systemMessage` below): a
     // model-invoked `skill` tool call in an EARLIER iteration of this same
@@ -3578,6 +3619,9 @@ async function runAgentTurnBody(
             docChatMode,
             frozenStandards.promptSection,
             frozenStandards.checkerCommandIds.length > 0,
+            interactive,
+            answerStyle,
+            groupInstructions(useSessionStore.getState().groups, { groupId }),
           ),
           skillInvocations,
         ),
@@ -3840,6 +3884,7 @@ async function runAgentTurnBody(
     mutationCorrectionPending = false;
     repeatWarningPending = false;
 
+    noteTurnTarget(sessionId, target);
     const { content, toolCalls, streamError } = attempt;
     const messageId = `message-${turnId}-${iteration}`;
     durable.recorder?.recordModelOutput(messageId, content);

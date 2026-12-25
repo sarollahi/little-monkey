@@ -23,6 +23,12 @@
   --c-success-soft: #f0fdf4;
   --c-warning: #d97706;
   --c-warning-soft: #fffbeb;
+  /* Parts of a whole, in this order. Checked for color blindness against the background. */
+  --c-part-1: #257de0;
+  --c-part-2: #f47230;
+  --c-part-3: #00b894;
+  --c-part-4: #f2a600;
+  --c-part-5: #ee7fac;
   --app-font-scale: 1;
   --app-sidebar-width: 18rem;
   --app-line-height: 1.5;
@@ -53,6 +59,11 @@
   --c-success-soft: rgba(74, 222, 128, 0.14);
   --c-warning: #fbbf24;
   --c-warning-soft: rgba(251, 191, 36, 0.15);
+  --c-part-1: #338ced;
+  --c-part-2: #e76624;
+  --c-part-3: #00a888;
+  --c-part-4: #d28e05;
+  --c-part-5: #e24d8b;
 }
 
 :root[data-text-scale="small"] {
@@ -343,6 +354,28 @@ body {
   transition: width 180ms ease-out;
 }
 
+/* The empty layout shown until the app has loaded its chats (index.html). */
+.boot-shell {
+  display: none;
+}
+
+:root[data-boot-shell] .boot-shell {
+  display: flex;
+  height: 100vh;
+  background: var(--c-background);
+}
+
+.boot-shell > .app-session-sidebar {
+  background: var(--c-surface);
+  border-right: 1px solid var(--c-border);
+}
+
+/* However wide it was dragged, the right region leaves the chat enough room to
+ * read and type in when the window gets narrow. */
+.app-right-region {
+  max-width: calc(100vw - var(--app-sidebar-width) - 22rem);
+}
+
 /* Studio's column holds the run settings — sliders, number steppers, a mask
  * canvas — not a list of session titles, so it needs more room than chat does.
  * `max` rather than a flat width so the density setting can still widen it, and
@@ -412,8 +445,12 @@ body {
   box-shadow: 0 0 0 2px var(--c-background), 0 0 0 5px var(--c-accent-soft) !important;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .app-session-sidebar {
     width: min(var(--app-sidebar-width), 15rem);
+  }
+
+  .app-right-region {
+    max-width: calc(100vw - min(var(--app-sidebar-width), 15rem) - 22rem);
   }
 }

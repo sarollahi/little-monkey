@@ -19,6 +19,7 @@ import { SessionMenu } from "./SessionMenu";
 import { SessionListMenu, useEnvironmentLabel } from "./SessionListMenu";
 import { usePermissionStore } from "../../store/permissionStore";
 import { useSessionListViewStore } from "../../store/sessionListViewStore";
+import { useDraftStore } from "../../lib/composerDrafts";
 import { useExternalConversationStore } from "../../store/externalConversationStore";
 import {
   EMPTY_META,
@@ -30,6 +31,7 @@ import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { REMOTE_CONTROL_ENVIRONMENT } from "../../lib/conversationsClient";
 import { detectShortcutPlatform } from "../../lib/shortcuts";
 import { SessionGitBadge, SessionPreviewCard, type SessionGitContext } from "./SessionGitBadge";
+import { GroupHeading, NewGroupButton } from "./GroupHeading";
 import {
   buildSessionListView,
   environmentOptions,
@@ -38,6 +40,7 @@ import {
   type SessionRow,
 } from "./sessionListView";
 import { sessionsAwaitingPermission, sessionStatus, type SessionStatus } from "./sessionStatus";
+import { useSidebarSessions } from "./sidebarSessions";
 
 interface GitStatusSnapshot {
   is_repo: boolean;
@@ -170,7 +173,7 @@ function SectionHeading({ title, action }: { title: string; action?: ReactNode }
 }
 
 export default function ChatSessionList() {
-  const sessions = useSessionStore((state) => state.sessions);
+  const sessions = useSidebarSessions();
   const groups = useSessionStore((state) => state.groups);
   const activeSessionId = useSessionStore((state) => state.activeSessionId);
   const runningTurns = useSessionStore((state) => state.runningTurns);
@@ -183,6 +186,7 @@ export default function ChatSessionList() {
   const renameSession = useSessionStore((state) => state.renameSession);
   const renameRequestId = useSessionStore((state) => state.renameRequestId);
   const clearRenameRequest = useSessionStore((state) => state.clearRenameRequest);
+  const drafts = useDraftStore();
   const conversations = useExternalConversationStore((state) => state.conversations);
   const selectedExternal = useExternalConversationStore((state) => state.selected);
   const selectExternal = useExternalConversationStore((state) => state.select);
@@ -264,13 +268,14 @@ export default function ChatSessionList() {
 
   // Unstarted sessions (no messages yet — see `newSession`'s reset-in-place
   // logic) stay out of the sidebar entirely, same as Claude Desktop: a "New
-  // session" only earns a row once the user actually sends something.
+  // session" only earns a row once the user actually sends something, or
+  // leaves with a message half written, which would be out of reach otherwise.
   const rows = useMemo(
     () => [
       ...sessions
-        .filter((session) => session.messages.length > 0)
-        .map((session) =>
-          localRow(
+        .filter((session) => session.messages.length > 0 || session.id in drafts)
+        .map((session) => {
+          const row = localRow(
             session,
             sessionStatus(
               session,
@@ -278,8 +283,12 @@ export default function ChatSessionList() {
               turnOutcomes[session.id],
               awaitingPermission.has(session.id),
             ),
-          ),
-        ),
+          );
+          if (session.messages.length > 0) return row;
+          const { input, attachments } = drafts[session.id];
+          const text = input.trim().split("\n")[0].slice(0, 80) || (attachments[0].label ?? attachments[0].path);
+          return { ...row, title: t("ChatSessionList.draft", { text }) };
+        }),
       ...conversations.map((conversation) =>
         externalRow(conversation, externalMeta[`${conversation.environment} ${conversation.id}`]),
       ),
@@ -287,7 +296,7 @@ export default function ChatSessionList() {
     // `awaitingPermission` is a fresh Set every render; the queue it derives
     // from is the real input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, conversations, externalMeta, runningTurns, turnOutcomes, permissionQueue],
+    [sessions, drafts, conversations, externalMeta, runningTurns, turnOutcomes, permissionQueue, t],
   );
 
   const environments = useMemo(() => environmentOptions(rows), [rows]);
@@ -827,7 +836,7 @@ export default function ChatSessionList() {
 
   return (
     <div>
-      <div className="p-2">
+      <div className="flex gap-1.5 p-2">
         <Button
           variant="secondary"
           size="md"
@@ -835,11 +844,12 @@ export default function ChatSessionList() {
             selectExternal(null);
             newSession();
           }}
-          className="w-full justify-start"
+          className="min-w-0 flex-1 justify-start"
         >
           <Plus size={16} className="shrink-0" />
-          <span>{t("ChatSessionList.newSession")}</span>
+          <span className="truncate">{t("ChatSessionList.newSession")}</span>
         </Button>
+        <NewGroupButton />
       </div>
 
       {viewMenuAnchor && (
@@ -870,16 +880,29 @@ export default function ChatSessionList() {
           )}
         </>
       ) : (
-        sections.map((section, index) => (
-          <div key={section.id}>
-            <SectionHeading title={section.title} action={index === 0 ? viewMenuButton : undefined} />
-            {section.items.length > 0 ? (
-              <div className="flex flex-col px-2 pb-2">{section.items.map(renderRow)}</div>
-            ) : (
-              filtered && <p className="px-3 pb-2 text-xs text-faint">{t("ChatSessionList.view.noMatches")}</p>
-            )}
-          </div>
-        ))
+        sections.map((section, index) => {
+          const group = groups.find((each) => each.id === section.id && each.kind === "folder");
+          const action = index === 0 ? viewMenuButton : undefined;
+          return (
+            <div key={section.id}>
+              {group ? (
+                <GroupHeading
+                  group={group}
+                  heading={(own) => <SectionHeading title={section.title} action={own} />}
+                  action={action}
+                  empty={section.items.length === 0}
+                />
+              ) : (
+                <SectionHeading title={section.title} action={action} />
+              )}
+              {section.items.length > 0 ? (
+                <div className="flex flex-col px-2 pb-2">{section.items.map(renderRow)}</div>
+              ) : (
+                filtered && <p className="px-3 pb-2 text-xs text-faint">{t("ChatSessionList.view.noMatches")}</p>
+              )}
+            </div>
+          );
+        })
       )}
 
       {archivedRows.length > 0 && (

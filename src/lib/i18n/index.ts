@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useLocaleStore } from "../../store/localeStore";
 import { DEFAULT_LOCALE, LOCALES, type LocaleCode } from "./locales";
 import { en } from "./locales/en";
@@ -76,6 +76,10 @@ function interpolate(template: string, vars?: TranslateVars): string {
  * file so two files can never collide. Falls back to the English string
  * (then the raw key) for anything missing in the active locale's dict, so a
  * partial translation never renders blank.
+ *
+ * `t` keeps its identity until the language or its loaded strings change, so
+ * it can sit in a dependency list. A new function per render would undo every
+ * `useCallback` and `memo` it reaches, the chat transcript included.
  */
 export function useT() {
   const locale = useLocaleStore((state) => state.locale);
@@ -86,10 +90,10 @@ export function useT() {
   const fallback = TRANSLATIONS[DEFAULT_LOCALE] ?? en;
   const dict = TRANSLATIONS[locale] ?? fallback;
 
-  function t(key: string, vars?: TranslateVars): string {
+  const t = useCallback((key: string, vars?: TranslateVars): string => {
     const template = dict[key] ?? fallback[key] ?? key;
     return interpolate(template, vars);
-  }
+  }, [dict, fallback]);
 
   return { t, locale };
 }

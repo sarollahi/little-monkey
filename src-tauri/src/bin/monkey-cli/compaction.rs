@@ -21,7 +21,8 @@
 use serde_json::Value;
 
 use crate::agent::wrap_untrusted_content;
-use crate::chat::{self, ChatOptions, Target};
+use crate::chat::{self, ChatOptions, Target, TurnUsage};
+use little_monkey_lib::run_protocol::ContextSnapshot;
 
 /// How a turn manages its context window. The desktop freezes its own settings
 /// into the turn; the CLI uses these defaults.
@@ -93,6 +94,8 @@ pub struct ContextBudget {
     limit_lookups_left: u8,
     /// Estimated tokens of the tool schemas sent with every request.
     schema_tokens: usize,
+    /// The part of `schema_tokens` that MCP servers and extensions added.
+    connected_schema_tokens: usize,
     /// How far estimates have proved too low for this model's tokenizer.
     scale: f64,
     recovered: bool,
@@ -107,6 +110,11 @@ impl ContextBudget {
             // which the first request does.
             limit_lookups_left: 2,
             schema_tokens: tools.iter().map(estimate_json).sum(),
+            connected_schema_tokens: tools
+                .iter()
+                .filter(|tool| is_connected(tool))
+                .map(estimate_json)
+                .sum(),
             scale: 1.0,
             recovered: false,
         }
@@ -121,6 +129,43 @@ impl ContextBudget {
         // large error on a short prompt.
         if estimate >= 1_000 {
             self.scale = self.scale.max(measured as f64 / estimate as f64).min(3.0);
+        }
+    }
+
+    /// What the prompt that was just answered was made of. The total is what the
+    /// runtime measured, plus the answer, which the next prompt will carry. A
+    /// runtime that measured far less than there is only counted what it had not
+    /// cached, so the estimate stands in for it.
+    pub fn snapshot(&self, history: &[Value], usage: Option<&TurnUsage>) -> ContextSnapshot {
+        let sum = |wanted: fn(&Value) -> bool| {
+            history
+                .iter()
+                .filter(|message| wanted(message))
+                .map(estimate_message)
+                .sum::<usize>()
+        };
+        let instructions = sum(|message| is_role(message, "system"));
+        let tool_results = sum(|message| is_role(message, "tool"));
+        let estimate = (estimate_history(history) + self.schema_tokens).max(1);
+        let total = usage
+            .map(|usage| usage.prompt_tokens)
+            .filter(|measured| measured.saturating_mul(2) >= estimate as u64)
+            .unwrap_or_else(|| self.scaled(estimate) as u64);
+        let share = |part: usize| (part as u128 * total as u128 / estimate as u128) as u64;
+        let instructions_tokens = share(instructions);
+        let connected_tools_tokens = share(self.connected_schema_tokens);
+        let tools_tokens = share(self.schema_tokens - self.connected_schema_tokens);
+        let tool_results_tokens = share(tool_results);
+        let others =
+            instructions_tokens + connected_tools_tokens + tools_tokens + tool_results_tokens;
+        ContextSnapshot {
+            instructions_tokens,
+            tools_tokens,
+            connected_tools_tokens,
+            messages_tokens: total.saturating_sub(others)
+                + usage.map_or(0, |usage| usage.completion_tokens),
+            tool_results_tokens,
+            limit_tokens: self.limit.or(self.policy.limit_tokens),
         }
     }
 
@@ -259,6 +304,13 @@ impl Compacted {
         }
         format!("{} to fit the context window", parts.join(" and "))
     }
+}
+
+/// Whether a tool definition came from an MCP server or an extension.
+fn is_connected(tool: &Value) -> bool {
+    tool["function"]["name"]
+        .as_str()
+        .is_some_and(|name| name.starts_with("mcp__") || name.starts_with("ext__"))
 }
 
 fn estimate_json(value: &Value) -> usize {
@@ -817,6 +869,50 @@ mod tests {
         assert_eq!(budget.scaled(1_000), 1_500);
         budget.record_prompt_tokens(1_000, 1_100);
         assert_eq!(budget.scaled(1_000), 1_500);
+    }
+
+    #[test]
+    fn the_parts_of_a_prompt_add_up_to_what_was_measured() {
+        let tool = |name: &str| json!({"type": "function", "function": {"name": name, "description": "x".repeat(400)}});
+        let budget = ContextBudget::new(
+            &CompactionSettings {
+                limit_tokens: Some(32_000),
+                ..Default::default()
+            },
+            &[tool("read_file"), tool("mcp__docs__search")],
+        );
+        let history = [
+            json!({"role": "system", "content": "s".repeat(4_000)}),
+            json!({"role": "user", "content": "u".repeat(400)}),
+            json!({"role": "tool", "content": "r".repeat(2_000)}),
+        ];
+        let measured = |prompt_tokens, completion_tokens| TurnUsage {
+            prompt_tokens,
+            completion_tokens,
+            total_tokens: prompt_tokens + completion_tokens,
+        };
+        let total = |parts: &ContextSnapshot| {
+            parts.instructions_tokens
+                + parts.tools_tokens
+                + parts.connected_tools_tokens
+                + parts.messages_tokens
+                + parts.tool_results_tokens
+        };
+
+        let parts = budget.snapshot(&history, Some(&measured(3_000, 50)));
+        assert_eq!(total(&parts), 3_050);
+        assert_eq!(parts.limit_tokens, Some(32_000));
+        assert!(parts.instructions_tokens > parts.tool_results_tokens);
+        assert!(parts.tool_results_tokens > parts.messages_tokens);
+        assert!(parts.connected_tools_tokens > 0);
+
+        // Ollama can report only the uncached tail, and some endpoints nothing.
+        let estimate = (estimate_history(&history) + budget.schema_tokens) as u64;
+        assert_eq!(
+            total(&budget.snapshot(&history, Some(&measured(12, 5)))),
+            estimate + 5
+        );
+        assert_eq!(total(&budget.snapshot(&history, None)), estimate);
     }
 
     #[test]

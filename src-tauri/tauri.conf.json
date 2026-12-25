@@ -15,7 +15,7 @@
         "title": "Little Monkey",
         "width": 1440,
         "height": 800,
-        "minWidth": 1400,
+        "minWidth": 960,
         "minHeight": 600,
         "center": true,
         "titleBarStyle": "Overlay",

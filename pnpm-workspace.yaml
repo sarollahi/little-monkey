@@ -20,7 +20,7 @@ overrides:
   source-map-js: ^1.2.2
   postcss-selector-parser: ^7.1.8
   dompurify: ^3.5.0
-  katex: ^0.18.2
+  katex: ^0.19.1
   # dompurify (under mermaid) and ws (under jsdom, the vitest environment) are
   # transitive too. mermaid asks only for dompurify ^3.4.17 and jsdom 27 only
   # for ws ^8.18.3, so both parents' ranges already admit the fixes but leave

@@ -539,6 +539,19 @@ fn record_recent(app: &tauri::AppHandle, path: &Path, label: &str) {
     write_recent(app, &entries);
 }
 
+fn without_folder(
+    mut entries: Vec<RecentWorkspaceEntry>,
+    folder: &Path,
+) -> Vec<RecentWorkspaceEntry> {
+    entries.retain(|entry| !Path::new(&entry.path).starts_with(folder));
+    entries
+}
+
+/// Takes a folder that was removed, and everything in it, off the recent list.
+pub(crate) fn forget_recent(app: &tauri::AppHandle, folder: &Path) {
+    write_recent(app, &without_folder(read_recent(app), folder));
+}
+
 /// The persisted "recently opened primary workspace" list, most recent
 /// first.
 #[tauri::command]
@@ -695,6 +708,20 @@ mod tests {
         let (_, _) =
             set_primary_workspace_root_impl(&state, root.to_string_lossy().to_string()).unwrap();
         state
+    }
+
+    #[test]
+    fn a_removed_folder_leaves_the_recent_list_with_everything_in_it() {
+        let entries = ["/w/a", "/w/a/app", "/w/ab", "/w"].map(|path| RecentWorkspaceEntry {
+            path: path.to_string(),
+            label: String::new(),
+            last_opened_at: 0,
+        });
+        let left: Vec<_> = without_folder(entries.into(), Path::new("/w/a"))
+            .into_iter()
+            .map(|entry| entry.path)
+            .collect();
+        assert_eq!(left, ["/w/ab", "/w"]);
     }
 
     #[test]

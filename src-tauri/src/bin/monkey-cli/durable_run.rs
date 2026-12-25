@@ -240,7 +240,7 @@ impl DurableRunRecorder {
             .checked_add(1)
             .ok_or_else(|| "run event sequence overflow".to_string())?;
         state.last_occurred_at_ms = occurred_at_ms;
-        if let RunEvent::UsageRecorded { usage } | RunEvent::Completed { usage, .. } =
+        if let RunEvent::UsageRecorded { usage, .. } | RunEvent::Completed { usage, .. } =
             &envelope.event
         {
             state.usage = usage.clone();
@@ -283,7 +283,7 @@ impl CliRunEventSink for DurableRunRecorder {
 fn latest_usage(ledger: &RunLedger, stored: &StoredRun) -> Result<UsageSnapshot, String> {
     let mut latest = None;
     visit_event_pages(ledger, &stored.spec.run_id, |envelope| {
-        if let RunEvent::UsageRecorded { usage } | RunEvent::Completed { usage, .. } =
+        if let RunEvent::UsageRecorded { usage, .. } | RunEvent::Completed { usage, .. } =
             &envelope.event
         {
             latest = Some(usage.clone());
@@ -679,7 +679,7 @@ pub fn normalize_semantic_stream(events: &[RunEventEnvelope]) -> Vec<NormalizedS
                 model_channel.get_or_insert_with(|| channel.clone());
                 model_output.push_str(text);
             }
-            RunEvent::UsageRecorded { usage } => final_usage = Some(usage.clone()),
+            RunEvent::UsageRecorded { usage, .. } => final_usage = Some(usage.clone()),
             event => {
                 flush_model(
                     &mut normalized,
@@ -1162,6 +1162,7 @@ mod tests {
                 1_007,
                 RunEvent::UsageRecorded {
                     usage: usage.clone(),
+                    context: None,
                 },
             ),
             envelope(
@@ -1256,6 +1257,7 @@ mod tests {
                 9_006,
                 RunEvent::UsageRecorded {
                     usage: usage.clone(),
+                    context: None,
                 },
             ),
             envelope(

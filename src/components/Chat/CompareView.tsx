@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BrainCircuit, CopyPlus, Link2, RotateCcw, Sparkles, Square, StopCircle } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
 import {
   retryComparisonBranch,
@@ -20,7 +19,8 @@ import {
   type ComparisonSynthesisStatus,
 } from "../../store/sessionStore";
 import { Button } from "../ui";
-import { markdownComponents, PROSE_CLASSES } from "./MessageBubble";
+import Markdown from "./Markdown";
+import { PROSE_CLASSES } from "./MessageBubble";
 import MessageList from "./MessageList";
 import { errorMessage } from "../../lib/errors";
 
@@ -299,7 +299,7 @@ function SynthesisPanel({
           )}
           {synthesis?.content ? (
             <div className={PROSE_CLASSES}>
-              <ReactMarkdown components={markdownComponents}>{synthesis.content}</ReactMarkdown>
+              <Markdown>{synthesis.content}</Markdown>
             </div>
           ) : synthesis?.status === "running" ? (
             <p className="text-sm text-muted">{t("CompareView.synthesisRunning")}</p>
