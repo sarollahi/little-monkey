@@ -17,6 +17,7 @@ const pullRequest: PullRequest = {
   number: 12, title: EVIL, url: "https://github.com/o/r/pull/12", state: "OPEN", is_draft: false, base: "main", head: "feat/totals",
   head_commit: "abc", has_conflicts: true, can_merge: false, review_decision: "CHANGES_REQUESTED",
   checks: { passed: 4, failed: 2, pending: 0, cancelled: 1 }, unresolved_threads: 3,
+  merges_when_ready: false, can_merge_when_ready: false,
 };
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const show = (changes: Partial<PullRequest> = {}) =>
@@ -94,4 +95,31 @@ it("offers nothing for a merged pull request", () => {
   show({ state: "MERGED" });
   screen.getByText("Merged");
   expect(screen.getAllByRole("button")).toHaveLength(1);
+});
+
+it("lets GitHub merge when everything is there, after a question, and takes it back", async () => {
+  mocks.confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const waiting = { has_conflicts: false, can_merge_when_ready: true };
+  const { rerender } = show(waiting);
+  fireEvent.click(button("Merge when ready"));
+  await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+  await waitFor(() => expect(button("Merge when ready").disabled).toBe(false));
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  fireEvent.click(button("Merge when ready"));
+  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("pull_request_merge_when_ready", { url: pullRequest.url, on: true }));
+
+  rerender(<PullRequestBar sessionId="chat" pullRequest={{ ...pullRequest, ...waiting, merges_when_ready: true }} />);
+  screen.getByText("Merges when ready");
+  await waitFor(() => expect(button("Do not merge by itself").disabled).toBe(false));
+  fireEvent.click(button("Do not merge by itself"));
+  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("pull_request_merge_when_ready", { url: pullRequest.url, on: false }));
+  expect(mocks.confirm).toHaveBeenCalledTimes(2);
+});
+
+it("offers to wait only where GitHub allows it", () => {
+  show();
+  expect(screen.queryByRole("button", { name: "Merge when ready" })).toBeNull();
+  cleanup();
+  show({ can_merge_when_ready: true, is_draft: true });
+  expect(screen.queryByRole("button", { name: "Merge when ready" })).toBeNull();
 });

@@ -17,6 +17,20 @@ export interface PullRequest {
   review_decision: string;
   checks: { passed: number; failed: number; pending: number; cancelled: number };
   unresolved_threads: number | null;
+  /** GitHub merges it by itself once everything it asks for is there. */
+  merges_when_ready: boolean;
+  can_merge_when_ready: boolean;
+}
+
+/** Mirrors `NewPullRequest`: what one of the open branch would be made of. */
+export interface NewPullRequest {
+  branch: string;
+  base: string;
+  /** The oldest first. */
+  commits: { subject: string; body: string }[];
+  changed_files: string[];
+  bases: string[];
+  template: string | null;
 }
 
 /** A chat that was told to keep fixing the checks of a pull request. */
@@ -32,6 +46,8 @@ interface PullRequestState {
   /** The workspace `pullRequest` was read in. */
   root: string | null;
   pullRequest: PullRequest | null;
+  /** Work that has no pull request yet. */
+  unpublished: NewPullRequest | null;
   /** By address of the pull request. Ends with the window, like a running turn. */
   autoFix: Record<string, AutoFix>;
   /** Looks again. Never rejects: without `gh`, a login or a network there is
@@ -51,12 +67,13 @@ export const usePullRequestStore = create<PullRequestState>((set) => {
     while (lookAgain) {
       lookAgain = false;
       const root = openRoot();
-      set((state) => (state.root === root ? state : { root, pullRequest: null }));
+      set((state) => (state.root === root ? state : { root, pullRequest: null, unpublished: null }));
       if (!root) continue;
       try {
         const pullRequest = await invoke<PullRequest | null>("pull_request_status");
+        const unpublished = pullRequest?.state === "OPEN" ? null : await invoke<NewPullRequest | null>("pull_request_draft");
         // Another workspace by now: this answer may be about either of them.
-        if (openRoot() === root) set({ pullRequest });
+        if (openRoot() === root) set({ pullRequest, unpublished });
         else lookAgain = true;
       } catch (error) {
         console.debug("No pull request to show:", error);
@@ -68,6 +85,7 @@ export const usePullRequestStore = create<PullRequestState>((set) => {
   return {
     root: null,
     pullRequest: null,
+    unpublished: null,
     autoFix: {},
     refresh: () => {
       lookAgain = true;

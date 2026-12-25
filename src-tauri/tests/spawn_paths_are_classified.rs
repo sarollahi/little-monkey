@@ -390,9 +390,10 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
     (
         "pull_request.rs",
         Class::HostUtility,
-        "`gh` and read-only `git` for the pull request of the open branch. Argument vectors \
-         are fixed here; the only variable values are a github.com pull-request address and \
-         a commit hash, both checked first. Merging starts from the user's own click",
+        "`gh` and `git` for the pull request of the open branch. Argument vectors are fixed \
+         here; the variable values are a github.com pull-request address, a commit hash and \
+         branch names, all checked first, and the title and description, which only ever \
+         follow their own option. Creating, pushing and merging start from the user's own click",
     ),
     (
         "m5_delivery/reviewer.rs",
