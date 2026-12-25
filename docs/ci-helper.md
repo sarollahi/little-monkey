@@ -2,8 +2,8 @@
 
 The heavy checks of CI run in a second repository,
 [AA-Box/little-monkey-ci](https://github.com/AA-Box/little-monkey-ci): the Rust
-tests, the Computer Use runs and the checks of single features, on Linux,
-Windows and macOS. One job in `sarollahi/little-monkey` starts them all and
+tests, the Computer Use runs, the messaging services and the checks of other
+features, on Linux, Windows and macOS. One job in `sarollahi/little-monkey` starts them all and
 waits, so they still decide whether `CI` passes.
 
 | Set of checks | Started by |
@@ -22,7 +22,9 @@ After a merge the `other` checks have a workflow of their own because
 
 Release and packaging builds (`release.yml`, `mlx-package.yml` and
 `face-swap-package.yml`) and every check that needs a secret always use this
-account's runners.
+account's runners. So do the runs a person starts by hand with a real mailbox
+(`email-installed-service-e2e.yml`) or on a public IRC server
+(`irc-installed-service-e2e.yml`).
 
 ## Why
 
@@ -60,7 +62,9 @@ all of its checks again.
 ## Adding a check
 
 1. Put its steps in `.github/actions/<name>/action.yml`. `save-cache` must reach
-   every step that writes a cache.
+   every step that writes a cache. Do not ask for the event, the branch or the
+   commit: in the helper they belong to the helper's own run. `git rev-parse
+   HEAD` names the commit under test.
 2. Add the name to `.github/actions/run-check/action.yml`, in the list and as a
    step.
 3. Add a line to `scripts/ci-checks.mjs`.

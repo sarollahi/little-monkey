@@ -96,6 +96,24 @@ const IMESSAGE = [
   "docs/imessage-installed-service-e2e.md",
   ".github/actions/imessage-harness/**",
 ];
+/** The background service and its channels, which every messaging check uses. */
+const MESSAGING = [
+  ...CARGO,
+  "src-tauri/src/bin/monkey-cli/channels_cli.rs",
+  "src-tauri/src/bin/monkey-cli/daemon/**",
+];
+const service = (name, example = name.replaceAll("-", "_")) => [
+  ...MESSAGING,
+  `src-tauri/examples/${example}_installed_service_e2e.rs`,
+  `.github/actions/service-${name}/**`,
+];
+const MESSAGING_HARNESSES = [
+  ...MESSAGING,
+  "src-tauri/examples/*_installed_service_e2e.rs",
+  "src-tauri/src/bin/monkey-cli/telecom_cli.rs",
+  "src-tauri/src/channels/policy.rs",
+  ".github/actions/messaging-harnesses/**",
+];
 const MLX = [
   "scripts/swarm-mlx-lora.mjs",
   "scripts/swarm-mlx-training-deployment-rollback.mjs",
@@ -156,6 +174,14 @@ export const CHECKS = {
     ...on(RELEASE_RUNNERS, "sd-runtime", 45, SD_RUNTIME),
     ...on([WINDOWS, "windows-11-arm"], "artifact-isolation", 90, ARTIFACT_ISOLATION),
     ...on(LINUX, "hnsw-acceptance", 150, HNSW),
+    // These five talk to a real server that runs on the same machine. The other
+    // services need accounts of a person, so CI only compiles their programs.
+    ...on(LINUX, "service-email", 60, service("email")),
+    ...on(LINUX, "service-home-assistant", 60, service("home-assistant")),
+    ...on(LINUX, "service-matrix", 50, service("matrix", "matrix_encrypted")),
+    ...on(LINUX, "service-mattermost", 45, service("mattermost")),
+    ...on(LINUX, "service-webchat", 45, service("webchat")),
+    ...on(LINUX, "messaging-harnesses", 60, MESSAGING_HARNESSES),
     ...on("macos-15", "imessage-harness", 30, IMESSAGE),
     ...on("macos-15", "mlx-hardware", 50, MLX),
   ],

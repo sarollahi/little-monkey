@@ -32,6 +32,23 @@ test("a Rust change runs every platform and the checks of its own area", () => {
   for (const check of ["local-whisper windows-latest", "sd-runtime macos-latest", "mlx-hardware macos-15"]) assert.ok(!chosen.includes(check), check);
 });
 
+test("a change to one messaging service runs that service, one to the shared daemon runs all", () => {
+  const messaging = (changed) => choose("pull-request", [changed]).filter((name) => /^(service|messaging)-/.test(name));
+  assert.deepEqual(messaging("src-tauri/examples/matrix_encrypted_installed_service_e2e.rs"),
+    ["service-matrix ubuntu-22.04", "messaging-harnesses ubuntu-22.04"]);
+  assert.equal(messaging("src-tauri/src/bin/monkey-cli/daemon/adapters/slack.rs").length, 6);
+  assert.deepEqual(messaging("src-tauri/src/agent.rs"), []);
+});
+
+// In the helper repository every run is a workflow_dispatch of another
+// repository, so an action that asks would get an answer about the wrong run.
+test("no check depends on the event or the commit GitHub reports", () => {
+  for (const { check } of Object.values(CHECKS).flat()) {
+    const action = readFileSync(new URL(`../.github/actions/${check}/action.yml`, import.meta.url), "utf8");
+    assert.doesNotMatch(action, /github\.(event|ref|sha|head|base|repository)|GITHUB_(EVENT|REF|SHA|HEAD|BASE|REPOSITORY)|\{\{ *secrets\./, check);
+  }
+});
+
 test("a frontend file that Rust names counts as a Rust change", () => {
   const chosen = choose("pull-request", ["src/lib/ingressClient.ts"], { isNamedInRust: (file) => file.endsWith("ingressClient.ts") });
   assert.ok(chosen.includes("rust-tests macos-latest"));
