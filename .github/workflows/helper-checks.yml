@@ -1,0 +1,97 @@
+name: Checks on the helper repository
+
+# Runs a set of heavy checks for another workflow. One job here starts all of
+# them at once in the helper repository and waits, so they take one of this
+# account's 20 job slots instead of one each. A run that may not use the helper
+# runs the same checks on this account's own runners. See docs/ci-helper.md.
+on:
+  workflow_call:
+    inputs:
+      set:
+        description: A set of checks from scripts/ci-checks.mjs
+        type: string
+        required: true
+      sha:
+        description: Full id of the commit to check, if not the one that started the workflow
+        type: string
+        default: ""
+    secrets:
+      MACOS_HELPER_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    name: on the helper repository
+    runs-on: ubuntu-24.04
+    # Longer than any check, so that it is the check's own limit that ends it.
+    timeout-minutes: 330
+    outputs:
+      available: ${{ steps.token.outputs.available }}
+      checks: ${{ steps.choose.outputs.checks }}
+    steps:
+      - name: Check whether this run may use the helper
+        # GitHub gives no secrets to pull requests from forks or from
+        # Dependabot, so those runs find no token and use the job below.
+        id: token
+        shell: bash
+        env:
+          MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
+        run: |
+          available=false
+          if [ -n "$MACOS_HELPER_TOKEN" ]; then available=true; fi
+          echo "available=$available" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          # The merge commit of a pull request and its parents. The first parent
+          # is the base branch, which shows what the pull request changes.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Choose the checks this change needs
+        id: choose
+        run: node scripts/ci-checks.mjs
+        env:
+          CHECK_SET: ${{ inputs.set }}
+          BEFORE_SHA: ${{ github.event.before }}
+
+      - name: Run them on the helper repository
+        if: steps.token.outputs.available == 'true' && steps.choose.outputs.checks != '[]'
+        # `exec` so that cancelling this job reaches the script, which then
+        # cancels the helper run too.
+        run: exec node scripts/run-checks-on-helper.mjs
+        env:
+          MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
+          HELPER_CHECKS: ${{ steps.choose.outputs.checks }}
+          HELPER_LABEL: ${{ github.workflow }}${{ github.event.pull_request.number && format(' for pull request {0}', github.event.pull_request.number) || '' }}
+          # On a pull request this is the merge commit, as for every other job.
+          HELPER_SHA: ${{ inputs.sha || github.sha }}
+          # A second attempt of this run replaces the first. When a newer push
+          # cancels this run, the script cancels the helper run.
+          HELPER_GROUP: ${{ inputs.set }}-${{ github.run_id }}
+          HELPER_SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+
+  here:
+    name: ${{ matrix.check }} (${{ matrix.runner }})
+    needs: helper
+    if: needs.helper.outputs.available == 'false' && needs.helper.outputs.checks != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.helper.outputs.checks) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/run-check
+        with:
+          check: ${{ matrix.check }}
+          runner: ${{ matrix.runner }}
