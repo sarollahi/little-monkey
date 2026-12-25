@@ -172,6 +172,15 @@ export interface UsageSnapshotWire {
   tool_calls: number;
   cost_micros: number | null;
 }
+/** What the latest prompt was made of; the parts add up to what the window holds. */
+export interface ContextSnapshotWire {
+  instructions_tokens: number;
+  tools_tokens: number;
+  connected_tools_tokens: number;
+  messages_tokens: number;
+  tool_results_tokens: number;
+  limit_tokens: number | null;
+}
 export type PermissionDecision = "allow_once" | "allow_for_run" | "deny" | "expired";
 export type RiskLevel = "low" | "medium" | "high";
 export type ToolOutcome = "succeeded" | "failed" | "denied" | "cancelled";
@@ -276,7 +285,7 @@ export type RunEventWire =
       artifact_ids: string[];
       duration_ms: number;
     }>
-  | Event<"usage_recorded", { usage: UsageSnapshotWire }>
+  | Event<"usage_recorded", { usage: UsageSnapshotWire; context?: ContextSnapshotWire }>
   | Event<"cancellation_requested", { requested_by: ClientIdentityWire; reason: string | null }>
   | Event<"external_mutation_prepared", {
       mutation_id: string;

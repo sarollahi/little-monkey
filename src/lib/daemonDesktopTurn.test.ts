@@ -446,7 +446,7 @@ describe("daemon desktop routing and event replay", () => {
     const usage = (input_tokens: number) => ({ input_tokens, output_tokens: 1, cached_input_tokens: 0, model_calls: 1, tool_calls: 0, cost_micros: null });
     mocks.loadRunEvents
       .mockResolvedValueOnce([
-        { sequence: 1, occurred_at_ms: 10, event: { type: "usage_recorded", payload: { usage: usage(5) } } },
+        { sequence: 1, occurred_at_ms: 10, event: { type: "usage_recorded", payload: { usage: usage(5), context: { messages_tokens: 5 } } } },
         { sequence: 2, occurred_at_ms: 20, event: { type: "usage_recorded", payload: { usage: usage(7) } } },
       ] as RunEventEnvelopeWire[])
       .mockResolvedValueOnce([
@@ -460,12 +460,15 @@ describe("daemon desktop routing and event replay", () => {
       .mockResolvedValue({ status: "succeeded" } as RunRecord);
     mocks.ingressTurnShow.mockResolvedValue(null);
     const seen: Array<[number, number]> = [];
+    const contexts: unknown[] = [];
     await watchDaemonDesktopTurn(
       { sessionId: "s", turnId: "t", runId: "r", assistantIndex: 1, lastSequence: 0, output: "" },
       new AbortController().signal,
-      { onProjection: () => {}, onUsage: (_run, total, atMs) => seen.push([total.input_tokens, atMs]) },
+      { onProjection: () => {}, onUsage: (_run, total, atMs) => seen.push([total.input_tokens, atMs]), onContext: (context) => contexts.push(context) },
     );
     expect(seen).toEqual([[7, 20], [9, 40]]);
+    // The later measurements say nothing about the context, which stays as it was.
+    expect(contexts).toEqual([{ messages_tokens: 5 }]);
   });
 
   it("refuses to fabricate a missing daemon run after reconnect", async () => {

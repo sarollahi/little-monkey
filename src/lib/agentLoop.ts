@@ -112,7 +112,7 @@ import {
   type PrivacyWireCache,
 } from './privacyWire';
 import { evaluateRateLimit, recordRequest } from './rateLimitTracker';
-import { recordRunUsage, usesProvider } from './backgroundUsage';
+import { recordRunUsage, showContext, usesProvider } from './backgroundUsage';
 import {
   assertCostBudgetAllowsRequest,
   useCostControlStore,
@@ -2063,6 +2063,7 @@ async function attachDaemonTurnToChat(
           steps: next.steps,
         }, observer);
       },
+      onContext: (context) => showContext(link.sessionId, context),
       onUsage: (run, total, atMs) => {
         recordRunUsage(link.sessionId, run, total, atMs);
         // A budget that pauses is checked before every request in this window.

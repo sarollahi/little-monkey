@@ -16,6 +16,7 @@ import {
 import {
   getRun,
   loadRunEvents,
+  type ContextSnapshotWire,
   type ModelTargetSnapshotWire,
   type PermissionPolicySnapshotWire,
   type RunEventEnvelopeWire,
@@ -210,6 +211,8 @@ export interface DaemonTurnProjection {
   lastSequence: number;
   /** All tokens the run has used so far, and when that was last measured. */
   usage?: { total: UsageSnapshotWire; atMs: number };
+  /** What the run's latest prompt was made of. */
+  context?: ContextSnapshotWire;
 }
 
 export interface WatchDaemonTurnCallbacks {
@@ -217,6 +220,7 @@ export interface WatchDaemonTurnCallbacks {
   /** The run used more tokens. `total` counts from the run's start, and a
    * replay after a restart reports it again. */
   onUsage?: (run: RunRecord, total: UsageSnapshotWire, atMs: number) => void;
+  onContext?: (context: ContextSnapshotWire) => void;
   onLinkChanged?: (link: ActiveDaemonDesktopTurn) => void;
 }
 
@@ -624,6 +628,7 @@ export function projectDaemonTurnEvents(
     if ((event.type === "usage_recorded" || event.type === "completed") && event.payload.usage) {
       next.usage = { total: event.payload.usage, atMs: envelope.occurred_at_ms };
     }
+    if (event.type === "usage_recorded" && event.payload.context) next.context = event.payload.context;
     next.steps = withStep(next.steps, event, next.output.length);
     switch (event.type) {
       case "queued": next.status = "Queued in the resident runner…"; break;
@@ -906,11 +911,12 @@ export async function watchDaemonDesktopTurn(
       const caughtUp = typeof run.lastSequence !== "number" ||
         pageEnd >= run.lastSequence;
       const observableRun = caughtUp ? run : { ...run, status: "running" as const };
-      const usedBefore = projection.usage;
+      const { usage: usedBefore, context: contextBefore } = projection;
       projection = projectDaemonTurnEvents(projection, events, observableRun);
       if (projection.usage && projection.usage !== usedBefore) {
         callbacks.onUsage?.(run, projection.usage.total, projection.usage.atMs);
       }
+      if (projection.context && projection.context !== contextBefore) callbacks.onContext?.(projection.context);
       link = { ...link, lastSequence: projection.lastSequence, output: projection.output, steps: projection.steps };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
