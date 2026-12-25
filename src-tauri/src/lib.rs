@@ -163,6 +163,10 @@ pub mod realtime_voice;
 // every command through the exact same Tauri commands chat/recipes/
 // knowledge/permissions already expose — see the module doc for why.
 pub mod command_palette;
+// "This chat is done" and "this chat needs you", shown by the operating system
+// while the app is out of sight.
+mod desktop_notice;
+mod turn_notifications;
 // Safe Desktop Control — a design-validation research spike (ROADMAP.md
 // Phase 5, "Safe Desktop Control", Status: Research). Off by default,
 // never reachable from bypass mode, every action gated behind an explicit
@@ -1076,6 +1080,7 @@ pub fn run() {
         .manage(m7_state)
         .manage(realtime_voice_state)
         .manage(dictation::DictationRuntime::default())
+        .manage(turn_notifications::TurnNotificationState::default())
         .manage(palette_state)
         .manage(desktop_control_state)
         // Tier-2 interactive-artifact protocol — serves a previously
@@ -2217,6 +2222,7 @@ pub fn run() {
             command_palette::palette_show,
             command_palette::palette_config_get,
             command_palette::palette_config_save,
+            turn_notifications::turn_notification_show,
             privacy_firewall::privacy_firewall_get_policy,
             privacy_firewall::privacy_firewall_save_policy,
             privacy_firewall::privacy_firewall_preview,

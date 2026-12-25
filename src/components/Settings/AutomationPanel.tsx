@@ -1106,6 +1106,8 @@ export function AutomationPanel() {
   const clearVisionOverride = useSettingsStore((s) => s.clearVisionOverride);
   const verifyEnabled = useSettingsStore((s) => s.verifyEnabled);
   const setVerifyEnabled = useSettingsStore((s) => s.setVerifyEnabled);
+  const turnNotifications = useSettingsStore((s) => s.turnNotifications);
+  const setTurnNotifications = useSettingsStore((s) => s.setTurnNotifications);
   const verifyMaxRounds = useSettingsStore((s) => s.verifyMaxRounds);
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
   const suggestNextPrompt = useSettingsStore((s) => s.suggestNextPrompt);
@@ -1164,6 +1166,12 @@ export function AutomationPanel() {
             onChange={setAutoFailoverEnabled}
             label={t("AutomationPanel.autoFailoverLabel")}
             description={t("AutomationPanel.autoFailoverDescription")}
+          />
+          <Toggle
+            checked={turnNotifications}
+            onChange={setTurnNotifications}
+            label={t("AutomationPanel.turnNotificationsLabel")}
+            description={t("AutomationPanel.turnNotificationsDescription")}
           />
           <Toggle
             checked={autoVisionSwitchEnabled}

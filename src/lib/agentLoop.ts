@@ -147,7 +147,7 @@ import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
-import { announceTurnEnd, noteTurnTarget } from './turnEnd';
+import { announceTurnEnd, noteTurnTarget, noteTurnWaiting } from './turnEnd';
 import {
   buildDaemonDesktopRecipe,
   daemonDesktopRoute,
@@ -2057,6 +2057,7 @@ async function attachDaemonTurnToChat(
       },
       onProjection: (next) => {
         latestContent = daemonProjectionContent(next);
+        if (!observer) noteTurnWaiting(link.sessionId, !next.terminal && next.status.startsWith('Waiting for approval'));
         useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
           content: latestContent,
           steps: next.steps,
