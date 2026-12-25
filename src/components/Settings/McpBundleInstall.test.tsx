@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
@@ -11,6 +11,7 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: (...args: unknown[]) => open(...args) }));
 
 import { firstValues, isComplete, type BundleField, type BundlePreview } from "../../lib/mcpBundle";
+import { useMcpStore } from "../../store/mcpStore";
 import { McpBundleInstall } from "./McpBundleInstall";
 
 const field = (over: Partial<BundleField>): BundleField => ({
@@ -30,17 +31,22 @@ const PREVIEW: BundlePreview = {
 };
 let preview: BundlePreview;
 let connect: () => unknown;
+let servers: { id: string; status: string }[];
 const calls = (command: string) => invoke.mock.calls.filter(([name]) => name === command);
 
 beforeEach(() => {
   preview = PREVIEW;
-  connect = () => ({});
+  servers = [];
+  connect = () => (servers = [{ id: "notes", status: "connected" }]);
   open.mockReset().mockResolvedValueOnce("/tmp/notes.mcpb");
   invoke.mockReset().mockImplementation(async (command: string) => {
     if (command === "mcp_bundle_open") return preview;
-    if (command === "mcp_bundle_install") return { id: "notes", label: "Notes" };
+    if (command === "mcp_bundle_install") {
+      servers = [{ id: "notes", status: "disconnected" }];
+      return { id: "notes", label: "Notes" };
+    }
     if (command === "mcp_connect") return connect();
-    return [];
+    return command === "mcp_list_servers" ? servers : [];
   });
 });
 afterEach(cleanup);
@@ -83,6 +89,10 @@ describe("McpBundleInstall", () => {
     ]);
     expect(calls("mcp_connect")).toEqual([["mcp_connect", { server_id: "notes" }]]);
     expect(screen.queryByRole("heading", { name: "Notes 1.2.0" })).toBeNull();
+
+    servers = [];
+    await act(() => useMcpStore.getState().refresh());
+    expect(screen.queryByText("Notes is installed and connected.")).toBeNull();
   });
 
   it("lets a saved secret stay as it is when it updates", async () => {
@@ -102,6 +112,10 @@ describe("McpBundleInstall", () => {
     expect(screen.getByText(/not found on this computer: node >=18/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Install" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Notes is installed but did not start: Failed to spawn");
+
+    servers = [{ id: "notes", status: "connected" }];
+    await act(() => useMcpStore.getState().refresh());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows why a file cannot be installed, and nothing when none is chosen", async () => {

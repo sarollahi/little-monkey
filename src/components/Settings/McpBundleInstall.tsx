@@ -142,12 +142,15 @@ export function McpBundleInstall() {
   const [values, setValues] = useState<Record<string, BundleValue>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [installed, setInstalled] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{ id: string; connected: boolean; text: string } | null>(null);
+  // Only as long as it is true: the server can be stopped or removed further down.
+  const status = useMcpStore((s) => s.servers.find((server) => server.id === outcome?.id)?.status);
+  const shown = outcome && status && (status === "connected") === outcome.connected ? outcome : null;
 
   const attempt = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(null);
-    setInstalled(null);
+    setOutcome(null);
     try {
       await work();
     } catch (cause) {
@@ -173,11 +176,12 @@ export function McpBundleInstall() {
       setBundle(null);
       setValues({});
       await refresh();
+      const { id, label: name } = server;
       try {
-        await connect(server.id);
-        setInstalled(t("McpBundle.installed", { name: server.label }));
+        await connect(id);
+        setOutcome({ id, connected: true, text: t("McpBundle.installed", { name }) });
       } catch (cause) {
-        throw new Error(t("McpBundle.notStarted", { name: server.label, error: errorMessage(cause) }));
+        setOutcome({ id, connected: false, text: t("McpBundle.notStarted", { name, error: errorMessage(cause) }) });
       }
     });
 
@@ -271,9 +275,12 @@ export function McpBundleInstall() {
           {error}
         </p>
       )}
-      {installed && (
-        <p role="status" className="mt-2 text-xs leading-5 text-success">
-          {installed}
+      {shown && (
+        <p
+          role={shown.connected ? "status" : "alert"}
+          className={`mt-2 break-words text-xs leading-5 ${shown.connected ? "text-success" : "text-danger"}`}
+        >
+          {shown.text}
         </p>
       )}
     </section>
