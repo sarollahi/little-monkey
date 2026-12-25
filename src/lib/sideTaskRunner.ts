@@ -148,7 +148,7 @@ function classifyOutcome(resultContent: string, cancelled: boolean): SideTaskToo
   try {
     const parsed = JSON.parse(resultContent) as { error?: unknown };
     if (parsed && typeof parsed === 'object' && parsed.error) {
-      return String(parsed.error).toLowerCase().includes('permission') ? 'denied' : 'failed';
+      return errorMessage(parsed.error).toLowerCase().includes('permission') ? 'denied' : 'failed';
     }
   } catch {
     // A successful plain-text tool result isn't JSON at all — expected.

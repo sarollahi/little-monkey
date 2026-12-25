@@ -21,6 +21,80 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides whether a pull request can change what the macOS and Windows Rust
+  # legs build or test. macOS runners are scarce and those legs hold them the
+  # longest, so a frontend-only change should not queue for one. It also decides
+  # which account's Macs the `macos` job below uses.
+  #
+  # The answer is "yes, run them" unless every changed file is under `src/` or
+  # `docs/`, so a new directory, a lockfile, a script, a workflow or anything in
+  # `src-tauri/` or `vendor/` runs everything without being listed here.
+  # Those two directories are not enough on their own: Rust compiles in
+  # `src/lib/redTeamFixtures.json` and a CLI test reads
+  # `src/lib/ingressClient.ts`. No Rust code walks either directory, so it can
+  # only reach such a file by naming it in a string. A changed file whose quoted
+  # name appears in the Rust tree therefore also runs everything, and that keeps
+  # working for references added later.
+  #
+  # Pushes to `develop` and `main` skip the question and always run everything.
+  rust-scope:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
+      macos_helper: ${{ steps.helper.outputs.available }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The pull request merge commit and its parents. The first parent is
+          # the base branch, so the diff is exactly what this PR would change.
+          fetch-depth: 2
+
+      - name: Check whether the change can reach the Rust build or its tests
+        id: scope
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed-files"
+          native=false
+          if [ ! -s "$RUNNER_TEMP/changed-files" ]; then
+            echo "No changed files found: running every leg."
+            native=true
+          fi
+          while IFS= read -r file; do
+            case "$file" in
+              src/* | docs/*) ;;
+              *)
+                echo "Outside src/ and docs/: $file"
+                native=true
+                continue
+                ;;
+            esac
+            name="${file##*/}"
+            # 1 means "no match". Anything else, a git error included, runs
+            # every leg.
+            found=0
+            git grep -qF -e "$name\"" -e "$name'" -- src-tauri vendor || found=$?
+            if [ "$found" -ne 1 ]; then
+              echo "Named in the Rust tree: $file"
+              native=true
+            fi
+          done < "$RUNNER_TEMP/changed-files"
+          echo "native=$native" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check whether this run may use the macOS helper
+        # GitHub gives no secrets to pull requests from forks or from
+        # Dependabot, so those runs find no token and use this account's Macs.
+        id: helper
+        shell: bash
+        env:
+          MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
+        run: |
+          available=false
+          if [ -n "$MACOS_HELPER_TOKEN" ]; then available=true; fi
+          echo "available=$available" | tee -a "$GITHUB_OUTPUT"
+
   frontend:
     # TS/JS checks are platform-independent — one OS is enough, no reason to
     # triplicate tsc/vitest/i18n-lint across the Rust test matrix below.
@@ -90,6 +164,8 @@ jobs:
       - name: Verify native vendor-CLI auth boundary and consent
         if: runner.os == 'Linux'
         run: pnpm test:native-auth:contract
+      - name: macOS helper contract (local HTTP server, no real runs)
+        run: pnpm test:macos-helper:contract
       - name: Real-evidence preflight contract (no fabricated evidence)
         run: pnpm test:real-agent-exports:contract
 
@@ -261,12 +337,15 @@ jobs:
         run: pnpm test:updater-acceptance
 
   rust-tests:
+    needs: rust-scope
+    # Not the implicit `success()`: if the scope job breaks, its output is
+    # empty and the full matrix below runs.
+    if: ${{ !cancelled() }}
     # Real per-OS compilation + test coverage for `#[cfg(target_os = ...)]`
     # code — a single-OS CI job would silently never compile the arms that
     # don't match its own target at all (cfg-gated blocks that don't match
     # the runner's target are stripped before the compiler looks at them).
-    # Mirrors release.yml's platform set. `macos-latest` is Apple Silicon, so
-    # its ARM-only test paths are compiled and exercised here too.
+    # Mirrors release.yml's platform set, together with the `macos` job below.
     strategy:
       fail-fast: false
       matrix:
@@ -276,7 +355,9 @@ jobs:
         # app manifest was only being embedded into [[bin]] targets, never
         # into test binaries — fixed in src-tauri/build.rs), so the pin's
         # rationale is gone and windows-latest is fine again.
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        #
+        # Linux always runs. See `rust-scope` for when Windows does not.
+        os: ${{ fromJSON(needs.rust-scope.outputs.native == 'false' && '["ubuntu-22.04"]' || '["ubuntu-22.04", "windows-latest"]') }}
 
     runs-on: ${{ matrix.os }}
 
@@ -516,13 +597,8 @@ jobs:
         run: |
           cargo build --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli
           node scripts/ensure-cli-sidecar-placeholder.mjs
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            src-tauri/target/debug/monkey-cli.exe --version
-            cli="$(node -p 'require("path").resolve("src-tauri/target/debug/monkey-cli.exe")')"
-          else
-            src-tauri/target/debug/monkey-cli --version
-            cli="$(pwd)/src-tauri/target/debug/monkey-cli"
-          fi
+          src-tauri/target/debug/monkey-cli.exe --version
+          cli="$(node -p 'require("path").resolve("src-tauri/target/debug/monkey-cli.exe")')"
           # Test harnesses may be copied by Tauri into arbitrary directories.
           # Record the exact verified real executable, never a libtest harness.
           echo "LM_CHANNEL_E2E_CLI=$cli" >> "$GITHUB_ENV"
@@ -531,7 +607,7 @@ jobs:
         if: ${{ !startsWith(matrix.os, 'ubuntu') }}
         run: pnpm test:rust
 
-      - name: Durable session Rust acceptance (macOS and Windows)
+      - name: Durable session Rust acceptance (Windows)
         if: ${{ !startsWith(matrix.os, 'ubuntu') }}
         run: pnpm test:durable-sessions --rust-only
 
@@ -588,23 +664,6 @@ jobs:
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml --lib \
             daemon_commands::tests::docker_placement_runs_the_real_monkey_cli_autonomous_executor \
-            -- --exact --nocapture
-
-      - name: Apple-Silicon MLX full-ladder transaction
-        if: matrix.os == 'macos-latest'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "runner architecture: $(uname -m)"
-          test "$(uname -m)" = "arm64"
-          cargo test --manifest-path src-tauri/Cargo.toml --lib \
-            m3_commands::tests::mlx_full_ladder::catalog_to_signed_mlx_runtime_install_is_transactional \
-            -- --exact --list | \
-            grep 'm3_commands::tests::mlx_full_ladder::catalog_to_signed_mlx_runtime_install_is_transactional'
-          cargo test \
-            --manifest-path src-tauri/Cargo.toml \
-            --lib \
-            m3_commands::tests::mlx_full_ladder::catalog_to_signed_mlx_runtime_install_is_transactional \
             -- --exact --nocapture
 
       - name: The CLI reports this runner's resource-enforcement backend
@@ -681,11 +740,17 @@ jobs:
   # it needs an interactive desktop, accessibility permissions, and a real
   # OS provider. The executable driver creates the production grant and writes
   # machine-readable evidence; fabricated traces are not accepted.
+  #
+  # It drives the Rust provider directly and never loads the frontend, so a
+  # change that cannot reach the Rust tree cannot change its result.
   computer-use-e2e:
+    needs: rust-scope
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-22.04]
+        # The `macos` job below runs the macOS acceptance.
+        os: ${{ fromJSON(needs.rust-scope.outputs.native == 'false' && '["ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04"]') }}
     runs-on: ${{ matrix.os }}
     env:
       COMPUTER_USE_E2E_RUN: 1
@@ -704,12 +769,6 @@ jobs:
         # whose build script requires the platform-named external binary even
         # though this job does not package the desktop app.
         run: node scripts/ensure-cli-sidecar-placeholder.mjs
-
-      - name: Run native Computer Use acceptance (macOS)
-        if: matrix.os == 'macos-latest'
-        run: |
-          python3 src-tauri/fixtures/computer-use-e2e.py \
-            --report "$RUNNER_TEMP/little-monkey-computer-use-e2e.json"
 
       - name: Run native Computer Use acceptance (Windows)
         if: matrix.os == 'windows-latest'
@@ -732,6 +791,50 @@ jobs:
           name: computer-use-e2e-${{ matrix.os }}
           path: ${{ runner.temp }}/little-monkey-computer-use-e2e*
           if-no-files-found: warn
+
+  # The macOS legs of `rust-tests` and `computer-use-e2e`. `macos-latest` is
+  # Apple Silicon, so ARM-only test paths are compiled and exercised here too.
+  #
+  # GitHub often has no Mac free for this account: on 23 and 24 December 2026 it
+  # dropped 97 macOS jobs, most of them while fewer than five were running. So
+  # the checks run on the Macs of a helper repository in the AA-Box organization
+  # when they can. This job then only starts them and waits on Linux, and passes
+  # or fails with them, so `CI` still means every platform. Without the token the
+  # same steps run on this account's own Macs. See docs/macos-ci-helper.md.
+  macos:
+    name: ${{ matrix.check }} (macos-latest)
+    needs: rust-scope
+    if: ${{ !cancelled() && needs.rust-scope.outputs.native != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [rust-tests, computer-use-e2e]
+    runs-on: ${{ needs.rust-scope.outputs.macos_helper == 'true' && 'ubuntu-24.04' || 'macos-latest' }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Run on the helper repository's Macs
+        if: needs.rust-scope.outputs.macos_helper == 'true'
+        # `exec` so that cancelling this job reaches the script, which then
+        # cancels the helper run too.
+        run: exec node scripts/run-macos-helper.mjs
+        env:
+          MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
+          MACOS_HELPER_CHECK: ${{ matrix.check }}
+          # On a pull request this is the merge commit, as on every other leg.
+          MACOS_HELPER_SHA: ${{ github.sha }}
+          # A newer push to the same pull request replaces the older run.
+          MACOS_HELPER_GROUP: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+          MACOS_HELPER_SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+
+      - name: Run the Rust tests here
+        if: needs.rust-scope.outputs.macos_helper != 'true' && matrix.check == 'rust-tests'
+        uses: ./.github/actions/macos-rust-tests
+
+      - name: Run the Computer Use acceptance here
+        if: needs.rust-scope.outputs.macos_helper != 'true' && matrix.check == 'computer-use-e2e'
+        uses: ./.github/actions/macos-computer-use-e2e
 
   # This gate is intentionally separate from the Rust native driver: the
   # frontend model/tool dispatcher runs inside the real Tauri webview and the
