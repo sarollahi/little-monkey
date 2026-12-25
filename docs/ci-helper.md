@@ -1,0 +1,97 @@
+# Heavy checks on a helper repository
+
+The heavy checks of CI run in a second repository,
+[AA-Box/little-monkey-ci](https://github.com/AA-Box/little-monkey-ci): the Rust
+tests, the Computer Use runs, the messaging services and the checks of other
+features, on Linux, Windows and macOS. One job in `sarollahi/little-monkey` starts them all and
+waits, so they still decide whether `CI` passes.
+
+| Set of checks | Started by |
+|---|---|
+| `ci` and `other` together | `ci.yml`, on pull requests |
+| `ci` | `ci.yml`, on pushes to `develop` and `main` |
+| `other` | `heavy-checks.yml`, on the same pushes |
+| `sd-qualification` | `sd-runtime-qualification.yml` |
+
+[`scripts/ci-checks.mjs`](../scripts/ci-checks.mjs) lists every check with its
+runners, its time limit and the changes that need it.
+
+After a merge the `other` checks have a workflow of their own because
+`release.yml` starts when `CI` has passed on `main`. A release waits for the
+`ci` checks and not for those.
+
+Release and packaging builds (`release.yml`, `mlx-package.yml` and
+`face-swap-package.yml`) and every check that needs a secret always use this
+account's runners. So do the runs a person starts by hand with a real mailbox
+(`email-installed-service-e2e.yml`) or on a public IRC server
+(`irc-installed-service-e2e.yml`).
+
+## Why
+
+This account may run 20 jobs at the same time, five of them on macOS. The
+enterprise organization that owns the helper may run 500, with 50 on macOS
+([GitHub's limits](https://docs.github.com/en/actions/reference/limits)).
+
+On 25 December 2026, 20 jobs were running here and 478 were waiting. Jobs on
+`ubuntu-22.04` had waited 2 hours and 23 minutes in the median. In the helper, 51
+jobs had started after 3 seconds in the median and 6 at most.
+
+The macOS checks already ran in the helper then, but each had its own job here
+that waited for it and held one of the 20 slots. That is why one job now waits
+for all of them.
+
+## How it works
+
+1. `helper-checks.yml` gets the name of a set. Its first job compares the change
+   with the table in `scripts/ci-checks.mjs` and logs which checks run.
+2. If `MACOS_HELPER_TOKEN` is there, `scripts/run-checks-on-helper.mjs` starts
+   the helper's `checks.yml` once, with the commit id and the list of checks.
+3. The helper gives every check a job of its own. Each checks that commit out
+   and runs the commit's own `.github/actions/run-check`.
+4. The waiting job logs each check when it is done. It passes only if all of
+   them passed. For a failure it prints the failed step and the end of its log.
+   Its summary links to every job; full logs and uploaded evidence are there.
+
+Without the token, the same checks run on this account's runners, one job each.
+That covers pull requests from forks and from Dependabot, because GitHub gives
+them no secrets. To stop using the helper, delete the secret.
+
+Cancelling the waiting job cancels the helper run too. Running it again starts
+all of its checks again.
+
+## Adding a check
+
+1. Put its steps in `.github/actions/<name>/action.yml`. `save-cache` must reach
+   every step that writes a cache. Do not ask for the event, the branch or the
+   commit: in the helper they belong to the helper's own run. `git rev-parse
+   HEAD` names the commit under test.
+2. Add the name to `.github/actions/run-check/action.yml`, in the list and as a
+   step.
+3. Add a line to `scripts/ci-checks.mjs`.
+
+`pnpm test:ci-helper:contract` fails if the last two do not agree. The helper
+repository needs no change, unless the check needs a runner that its
+`checks.yml` does not offer yet.
+
+## The token
+
+`MACOS_HELPER_TOKEN` is a fine-grained personal access token. It has its name
+from the time when only macOS checks used it.
+
+- resource owner `AA-Box`, only the repository `little-monkey-ci`
+- repository permission **Actions: Read and write**, nothing else
+
+It can start, read and cancel runs there. It cannot change that repository's
+files or reach any other repository. When it expires, the heavy checks fail and
+say so.
+
+## Rules for the helper repository
+
+- **No secrets.** It runs code from branches that have not been reviewed.
+  Checks that need a secret, such as release signing, stay in this repository.
+- **Only commits on `develop` save caches.** All runs share its caches, so
+  unreviewed code must not be able to change them. The helper checks that the
+  commit is on `develop`. Every other run gets `cache-mode: read`, and GitHub
+  then refuses to save, whatever the code does. GitHub keeps 10 GB for each
+  repository and drops the caches that were not used for the longest time.
+- **It stays public.** Standard runners are free for public repositories.

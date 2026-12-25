@@ -1,0 +1,63 @@
+name: Messaging acceptance programs
+description: >
+  Compiles the programs that test a messaging service with real accounts. Needs
+  this repository checked out at the workspace root.
+
+inputs:
+  save-cache:
+    description: >
+      Whether this run may write dependency caches. The helper repository allows
+      it only for pushes to `develop`, because all branches share its caches.
+    default: "true"
+
+# This compiles the programs and does not run them, and it does not claim that a
+# service works. A real run needs accounts, bots, phone numbers or a public
+# address that belong to a person, and often a second person who answers. CI
+# cannot stand in for them honestly. docs/<service>-installed-service-e2e.md says
+# how to run each one; for Signal, use a machine that owns two disposable
+# accounts with their local signal-cli stores.
+#
+# The services that CI can run for real have checks of their own: `service-email`,
+# `service-home-assistant`, `service-matrix`, `service-mattermost` and
+# `service-webchat`.
+runs:
+  using: composite
+  steps:
+    - name: Install native build dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+          build-essential dbus dbus-user-session dbus-x11 libdbus-1-dev
+
+    - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+
+    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      with:
+        workspaces: src-tauri
+        key: messaging-harnesses-portable-cxxabi0
+        save-if: ${{ inputs.save-cache == 'true' }}
+
+    - name: Create the build-time CLI sidecar placeholder
+      shell: bash
+      run: node scripts/ensure-cli-sidecar-placeholder.mjs
+
+    - name: Compile the acceptance programs
+      shell: bash
+      run: |
+        cargo check --locked --keep-going --manifest-path src-tauri/Cargo.toml \
+          --example discord_installed_service_e2e \
+          --example google_chat_installed_service_e2e \
+          --example irc_installed_service_e2e \
+          --example line_installed_service_e2e \
+          --example signal_installed_service_e2e \
+          --example slack_installed_service_e2e \
+          --example sms_installed_service_e2e \
+          --example teams_installed_service_e2e \
+          --example telegram_installed_service_e2e \
+          --example whatsapp_installed_service_e2e
+
+    - name: Prove one switch controls the SMS shadow channel
+      shell: bash
+      run: cargo test --locked --manifest-path src-tauri/Cargo.toml --bin monkey-cli sms_shadow_enablement_follows_the_number -- --nocapture
