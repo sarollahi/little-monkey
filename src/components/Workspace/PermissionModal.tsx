@@ -32,6 +32,8 @@ const TOOL_ICONS: Record<string, typeof AlertTriangle> = {
   remember: Brain,
   web_fetch: Globe,
   web_search: Search,
+  search_accounts: Plug,
+  read_account_item: Plug,
 };
 
 /**

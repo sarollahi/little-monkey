@@ -251,6 +251,7 @@ pub mod hosted_oauth;
 // AppHandle-free core (bar the `AppState` config lock), same *_impl split as
 // `mcp`/`providers` above.
 pub mod connector_oauth;
+pub mod connector_reader;
 pub mod connectors;
 // Inbox Triage Agents (ROADMAP.md, Phase 3): read-only ranking/summarization
 // of GitHub/Slack/Jira work queues built on the Connector Catalog above, plus
@@ -1441,6 +1442,10 @@ pub fn run() {
             connectors::connectors_remove,
             connectors::connectors_reverify,
             connectors::connectors_export_audit,
+            connector_reader::connectors_readable,
+            connector_reader::account_tools,
+            connector_reader::tool_search_accounts,
+            connector_reader::tool_read_account_item,
             connector_oauth::connectors_oauth_redirect_uri,
             connector_oauth::connectors_oauth_connect,
             connector_oauth::connectors_oauth_cancel,

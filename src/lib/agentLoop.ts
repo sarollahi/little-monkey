@@ -40,6 +40,7 @@ import {
 } from './skillLearning';
 import { cachedLearningMode, skillLearningClient } from './skillLearningClient';
 import { mcpToolDefs } from './mcpTools';
+import { accountToolDefs } from './accountTools';
 import { executableExtensionToolDefs } from './executableExtensionTools';
 import { isVisionCapableLocalModel, isVisionCapableOllamaModel, isVisionCapableProviderModel } from './visionModels';
 import {
@@ -3155,7 +3156,10 @@ async function runAgentTurnBody(
   // this turn's model was already offered, so it's threaded through to
   // `executeToolCall` explicitly rather than read back out of shared state.
   const { defs: mcpDefs, registry: mcpRegistry } = mcpToolDefs();
-  const { defs: extensionDefs, registry: extensionRegistry } = await executableExtensionToolDefs();
+  const [{ defs: extensionDefs, registry: extensionRegistry }, accountDefs] = await Promise.all([
+    executableExtensionToolDefs(),
+    accountToolDefs(),
+  ]);
 
   // This session's attached knowledge stacks (see `ChatSession.attachedStackIds`,
   // `StackPicker.tsx`), resolved against the current stack registry once per
@@ -3275,6 +3279,7 @@ async function runAgentTurnBody(
           GENERATE_IMAGE_TOOL,
           ...mcpDefs,
           ...extensionDefs,
+          ...accountDefs,
           ...(programmaticCapabilities.healthy ? [PROGRAMMATIC_TOOL] : []),
         ],
         mode,

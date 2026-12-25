@@ -2341,7 +2341,12 @@ async fn autonomous_phase(
         .iter()
         .any(|capability| capability == "network")
     {
-        node_tools.extend(["web_fetch", "web_search"]);
+        node_tools.extend([
+            "web_fetch",
+            "web_search",
+            "search_accounts",
+            "read_account_item",
+        ]);
     }
     if capabilities
         .iter()

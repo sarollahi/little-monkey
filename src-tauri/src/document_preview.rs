@@ -172,15 +172,43 @@ pub(crate) fn as_text(resolved: &Path, path: &str) -> Result<String, String> {
         return Err(format!("'{path}' is too large to read (over 64 MB)"));
     }
     let bytes = std::fs::read(resolved).map_err(failed)?;
+    bytes_as_text(&bytes, path)
+}
+
+/// [`as_text`] for a file that is already in memory. `path` says what it is.
+pub(crate) fn bytes_as_text(bytes: &[u8], path: &str) -> Result<String, String> {
     let read = || match extension(path).as_str() {
         "xlsx" | "xlsm" if !bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) => {
-            let zip = SafeZip::open(&bytes, &ZIP_LIMITS).map_err(|error| error.to_string())?;
+            let zip = SafeZip::open(bytes, &ZIP_LIMITS).map_err(|error| error.to_string())?;
             read_workbook(&zip, Formulas::Always)
         }
-        extension => preview(extension, &bytes),
+        extension => preview(extension, bytes),
     };
     let document = read().map_err(|error| format!("Failed to read '{path}': {error}"))?;
     Ok(markdown(&document))
+}
+
+/// The text of a PDF, with an empty line between paragraphs. A scanned one has
+/// none.
+#[cfg(feature = "pdf-extraction")]
+pub(crate) fn pdf_text(bytes: &[u8]) -> Result<String, String> {
+    let text = pdf_extract::extract_text_from_mem(bytes)
+        .map_err(|error| format!("The PDF could not be read: {error}"))?;
+    let paragraphs: Vec<String> = text
+        .replace('\u{000c}', "\n\n")
+        .split("\n\n")
+        .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|paragraph| !paragraph.is_empty())
+        .collect();
+    if paragraphs.is_empty() {
+        return Err("The PDF has no text; it may be a scan".to_string());
+    }
+    Ok(paragraphs.join("\n\n"))
+}
+
+#[cfg(not(feature = "pdf-extraction"))]
+pub(crate) fn pdf_text(_bytes: &[u8]) -> Result<String, String> {
+    Err("This build cannot read PDF files".to_string())
 }
 
 fn markdown(document: &DocumentPreview) -> String {

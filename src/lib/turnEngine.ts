@@ -431,6 +431,8 @@ const PERMISSION_GATED_TOOLS = new Set([
   'remember',
   'web_fetch',
   'web_search',
+  'search_accounts',
+  'read_account_item',
   ...COMPUTER_TOOL_NAMES,
   // `tool_device_action` calls `request_permission` like every name above, so
   // it belongs here for the plan-mode half too. But the load-bearing reason is

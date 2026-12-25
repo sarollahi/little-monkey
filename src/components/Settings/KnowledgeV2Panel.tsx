@@ -43,9 +43,10 @@ type ConnectorKind = KnowledgeConnector["kind"];
 
 /** Which Connector Catalog provider (`connectorsStore.ts`) backs each
  * account-reference connector kind — used to filter the picker's option
- * list down to accounts of the right provider. */
+ * list down to accounts of the right provider. `connected_account` takes any
+ * provider that can be read. */
 const CONNECTOR_KIND_PROVIDER: Record<
-  "git_hub_repo" | "s3_bucket" | "notion_pages" | "slack_channels" | "jira_project",
+  Exclude<Extract<KnowledgeConnector, { connector_account_id: string }>["kind"], "connected_account">,
   ConnectorProvider
 > = {
   git_hub_repo: "github",
@@ -112,6 +113,8 @@ function sourceDescription(source: KnowledgeSourceV2): string {
       return source.connector.channel_ids.join(", ");
     case "jira_project":
       return source.connector.project_key;
+    case "connected_account":
+      return source.connector.query || "Latest changes";
   }
 }
 
@@ -154,6 +157,7 @@ export function KnowledgeV2Panel({
   const setOcrEnabled = useKnowledgeV2Store((state) => state.setOcrEnabled);
   const sessions = useSessionStore((state) => state.sessions);
   const connectorAccounts = useConnectorsStore((state) => state.accounts);
+  const readableAccounts = useConnectorsStore((state) => state.readable);
   const refreshConnectorAccounts = useConnectorsStore((state) => state.refresh);
   const { t } = useT();
 
@@ -190,6 +194,7 @@ export function KnowledgeV2Panel({
   const [notionRootId, setNotionRootId] = useState("");
   const [slackChannelIds, setSlackChannelIds] = useState("");
   const [jiraProjectKey, setJiraProjectKey] = useState("");
+  const [accountQuery, setAccountQuery] = useState("");
 
   const connectorLabels: Record<ConnectorKind, string> = {
     ...LEGACY_CONNECTOR_LABELS,
@@ -199,10 +204,15 @@ export function KnowledgeV2Panel({
     notion_pages: t("KnowledgeV2Panel.connectorNotionPages"),
     slack_channels: t("KnowledgeV2Panel.connectorSlackChannels"),
     jira_project: t("KnowledgeV2Panel.connectorJiraProject"),
+    connected_account: t("KnowledgeV2Panel.connectorConnectedAccount"),
   };
 
   const accountsForKind = connectorUsesAccountReference(kind)
-    ? connectorAccounts.filter((account) => account.provider === CONNECTOR_KIND_PROVIDER[kind])
+    ? connectorAccounts.filter((account) =>
+        kind === "connected_account"
+          ? readableAccounts[account.id] === "yes"
+          : account.provider === CONNECTOR_KIND_PROVIDER[kind],
+      )
     : [];
 
   useEffect(() => {
@@ -214,7 +224,7 @@ export function KnowledgeV2Panel({
       setConnectorAccountId(accountsForKind[0]?.id ?? "");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, connectorAccounts]);
+  }, [kind, connectorAccounts, readableAccounts]);
 
   useEffect(() => {
     void refreshSources();
@@ -261,6 +271,7 @@ export function KnowledgeV2Panel({
     setNotionRootId("");
     setSlackChannelIds("");
     setJiraProjectKey("");
+    setAccountQuery("");
     setFormError(null);
   };
 
@@ -333,6 +344,9 @@ export function KnowledgeV2Panel({
     }
     if (kind === "jira_project") {
       return { kind, connector_account_id: connectorAccountId, project_key: jiraProjectKey.trim() };
+    }
+    if (kind === "connected_account") {
+      return { kind, connector_account_id: connectorAccountId, query: accountQuery.trim() || null };
     }
     return {
       kind: "url",
@@ -501,7 +515,6 @@ export function KnowledgeV2Panel({
 
           {adding && (
             <div className="mt-3 rounded-lg border border-accent/30 bg-surface p-3">
-              <p className="mb-2 text-[11px] text-faint">{t("KnowledgeV2Panel.connectorNonGoalsNote")}</p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-xs text-muted">
                   Source type
@@ -679,6 +692,18 @@ export function KnowledgeV2Panel({
                     className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground"
                     placeholder="PROJ"
                   />
+                </label>
+              )}
+
+              {kind === "connected_account" && (
+                <label className="mt-2 block text-xs text-muted">
+                  {t("KnowledgeV2Panel.accountQueryLabel")}
+                  <input
+                    value={accountQuery}
+                    onChange={(event) => setAccountQuery(event.target.value)}
+                    className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  />
+                  <span className="mt-1 block text-[11px] text-faint">{t("KnowledgeV2Panel.accountQueryHint")}</span>
                 </label>
               )}
 
