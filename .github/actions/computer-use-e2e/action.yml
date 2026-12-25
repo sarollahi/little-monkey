@@ -1,0 +1,71 @@
+name: Computer Use acceptance
+description: >
+  Drives the native Computer Use provider of this platform on a real desktop.
+  Needs this repository checked out at the workspace root.
+
+inputs:
+  runner:
+    description: The runner this runs on, used in names of caches and evidence
+    required: true
+
+# The native acceptance path is intentionally separate from Rust unit tests:
+# it needs an interactive desktop, accessibility permissions, and a real
+# OS provider. The executable driver creates the production grant and writes
+# machine-readable evidence; fabricated traces are not accepted.
+#
+# It drives the Rust provider directly and never loads the frontend, so a
+# change that cannot reach the Rust tree cannot change its result.
+runs:
+  using: composite
+  steps:
+    - name: Set the build environment
+      shell: bash
+      run: |
+        {
+          echo "COMPUTER_USE_E2E_RUN=1"
+          echo "COMPUTER_USE_PRODUCTION_BACKEND=1"
+        } >> "$GITHUB_ENV"
+
+    - name: Install Linux X11/AT-SPI acceptance dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf dbus-x11 at-spi2-core python3-pyatspi python3-tk python3-gi gir1.2-gtk-3.0 wmctrl xclip xvfb
+
+    - name: Stage CLI sidecar placeholder
+      # The production acceptance binary is built through the Tauri crate,
+      # whose build script requires the platform-named external binary even
+      # though this job does not package the desktop app.
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: node scripts/ensure-cli-sidecar-placeholder.mjs
+
+    - name: Run native Computer Use acceptance (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        python src-tauri/fixtures/computer-use-e2e.py `
+          --report "$env:RUNNER_TEMP/little-monkey-computer-use-e2e.json"
+
+    - name: Run native Computer Use acceptance (Linux/X11)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        dbus-run-session -- xvfb-run -a --server-args='-screen 0 1280x1024x24' \
+          python3 src-tauri/fixtures/computer-use-e2e.py \
+          --report "$RUNNER_TEMP/little-monkey-computer-use-e2e.json"
+
+    - name: Run native Computer Use acceptance (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        python3 src-tauri/fixtures/computer-use-e2e.py \
+          --report "$RUNNER_TEMP/little-monkey-computer-use-e2e.json"
+
+    - name: Upload native Computer Use evidence
+      if: always()
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: computer-use-e2e-${{ inputs.runner }}
+        path: ${{ runner.temp }}/little-monkey-computer-use-e2e*
+        if-no-files-found: warn
