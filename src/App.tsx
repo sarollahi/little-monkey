@@ -93,6 +93,7 @@ import {
   EvalHarnessPanel,
   EvidenceBoardPanel,
   FileTree,
+  ArtifactLibrary,
   GlobalSearch,
   GoldenDatasetBuilderPanel,
   IncidentCommanderPanel,
@@ -335,6 +336,7 @@ function App() {
   const connectorBuilderOpen = activeFeaturePanel === "connector-builder";
   const migrationAgentOpen = activeFeaturePanel === "migration-agent";
   const globalSearchOpen = activeFeaturePanel === "global-search";
+  const artifactLibraryOpen = activeFeaturePanel === "artifact-library";
   const agentInboxOpen = activeFeaturePanel === "agent-inbox";
   const redTeamLabOpen = activeFeaturePanel === "red-team-lab";
   const knowledgeGraphOpen = activeFeaturePanel === "knowledge-graph";
@@ -1108,6 +1110,7 @@ function App() {
           onOpenSettings={() => openFeaturePanel("settings")}
           onOpenRunCenter={() => openFeaturePanel("run-center")}
           onOpenGlobalSearch={() => openFeaturePanel("global-search")}
+          onOpenArtifacts={() => openFeaturePanel("artifact-library")}
           onOpenBrowserWorkbench={() => openFeaturePanel("browser-workbench")}
           onOpenCommandPalette={openCommandPalette}
           onOpenIssueToPr={() => openFeaturePanel("issue-to-pr")}
@@ -1206,6 +1209,8 @@ function App() {
                   void useRunStore.getState().selectRun(runId);
                 }}
               />
+            ) : artifactLibraryOpen ? (
+              <ArtifactLibrary onClose={() => closeFeaturePanel("artifact-library")} />
             ) : agentInboxOpen ? (
               <AgentInbox
                 onClose={() => closeFeaturePanel("agent-inbox")}
