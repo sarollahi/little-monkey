@@ -2332,7 +2332,7 @@ fn refresh_pipeline_fingerprint(
 ) -> Result<String, String> {
     Ok(sha256(
         &serde_json::to_vec(&serde_json::json!({
-            "extractors": ["plain-text-v1", "office-openxml-v1", "html-pdf-v1"],
+            "extractors": ["plain-text-v1", "office-openxml-v2", "html-pdf-v1"],
             "chunking": chunking,
             "embedding": embedding,
             "privacy": "local-default",
@@ -3358,8 +3358,8 @@ struct S3ListPage {
 /// `NextContinuationToken`) to drive pagination and per-key ETag tracking,
 /// without a full XML-schema/namespace-aware parser.
 fn parse_list_objects_v2(bytes: &[u8]) -> Result<S3ListPage, String> {
+    use quick_xml::events::Event;
     let mut reader = quick_xml::Reader::from_reader(bytes);
-    reader.config_mut().trim_text(true);
     let mut entries = Vec::new();
     let mut is_truncated = false;
     let mut next_token = None;
@@ -3367,50 +3367,45 @@ fn parse_list_objects_v2(bytes: &[u8]) -> Result<S3ListPage, String> {
     let mut current_key: Option<String> = None;
     let mut current_etag: Option<String> = None;
     let mut current_size: Option<u64> = None;
-    let mut current_tag = String::new();
+    let mut value = String::new();
     loop {
         match reader.read_event().map_err(|error| error.to_string())? {
-            quick_xml::events::Event::Start(start) => {
-                let name = String::from_utf8_lossy(start.name().as_ref()).to_string();
-                if name == "Contents" {
+            Event::Start(start) => {
+                value.clear();
+                if start.name().as_ref() == b"Contents" {
                     in_contents = true;
                     current_key = None;
                     current_etag = None;
                     current_size = None;
                 }
-                current_tag = name;
             }
-            quick_xml::events::Event::Text(text) => {
-                let value = text
-                    .decode()
-                    .map_err(|error| error.to_string())?
-                    .to_string();
-                if in_contents {
-                    match current_tag.as_str() {
-                        "Key" => current_key = Some(value),
-                        "ETag" => current_etag = Some(value.trim_matches('"').to_string()),
-                        "Size" => current_size = value.parse::<u64>().ok(),
-                        _ => {}
+            Event::End(end) => {
+                let value = std::mem::take(&mut value);
+                match (end.name().as_ref(), in_contents) {
+                    (b"Key", true) => current_key = Some(value),
+                    (b"ETag", true) => {
+                        current_etag = Some(value.trim().trim_matches('"').to_string());
                     }
-                } else {
-                    match current_tag.as_str() {
-                        "IsTruncated" => is_truncated = value == "true",
-                        "NextContinuationToken" => next_token = Some(value),
-                        _ => {}
+                    (b"Size", true) => current_size = value.trim().parse::<u64>().ok(),
+                    (b"Contents", _) => {
+                        if let (Some(key), Some(etag)) = (current_key.take(), current_etag.take()) {
+                            entries.push((key, etag, current_size.take().unwrap_or(0)));
+                        }
+                        in_contents = false;
                     }
+                    (b"IsTruncated", false) => is_truncated = value.trim() == "true",
+                    (b"NextContinuationToken", false) => {
+                        next_token = Some(value.trim().to_string())
+                    }
+                    _ => {}
                 }
             }
-            quick_xml::events::Event::End(end) => {
-                let name = String::from_utf8_lossy(end.name().as_ref()).to_string();
-                if name == "Contents" {
-                    if let (Some(key), Some(etag)) = (current_key.take(), current_etag.take()) {
-                        entries.push((key, etag, current_size.take().unwrap_or(0)));
-                    }
-                    in_contents = false;
+            Event::Eof => break,
+            event => {
+                if let Some(text) = crate::knowledge_adapters::xml_text(&event)? {
+                    value.push_str(&text);
                 }
             }
-            quick_xml::events::Event::Eof => break,
-            _ => {}
         }
     }
     Ok(S3ListPage {
@@ -4752,6 +4747,43 @@ async fn crawl_url(
     Ok(objects)
 }
 
+/// The pages of one website that a sitemap lists.
+fn sitemap_urls(xml: &[u8], allowed_origin: &str, max_pages: usize) -> Result<Vec<String>, String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_reader(xml);
+    let mut in_loc = false;
+    let mut address = String::new();
+    let mut urls = Vec::new();
+    while urls.len() < max_pages {
+        match reader
+            .read_event()
+            .map_err(|error| format!("Invalid sitemap XML: {error}"))?
+        {
+            Event::Start(start) if start.name().as_ref().ends_with(b"loc") => {
+                in_loc = true;
+                address.clear();
+            }
+            Event::End(end) if end.name().as_ref().ends_with(b"loc") => {
+                in_loc = false;
+                let origin = Url::parse(address.trim())
+                    .ok()
+                    .and_then(|url| origin_of(&url).ok());
+                if origin.as_deref() == Some(allowed_origin) {
+                    urls.push(address.trim().to_string());
+                }
+            }
+            Event::Eof => break,
+            event if in_loc => {
+                if let Some(text) = crate::knowledge_adapters::xml_text(&event)? {
+                    address.push_str(&text);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(urls)
+}
+
 async fn collect_sitemap(
     source: &KnowledgeSource,
     sitemap_url: &str,
@@ -4771,42 +4803,7 @@ async fn collect_sitemap(
         cancel,
     )
     .await?;
-    let mut reader = quick_xml::Reader::from_reader(sitemap.bytes.as_slice());
-    reader.config_mut().trim_text(true);
-    let mut in_loc = false;
-    let mut urls = Vec::new();
-    loop {
-        match reader.read_event() {
-            Ok(quick_xml::events::Event::Start(start))
-                if start.name().as_ref().ends_with(b"loc") =>
-            {
-                in_loc = true
-            }
-            Ok(quick_xml::events::Event::Text(text)) if in_loc => {
-                let url = text
-                    .decode()
-                    .map_err(|error| error.to_string())?
-                    .to_string();
-                if Url::parse(&url)
-                    .ok()
-                    .and_then(|url| origin_of(&url).ok())
-                    .as_deref()
-                    == Some(allowed_origin)
-                {
-                    urls.push(url);
-                }
-            }
-            Ok(quick_xml::events::Event::End(end)) if end.name().as_ref().ends_with(b"loc") => {
-                in_loc = false
-            }
-            Ok(quick_xml::events::Event::Eof) => break,
-            Err(error) => return Err(format!("Invalid sitemap XML: {error}")),
-            _ => {}
-        }
-        if urls.len() >= max_pages {
-            break;
-        }
-    }
+    let mut urls = sitemap_urls(&sitemap.bytes, allowed_origin, max_pages)?;
     urls.sort();
     urls.dedup();
     crawl_url(
@@ -6228,6 +6225,40 @@ mod tests {
     }
 
     // --- S3Bucket --------------------------------------------------------------
+
+    #[test]
+    fn addresses_and_keys_keep_their_escaped_characters() {
+        let sitemap = br#"<urlset><url><loc>
+              https://example.com/list?page=1&amp;sort=new
+            </loc></url><url><loc>https://other.example/</loc></url>
+            <url><loc><![CDATA[https://example.com/a?b&c]]></loc></url><url><loc>https://example.com/third</loc></url></urlset>"#;
+        assert_eq!(
+            sitemap_urls(sitemap, "https://example.com", 2).unwrap(),
+            [
+                "https://example.com/list?page=1&sort=new",
+                "https://example.com/a?b&c"
+            ]
+        );
+
+        let listing = br#"<ListBucketResult><IsTruncated>true</IsTruncated>
+            <Contents><Key>R&amp;D/plan &#8211; new.docx</Key><ETag>&quot;abc&quot;</ETag><Size>12</Size><Owner><ID>x</ID></Owner></Contents>
+            <Contents><Key>b.txt</Key><ETag>"def"</ETag></Contents>
+            <NextContinuationToken>1/a&amp;b=</NextContinuationToken></ListBucketResult>"#;
+        let page = parse_list_objects_v2(listing).unwrap();
+        assert_eq!(
+            page.entries,
+            [
+                (
+                    "R&D/plan \u{2013} new.docx".to_string(),
+                    "abc".to_string(),
+                    12
+                ),
+                ("b.txt".to_string(), "def".to_string(), 0),
+            ]
+        );
+        assert!(page.is_truncated);
+        assert_eq!(page.next_token.as_deref(), Some("1/a&b="));
+    }
 
     #[test]
     fn s3_plan_changed_keys_only_re_fetches_keys_whose_etag_moved() {
