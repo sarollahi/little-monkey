@@ -108,7 +108,10 @@ export async function runOnHelper(settings, { pollMs = 60_000, retryMs = 10_000,
   const url = `https://github.com/${HELPER_REPOSITORY}/actions/runs/${id}`;
   log(`Started ${JSON.parse(settings.checks).length} checks for ${settings.sha}: ${url}`);
 
-  const readJobs = async () => (await (await call(`/runs/${id}/jobs?per_page=100`)).json()).jobs;
+  // The helper has one job for commits that may save caches and one for all
+  // others, and skips the one that does not apply.
+  const readJobs = async () =>
+    (await (await call(`/runs/${id}/jobs?per_page=100`)).json()).jobs.filter((job) => job.conclusion !== "skipped");
   const reported = new Set();
   // Someone who watches this job sees a failure when it happens, not when the
   // slowest check is done. Only the run itself decides the result.
@@ -153,7 +156,7 @@ function minutes({ started_at, completed_at }) {
 /** The failed steps and the end of their log, so the reason is visible here. */
 async function describeFailure(call, jobs) {
   const parts = [];
-  for (const job of jobs.filter((job) => job.conclusion !== "success" && job.conclusion !== "skipped")) {
+  for (const job of jobs.filter((job) => job.conclusion !== "success")) {
     const steps = (job.steps ?? []).filter((step) => step.conclusion === "failure").map((step) => step.name);
     parts.push(`${job.name}: ${job.conclusion}${steps.length ? ` in "${steps.join('", "')}"` : ""}`);
     if (!steps.length) continue;

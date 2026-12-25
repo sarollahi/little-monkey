@@ -89,7 +89,9 @@ say so.
 
 - **No secrets.** It runs code from branches that have not been reviewed.
   Checks that need a secret, such as release signing, stay in this repository.
-- **Only pushes to `develop` save caches.** All branches share its caches, so a
-  pull request reads them and does not write them. GitHub keeps 10 GB for each
+- **Only commits on `develop` save caches.** All runs share its caches, so
+  unreviewed code must not be able to change them. The helper checks that the
+  commit is on `develop`. Every other run gets `cache-mode: read`, and GitHub
+  then refuses to save, whatever the code does. GitHub keeps 10 GB for each
   repository and drops the caches that were not used for the longest time.
 - **It stays public.** Standard runners are free for public repositories.

@@ -100,6 +100,21 @@ test("says which check failed while the others still run", async (t) => {
   assert.ok(lines.findIndex((line) => line.startsWith("failure")) < lines.findIndex((line) => line.endsWith(" completed")));
 });
 
+test("does not report the job the helper had no use for", async (t) => {
+  const { api } = await github(t, {
+    "POST /workflows/checks.yml/dispatches": started,
+    "GET /runs/42": () => [200, { status: "completed", conclusion: "success" }],
+    "GET /runs/42/jobs?per_page=100": () => [200, { jobs: [
+      { id: 9, name: "cargo-lock (ubuntu-22.04)", status: "completed", conclusion: "success" },
+      { id: 10, name: "${{ matrix.check }}", status: "completed", conclusion: "skipped" },
+    ] }],
+  });
+  const lines = [];
+  const result = await runOnHelper(readSettings(environment(api)), { ...quick, log: (line) => lines.push(line) });
+  assert.deepEqual(result.jobs.map((job) => job.id), [9]);
+  assert.doesNotMatch(lines.join("\n"), /matrix\.check|skipped/);
+});
+
 test("a run keeps its result when its jobs cannot be read", async (t) => {
   for (const conclusion of ["success", "failure"]) {
     const { api } = await github(t, {

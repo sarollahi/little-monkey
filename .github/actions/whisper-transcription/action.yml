@@ -50,7 +50,9 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        curl --fail --location --retry 3 \
+        # The site sometimes answers 503 for a while. Seven retries wait about
+        # two minutes in total.
+        curl --fail --location --retry 7 --retry-all-errors \
           https://raw.githubusercontent.com/ggerganov/whisper.cpp/2eeeba56e9edd762b4b38467bab96c2517163158/samples/jfk.wav \
           --output "$RUNNER_TEMP/jfk.wav"
         ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/jfk.wav" -c:a libopus "$RUNNER_TEMP/jfk.webm"

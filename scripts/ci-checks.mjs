@@ -21,6 +21,7 @@ const CARGO = ["src-tauri/Cargo.toml", "src-tauri/Cargo.lock"];
 const WHISPER = [
   ...CARGO,
   ".cargo/config.toml",
+  "scripts/check-whisper-baseline.mjs",
   "src-tauri/src/local_whisper.rs",
   "src-tauri/src/m7_companion.rs",
   "src-tauri/src/lib.rs",
