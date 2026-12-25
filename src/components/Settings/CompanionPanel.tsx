@@ -17,6 +17,7 @@ import {
 import { Button } from "../ui";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { errorMessage } from "../../lib/errors";
+import { TrayCard } from "./TrayCard";
 
 const INPUT = "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
 
@@ -215,6 +216,8 @@ export function CompanionPanel() {
           ><Save size={14} />Save shortcut</Button>
         </div>
       </section>
+
+      <TrayCard />
 
       <section className="rounded-lg border border-border bg-surface p-4">
         <div className="flex items-center gap-2"><Mic size={16} /><h3 className="text-sm font-semibold">Voice and transcription</h3></div>
