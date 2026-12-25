@@ -30,8 +30,8 @@ vi.mock("./components/Chat/ChatWindow", () => ({ default: () => null }));
 vi.mock("./components/Chat/ChatSessionList", () => ({ default: () => null }));
 
 import App from "./App";
-import { useBrowserPaneStore } from "./store/browserPaneStore";
 import { useTerminalStore } from "./store/terminalStore";
+import { useBrowserPaneStore } from "./store/browserPaneStore";
 
 const tab = (kind: string) => document.querySelector(`[data-right-tab="${kind}"]`);
 

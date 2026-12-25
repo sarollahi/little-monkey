@@ -533,11 +533,12 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             size="sm"
             variant="ghost"
             onClick={() => void useBrowserPaneStore.getState().showPage(page)}
+            aria-label={t("TerminalPanel.openPage", { address: new URL(page).host })}
             title={t("TerminalPanel.openPage", { address: page })}
-            className="min-w-0"
+            className="shrink-0"
           >
-            <Globe2 size={13} className="shrink-0" />
-            <span className="truncate">{t("TerminalPanel.openPage", { address: new URL(page).host })}</span>
+            <Globe2 size={13} />
+            {new URL(page).host}
           </Button>
         )}
         <div className="flex-1" />
