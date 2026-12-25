@@ -1,4 +1,5 @@
 import { demoteInlineSystemMessages } from "./llamaClient";
+import type { RemoteWorkspace } from "./remoteWorkspace";
 import type { ChatContentPart, ChatMessage } from "./llamaClient";
 import { isTauri } from "@tauri-apps/api/core";
 import type { ResolvedTarget } from "./turnEngine";
@@ -151,6 +152,8 @@ interface DesktopTurnRecipe {
      * durable policy, not this process, owns what happens when it is unmet. */
     workspace_mutation_required: boolean;
     context_policy: FrozenContextPolicyWire;
+    /** Set instead of `workspace` when the chat works on another computer. */
+    remote_workspace?: RemoteWorkspace;
   };
 }
 
@@ -164,6 +167,8 @@ export interface BuildDaemonDesktopRecipeOptions {
   resolvedTarget: ResolvedTarget;
   targetSnapshot: ModelTargetSnapshot;
   roots: readonly WorkspaceRootInfo[];
+  /** With this, `roots` must be empty. */
+  remoteWorkspace?: RemoteWorkspace | null;
   permissionMode: PermissionMode;
   allowNetwork: boolean;
   memoryEnabled: boolean;
@@ -417,6 +422,7 @@ export async function buildDaemonDesktopRecipe(
       attachments,
       workspace_mutation_required: options.workspaceMutationRequired,
       context_policy: options.contextPolicy,
+      ...(options.remoteWorkspace ? { remote_workspace: options.remoteWorkspace } : {}),
     },
   };
 }

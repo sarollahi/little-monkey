@@ -1452,6 +1452,7 @@ fn desktop_chat_options(
         // Both set by the caller, which knows the chat and where it came from.
         chat_search: None,
         beside_the_app: false,
+        remote_workspace: None,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
         context,
@@ -5441,6 +5442,17 @@ async fn run_inner(
             options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
             // Nobody here would see, or stop, what such a run leaves behind.
             options.beside_the_app = true;
+        }
+        if let Some(remote) = &snapshot.remote_workspace {
+            let remote = crate::remote_tools::RemoteWorkspace::new(remote.clone());
+            let instruction = remote.instruction();
+            options.system = Some(match options.system.take() {
+                Some(system) => format!("{system}\n\n{instruction}"),
+                None => instruction,
+            });
+            // The checks after an edit are set up for the folder open here.
+            options.verify = false;
+            options.remote_workspace = Some(std::sync::Arc::new(remote));
         }
         options
     } else {

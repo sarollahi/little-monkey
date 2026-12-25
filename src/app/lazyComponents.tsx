@@ -10,6 +10,9 @@ export const CrewView = lazy(() =>
 export const GroupSettings = lazy(() =>
   import("../components/Chat/GroupSettings").then(({ GroupSettings }) => ({ default: GroupSettings })),
 );
+export const RemoteFolderDialog = lazy(() =>
+  import("../components/Workspace/RemoteFolderDialog").then(({ RemoteFolderDialog }) => ({ default: RemoteFolderDialog })),
+);
 export const CheckpointPreviewModal = lazy(() =>
   import("../components/Chat/CheckpointPreviewModal").then(({ CheckpointPreviewModal }) => ({
     default: CheckpointPreviewModal,

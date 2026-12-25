@@ -41,6 +41,7 @@ mod modelfile;
 mod ollama_api;
 mod peers_cli;
 mod permission;
+mod remote_tools;
 mod plugins_cli;
 mod processes_cli;
 mod profiles_cli;
@@ -337,6 +338,7 @@ impl ChatFlags {
             quiet: false,
             chat_search: None,
             beside_the_app: false,
+            remote_workspace: None,
         })
     }
 }
@@ -1942,6 +1944,7 @@ async fn run_subcommand(cli: &Cli, cmd: &Cmd, client: &reqwest::Client) {
         },
         Cmd::Targets(action) => execution_cli::targets(action.clone()),
         Cmd::Workspace(action) => execution_cli::workspace(action.clone()),
+        Cmd::Runner(execution_cli::RunnerCmd::Tools) => remote_tools::serve().await,
         Cmd::Runner(action) => execution_cli::runner(action.clone()),
         Cmd::Workflow(action) => {
             let data_dir = app_data_dir()

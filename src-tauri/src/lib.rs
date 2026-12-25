@@ -2111,6 +2111,8 @@ pub fn run() {
             daemon_commands::autonomous_task_place_node,
             daemon_commands::autonomous_task_recover_node,
             daemon_commands::autonomous_task_control_node,
+            daemon_commands::remote_computers,
+            daemon_commands::remote_folder_check,
             daemon_commands::execution_targets_list,
             daemon_commands::execution_target_probe,
             daemon_commands::execution_target_add,

@@ -25,6 +25,7 @@ use little_monkey_lib::AppState;
 
 use crate::background_shell_tool;
 use crate::browser_panel_tool;
+use crate::remote_tools;
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
 use crate::compaction::{self, Compacted, ContextBudget};
@@ -1546,6 +1547,10 @@ async fn execute_tool_call(
     }
 
     let result: Result<serde_json::Value, String> = match name {
+        _ if options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name) => {
+            let remote = options.remote_workspace.as_ref().expect("just checked");
+            remote_tools::run(remote, perms, name, &args).await
+        }
         "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
             .map(serde_json::Value::Array),
@@ -2246,7 +2251,9 @@ async fn run_tool_loop(
         tools_vec.extend(tools_def::chat_search_tool_defs());
     }
     if options.beside_the_app {
-        background_shell_tool::offer(&mut tools_vec, state, perms);
+        if options.remote_workspace.is_none() {
+            background_shell_tool::offer(&mut tools_vec, state, perms);
+        }
         tools_vec.extend(browser_panel_tool::definition());
     }
     // `task` is offered only when `--subagents` was given — mirrors the
@@ -2271,7 +2278,10 @@ async fn run_tool_loop(
                 .get("function")
                 .and_then(|function| function.get("name"))
                 .and_then(serde_json::Value::as_str);
-            !name.is_some_and(|name| WORKSPACE_TOOL_NAMES.contains(&name))
+            !name.is_some_and(|name| {
+                WORKSPACE_TOOL_NAMES.contains(&name)
+                    && !(options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name))
+            })
         });
     }
     // Dynamic tools are appended above, so apply the node contract after all

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { NOT_ON_ANOTHER_COMPUTER } from "./remoteWorkspace";
 import { resolveLoadedLocalEndpoint } from "./targetRouting";
 
 import {
@@ -431,6 +432,7 @@ export async function startComparison(
 
   const source = useSessionStore.getState().sessions.find((session) => session.id === sourceSessionId);
   if (!source) throw new Error("The source session no longer exists.");
+  if (source.remoteWorkspace) throw new Error(NOT_ON_ANOTHER_COMPUTER);
   if (useSessionStore.getState().runningTurns[sourceSessionId]) {
     throw new Error("Wait for the current response to finish before starting a comparison.");
   }

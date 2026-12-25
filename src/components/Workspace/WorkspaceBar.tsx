@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
-import { FolderOpen, FolderPlus, GitBranch, GitFork, RefreshCw, SquareTerminal } from "lucide-react";
+import { FolderOpen, FolderPlus, GitBranch, GitFork, Monitor, RefreshCw, SquareTerminal } from "lucide-react";
 
+import { RemoteFolderDialog } from "../../app/lazyComponents";
 import { Button, ContextMenu, IconButton } from "../ui";
 import { AttachmentChip } from "../Chat";
 import { selectSessionMessages, useSessionStore } from "../../store/sessionStore";
@@ -75,7 +76,24 @@ const ACTION_ERROR_MS = 8000;
  * worktree name) stay available since they don't mutate anything.
  */
 export function WorkspaceBar({ sessionId }: { sessionId: string }) {
+  const remote = useSessionStore((s) => s.sessions.find(({ id }) => id === sessionId)?.remoteWorkspace);
+  const started = useSessionStore((s) => selectSessionMessages(sessionId)(s).length > 0);
+  if (!remote) return <LocalWorkspaceBar sessionId={sessionId} />;
+  return (
+    <div className="mx-auto mb-2 flex max-w-3xl px-1 text-xs">
+      <AttachmentChip
+        name={`${remote.label}: ${remote.path}`}
+        isDir
+        removable={!started}
+        onRemove={() => useSessionStore.getState().setSessionRemoteWorkspace(sessionId, null)}
+      />
+    </div>
+  );
+}
+
+function LocalWorkspaceBar({ sessionId }: { sessionId: string }) {
   const { t } = useT();
+  const [choosingRemote, setChoosingRemote] = useState(false);
   const roots = useWorkspaceStore((s) => s.roots);
   const recent = useWorkspaceStore((s) => s.recent);
   const rootsVersion = useWorkspaceStore((s) => s.rootsVersion);
@@ -387,6 +405,11 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-1.5 px-1 text-xs">
+      {choosingRemote && (
+        <Suspense fallback={null}>
+          <RemoteFolderDialog sessionId={sessionId} onClose={() => setChoosingRemote(false)} />
+        </Suspense>
+      )}
       {elsewhere && (
         <div role="status" className="flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-muted">
           <span className="min-w-0 flex-1 truncate" title={elsewhere}>{t("WorkspaceBar.elsewhere", { folder: elsewhere })}</span>
@@ -446,6 +469,17 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
                 >
                   <FolderOpen size={14} className="text-faint" />
                   {t("WorkspaceBar.openFolderEllipsis")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrimaryMenuOpen(false);
+                    setChoosingRemote(true);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm text-foreground hover:bg-surface-2"
+                >
+                  <Monitor size={14} className="text-faint" />
+                  {t("RemoteFolder.open")}
                 </button>
               </>
             )}
