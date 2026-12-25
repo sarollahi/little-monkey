@@ -78,13 +78,13 @@ export interface SettingsState {
   transcriptView: TranscriptView;
   /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
   suggestNextPrompt: boolean;
+  /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
+  maxToolRounds: number;
   /** Ask GitHub, through `gh`, about the pull request of the open branch and
    * show it above the composer. */
   showPullRequest: boolean;
   /** Archive the chats that worked on a pull request once it is merged or closed. */
   archiveFinishedChats: boolean;
-  /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
-  maxToolRounds: number;
   /** Whether `write_file`/`edit_file`/`run_shell` calls get an LLM-judged risk classification (low/medium/high + a short reason) attached to their permission prompt — see `riskJudge.ts`'s `classifyToolCall` and `agentLoop.ts`'s `runAgentTurnBody`. Default false: it costs one extra model call per mutating tool call. Purely advisory in every mode as of Phase 2 (docs/roadmap/p2-plan-act-safety.md) — turning this on changes what the permission prompt *shows*, never what gets auto-approved. */
   riskAnnotationsEnabled: boolean;
   /** Whether HTML artifacts render via the tier-2 `artifact://` protocol (`sandbox="allow-scripts"`, no `allow-same-origin` — an opaque, no-IPC, no-network origin; see `src-tauri/src/artifacts.rs`) so inline `<script>` tags actually run. Default true. When false, every artifact — including HTML with inline scripts — renders via tier-1 only (`<iframe sandbox="" srcdoc>`), where scripts are inert by construction; see `ArtifactPane.tsx`. */
@@ -196,9 +196,9 @@ export interface SettingsState {
   setVerifyMaxRounds: (value: number) => void;
   setTranscriptView: (value: TranscriptView) => void;
   setSuggestNextPrompt: (value: boolean) => void;
+  setMaxToolRounds: (value: number) => void;
   setShowPullRequest: (value: boolean) => void;
   setArchiveFinishedChats: (value: boolean) => void;
-  setMaxToolRounds: (value: number) => void;
   setRiskAnnotationsEnabled: (value: boolean) => void;
   setArtifactScriptsEnabled: (value: boolean) => void;
   setArtifactAutoPreview: (value: boolean) => void;
@@ -295,9 +295,9 @@ interface PersistedShape {
   verifyMaxRounds: number;
   transcriptView: TranscriptView;
   suggestNextPrompt: boolean;
+  maxToolRounds: number;
   showPullRequest: boolean;
   archiveFinishedChats: boolean;
-  maxToolRounds: number;
   riskAnnotationsEnabled: boolean;
   artifactScriptsEnabled: boolean;
   artifactAutoPreview: boolean;
@@ -336,9 +336,9 @@ function defaults(): PersistedShape {
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
     transcriptView: "normal",
     suggestNextPrompt: false,
+    maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     showPullRequest: true,
     archiveFinishedChats: false,
-    maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     riskAnnotationsEnabled: false,
     artifactScriptsEnabled: true,
     artifactAutoPreview: false,
@@ -458,14 +458,14 @@ function hydrate(): PersistedShape {
           : fallback.verifyMaxRounds,
       transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
       suggestNextPrompt: parsed.suggestNextPrompt === true,
-      showPullRequest: parsed.showPullRequest !== false,
-      archiveFinishedChats: parsed.archiveFinishedChats === true,
       maxToolRounds:
         typeof parsed.maxToolRounds === "number" &&
         parsed.maxToolRounds >= MIN_MAX_TOOL_ROUNDS &&
         parsed.maxToolRounds <= MAX_MAX_TOOL_ROUNDS
           ? Math.round(parsed.maxToolRounds)
           : fallback.maxToolRounds,
+      showPullRequest: parsed.showPullRequest !== false,
+      archiveFinishedChats: parsed.archiveFinishedChats === true,
       riskAnnotationsEnabled:
         typeof parsed.riskAnnotationsEnabled === "boolean" ? parsed.riskAnnotationsEnabled : fallback.riskAnnotationsEnabled,
       artifactScriptsEnabled:
@@ -694,6 +694,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     persist({ ...get() });
   },
 
+  setMaxToolRounds: (value) => {
+    if (!Number.isFinite(value)) return;
+    const clamped = Math.min(MAX_MAX_TOOL_ROUNDS, Math.max(MIN_MAX_TOOL_ROUNDS, Math.round(value)));
+    set({ maxToolRounds: clamped });
+    persist({ ...get() });
+  },
+
   setShowPullRequest: (value) => {
     set({ showPullRequest: value });
     persist({ ...get() });
@@ -701,13 +708,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setArchiveFinishedChats: (value) => {
     set({ archiveFinishedChats: value });
-    persist({ ...get() });
-  },
-
-  setMaxToolRounds: (value) => {
-    if (!Number.isFinite(value)) return;
-    const clamped = Math.min(MAX_MAX_TOOL_ROUNDS, Math.max(MIN_MAX_TOOL_ROUNDS, Math.round(value)));
-    set({ maxToolRounds: clamped });
     persist({ ...get() });
   },
 

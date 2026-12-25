@@ -1110,12 +1110,12 @@ export function AutomationPanel() {
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
   const suggestNextPrompt = useSettingsStore((s) => s.suggestNextPrompt);
   const setSuggestNextPrompt = useSettingsStore((s) => s.setSuggestNextPrompt);
+  const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
+  const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
   const showPullRequest = useSettingsStore((s) => s.showPullRequest);
   const setShowPullRequest = useSettingsStore((s) => s.setShowPullRequest);
   const archiveFinishedChats = useSettingsStore((s) => s.archiveFinishedChats);
   const setArchiveFinishedChats = useSettingsStore((s) => s.setArchiveFinishedChats);
-  const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
-  const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
   const artifactScriptsEnabled = useSettingsStore((s) => s.artifactScriptsEnabled);
   const setArtifactScriptsEnabled = useSettingsStore((s) => s.setArtifactScriptsEnabled);
   const artifactAutoPreview = useSettingsStore((s) => s.artifactAutoPreview);
@@ -1176,12 +1176,6 @@ export function AutomationPanel() {
             description={t("AutomationPanel.autoVisionSwitchDescription")}
           />
           <Toggle
-            checked={suggestNextPrompt}
-            onChange={setSuggestNextPrompt}
-            label={t("AutomationPanel.suggestNextPromptLabel")}
-            description={t("AutomationPanel.suggestNextPromptDescription")}
-          />
-          <Toggle
             checked={showPullRequest}
             onChange={setShowPullRequest}
             label={t("AutomationPanel.showPullRequestLabel")}
@@ -1192,6 +1186,12 @@ export function AutomationPanel() {
             onChange={setArchiveFinishedChats}
             label={t("AutomationPanel.archiveFinishedChatsLabel")}
             description={t("AutomationPanel.archiveFinishedChatsDescription")}
+          />
+          <Toggle
+            checked={suggestNextPrompt}
+            onChange={setSuggestNextPrompt}
+            label={t("AutomationPanel.suggestNextPromptLabel")}
+            description={t("AutomationPanel.suggestNextPromptDescription")}
           />
         </div>
       </section>
