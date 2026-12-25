@@ -1462,7 +1462,6 @@ const translated: Record<string, string> = {
   "WorkspaceBar.openInTerminal": "Im Terminal öffnen",
   "WorkspaceBar.copyBranchName": "Branch-Namen kopieren",
   "WorkspaceBar.copyWorktreeName": "Worktree-Namen kopieren",
-  "WorkspaceBar.worktreeFallback": "Worktree",
   "WorkspaceBar.elsewhere": "Dieser Chat arbeitet in {{folder}}. Der Ordner ist nicht geöffnet.",
   "WorkspaceBar.openFolder": "Ordner öffnen",
   "WorkspaceBar.newWorktree": "Neuer Worktree",

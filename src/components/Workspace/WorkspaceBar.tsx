@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { confirm, open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, FolderPlus, GitBranch, GitFork, RefreshCw, SquareTerminal } from "lucide-react";
 
 import { Button, ContextMenu, IconButton } from "../ui";
@@ -56,6 +56,8 @@ const MIN_SPIN_MS = 500;
 /** How long the transient status message (refresh result, copy
  * confirmation, folder-action error) stays visible before fading back out. */
 const ACTION_MESSAGE_MS = 2000;
+/** An error has to be read. */
+const ACTION_ERROR_MS = 8000;
 
 /**
  * Bar rendered directly above the chat input: the attached workspace
@@ -115,7 +117,7 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
   const showActionMessage = useCallback((kind: "success" | "error", text: string) => {
     if (actionMessageTimer.current) clearTimeout(actionMessageTimer.current);
     setActionMessage({ kind, text });
-    actionMessageTimer.current = setTimeout(() => setActionMessage(null), ACTION_MESSAGE_MS);
+    actionMessageTimer.current = setTimeout(() => setActionMessage(null), kind === "error" ? ACTION_ERROR_MS : ACTION_MESSAGE_MS);
   }, []);
 
   const fetchStatus = useCallback(async () => {
@@ -243,15 +245,25 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
       showActionMessage("error", t("WorkspaceBar.worktreeBusy"));
       return;
     }
-    if (ownWorktree.uncommitted > 0) {
-      showActionMessage("error", t("WorkspaceBar.worktreeHasChanges"));
-      return;
-    }
-    const { repository } = ownWorktree;
-    if (!window.confirm(t("WorkspaceBar.confirmRemoveWorktree", { branch: status?.branch ?? "", folder: repository }))) return;
     try {
+      // Asked again now: files can have changed since the menu was opened.
+      const now = await invoke<ChatWorktreeInfo | null>("chat_worktree_info");
+      if (!now) return;
+      if (now.uncommitted > 0) {
+        showActionMessage("error", t("WorkspaceBar.worktreeHasChanges"));
+        return;
+      }
+      const { repository } = now;
+      // Not `window.confirm`: in the app that is always true, without a question.
+      if (!(await confirm(t("WorkspaceBar.confirmRemoveWorktree", { branch: status?.branch ?? "", folder: repository }), { kind: "warning" }))) return;
       await openPrimary(repository);
-      await invoke("chat_worktree_remove", { path });
+      try {
+        await invoke("chat_worktree_remove", { path });
+      } catch (err) {
+        // It is still there, and so is the chat's work.
+        await openPrimary(path);
+        throw err;
+      }
       moveSessionsToFolder(path, repository);
       showActionMessage("success", t("WorkspaceBar.worktreeRemoved"));
     } catch (err) {
@@ -489,13 +501,13 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
                 )}
               </div>
 
-              {(effectiveStatus.is_worktree || locked) && (
+              {effectiveStatus.is_worktree && (
                 <>
                   <span className="text-border-strong">|</span>
                   <GitFork size={12} className="shrink-0 text-faint" />
                 </>
               )}
-              {effectiveStatus.is_worktree ? (
+              {effectiveStatus.is_worktree && (
                 <div className="relative" ref={worktreeMenuRef}>
                   <button
                     type="button"
@@ -531,8 +543,6 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
                     />
                   )}
                 </div>
-              ) : locked && (
-                <span className="truncate text-faint">{t("WorkspaceBar.worktreeFallback")}</span>
               )}
             </div>
           )}

@@ -1461,7 +1461,6 @@ const translated: Record<string, string> = {
   "WorkspaceBar.openInTerminal": "टर्मिनल में खोलें",
   "WorkspaceBar.copyBranchName": "ब्रांच का नाम कॉपी करें",
   "WorkspaceBar.copyWorktreeName": "वर्कट्री का नाम कॉपी करें",
-  "WorkspaceBar.worktreeFallback": "वर्कट्री",
   "WorkspaceBar.elsewhere": "यह चैट {{folder}} में काम करती है, जो खुला नहीं है।",
   "WorkspaceBar.openFolder": "फ़ोल्डर खोलें",
   "WorkspaceBar.newWorktree": "नया worktree",

@@ -1906,7 +1906,6 @@ export const en: Record<string, string> = {
   "WorkspaceBar.openInTerminal": "Open in terminal",
   "WorkspaceBar.copyBranchName": "Copy branch name",
   "WorkspaceBar.copyWorktreeName": "Copy worktree name",
-  "WorkspaceBar.worktreeFallback": "worktree",
   "WorkspaceBar.elsewhere": "This chat works in {{folder}}, which is not open.",
   "WorkspaceBar.openFolder": "Open folder",
   "WorkspaceBar.newWorktree": "New worktree",

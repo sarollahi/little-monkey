@@ -1461,7 +1461,6 @@ const translated: Record<string, string> = {
   "WorkspaceBar.openInTerminal": "터미널에서 열기",
   "WorkspaceBar.copyBranchName": "브랜치 이름 복사",
   "WorkspaceBar.copyWorktreeName": "작업 트리 이름 복사",
-  "WorkspaceBar.worktreeFallback": "작업 트리",
   "WorkspaceBar.elsewhere": "이 채팅은 {{folder}}에서 작업하는데, 이 폴더가 열려 있지 않습니다.",
   "WorkspaceBar.openFolder": "폴더 열기",
   "WorkspaceBar.newWorktree": "새 worktree",

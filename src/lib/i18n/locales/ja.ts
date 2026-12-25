@@ -1461,7 +1461,6 @@ const translated: Record<string, string> = {
   "WorkspaceBar.openInTerminal": "ターミナルで開く",
   "WorkspaceBar.copyBranchName": "ブランチ名をコピー",
   "WorkspaceBar.copyWorktreeName": "worktree名をコピー",
-  "WorkspaceBar.worktreeFallback": "worktree",
   "WorkspaceBar.elsewhere": "このチャットの作業フォルダーは {{folder}} ですが、開かれていません。",
   "WorkspaceBar.openFolder": "フォルダーを開く",
   "WorkspaceBar.newWorktree": "新しいworktree",

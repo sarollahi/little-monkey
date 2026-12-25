@@ -1505,7 +1505,6 @@ const translated: Record<string, string> = {
   "WorkspaceBar.openInTerminal": "Buka di terminal",
   "WorkspaceBar.copyBranchName": "Salin nama cabang",
   "WorkspaceBar.copyWorktreeName": "Salin nama worktree",
-  "WorkspaceBar.worktreeFallback": "worktree",
   "WorkspaceBar.elsewhere": "Chat ini bekerja di {{folder}}, yang tidak sedang terbuka.",
   "WorkspaceBar.openFolder": "Buka folder",
   "WorkspaceBar.newWorktree": "Worktree baru",

@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), confirm: mocks.confirm }));
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...(await original<object>()), invoke: mocks.invoke }));
 
 import { WorkspaceBar } from "./WorkspaceBar";
@@ -23,6 +24,7 @@ beforeEach(() => {
   localStorage.clear();
   open = WORKTREE;
   uncommitted = 0;
+  mocks.confirm.mockReset().mockResolvedValue(true);
   mocks.invoke.mockReset().mockImplementation(async (command: string, args?: { path: string }) => {
     if (command === "git_status") {
       return { is_repo: true, branch: "chat/x", added: 0, deleted: 0, changed_files: 0, is_worktree: true, worktree_name: "the-worktree" };
@@ -52,6 +54,17 @@ it("offers a new worktree only before the first message", async () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: "New worktree" })).toBeNull());
 });
 
+it("does not speak of a worktree in a chat that has none", async () => {
+  mocks.invoke.mockImplementation(async (command: string) =>
+    command === "git_status"
+      ? { is_repo: true, branch: "main", added: 0, deleted: 0, changed_files: 0, is_worktree: false, worktree_name: null }
+      : null);
+  useSessionStore.getState().addMessage(chat, { role: "user", content: "Hi" });
+  const { container } = render(<WorkspaceBar sessionId={chat} />);
+  await screen.findByRole("button", { name: "main" });
+  expect(container.textContent).not.toMatch(/worktree\b(?!s)/i);
+});
+
 it("opens the folder of a chat that works elsewhere", async () => {
   useSessionStore.getState().addMessage(chat, { role: "user", content: "Hi" });
   useSessionStore.getState().moveSessionsToFolder(WORKTREE, "/work/other");
@@ -62,17 +75,18 @@ it("opens the folder of a chat that works elsewhere", async () => {
   expect(called("set_primary_workspace_root")).toEqual([{ path: "/work/other" }]);
 });
 
-async function clickRemove() {
+async function clickRemove(meanwhile = () => {}) {
   render(<WorkspaceBar sessionId={chat} />);
   fireEvent.click(await screen.findByRole("button", { name: "the-worktree" }));
-  fireEvent.click(await screen.findByText("Remove worktree…"));
+  const item = await screen.findByText("Remove worktree…");
+  meanwhile();
+  fireEvent.click(item);
 }
 
 it("removes a worktree after a question and moves its chats", async () => {
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   await clickRemove();
   await screen.findByText("Worktree removed");
-  expect(confirm.mock.calls[0][0]).toContain("chat/x");
+  expect(mocks.confirm.mock.calls[0][0]).toContain("chat/x");
   // Opened first: the open folder must not disappear.
   expect(mocks.invoke.mock.calls.map(([name]) => name).filter((name) => /^set_primary|_remove$/.test(name)))
     .toEqual(["set_primary_workspace_root", "chat_worktree_remove"]);
@@ -81,9 +95,7 @@ it("removes a worktree after a question and moves its chats", async () => {
 });
 
 it("does not remove one with uncommitted work, or while a chat works in it", async () => {
-  const confirm = vi.spyOn(window, "confirm");
-  uncommitted = 2;
-  await clickRemove();
+  await clickRemove(() => { uncommitted = 2; });
   await screen.findByText("Commit or discard the changes first.");
   cleanup();
   uncommitted = 0;
@@ -91,6 +103,31 @@ it("does not remove one with uncommitted work, or while a chat works in it", asy
   await clickRemove();
   await screen.findByText("A chat is still working in this folder.");
   useSessionStore.getState().markTurnRunning(chat, false);
-  expect(confirm).not.toHaveBeenCalled();
+  expect(mocks.confirm).not.toHaveBeenCalled();
   expect(called("chat_worktree_remove")).toEqual([]);
+});
+
+it("changes nothing when the answer is no, or when it cannot ask", async () => {
+  mocks.confirm.mockResolvedValue(false);
+  await clickRemove();
+  await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+  cleanup();
+  mocks.confirm.mockRejectedValue("no dialog");
+  await clickRemove();
+  await screen.findByText("no dialog");
+  expect(called("set_primary_workspace_root")).toEqual([]);
+  expect(called("chat_worktree_remove")).toEqual([]);
+});
+
+it("goes back to the worktree when it could not be removed", async () => {
+  const answer = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args?: { path: string }) => {
+    if (command === "chat_worktree_remove") throw "it is locked";
+    return answer(command, args);
+  });
+  await clickRemove();
+  await screen.findByText("it is locked");
+  expect(called("set_primary_workspace_root")).toEqual([{ path: "/work/app" }, { path: WORKTREE }]);
+  expect(folderOf(chat)).toBe(WORKTREE);
+  expect(screen.queryByText(/which is not open/)).toBeNull();
 });
