@@ -1,4 +1,5 @@
 import { parsePlanNotice } from "../../lib/agentLoop";
+import { awaitsAnswer } from "../../lib/questions";
 import type { PermissionRequest } from "../../store/permissionStore";
 import type { ChatSession } from "../../store/sessionStore";
 
@@ -51,7 +52,7 @@ export function sessionStatus(
 ): SessionStatus | null {
   if (awaitingPermission) return "attention";
   if (running) return "working";
-  if (awaitsPlanApproval(session)) return "attention";
+  if (awaitsPlanApproval(session) || awaitsAnswer(session)) return "attention";
   if (outcome === "error") return "error";
   if (outcome === "done" || session.unread) return "finished";
   return null;

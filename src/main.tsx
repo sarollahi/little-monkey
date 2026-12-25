@@ -118,6 +118,10 @@ if (isCompanionOverlay) {
       .then(({ reportRealtimeAcceptanceFromEnvironment }) => reportRealtimeAcceptanceFromEnvironment());
   }
 
+  // Not needed for the first paint. Every window reports its own chats.
+  void import("./lib/turnNotifications")
+    .then(({ startTurnNotifications }) => startTurnNotifications())
+    .catch((error: unknown) => console.error("Chat notifications could not start", error));
   // Marketplace update policy belongs to the application lifecycle, not to
   // whether Settings happens to be open. Only the primary window owns the
   // coordinator; secondary session windows load this entry point too.

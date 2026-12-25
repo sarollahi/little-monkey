@@ -61,7 +61,7 @@ const MAX_PERIOD = 3;
  * other tool — a background shell's output, a device, an MCP server — may be
  * being polled on purpose, so a round containing one never counts. */
 const COMPARABLE_TOOLS = new Set([
-  'read_file', 'list_dir', 'glob', 'grep', 'write_file', 'edit_file', 'run_shell', 'search_docs', 'remember',
+  'read_file', 'list_dir', 'glob', 'grep', 'write_file', 'edit_file', 'run_shell', 'search_docs', 'search_chats', 'read_chat', 'remember',
 ]);
 
 export interface FinishedToolCall {

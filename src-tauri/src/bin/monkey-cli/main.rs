@@ -333,6 +333,7 @@ impl ChatFlags {
             },
             answer_only: false,
             quiet: false,
+            chat_search: None,
         })
     }
 }

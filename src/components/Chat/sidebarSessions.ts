@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useSessionStore, type ChatSession } from "../../store/sessionStore";
+import { awaitsAnswer } from "../../lib/questions";
 import { awaitsPlanApproval } from "./sessionStatus";
 
 const MINUTE_MS = 60_000;
@@ -22,7 +23,8 @@ export function sameSidebarRow(a: ChatSession, b: ChatSession): boolean {
   return (
     a.messages.length === b.messages.length &&
     Math.floor(a.updatedAt / MINUTE_MS) === Math.floor(b.updatedAt / MINUTE_MS) &&
-    awaitsPlanApproval(a) === awaitsPlanApproval(b)
+    awaitsPlanApproval(a) === awaitsPlanApproval(b) &&
+    awaitsAnswer(a) === awaitsAnswer(b)
   );
 }
 

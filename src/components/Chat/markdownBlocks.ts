@@ -11,10 +11,15 @@
  * doubt the text stays in one piece, which costs speed and nothing else.
  */
 
-const FENCE_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+/** Opens and closes a code block, or a formula between lines of `$$`. */
+const FENCE_RE = /^( {0,3})(`{3,}|~{3,}|\${2,})(.*)$/;
+/** A formula from a line with just `\[` to a line that ends in `\]`; see
+ * `remarkChatMath.ts`. A backslash takes the next character with it. */
+const BRACKET_OPEN_RE = /^( {0,3})\\\[[ \t]*$/;
+const BRACKET_CLOSE_RE = /^(?:[^\\]|\\(?!\][ \t]*$).)*\\\][ \t]*$/;
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 /** A fence on a list item's own line, which ends with the item if not before. */
-const LIST_FENCE_RE = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)+(?:```|~~~)/;
+const LIST_FENCE_RE = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)+(?:```|~~~|\$\$|\\\[)/;
 /** `[name]: url` is looked up from anywhere in the reply, so no cut is safe.
  * Only outside code, where such a line is just an array or a computed key.
  * A name may wrap onto the next line, so a line that leaves one open counts
@@ -54,9 +59,10 @@ export function splitMarkdownBlocks(content: string): string[] {
         break;
       }
       const close = FENCE_RE.exec(line);
-      if (close && close[2][0] === fence.marker && close[2].length >= fence.length && close[3].trim() === "") {
-        fence = null;
-      }
+      const closed = fence.marker === "\\["
+        ? BRACKET_CLOSE_RE.test(line)
+        : close?.[2][0] === fence.marker && close[2].length >= fence.length && close[3].trim() === "";
+      if (closed) fence = null;
     } else if (!blank) {
       if (DEFINITION_RE.test(content.slice(lineStart, lineEnd + 1))) return [content];
       if (RAW_HTML_RE.test(line) || LIST_FENCE_RE.test(line)) {
@@ -76,14 +82,18 @@ export function splitMarkdownBlocks(content: string): string[] {
       afterIndentedCode = /^(?: {4}| {0,3}\t)/.test(line);
       maybeHtml ||= HTML_RE.test(line);
       const open = FENCE_RE.exec(line);
-      // A backtick fence cannot have backticks after it; that is inline code.
-      if (open && !(open[2][0] === "`" && open[3].includes("`"))) {
+      const bracket = BRACKET_OPEN_RE.exec(line);
+      // A fence cannot have its own marker after it, except for tildes; that is
+      // inline code or an inline formula.
+      if (bracket || (open && (open[2][0] === "~" || !open[3].includes(open[2][0])))) {
         // Inside HTML this is text, but whether that is HTML takes a parser.
         if (maybeHtml) {
           unsure = true;
           break;
         }
-        fence = { marker: open[2][0], length: open[2].length, indent: open[1].length };
+        fence = open
+          ? { marker: open[2][0], length: open[2].length, indent: open[1].length }
+          : { marker: "\\[", length: 1, indent: bracket![1].length };
       }
     }
 

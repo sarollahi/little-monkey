@@ -1,5 +1,4 @@
 import { useState } from "react";
-import ReactMarkdown from "react-markdown";
 import { ClipboardList } from "lucide-react";
 
 import { formatPlanNotice, runAgentTurn, type PlanNotice } from "../../lib/agentLoop";
@@ -7,7 +6,8 @@ import { selectTurnRunning, useSessionStore } from "../../store/sessionStore";
 import { usePermissionStore } from "../../store/permissionStore";
 import { Button } from "../ui";
 import { useT } from "../../lib/i18n";
-import { markdownComponents, PROSE_CLASSES } from "./MessageBubble";
+import Markdown from "./Markdown";
+import { PROSE_CLASSES } from "./MessageBubble";
 import { errorMessage } from "../../lib/errors";
 
 /** The plain-text instruction sent as the new user turn once a plan is
@@ -100,7 +100,7 @@ export function PlanCard({ sessionId, notice, messageIndex }: PlanCardProps) {
         </div>
         <div className="px-3 py-2">
           <div className={PROSE_CLASSES}>
-            <ReactMarkdown components={markdownComponents}>{notice.plan}</ReactMarkdown>
+            <Markdown>{notice.plan}</Markdown>
           </div>
           {notice.openQuestions && notice.openQuestions.length > 0 && (
             <div className="mt-3 rounded-md border border-border bg-background px-3 py-2">

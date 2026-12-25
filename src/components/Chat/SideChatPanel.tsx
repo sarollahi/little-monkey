@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { CornerDownLeft, Square, Trash2, X } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
-import { markdownComponents, PROSE_CLASSES } from "./MessageBubble";
+import Markdown from "./Markdown";
+import { PROSE_CLASSES } from "./MessageBubble";
 import { selectSessionMessages, useSessionStore } from "../../store/sessionStore";
 import { selectSideChatOpen, useSideChatStore } from "../../store/sideChatStore";
 import { isBtwNotice, parseBtwNotice, type BtwNotice } from "../../lib/slashCommands";
@@ -107,7 +107,7 @@ export default function SideChatPanel({ sessionId }: { sessionId: string }) {
                 <p className="whitespace-pre-wrap break-words text-sm text-danger">{turn.answer}</p>
               ) : turn.answer ? (
                 <div className={`${PROSE_CLASSES} text-sm`}>
-                  <ReactMarkdown components={markdownComponents}>{turn.answer}</ReactMarkdown>
+                  <Markdown>{turn.answer}</Markdown>
                 </div>
               ) : null}
             </div>

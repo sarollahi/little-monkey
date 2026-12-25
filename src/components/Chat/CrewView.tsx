@@ -9,14 +9,14 @@ import {
   UsersRound,
   Wrench,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
 import { cancelCrewRun, crewActorPlainOutput, retryCrewRun } from "../../lib/crewRunner";
 import type { CrewActorRun, CrewActorStatus, CrewRunStatus } from "../../lib/crewTypes";
 import { useT } from "../../lib/i18n";
 import { useSessionStore } from "../../store/sessionStore";
 import { Button } from "../ui";
-import { markdownComponents, PROSE_CLASSES } from "./MessageBubble";
+import Markdown from "./Markdown";
+import { PROSE_CLASSES } from "./MessageBubble";
 import { errorMessage } from "../../lib/errors";
 import { formatDuration } from "../../lib/format";
 
@@ -97,7 +97,7 @@ function ActorCard({ actor }: { actor: CrewActorRun }) {
                 {actor.report ? t("CrewView.explicitReport") : t("CrewView.plainOutput")}
               </p>
               <div className={`${PROSE_CLASSES} max-w-none text-sm`}>
-                <ReactMarkdown components={markdownComponents}>{output}</ReactMarkdown>
+                <Markdown>{output}</Markdown>
               </div>
             </div>
           );
@@ -245,7 +245,7 @@ export function CrewView({ sessionId }: CrewViewProps) {
                 <CheckCircle2 size={16} className="text-success" aria-hidden="true" />
                 <h2 id={`crew-answer-${run.id}`} className="text-sm font-semibold text-foreground">{t("CrewView.finalAnswer")}</h2>
               </div>
-              <div className={`${PROSE_CLASSES} max-w-none`}><ReactMarkdown components={markdownComponents}>{run.finalAnswer}</ReactMarkdown></div>
+              <div className={`${PROSE_CLASSES} max-w-none`}><Markdown>{run.finalAnswer}</Markdown></div>
             </section>
           )}
 

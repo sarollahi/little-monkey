@@ -24,7 +24,7 @@ use tauri::{
 
 /// Label prefix for every webview this module creates. Doubles as the guard
 /// that keeps the commands from ever touching the main app webview.
-const LABEL_PREFIX: &str = "browser-pane-";
+pub(crate) const LABEL_PREFIX: &str = "browser-pane-";
 
 /// Event carrying per-tab page metadata updates to the frontend.
 const TAB_EVENT: &str = "browser-pane://tab";

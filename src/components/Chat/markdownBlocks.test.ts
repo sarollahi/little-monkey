@@ -3,11 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import { describe, expect, it } from "vitest";
 
+import { REMARK_PLUGINS } from "./Markdown";
 import { splitMarkdownBlocks } from "./markdownBlocks";
 
 /** React hoists an image's preload tag to the front of whatever it renders. */
 const html = (text: string) =>
-  renderToStaticMarkup(createElement(ReactMarkdown, null, text)).replace(/<link rel="preload"[^>]*>/g, "");
+  renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: REMARK_PLUGINS }, text)).replace(/<link rel="preload"[^>]*>/g, "");
 /** Blocks are siblings either way; only the newline between them can differ. */
 const whole = (text: string) => html(text).replace(/\n+/g, "\n").trim();
 const pieces = (text: string) =>
@@ -49,6 +50,13 @@ describe("splitMarkdownBlocks", () => {
     ["a definition after HTML that hides a fence", "[docs]\n\n<div>\n```\n\n[docs]: https://e.x"],
     ["a fence left open at the end of a list item", "a\n\n1. ```html\n\n\nb"],
     ["HTML after a list item's text", "- item\ntext\n</pre>\n\n</div>"],
+    ["a table between paragraphs", "a\n\n| x | y |\n| - | - |\n| 1 | 2 |\n\nb"],
+    ["a footnote", "Said[^1].\n\nMore.\n\n[^1]: Where.\n\n    And when.\n\nend"],
+    ["a formula with blank lines", "a\n\n$$\nx\n\n# y\n$$\n\nb"],
+    ["a bracketed formula with blank lines", "a\n\n\\[\nx\n\n- y \\]\n\nb"],
+    ["a formula that is never closed", "a\n\n$$\nx\n\n# y"],
+    ["a formula in a list item", "- $$\n  x\n\n  y\n  $$\n\nb"],
+    ["two dollars that open nothing", "$$x$$ is\n\n# title\n\n$$ y $$ z"],
     ["Windows line ends", "a\r\n\r\nb\r\n\r\n- c\r\n\r\n- d"],
   ])("renders %s the same as uncut", (_name, text) => {
     expect(pieces(text)).toBe(whole(text));

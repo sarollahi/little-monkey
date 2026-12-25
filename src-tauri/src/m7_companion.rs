@@ -1158,13 +1158,43 @@ pub fn m7_overlay_show(app: tauri::AppHandle) -> Result<(), String> {
     show_overlay(&app)
 }
 
+/// `little-monkey --companion` does what the global shortcut does, in the app
+/// that is already running. Wayland lets no app register such a shortcut the way
+/// X11 did, but the desktop's own settings can bind a key to a command.
+pub fn asked_for_companion(argv: &[String]) -> bool {
+    argv.len() == 2 && argv[1] == "--companion"
+}
+
+/// What the global shortcut does: it opens the companion, and closes it again.
+/// It does not ask for the focus, which X11 takes away while a shortcut is held.
+pub fn toggle_overlay(app: &tauri::AppHandle) -> Result<(), String> {
+    // While an agent controls the desktop, the window must stay on screen.
+    let controlled = app
+        .state::<crate::desktop_control::DesktopControlState>()
+        .any_session_active()?;
+    match app.get_webview_window("companion-overlay") {
+        Some(window) if !controlled && window.is_visible().unwrap_or(false) => {
+            window.hide().map_err(|error| error.to_string())
+        }
+        _ => show_overlay(app),
+    }
+}
+
 #[tauri::command]
-pub fn m7_overlay_hide(app: tauri::AppHandle, window: tauri::Window) -> Result<(), String> {
+pub fn m7_overlay_hide(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    // `false` leaves the main window where it is, for whoever only looked in.
+    focus_main: Option<bool>,
+) -> Result<(), String> {
     if window.label() != "companion-overlay" {
         return Err("Only the companion overlay can close itself through this command".to_string());
     }
     window.hide().map_err(|error| error.to_string())?;
-    if let Some(main) = app.get_webview_window("main") {
+    if let Some(main) = app
+        .get_webview_window("main")
+        .filter(|_| focus_main.unwrap_or(true))
+    {
         let _ = main.show();
         let _ = main.set_focus();
     }
@@ -1187,6 +1217,9 @@ pub fn m7_overlay_submit(
     // goes to the composer for the operator to read and send, which is the
     // push-to-talk behavior and stays unchanged.
     utterance_id: Option<String>,
+    // Quick entry: starts a new chat with the text instead of putting it into
+    // the composer of the current one.
+    new_chat: Option<bool>,
 ) -> Result<(), String> {
     if window.label() != "companion-overlay" {
         return Err("Only the companion overlay can submit companion context".to_string());
@@ -1221,6 +1254,7 @@ pub fn m7_overlay_submit(
             "imageDataUrl": image_data_url,
             "source": source,
             "utteranceId": utterance_id,
+            "newChat": new_chat.unwrap_or(false),
         }),
     )
     .map_err(|error| error.to_string())?;

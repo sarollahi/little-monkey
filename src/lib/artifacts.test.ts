@@ -271,6 +271,11 @@ describe('wrapArtifactDocument', () => {
     expect(wrapped).toContain('<!doctype html>');
   });
 
+  it('gives a drawing without a width of its own the width of the page', () => {
+    const wrapped = wrapArtifactDocument('svg', '<svg viewBox="0 0 100 100"></svg>');
+    expect(wrapped).toMatch(/html,body\{[^}]*width:100%/);
+  });
+
   it('never strips or escapes an inline <script> tag inside the content being wrapped', () => {
     // wrapArtifactDocument does no sanitization of its own — see its doc
     // comment. The ONLY thing that makes a <script> tag inert is the

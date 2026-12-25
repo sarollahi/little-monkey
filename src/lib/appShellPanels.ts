@@ -19,6 +19,7 @@ export const FEATURE_PANEL_IDS = [
   "connector-builder",
   "migration-agent",
   "global-search",
+  "artifact-library",
   "agent-inbox",
   "red-team-lab",
   "knowledge-graph",

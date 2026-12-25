@@ -63,6 +63,6 @@ describe('coding harness import through real entrypoint',()=>{
     flushMock.mockRejectedValue(new Error('disk full'));
     await expect(chooseAndContinueHarnessSession()).rejects.toThrow('disk full');
     expect(newSessionMock).toHaveBeenCalledTimes(1);
-    expect(deleteSessionMock).toHaveBeenCalledWith('imported-1');
+    expect(deleteSessionMock).toHaveBeenCalledWith('imported-1',false);
   });
 });

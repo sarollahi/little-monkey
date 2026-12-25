@@ -1571,6 +1571,9 @@ export interface AttemptPrivacyOptions {
    * decision outlive a policy change.
    */
   cache?: PrivacyWireCache;
+  /** Nobody is waiting for this call, so it is refused where the Privacy
+   * Firewall would ask the user. */
+  unattended?: boolean;
 }
 
 /**
@@ -1583,6 +1586,7 @@ export interface AttemptPrivacyOptions {
 async function gateProviderWire(
   messages: ChatMessage[],
   cache: PrivacyWireCache,
+  unattended: boolean,
 ): Promise<{ ok: true; messages: ChatMessage[] } | { ok: false; refusal: AttemptResult }> {
   const workspaceId = primaryRoot(useWorkspaceStore.getState().roots)?.path ?? 'global';
   const refusal = (streamError: string): { ok: false; refusal: AttemptResult } => ({
@@ -1593,7 +1597,7 @@ async function gateProviderWire(
   try {
     outcome = await gatePrivacyWireMessages(
       messages,
-      (content) => usePrivacyFirewallStore.getState().gateOutbound(content, 'cloud_model', workspaceId),
+      (content) => usePrivacyFirewallStore.getState().gateOutbound(content, 'cloud_model', workspaceId, unattended),
       cache,
     );
   } catch (error) {
@@ -1749,7 +1753,7 @@ export async function attemptStream(
       };
     }
     if (!privacy?.preGated) {
-      const gated = await gateProviderWire(wireHistory, privacy?.cache ?? new Map());
+      const gated = await gateProviderWire(wireHistory, privacy?.cache ?? new Map(), privacy?.unattended ?? false);
       if (!gated.ok) return gated.refusal;
       wireHistory = gated.messages;
     }

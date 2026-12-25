@@ -9,7 +9,7 @@
  * workspace-relative Rust command like `tool_read_file`.
  */
 import { open } from '@tauri-apps/plugin-dialog';
-import { readFile } from '@tauri-apps/plugin-fs';
+import { readDir, readFile } from '@tauri-apps/plugin-fs';
 
 /** Extension -> MIME type for the raster formats this app treats as "an image" for vision purposes. */
 const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
@@ -29,6 +29,18 @@ function extensionOf(path: string): string {
 /** Whether `path` has a raster image extension this app knows how to attach as a vision content part. */
 export function isImagePath(path: string): boolean {
   return extensionOf(path) in IMAGE_MIME_BY_EXTENSION;
+}
+
+/** Whether a dropped path is a folder. A drop does not say, and listing it is
+ * the one check the app's file permissions already allow. */
+export async function isFolder(path: string): Promise<boolean> {
+  return readDir(path).then(() => true, () => false);
+}
+
+/** The pasted images among `files`, for example a copied screenshot. */
+export function imageFiles(files: Iterable<File>): File[] {
+  const supported = new Set(Object.values(IMAGE_MIME_BY_EXTENSION));
+  return [...files].filter((file) => supported.has(file.type));
 }
 
 /** Opens the native picker and returns the chosen image as bare base64 (no
@@ -53,12 +65,14 @@ export async function pickImageBase64(): Promise<string | null> {
 export async function readImageAsDataUrl(path: string): Promise<string> {
   const bytes = await readFile(path);
   const mime = IMAGE_MIME_BY_EXTENSION[extensionOf(path)] ?? 'application/octet-stream';
-  const blob = new Blob([bytes], { type: mime });
+  return blobAsDataUrl(new Blob([bytes], { type: mime }), path);
+}
 
+export async function blobAsDataUrl(blob: Blob, name: string): Promise<string> {
   return await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error ?? new Error(`Failed to read '${path}' as a data URL`));
+    reader.onerror = () => reject(reader.error ?? new Error(`Failed to read '${name}' as a data URL`));
     reader.readAsDataURL(blob);
   });
 }

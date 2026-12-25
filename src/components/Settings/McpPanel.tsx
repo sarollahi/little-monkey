@@ -21,6 +21,7 @@ import {
 } from "../../store/mcpStore";
 import { useT } from "../../lib/i18n";
 import { AddMcpServerForm, type McpServerDraft } from "./AddMcpServerForm";
+import { McpBundleInstall } from "./McpBundleInstall";
 import { errorMessage } from "../../lib/errors";
 import { RevisionHistoryPanel } from "./RevisionHistoryPanel";
 import {
@@ -802,6 +803,8 @@ function McpConfigHistory() {
         </div>
         {templateError && <p className="mt-2 text-xs text-danger">{templateError}</p>}
       </section>
+
+      <McpBundleInstall />
 
       {totalCachedTools > TOOL_COUNT_WARNING_THRESHOLD && (
         <p className="rounded-md bg-warning-soft px-2 py-1.5 text-xs text-warning">

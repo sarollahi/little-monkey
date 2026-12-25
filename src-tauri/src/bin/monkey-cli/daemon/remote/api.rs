@@ -4731,7 +4731,7 @@ fn verified_peer_task_metering(ledger:&RunLedger,run_id:&str)->Option<serde_json
             cursor=item.sequence;
             match item.event {
                 RunEvent::Started{..}=>started=Some(item.occurred_at_ms),
-                RunEvent::UsageRecorded{usage}=>last_usage=Some(usage),
+                RunEvent::UsageRecorded{usage,..}=>last_usage=Some(usage),
                 RunEvent::Completed{usage,..}=>{
                     last_usage=Some(usage);
                     terminal_state=Some("succeeded");
