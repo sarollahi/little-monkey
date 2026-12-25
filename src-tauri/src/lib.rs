@@ -206,6 +206,8 @@ mod git;
 // this module's Tauri-command surface stays desktop-app-only).
 pub mod llama;
 pub mod mcp;
+// Installs MCP servers that come as one `.mcpb` file.
+mod mcp_bundles;
 mod safe_zip;
 // Small, dependency-free stdio MCP servers embedded in the binary via
 // `include_str!` and materialized on demand under the app data dir — backs
@@ -1618,6 +1620,8 @@ pub fn run() {
             mcp::mcp_restore_config,
             mcp::mcp_update_server,
             mcp::mcp_remove_server,
+            mcp_bundles::mcp_bundle_open,
+            mcp_bundles::mcp_bundle_install,
             mcp::mcp_set_enabled,
             mcp::mcp_connect,
             mcp::mcp_disconnect,
