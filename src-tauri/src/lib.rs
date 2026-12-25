@@ -206,6 +206,7 @@ mod git;
 // this module's Tauri-command surface stays desktop-app-only).
 pub mod llama;
 pub mod mcp;
+mod safe_zip;
 // Small, dependency-free stdio MCP servers embedded in the binary via
 // `include_str!` and materialized on demand under the app data dir — backs
 // `McpPanel.tsx`'s "quick add" templates that need a real local file (e.g.
