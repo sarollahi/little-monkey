@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Plus, Trash2, UserCheck } from "lucide-react";
 import { Button, StatusPill } from "../ui";
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 
 /** Mirrors `profiles::ProfileQuota` (serde camelCase). `null` is unbounded. */
@@ -161,14 +162,14 @@ export function ProfilesPanel() {
 
   useEffect(refresh, [refresh]);
 
-  function handleSwitch(profile: ProfileSummary) {
-    if (!window.confirm(t("ProfilesPanel.switchConfirm", { name: profile.name }))) return;
+  async function handleSwitch(profile: ProfileSummary) {
+    if (!(await confirmAction(t("ProfilesPanel.switchConfirm", { name: profile.name })))) return;
     // Never resolves on success — the backend restarts the app.
     void invoke("profiles_switch", { id: profile.id }).catch((caught) => setError(String(caught)));
   }
 
-  function handleDelete(profile: ProfileSummary) {
-    if (!window.confirm(t("ProfilesPanel.deleteConfirm", { name: profile.name }))) return;
+  async function handleDelete(profile: ProfileSummary) {
+    if (!(await confirmAction(t("ProfilesPanel.deleteConfirm", { name: profile.name })))) return;
     void run(() => invoke<ProfileSummary[]>("profiles_delete", { id: profile.id }));
   }
 

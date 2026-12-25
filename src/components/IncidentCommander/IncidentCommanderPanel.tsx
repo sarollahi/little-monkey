@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import {
   INCIDENT_SAFETY_NOTICE,
   actionPolicy,
@@ -545,7 +546,7 @@ export function IncidentCommanderPanel({ onClose }: IncidentCommanderPanelProps)
                   <p className="truncate text-xs font-medium text-foreground">{incident.title}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5"><StatusPill tone={severityTone(incident.severity)}>{t(`IncidentCommander.severity.${incident.severity}`)}</StatusPill><StatusPill tone={statusTone(incident.status)}>{t(`IncidentCommander.status.${incident.status}`)}</StatusPill></div>
                 </button>
-                <button type="button" className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1 border-t border-border px-2 text-[11px] text-faint transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger" onClick={() => { if (window.confirm(t("IncidentCommander.deleteConfirm"))) store.deleteIncident(incident.id); }}><Trash2 size={12} />{t("IncidentCommander.delete")}</button>
+                <button type="button" className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1 border-t border-border px-2 text-[11px] text-faint transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger" onClick={async () => { if (await confirmAction(t("IncidentCommander.deleteConfirm"))) store.deleteIncident(incident.id); }}><Trash2 size={12} />{t("IncidentCommander.delete")}</button>
               </div>
             ))}
           </div>

@@ -5,6 +5,7 @@ import { Download, PackagePlus, RefreshCw, Trash2 } from "lucide-react";
 import { AddModelForm } from "../../Studio/AddModelForm";
 import { StudioLicenseRegionControl } from "../../Studio/StudioLicenseRegionControl";
 import { Button, StatusPill } from "../../ui";
+import { confirmAction } from "../../../lib/confirmAction";
 import { useT } from "../../../lib/i18n";
 import {
   formatBytes,
@@ -56,7 +57,7 @@ function StudioModelCard({
   }
 
   async function remove() {
-    if (!window.confirm(t("RuntimeHub.studioModels.removeConfirm", { name: model.name }))) return;
+    if (!(await confirmAction(t("RuntimeHub.studioModels.removeConfirm", { name: model.name })))) return;
     setError(null);
     setBusy(true);
     try {
@@ -188,11 +189,11 @@ export function RuntimeHubStudioModels() {
   }, []);
 
   async function installWan22() {
-    if (!window.confirm(
+    if (!(await confirmAction(
       "Install native Wan 2.2 TI2V-5B? This downloads approximately 17.5 GB " +
       "of Apache-2.0 diffusion, VAE and text-encoder weights from Hugging Face. " +
       "It may require significant RAM, GPU memory, disk space and download time."
-    )) return;
+    ))) return;
     setInstallingWan(true);
     setWanProgress({});
     setError(null);
