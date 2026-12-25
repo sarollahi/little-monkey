@@ -17,6 +17,7 @@ import {
   Webhook,
 } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import {
   executableExtensionsClient,
   type ConfigField,
@@ -742,8 +743,8 @@ export function ExecutableExtensionsPanel() {
                   <Upload size={13} /> {t("ExecutableExtensions.update")}
                 </Button>
                 {selected.allowed_actions.includes("rollback") && (
-                  <Button size="sm" disabled={busy !== null} onClick={() => {
-                    if (window.confirm(t("ExecutableExtensions.rollbackConfirm"))) {
+                  <Button size="sm" disabled={busy !== null} onClick={async () => {
+                    if (await confirmAction(t("ExecutableExtensions.rollbackConfirm"))) {
                       void runAction("rollback", async () => {
                         if (selected.health.running) {
                           await executableExtensionsClient.setRunning(selected.manifest.extension_id, false);
@@ -755,8 +756,8 @@ export function ExecutableExtensionsPanel() {
                     <RotateCcw size={13} /> {t("ExecutableExtensions.rollback")}
                   </Button>
                 )}
-                <Button variant="danger" size="sm" disabled={busy !== null} onClick={() => {
-                  if (window.confirm(t("ExecutableExtensions.uninstallConfirm"))) {
+                <Button variant="danger" size="sm" disabled={busy !== null} onClick={async () => {
+                  if (await confirmAction(t("ExecutableExtensions.uninstallConfirm"))) {
                     void runAction("uninstall", async () => {
                       if (selected.health.running) {
                         await executableExtensionsClient.setRunning(selected.manifest.extension_id, false);
@@ -930,8 +931,8 @@ export function ExecutableExtensionsPanel() {
                             variant="danger"
                             size="sm"
                             disabled={busy !== null}
-                            onClick={() => {
-                              if (window.confirm(t("ExecutableExtensions.removeWebhookConfirm"))) {
+                            onClick={async () => {
+                              if (await confirmAction(t("ExecutableExtensions.removeWebhookConfirm"))) {
                                 void runAction(
                                   `webhook-remove-${webhook.trigger_id}`,
                                   () => executableExtensionsClient.removeWebhook(webhook.trigger_id, selected.manifest.extension_id),

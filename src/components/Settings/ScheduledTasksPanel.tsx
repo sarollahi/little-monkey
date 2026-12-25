@@ -10,6 +10,7 @@ import { useAutomationsStore } from "../../store/automationsStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { runRecipeNow } from "../../lib/recipeRunner";
 import { errorMessage } from "../../lib/errors";
+import { KeepAwakeCard } from "./KeepAwakeCard";
 
 const SOURCE_TONE: Record<string, PillTone> = {
   workspace: "success",
@@ -322,6 +323,8 @@ export function ScheduledTasksPanel() {
             : t("ScheduledTasksPanel.schedulerUnknown")}
         {scheduler.syncError && <p className="mt-1 text-danger">{scheduler.syncError}</p>}
       </div>
+
+      <KeepAwakeCard />
 
       {editing && (
         <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-3">

@@ -33,8 +33,10 @@ const unrouted = (...args: unknown[]) => ({
 // Defaulted at construction, not only in the K9 describe below: every other
 // suite in this file runs through `resolveSubagentTarget` too, and an
 // implementation-less mock would return `undefined` for all of them.
+const assertRoutingSensitivityMock = vi.fn();
 const routeFromActiveMock = vi.fn(unrouted);
 vi.mock("./targetRouting", () => ({
+  assertRoutingSensitivity: (...args: unknown[]) => assertRoutingSensitivityMock(...args),
   routeFromActive: (...args: unknown[]) => routeFromActiveMock(...args),
 }));
 

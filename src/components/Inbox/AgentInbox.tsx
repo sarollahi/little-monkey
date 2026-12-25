@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 import {
   decideRunPermission,
@@ -760,12 +761,12 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
     });
   }, [selectedRun, daemon, runAction, t]);
 
-  const handleDaemonControl = useCallback((action: "pause" | "resume" | "retry") => {
+  const handleDaemonControl = useCallback(async (action: "pause" | "resume" | "retry") => {
     if (!selectedRun) return;
     const runId = selectedRun.spec.run_id;
     if (action === "retry") {
       const hasMutationBoundary = selectedItem?.status === "failed" || (selectedEnrichment?.mutations.some((m) => m.confirmedAtMs == null) ?? false);
-      if (hasMutationBoundary && !window.confirm(t("AgentInbox.retryMutationWarning"))) return;
+      if (hasMutationBoundary && !(await confirmAction(t("AgentInbox.retryMutationWarning")))) return;
       void runAction("retry", async () => {
         await daemonRetry(runId, hasMutationBoundary);
         await refreshRuns();

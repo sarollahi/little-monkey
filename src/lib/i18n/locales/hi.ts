@@ -1878,6 +1878,15 @@ const translated: Record<string, string> = {
   "ApprovalChainModal.denyButton": "अस्वीकार करें",
   "ApprovalChainModal.approveButton": "स्वीकृत करें",
 
+  "KeepAwakeCard.title": "इस कंप्यूटर को जगाए रखें",
+  "KeepAwakeCard.off": "बंद",
+  "KeepAwakeCard.whileWorking": "काम के दौरान",
+  "KeepAwakeCard.always": "हमेशा",
+  "KeepAwakeCard.offDescription": "कंप्यूटर हमेशा की तरह स्लीप में जाता है, जिससे एजेंट का चल रहा काम रुक जाता है।",
+  "KeepAwakeCard.whileWorkingDescription": "जब तक कोई चैट, कार्य या वर्कफ़्लो चल रहा है, तब तक स्लीप रोकता है, फिर उसे होने देता है। स्क्रीन फिर भी बंद हो सकती है।",
+  "KeepAwakeCard.alwaysDescription": "जब तक Little Monkey खुला है, तब तक स्लीप रोकता है, ताकि निर्धारित कार्य समय पर शुरू हों। स्क्रीन फिर भी बंद हो सकती है।",
+  "KeepAwakeCard.active": "कंप्यूटर को अभी जगाए रखा जा रहा है।",
+  "KeepAwakeCard.failed": "कंप्यूटर को जगाए नहीं रखा जा सका: {{error}}",
   // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
   "SettingsModal.tabLocalApps": "स्थानीय ऐप्स",
   "LocalAppsPanel.description": "किसी सहेजे गए रेसिपी को एक छोटे स्थानीय पेज के रूप में प्रकाशित करें — एक सीमित टोकन इसे केवल वही एक रेसिपी चलाने देता है, आपके वर्कस्पेस में और कुछ नहीं।",

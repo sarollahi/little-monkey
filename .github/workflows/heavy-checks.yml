@@ -2,9 +2,9 @@ name: Heavy checks
 
 # The heavy checks that a release does not wait for: execution targets, the
 # extension SDK, speech, secure storage and the others in the `other` set of
-# scripts/ci-checks.mjs. A pull request runs them inside `CI`, so that one
-# waiting job covers everything. After a merge they run here instead, because
-# `release.yml` starts only when `CI` has passed.
+# scripts/ci-checks.mjs. A pull request runs them inside `CI`, together with the
+# others. After a merge they run here instead, because `release.yml` starts only
+# when `CI` has passed.
 on:
   push:
     branches: [main, develop]
@@ -21,7 +21,11 @@ concurrency:
 jobs:
   checks:
     uses: ./.github/workflows/helper-checks.yml
+    permissions:
+      contents: read
+      statuses: write
     with:
       set: other
+      wait: false
     secrets:
       MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}

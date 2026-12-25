@@ -264,15 +264,19 @@ body {
   min-height: 2.75rem;
 }
 
+/* Transitions are off (0s), not just short. Every element transitions `all`
+ * by default, so any other duration gives a transition to elements that never
+ * had one. A size read right after a style change is then still the old one,
+ * which made Mermaid draw small diagrams on a canvas of 2000 by 2000. */
 :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
   animation-duration: 0.01ms !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }
 

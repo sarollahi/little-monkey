@@ -1,3 +1,4 @@
+import { confirmAction } from "../../lib/confirmAction";
 import { formatBytes } from "../../lib/modelRegistry";
 import { ModelListRow, StatusPill } from "../ui";
 import { useModelStore } from "../../store/modelStore";
@@ -20,8 +21,8 @@ export function OllamaModelList() {
     return <p className="px-1 text-sm text-faint">{t("OllamaModelList.emptyState")}</p>;
   }
 
-  function handleRemove(name: string) {
-    if (!window.confirm(t("OllamaModelList.confirmRemove", { name }))) return;
+  async function handleRemove(name: string) {
+    if (!(await confirmAction(t("OllamaModelList.confirmRemove", { name })))) return;
     removeOllamaModel(name).catch((err) => {
       window.alert(t("OllamaModelList.removeFailed", { error: String(err) }));
     });

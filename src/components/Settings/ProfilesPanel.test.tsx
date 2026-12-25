@@ -6,10 +6,12 @@
  * a running chat without asking.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+const confirmAction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/confirmAction", () => ({ confirmAction }));
 
 import { ProfilesPanel, type ProfileSummary } from "./ProfilesPanel";
 
@@ -62,15 +64,16 @@ describe("ProfilesPanel", () => {
   });
 
   it("does not switch — and therefore does not restart — until the confirm is accepted", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    confirmAction.mockResolvedValue(false);
     render(<ProfilesPanel />);
     await waitFor(() => expect(screen.getByText("Work")).toBeTruthy());
 
     fireEvent.click(screen.getByText("Switch"));
-    expect(confirm).toHaveBeenCalled();
+    expect(confirmAction).toHaveBeenCalledOnce();
+    await act(async () => {});
     expect(invoke.mock.calls.some(([command]) => command === "profiles_switch")).toBe(false);
 
-    confirm.mockReturnValue(true);
+    confirmAction.mockResolvedValue(true);
     fireEvent.click(screen.getByText("Switch"));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("profiles_switch", { id: "work" }),

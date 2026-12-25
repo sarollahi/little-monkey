@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy } from "./lazy";
 
 // Keep every on-demand surface behind its own import boundary. Importing the
 // component files directly (instead of their barrel files) prevents unrelated
@@ -7,8 +7,21 @@ export const CompareView = lazy(() => import("../components/Chat/CompareView"));
 export const CrewView = lazy(() =>
   import("../components/Chat/CrewView").then(({ CrewView }) => ({ default: CrewView })),
 );
+export const CheckpointPreviewModal = lazy(() =>
+  import("../components/Chat/CheckpointPreviewModal").then(({ CheckpointPreviewModal }) => ({
+    default: CheckpointPreviewModal,
+  })),
+);
 export const RunCenter = lazy(() =>
   import("../components/Runs/RunCenter").then(({ RunCenter }) => ({ default: RunCenter })),
+);
+export const SessionMenu = lazy(() =>
+  import("../components/Chat/SessionMenu").then(({ SessionMenu }) => ({ default: SessionMenu })),
+);
+export const ExternalConversationMenu = lazy(() =>
+  import("../components/Chat/ExternalConversationMenu").then(({ ExternalConversationMenu }) => ({
+    default: ExternalConversationMenu,
+  })),
 );
 export const BrowserPane = lazy(() =>
   import("../components/Browser/BrowserPane").then(({ BrowserPane }) => ({ default: BrowserPane })),

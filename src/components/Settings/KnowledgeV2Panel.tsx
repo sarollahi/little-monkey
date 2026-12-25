@@ -32,6 +32,7 @@ import {
   type PiiPreview,
 } from "../../store/knowledgeV2Store";
 import type { KnowledgeStack } from "../../store/stackStore";
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
@@ -831,8 +832,8 @@ export function KnowledgeV2Panel({
                   expanded={expandedSource === source.id}
                   onToggle={() => setExpandedSource((id) => (id === source.id ? null : source.id))}
                   onEnabled={(enabled) => void updateSource(source.id, source.label, enabled, source.connector)}
-                  onRemove={() => {
-                    if (window.confirm(`Remove “${source.label}”? Its chunks will be removed immediately in a new atomic index generation.`)) {
+                  onRemove={async () => {
+                    if (await confirmAction(`Remove “${source.label}”? Its chunks will be removed immediately in a new atomic index generation.`)) {
                       void removeSource(source.id);
                     }
                   }}

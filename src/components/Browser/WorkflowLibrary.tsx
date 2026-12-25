@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import { artifactDataUrl, readDurableArtifact } from "../../lib/durableArtifacts";
 import type { DraftWorkflow, DraftWorkflowStatus } from "../../lib/workflowRecorder";
 import { cancelRegisteredRun } from "../../lib/runCancellationRegistry";
@@ -207,8 +208,8 @@ export function WorkflowLibrary() {
                   size="sm"
                   variant="danger"
                   aria-label={`Delete ${draft.name}`}
-                  onClick={() => {
-                    if (window.confirm(`Delete the saved workflow "${draft.name}"? This cannot be undone.`)) {
+                  onClick={async () => {
+                    if (await confirmAction(`Delete the saved workflow "${draft.name}"? This cannot be undone.`)) {
                       useWorkflowDraftStore.getState().deleteDraft(draft.id);
                     }
                   }}

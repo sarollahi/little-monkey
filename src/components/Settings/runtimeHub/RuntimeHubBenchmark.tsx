@@ -243,7 +243,7 @@ function SavedMeasurements({ entries }: { entries: BenchmarkHistoryEntry[] }) {
               if (entry.freshness.state !== "thisMachine") {
                 return (
                   <tr key={key} className="border-t border-border align-top">
-                    <td className="px-3 py-2 text-foreground">{entry.report.model}</td>
+                    <td className="px-3 py-2 text-foreground">{entry.report.model}<div className="text-[11px] text-muted">{entry.report.quantization ?? "Quantization unknown"}</div></td>
                     <td className="px-3 py-2 text-muted">{entry.report.runtimeId}</td>
                     <td className="px-3 py-2 text-warning" colSpan={3}>
                       Measured on different hardware, so its numbers are not shown:{" "}
@@ -254,7 +254,7 @@ function SavedMeasurements({ entries }: { entries: BenchmarkHistoryEntry[] }) {
               }
               return (
                 <tr key={key} className="border-t border-border align-top">
-                  <td className="px-3 py-2 text-foreground">{entry.report.model}</td>
+                  <td className="px-3 py-2 text-foreground">{entry.report.model}<div className="text-[11px] text-muted">{entry.report.quantization ?? "Quantization unknown"}</div></td>
                   <td className="px-3 py-2 text-muted">{entry.report.runtimeId}</td>
                   <td className="px-3 py-2">
                     <MeasuredText

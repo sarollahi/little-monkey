@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, Suspense, useEffect, useId, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { reapplyCheckpoint, revertCheckpoint } from "../../lib/checkpointCompensation";
 import {
@@ -82,7 +82,7 @@ import PlanCard from "./PlanCard";
 import SubagentRow from "./SubagentRow";
 import SubagentGroupCard, { type SubagentGroupTask } from "./SubagentGroupCard";
 import WorkflowChatCard from "./WorkflowChatCard";
-import { CheckpointPreviewModal } from "./CheckpointPreviewModal";
+import { CheckpointPreviewModal } from "../../app/lazyComponents";
 import { useT } from "../../lib/i18n";
 import { StepCopyButton, ToolStepRow, TOOL_STEP_LIST_CLASSES } from "./ToolStepRow";
 import {
@@ -905,12 +905,14 @@ const CheckpointRow = memo(function CheckpointRow({
         {error && <div className="text-danger">{error}</div>}
       </div>
       {previewOpen && previewSubject && (
-        <CheckpointPreviewModal
-          sessionId={sessionId}
-          checkpoint={previewSubject}
-          onClose={() => setPreviewOpen(false)}
-          onChanged={() => void useCheckpointStore.getState().refresh(sessionId)}
-        />
+        <Suspense fallback={null}>
+          <CheckpointPreviewModal
+            sessionId={sessionId}
+            checkpoint={previewSubject}
+            onClose={() => setPreviewOpen(false)}
+            onChanged={() => void useCheckpointStore.getState().refresh(sessionId)}
+          />
+        </Suspense>
       )}
     </div>
   );

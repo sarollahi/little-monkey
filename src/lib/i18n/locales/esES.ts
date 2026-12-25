@@ -1879,6 +1879,15 @@ const translated: Record<string, string> = {
   "ApprovalChainModal.denyButton": "Rechazar",
   "ApprovalChainModal.approveButton": "Aprobar",
 
+  "KeepAwakeCard.title": "Mantener el ordenador activo",
+  "KeepAwakeCard.off": "Desactivado",
+  "KeepAwakeCard.whileWorking": "Mientras trabaja",
+  "KeepAwakeCard.always": "Siempre",
+  "KeepAwakeCard.offDescription": "El ordenador se suspende como de costumbre, y eso pausa lo que esté haciendo un agente.",
+  "KeepAwakeCard.whileWorkingDescription": "Evita la suspensión mientras se ejecuta un chat, una tarea o un flujo de trabajo, y luego la permite. La pantalla puede apagarse igualmente.",
+  "KeepAwakeCard.alwaysDescription": "Evita la suspensión mientras Little Monkey esté abierto, para que las tareas programadas empiecen a tiempo. La pantalla puede apagarse igualmente.",
+  "KeepAwakeCard.active": "El ordenador se mantiene activo en este momento.",
+  "KeepAwakeCard.failed": "No se ha podido mantener activo el ordenador: {{error}}",
   // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
   "SettingsModal.tabLocalApps": "Apps locales",
   "LocalAppsPanel.description": "Publica una Recipe guardada como una pequeña página local — un token con alcance limitado le permite ejecutar solo esa receta, nunca otra cosa en tu espacio de trabajo.",
