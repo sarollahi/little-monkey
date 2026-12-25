@@ -232,6 +232,9 @@ jobs:
   native:
     name: Rust compile and SD runtime on every platform
     uses: ./.github/workflows/helper-checks.yml
+    permissions:
+      contents: read
+      statuses: write
     with:
       set: sd-qualification
       sha: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_head_sha || github.sha }}

@@ -188,8 +188,9 @@ request:
   stripped before the compiler sees them.
 
 The Rust tests and the other heavy checks run in a helper repository when they
-can. The job **heavy checks** starts them, waits for all of them and shows each
-result in its summary. See [docs/ci-helper.md](docs/ci-helper.md).
+can. The job **heavy checks** in `CI` only starts them. Their result is the status
+**heavy checks**, which links to every check. `CI` can pass before they do, so
+look at both. See [docs/ci-helper.md](docs/ci-helper.md).
 
 A pull request that changes only `src/` or `docs/` runs `rust-tests` and
 `computer-use-e2e` on Linux alone and skips the checks of execution targets and
