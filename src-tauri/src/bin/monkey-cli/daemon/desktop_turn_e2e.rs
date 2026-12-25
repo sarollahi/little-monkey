@@ -60,7 +60,10 @@ fn says(text: &str) -> String {
 fn results(body: &str) -> usize {
     let request: Value = serde_json::from_str(body).unwrap_or_default();
     let messages = request["messages"].as_array().cloned().unwrap_or_default();
-    messages.iter().filter(|message| message["role"] == "tool").count()
+    messages
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .count()
 }
 
 /// What the model was asked, without the questions about its settings.
@@ -218,13 +221,21 @@ impl Runner {
         std::fs::write(&file, recipe.to_string()).expect("write the turn");
         let session = format!("desktop:{SESSION}");
         monkey(&[
-            "daemon", "run", &file.to_string_lossy(),
-            "--ingress-source", "desktop",
-            "--ingress-account", SESSION,
-            "--ingress-event", "turn-e2e",
-            "--ingress-session", &session,
-            "--max-attempts", "1",
-            "--allow-commit", "false",
+            "daemon",
+            "run",
+            &file.to_string_lossy(),
+            "--ingress-source",
+            "desktop",
+            "--ingress-account",
+            SESSION,
+            "--ingress-event",
+            "turn-e2e",
+            "--ingress-session",
+            &session,
+            "--max-attempts",
+            "1",
+            "--allow-commit",
+            "false",
             "--json",
         ]);
     }
@@ -244,7 +255,11 @@ impl Runner {
     async fn work(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let deadline = Instant::now() + PATIENCE;
         while !done(self) {
-            assert!(Instant::now() < deadline, "timed out: {what}\n{}", self.logs());
+            assert!(
+                Instant::now() < deadline,
+                "timed out: {what}\n{}",
+                self.logs()
+            );
             self.engine.tick().expect("engine tick");
             for turn in self.turns() {
                 if let Some(run) = turn.job_id.and_then(|job| self.job(&job).1) {
@@ -256,7 +271,11 @@ impl Runner {
     }
 
     fn job(&self, job_id: &str) -> (JobState, Option<String>, Option<u32>) {
-        let job = self.store().get_job(job_id).expect("job read").expect("job");
+        let job = self
+            .store()
+            .get_job(job_id)
+            .expect("job read")
+            .expect("job");
         (job.state, job.run_id, job.process_id)
     }
 
@@ -268,13 +287,21 @@ impl Runner {
         let job = self.turns()[turn].job_id.clone().expect("a job");
         let run = self.job(&job).1.expect("a run");
         let ledger = SharedLedger::open(&self.paths.ledger_db).expect("ledger");
-        let events = ledger.run_ledger().expect("runs").load_events(&run, 0, 500).expect("events");
+        let events = ledger
+            .run_ledger()
+            .expect("runs")
+            .load_events(&run, 0, 500)
+            .expect("events");
         serde_json::to_string(&events).expect("events as text")
     }
 
     fn logs(&self) -> String {
-        let logs = std::fs::read_dir(&self.paths.logs).into_iter().flatten().flatten();
-        logs.filter_map(|log| std::fs::read_to_string(log.path()).ok()).collect()
+        let logs = std::fs::read_dir(&self.paths.logs)
+            .into_iter()
+            .flatten()
+            .flatten();
+        logs.filter_map(|log| std::fs::read_to_string(log.path()).ok())
+            .collect()
     }
 }
 
@@ -304,7 +331,10 @@ async fn cut_off(root: PathBuf) {
     let root = root.canonicalize().expect("root");
     let project = root.join("project");
     std::fs::create_dir_all(&project).expect("project");
-    let (thinking, killed) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (thinking, killed) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
     let (reached, over) = (thinking.clone(), killed.clone());
     let model = HttpFixture::spawn(move |head, body, _| {
         if !head.contains("/chat/completions") {
@@ -327,31 +357,62 @@ async fn cut_off(root: PathBuf) {
 
     let mut runner = Runner::new();
     runner.submit(&root, &recipe(&model.base, Some(&project), None));
-    runner.work("the second question", |_| thinking.load(Ordering::SeqCst)).await;
-    assert_eq!(std::fs::read_to_string(project.join("a.txt")).expect("a.txt"), "one\n");
+    runner
+        .work("the second question", |_| thinking.load(Ordering::SeqCst))
+        .await;
+    assert_eq!(
+        std::fs::read_to_string(project.join("a.txt")).expect("a.txt"),
+        "one\n"
+    );
     // Changed by the person in the meantime; doing the step again would undo it.
     std::fs::write(project.join("a.txt"), "two\n").expect("change a.txt");
 
     let job = runner.turns()[0].job_id.clone().expect("a job");
     let process = runner.job(&job).2.expect("a process").to_string();
-    let status = Command::new("kill").args(["-KILL", &process]).status().expect("kill");
+    let status = Command::new("kill")
+        .args(["-KILL", &process])
+        .status()
+        .expect("kill");
     assert!(status.success());
     killed.store(true, Ordering::SeqCst);
 
     runner
-        .work("the rest of the turn", |runner| runner.state(1) == Some(JobState::Succeeded))
+        .work("the rest of the turn", |runner| {
+            runner.state(1) == Some(JobState::Succeeded)
+        })
         .await;
     let turns = runner.turns();
     assert_eq!(turns.len(), 2, "{turns:?}");
-    assert_eq!(turns[1].parent_ingress_id.as_deref(), Some(turns[0].ingress_id.as_str()));
+    assert_eq!(
+        turns[1].parent_ingress_id.as_deref(),
+        Some(turns[0].ingress_id.as_str())
+    );
     assert_eq!(runner.state(0), Some(JobState::Failed));
-    assert!(runner.events(0).contains("The turn goes on in a new run"), "{}", runner.events(0));
-    assert!(runner.events(1).contains("The rest is done."), "{}", runner.events(1));
-    assert_eq!(std::fs::read_to_string(project.join("a.txt")).expect("a.txt"), "two\n");
+    assert!(
+        runner.events(0).contains("The turn goes on in a new run"),
+        "{}",
+        runner.events(0)
+    );
+    assert!(
+        runner.events(1).contains("The rest is done."),
+        "{}",
+        runner.events(1)
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("a.txt")).expect("a.txt"),
+        "two\n"
+    );
     let asked = questions(&model);
-    let rest: Vec<_> = asked.iter().filter(|text| text.contains("[Interrupted turn]")).collect();
+    let rest: Vec<_> = asked
+        .iter()
+        .filter(|text| text.contains("[Interrupted turn]"))
+        .collect();
     assert_eq!((asked.len(), rest.len()), (3, 1), "{asked:?}");
-    assert!(rest[0].contains("- write_file ") && rest[0].contains(": done"), "{}", rest[0]);
+    assert!(
+        rest[0].contains("- write_file ") && rest[0].contains(": done"),
+        "{}",
+        rest[0]
+    );
 }
 
 /// A chat reads and writes in the other computer's folder, and only there.
@@ -387,7 +448,15 @@ async fn on_another_computer(root: PathBuf) {
     std::env::set_var("PATH", format!("{}:{path}", root.join("bin").display()));
     std::env::set_var("LM_TEST_SSH_LOG", root.join("ssh.log"));
     std::env::set_var("LM_TEST_THERE", &there);
-    monkey(&["targets", "add", "ssh", "box", "box", "--known-hosts", "/dev/null"]);
+    monkey(&[
+        "targets",
+        "add",
+        "ssh",
+        "box",
+        "box",
+        "--known-hosts",
+        "/dev/null",
+    ]);
 
     let model = HttpFixture::spawn(|head, body, _| {
         if !head.contains("/chat/completions") {
@@ -395,7 +464,10 @@ async fn on_another_computer(root: PathBuf) {
         }
         match results(body) {
             0 => calls("read_file", json!({ "path": "notes.txt" })),
-            1 => calls("write_file", json!({ "path": "answer.txt", "content": "from the chat\n" })),
+            1 => calls(
+                "write_file",
+                json!({ "path": "answer.txt", "content": "from the chat\n" }),
+            ),
             _ => says("Both are done."),
         }
     })
@@ -410,15 +482,32 @@ async fn on_another_computer(root: PathBuf) {
     runner.submit(&root, &recipe(&model.base, None, Some(remote)));
     runner
         .work("the turn", |runner| {
-            matches!(runner.state(0), Some(JobState::Succeeded | JobState::Failed))
+            matches!(
+                runner.state(0),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
         })
         .await;
-    assert_eq!(runner.state(0), Some(JobState::Succeeded), "{}", runner.logs());
+    assert_eq!(
+        runner.state(0),
+        Some(JobState::Succeeded),
+        "{}",
+        runner.logs()
+    );
     let answer = std::fs::read_to_string(project.join("answer.txt"));
-    assert_eq!(answer.unwrap_or_default(), "from the chat\n", "{}", runner.events(0));
+    assert_eq!(
+        answer.unwrap_or_default(),
+        "from the chat\n",
+        "{}",
+        runner.events(0)
+    );
 
     let asked = questions(&model);
-    assert!(asked[0].contains("[Working folder]") && asked[0].contains("The box"), "{}", asked[0]);
+    assert!(
+        asked[0].contains("[Working folder]") && asked[0].contains("The box"),
+        "{}",
+        asked[0]
+    );
     assert!(asked[0].contains(r#""name":"run_shell""#), "{}", asked[0]);
     assert!(asked[1].contains("written over there"), "{}", asked[1]);
     // One connection for the whole turn.

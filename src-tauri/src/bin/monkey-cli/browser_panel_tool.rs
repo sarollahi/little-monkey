@@ -45,17 +45,26 @@ fn parse(args: &Value) -> Result<Action, String> {
     };
     match args["action"].as_str().unwrap_or_default() {
         "open" => match args["url"].as_str().map(str::trim) {
-            Some(url) if !url.is_empty() => Ok(Action::Open { url: url.to_string() }),
+            Some(url) if !url.is_empty() => Ok(Action::Open {
+                url: url.to_string(),
+            }),
             _ => Err("open needs a url".to_string()),
         },
         "read" => Ok(Action::Read),
-        "click" => Ok(Action::Click { element: element()? }),
+        "click" => Ok(Action::Click {
+            element: element()?,
+        }),
         "type" => Ok(Action::Type {
             element: element()?,
-            text: args["text"].as_str().ok_or("type needs a text")?.to_string(),
+            text: args["text"]
+                .as_str()
+                .ok_or("type needs a text")?
+                .to_string(),
             submit: args["submit"].as_bool().unwrap_or(false),
         }),
-        other => Err(format!("Unknown action '{other}'. Use open, read, click or type.")),
+        other => Err(format!(
+            "Unknown action '{other}'. Use open, read, click or type."
+        )),
     }
 }
 
@@ -64,7 +73,11 @@ fn describe(action: &Action) -> String {
         Action::Open { url } => format!("Open {url} in the browser panel and use it"),
         Action::Read => "Read the page in the browser panel".to_string(),
         Action::Click { element } => format!("Click element {element} in the browser panel"),
-        Action::Type { element, text, submit } => format!(
+        Action::Type {
+            element,
+            text,
+            submit,
+        } => format!(
             "Type \"{text}\" into element {element} in the browser panel{}",
             if *submit { " and press Enter" } else { "" }
         ),
@@ -91,14 +104,21 @@ mod tests {
 
     #[test]
     fn an_action_takes_what_it_needs_and_ignores_the_rest() {
-        assert_eq!(parse(&json!({ "action": "read", "element": 0, "url": "" })), Ok(Action::Read));
+        assert_eq!(
+            parse(&json!({ "action": "read", "element": 0, "url": "" })),
+            Ok(Action::Read)
+        );
         assert_eq!(
             parse(&json!({ "action": "click", "element": "4" })),
             Ok(Action::Click { element: 4 })
         );
         assert_eq!(
             parse(&json!({ "action": "type", "element": 2, "text": "a" })),
-            Ok(Action::Type { element: 2, text: "a".to_string(), submit: false })
+            Ok(Action::Type {
+                element: 2,
+                text: "a".to_string(),
+                submit: false
+            })
         );
         for bad in [
             json!({}),

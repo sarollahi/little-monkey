@@ -40,10 +40,19 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(45);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
-    Open { url: String },
+    Open {
+        url: String,
+    },
     Read,
-    Click { element: u32 },
-    Type { element: u32, text: String, #[serde(default)] submit: bool },
+    Click {
+        element: u32,
+    },
+    Type {
+        element: u32,
+        text: String,
+        #[serde(default)]
+        submit: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -90,7 +99,11 @@ pub fn is_available(data_dir: &Path) -> bool {
         .ok()
         .and_then(|bytes| serde_json::from_slice::<AppIdentity>(&bytes).ok())
         .is_some_and(|app| {
-            ProcessIdentity { pid: app.pid, start_time: app.start_time }.is_running()
+            ProcessIdentity {
+                pid: app.pid,
+                start_time: app.start_time,
+            }
+            .is_running()
         })
 }
 
@@ -140,7 +153,10 @@ pub(crate) fn serve<R: Runtime>(app: tauri::AppHandle<R>) {
         let Some(own) = ProcessIdentity::of(std::process::id()) else {
             return;
         };
-        let identity = AppIdentity { pid: own.pid, start_time: own.start_time };
+        let identity = AppIdentity {
+            pid: own.pid,
+            start_time: own.start_time,
+        };
         let written = serde_json::to_vec(&identity)
             .map_err(|error| error.to_string())
             .and_then(|bytes| atomic_write_private(&directory.join(APP_FILE), &bytes, true));
@@ -192,7 +208,11 @@ fn carry_out<R: Runtime>(
             step(&page(app)?, &format!("({CLICK})({element})"))?;
             std::thread::sleep(SETTLE);
         }
-        Action::Type { element, text, submit } => {
+        Action::Type {
+            element,
+            text,
+            submit,
+        } => {
             let text = serde_json::to_string(text).map_err(|error| error.to_string())?;
             step(&page(app)?, &format!("({TYPE})({element},{text},{submit})"))?;
             std::thread::sleep(SETTLE);
@@ -204,7 +224,8 @@ fn carry_out<R: Runtime>(
 fn open<R: Runtime>(app: &tauri::AppHandle<R>, address: &str) -> Result<(), String> {
     require_local_page(address)?;
     let wanted = Url::parse(address).map_err(|error| error.to_string())?;
-    app.emit(SHOW_EVENT, address).map_err(|error| error.to_string())?;
+    app.emit(SHOW_EVENT, address)
+        .map_err(|error| error.to_string())?;
     let deadline = Instant::now() + LOAD_TIMEOUT;
     loop {
         let shown = crate::browser_pane::active_webview(app)
@@ -214,7 +235,9 @@ fn open<R: Runtime>(app: &tauri::AppHandle<R>, address: &str) -> Result<(), Stri
             // The panel prefers the tab that already shows this site, wherever in
             // the site that is.
             if url != wanted {
-                webview.navigate(wanted).map_err(|error| error.to_string())?;
+                webview
+                    .navigate(wanted)
+                    .map_err(|error| error.to_string())?;
                 std::thread::sleep(SETTLE);
             }
             return Ok(());
@@ -234,7 +257,9 @@ fn page<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Webview<R>, String> {
     if is_local_page(address.as_str()) {
         Ok(webview)
     } else {
-        Err(format!("The browser panel shows another site now. {ONLY_LOCAL}"))
+        Err(format!(
+            "The browser panel shows another site now. {ONLY_LOCAL}"
+        ))
     }
 }
 
@@ -294,7 +319,10 @@ fn parse_result(result: &str) -> Result<serde_json::Value, String> {
     if let Some(error) = value.get("error").and_then(serde_json::Value::as_str) {
         return Err(format!("The page reported an error: {error}"));
     }
-    Ok(value.get_mut("ok").map(serde_json::Value::take).unwrap_or_default())
+    Ok(value
+        .get_mut("ok")
+        .map(serde_json::Value::take)
+        .unwrap_or_default())
 }
 
 /// Keeps the page's own error messages for [`READ`]. Runs before the page does,
@@ -421,8 +449,12 @@ mod tests {
         let as_text = serde_json::to_string(r#"{"ok":{"title":"A"}}"#).unwrap();
         assert_eq!(parse_result(&as_text).unwrap()["title"], "A");
         assert_eq!(parse_result(r#"{"ok":""}"#).unwrap(), "");
-        assert!(parse_result(r#"{"error":"TypeError: x"}"#).unwrap_err().contains("TypeError"));
-        assert!(["null", "5", "[]"].iter().all(|odd| parse_result(odd).is_ok_and(|value| value.is_null())));
+        assert!(parse_result(r#"{"error":"TypeError: x"}"#)
+            .unwrap_err()
+            .contains("TypeError"));
+        assert!(["null", "5", "[]"]
+            .iter()
+            .all(|odd| parse_result(odd).is_ok_and(|value| value.is_null())));
         assert!(parse_result("").is_err());
     }
 
@@ -430,25 +462,42 @@ mod tests {
     fn a_request_waits_for_an_app_that_is_there() {
         let data = std::env::temp_dir().join(format!("lm-agent-browser-{}", uuid::Uuid::new_v4()));
         let directory = data.join(DIRECTORY);
-        assert!(request(&data, &Action::Read).unwrap_err().contains("window is closed"));
+        assert!(request(&data, &Action::Read)
+            .unwrap_err()
+            .contains("window is closed"));
 
         let own = ProcessIdentity::of(std::process::id()).unwrap();
-        let app = AppIdentity { pid: own.pid, start_time: own.start_time };
-        atomic_write_private(&directory.join(APP_FILE), &serde_json::to_vec(&app).unwrap(), true).unwrap();
-        let outside = Action::Open { url: "https://example.com".to_string() };
+        let app = AppIdentity {
+            pid: own.pid,
+            start_time: own.start_time,
+        };
+        atomic_write_private(
+            &directory.join(APP_FILE),
+            &serde_json::to_vec(&app).unwrap(),
+            true,
+        )
+        .unwrap();
+        let outside = Action::Open {
+            url: "https://example.com".to_string(),
+        };
         assert_eq!(request(&data, &outside).unwrap_err(), ONLY_LOCAL);
 
         let served = directory.clone();
         let panel = std::thread::spawn(move || loop {
             if let Some((request, answer)) = waiting(&served).pop() {
                 let action: Action = serde_json::from_slice(&fs::read(&request).unwrap()).unwrap();
-                let result: Result<serde_json::Value, String> = Ok(serde_json::json!({ "title": "Shop" }));
+                let result: Result<serde_json::Value, String> =
+                    Ok(serde_json::json!({ "title": "Shop" }));
                 atomic_write_private(&answer, &serde_json::to_vec(&result).unwrap(), true).unwrap();
                 return action;
             }
             std::thread::sleep(Duration::from_millis(10));
         });
-        let action = Action::Type { element: 3, text: "a \"b\"".to_string(), submit: true };
+        let action = Action::Type {
+            element: 3,
+            text: "a \"b\"".to_string(),
+            submit: true,
+        };
         assert_eq!(request(&data, &action).unwrap()["title"], "Shop");
         assert_eq!(panel.join().unwrap(), action);
         assert!(waiting(&directory).is_empty());

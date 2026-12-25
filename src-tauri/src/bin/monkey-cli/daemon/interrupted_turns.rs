@@ -71,10 +71,19 @@ impl Progress {
     pub(super) fn add(&mut self, envelope: &RunEventEnvelope) {
         self.last_event_ms = self.last_event_ms.max(envelope.occurred_at_ms);
         match &envelope.event {
-            RunEvent::ModelDelta { channel: OutputChannel::Assistant, text, .. } => {
+            RunEvent::ModelDelta {
+                channel: OutputChannel::Assistant,
+                text,
+                ..
+            } => {
                 self.text.push_str(text);
             }
-            RunEvent::ToolProposed { tool_call_id, tool_name, arguments, .. } => {
+            RunEvent::ToolProposed {
+                tool_call_id,
+                tool_name,
+                arguments,
+                ..
+            } => {
                 self.steps.push(Step {
                     id: tool_call_id.clone(),
                     name: tool_name.clone(),
@@ -93,7 +102,11 @@ impl Progress {
                 // begun, so none counts as still waiting.
                 self.steps.iter_mut().for_each(|step| step.asking = false);
             }
-            RunEvent::ToolFinished { tool_call_id, outcome, .. } => {
+            RunEvent::ToolFinished {
+                tool_call_id,
+                outcome,
+                ..
+            } => {
                 if let Some(step) = self.step(tool_call_id) {
                     step.outcome = Some(outcome.clone());
                 }
@@ -204,7 +217,10 @@ pub(super) fn continue_turn(
         return stays("");
     };
     if let Some(reason) = queue.frozen_context_unusable(execution.as_v1()) {
-        return stays(&format!(", and the turn cannot go on: {}", reason.trim_end_matches('.')));
+        return stays(&format!(
+            ", and the turn cannot go on: {}",
+            reason.trim_end_matches('.')
+        ));
     }
 
     let mut record = turn
@@ -215,7 +231,8 @@ pub(super) fn continue_turn(
         .unwrap_or_default();
     record.push_str(&progress.record());
     let record = crate::durable_run::bounded_text(&record, MAX_RECORD_BYTES);
-    let rest = ConversationIngress::after_interruption(&turn.ingress, &turn.ingress_id, run_id, record);
+    let rest =
+        ConversationIngress::after_interruption(&turn.ingress, &turn.ingress_id, run_id, record);
     let now_ms = i64::try_from(now_ms).unwrap_or(i64::MAX);
     match submit_conversation_turn(store, queue, &rest, &turn.params, now_ms)? {
         SubmitOutcome::Parked { .. } => stays(""),
@@ -254,10 +271,17 @@ mod tests {
     }
 
     impl RunQueue for Queue {
-        fn freeze_execution(&self, ingress: &ConversationIngress) -> Result<FrozenExecutionContext, String> {
+        fn freeze_execution(
+            &self,
+            ingress: &ConversationIngress,
+        ) -> Result<FrozenExecutionContext, String> {
             Ok(test_frozen_execution(ingress))
         }
-        fn submit(&self, ingress: &ConversationIngress, _params: Vec<String>) -> Result<String, String> {
+        fn submit(
+            &self,
+            ingress: &ConversationIngress,
+            _params: Vec<String>,
+        ) -> Result<String, String> {
             let id = ingress.deterministic_job_id();
             let mut jobs = self.jobs.lock().unwrap();
             if !jobs.contains(&id) {
@@ -381,9 +405,18 @@ mod tests {
         }
         for (events, step) in [
             (vec![proposed("1", "write_file")], "write_file"),
-            (vec![proposed("1", "run_shell"), asked("1"), answered("1")], "run_shell"),
-            (vec![proposed("1", "mcp__mail__send"), proposed("2", "grep")], "mcp__mail__send"),
-            (vec![proposed("1", "send_message"), finished("2")], "send_message"),
+            (
+                vec![proposed("1", "run_shell"), asked("1"), answered("1")],
+                "run_shell",
+            ),
+            (
+                vec![proposed("1", "mcp__mail__send"), proposed("2", "grep")],
+                "mcp__mail__send",
+            ),
+            (
+                vec![proposed("1", "send_message"), finished("2")],
+                "send_message",
+            ),
         ] {
             assert_eq!(progress(events).half_done(), Some(step));
         }
@@ -394,7 +427,11 @@ mod tests {
         let mut store = DaemonStore::open_in_memory().unwrap();
         let queue = Queue::default();
         let first = accept(&mut store, &queue, ConversationSource::Desktop);
-        let done = progress(vec![said("I look."), proposed("1", "edit_file"), finished("1")]);
+        let done = progress(vec![
+            said("I look."),
+            proposed("1", "edit_file"),
+            finished("1"),
+        ]);
 
         for _ in 0..2 {
             let decision = continue_turn(&mut store, &queue, &first, "run-1", &done, NOW).unwrap();
@@ -403,18 +440,41 @@ mod tests {
         let second = queue.jobs.lock().unwrap()[1..].to_vec();
         assert_eq!(second.len(), 1, "a repeated decision reaches the same run");
 
-        let later = progress(vec![said("Then this."), proposed("1", "write_file"), finished("1")]);
+        let later = progress(vec![
+            said("Then this."),
+            proposed("1", "write_file"),
+            finished("1"),
+        ]);
         assert_eq!(
             continue_turn(&mut store, &queue, &second[0], "run-2", &later, NOW + 1).unwrap(),
             Decision::GoesOn
         );
         let third = queue.jobs.lock().unwrap()[2].clone();
-        let turn = store.accepted_ingress_turn_for_job(&third).unwrap().unwrap();
-        let record = turn.ingress.continuation.as_ref().unwrap().progress.clone().unwrap();
-        for part in ["edit_file", "I look.", "write_file", "Then this.", "src/a.ts"] {
+        let turn = store
+            .accepted_ingress_turn_for_job(&third)
+            .unwrap()
+            .unwrap();
+        let record = turn
+            .ingress
+            .continuation
+            .as_ref()
+            .unwrap()
+            .progress
+            .clone()
+            .unwrap();
+        for part in [
+            "edit_file",
+            "I look.",
+            "write_file",
+            "Then this.",
+            "src/a.ts",
+        ] {
             assert!(record.contains(part), "{part} is missing in: {record}");
         }
-        let original = store.accepted_ingress_turn_for_job(&first).unwrap().unwrap();
+        let original = store
+            .accepted_ingress_turn_for_job(&first)
+            .unwrap()
+            .unwrap();
         let children = store.ingress_continuations(&original.ingress_id).unwrap();
         assert_eq!(children.len(), 2, "both belong to the turn the person sent");
         assert_eq!(turn.params, original.params);
@@ -443,7 +503,12 @@ mod tests {
             )
         };
         let calm = progress(vec![said("Hello")]);
-        assert!(stays(&mut store, &queue, &progress(vec![proposed("1", "run_shell")]), NOW));
+        assert!(stays(
+            &mut store,
+            &queue,
+            &progress(vec![proposed("1", "run_shell")]),
+            NOW
+        ));
         assert!(stays(&mut store, &queue, &calm, NOW + MAX_AGE_MS + 1));
         queue.unusable = Some("The key is gone.".into());
         assert!(stays(&mut store, &queue, &calm, NOW));

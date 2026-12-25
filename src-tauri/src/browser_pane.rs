@@ -133,12 +133,67 @@ pub(crate) fn active_webview<R: Runtime>(app: &AppHandle<R>) -> Option<Webview<R
     find_pane_webview(app, &label).ok()
 }
 
+#[cfg(not(target_os = "linux"))]
 fn apply_bounds<R: Runtime>(webview: &Webview<R>, bounds: PaneBounds) {
     let _ = webview.set_position(LogicalPosition::new(bounds.x, bounds.y));
     let _ = webview.set_size(LogicalSize::new(
         bounds.width.max(1.0),
         bounds.height.max(1.0),
     ));
+}
+
+/// Tauri puts all pages of a window into one column on Linux, one below the other,
+/// and ignores where they should be. So the pages of the pane are laid over the
+/// app's own page here, which fills the window.
+#[cfg(target_os = "linux")]
+fn apply_bounds<R: Runtime>(webview: &Webview<R>, bounds: PaneBounds) {
+    use gtk::prelude::*;
+
+    let _ = webview.with_webview(move |webview| {
+        let page = webview.inner().upcast::<gtk::Widget>();
+        if let Some(column) = page
+            .parent()
+            .and_then(|parent| parent.downcast::<gtk::Box>().ok())
+        {
+            let Some(layers) = layers_over_the_app(&column, &page) else {
+                return;
+            };
+            column.remove(&page);
+            page.set_halign(gtk::Align::Start);
+            page.set_valign(gtk::Align::Start);
+            layers.add_overlay(&page);
+        }
+        page.set_margin_start(bounds.x.round().max(0.0) as i32);
+        page.set_margin_top(bounds.y.round().max(0.0) as i32);
+        page.set_size_request(
+            bounds.width.round().max(1.0) as i32,
+            bounds.height.round().max(1.0) as i32,
+        );
+    });
+}
+
+/// The container that shows the app's own page with others over it. The first page
+/// of the pane puts it into the window.
+#[cfg(target_os = "linux")]
+fn layers_over_the_app(column: &gtk::Box, page: &gtk::Widget) -> Option<gtk::Overlay> {
+    use gtk::prelude::*;
+
+    let children = column.children();
+    if let Some(layers) = children
+        .iter()
+        .find_map(|child| child.downcast_ref::<gtk::Overlay>())
+    {
+        return Some(layers.clone());
+    }
+    let app = children
+        .iter()
+        .find(|child| *child != page && child.type_().name() == "WebKitWebView")?;
+    let layers = gtk::Overlay::new();
+    column.remove(app);
+    layers.add(app);
+    column.pack_start(&layers, true, true, 0);
+    layers.show();
+    Some(layers)
 }
 
 fn emit_tab_event<R: Runtime>(app: &AppHandle<R>, payload: TabEventPayload) {
@@ -236,6 +291,8 @@ pub async fn browser_pane_open_tab(
             LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)),
         )
         .map_err(|err| format!("failed to create browser tab: {err}"))?;
+    #[cfg(target_os = "linux")]
+    apply_bounds(&webview, bounds);
     let _ = webview.set_focus();
 
     if let Some(previous) = previous {

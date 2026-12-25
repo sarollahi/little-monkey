@@ -113,7 +113,9 @@ pub struct Output {
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 /// An id is a directory name that a model may supply, so only the exact shape
@@ -156,7 +158,12 @@ impl OutputWriter {
         let path = directory.join(OUTPUT_FILE);
         crate::m4_runtime::atomic_write_private(&path, header(0).as_bytes(), true)?;
         let file = Self::open(&path)?;
-        Ok(OutputWriter { path, file: Some(file), kept: 0, dropped: 0 })
+        Ok(OutputWriter {
+            path,
+            file: Some(file),
+            kept: 0,
+            dropped: 0,
+        })
     }
 
     fn open(path: &Path) -> Result<File, String> {
@@ -171,8 +178,9 @@ impl OutputWriter {
             self.file = Some(Self::open(&self.path)?);
         }
         if let Some(file) = &mut self.file {
-            file.write_all(bytes)
-                .map_err(|error| format!("Failed to keep a background command's output: {error}"))?;
+            file.write_all(bytes).map_err(|error| {
+                format!("Failed to keep a background command's output: {error}")
+            })?;
         }
         self.kept += bytes.len();
         // Twice the bound before it is cut, so a chatty command does not cause a
@@ -201,7 +209,11 @@ fn read_output(directory: &Path, from: u64, complete: bool) -> Result<Output, St
     let all = match fs::read(directory.join(OUTPUT_FILE)) {
         Ok(all) => all,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(format!("Failed to read a background command's output: {error}")),
+        Err(error) => {
+            return Err(format!(
+                "Failed to read a background command's output: {error}"
+            ))
+        }
     };
     let body = all.get(HEADER_BYTES..).unwrap_or_default();
     let dropped = all
@@ -219,7 +231,11 @@ fn read_output(directory: &Path, from: u64, complete: bool) -> Result<Output, St
     }
     if start > from {
         // Cut in the middle of the output, so perhaps in the middle of a character.
-        let skip = bytes.iter().take(3).take_while(|byte| **byte & 0xC0 == 0x80).count();
+        let skip = bytes
+            .iter()
+            .take(3)
+            .take_while(|byte| **byte & 0xC0 == 0x80)
+            .count();
         bytes = &bytes[skip..];
     }
     let consumed = bytes.as_ptr() as usize - body.as_ptr() as usize + bytes.len();
@@ -238,7 +254,13 @@ fn unfinished_character(bytes: &[u8]) -> usize {
             .find(|back| bytes[bytes.len() - back] >= 0xC0)
             .filter(|back| {
                 let lead = bytes[bytes.len() - back];
-                let length = if lead >= 0xF0 { 4 } else if lead >= 0xE0 { 3 } else { 2 };
+                let length = if lead >= 0xF0 {
+                    4
+                } else if lead >= 0xE0 {
+                    3
+                } else {
+                    2
+                };
                 *back < length
             })
             .unwrap_or(0),
@@ -257,14 +279,21 @@ pub fn start(
     cwd: &Path,
     listens: bool,
 ) -> Result<RunnerShell, String> {
-    let running = list(data_dir)?.iter().filter(|task| task.is_running()).count();
+    let running = list(data_dir)?
+        .iter()
+        .filter(|task| task.is_running())
+        .count();
     if running >= MAX_RUNNING {
         return Err(format!(
             "Too many background commands are already running (limit {MAX_RUNNING}). Stop one with shell_kill first."
         ));
     }
     let task = RunnerShell {
-        id: format!("{}-{}", ProcessKind::BackgroundShell.tag(), uuid::Uuid::new_v4()),
+        id: format!(
+            "{}-{}",
+            ProcessKind::BackgroundShell.tag(),
+            uuid::Uuid::new_v4()
+        ),
         command: command.to_string(),
         cwd: cwd.to_path_buf(),
         workspace_root: workspace_root.to_path_buf(),
@@ -315,7 +344,9 @@ pub fn start(
         let current = read_task(&directory)?;
         if current.supervisor_pid.is_some() || !current.is_running() {
             return match (&current.status, &current.reason) {
-                (BackgroundShellStatus::Error, Some(reason)) if current.supervisor_pid.is_none() => {
+                (BackgroundShellStatus::Error, Some(reason))
+                    if current.supervisor_pid.is_none() =>
+                {
                     let reason = reason.clone();
                     let _ = fs::remove_dir_all(&directory);
                     Err(format!("Failed to start a background command: {reason}"))
@@ -363,16 +394,27 @@ fn run(data_dir: &Path, directory: &Path, task: &mut RunnerShell) -> Result<(), 
     } else {
         crate::workspace_shell::spawn_background
     };
-    let crate::workspace_shell::BackgroundSpawn { mut child, mut controller, stdout, stderr } =
-        spawn(&task.workspace_root, &task.cwd, &task.command, ProcessLimits::default())
-        .map_err(|error| format!("Failed to spawn shell: {error}"))?;
+    let crate::workspace_shell::BackgroundSpawn {
+        mut child,
+        mut controller,
+        stdout,
+        stderr,
+    } = spawn(
+        &task.workspace_root,
+        &task.cwd,
+        &task.command,
+        ProcessLimits::default(),
+    )
+    .map_err(|error| format!("Failed to spawn shell: {error}"))?;
     execution.running(&controller);
     // Fail-closed, like the desktop: a tree that could not be found again after a
     // crash is not left running.
     if let Err(error) = controller.persist_ownership_to(execution.ownership_journal()) {
         let _ = child.kill();
         let _ = controller.terminate_tree();
-        return Err(format!("what this command owns could not be recorded: {error}"));
+        return Err(format!(
+            "what this command owns could not be recorded: {error}"
+        ));
     }
     let readers: Vec<_> = [stdout, stderr]
         .into_iter()
@@ -499,13 +541,18 @@ fn read_pipe(
 }
 
 fn record_suspension(data_dir: &Path, id: &str, suspended: bool) {
-    let Ok(ledger) = crate::run_ledger::RunLedger::open(data_dir.join(crate::run_commands::DATABASE_FILE))
+    let Ok(ledger) =
+        crate::run_ledger::RunLedger::open(data_dir.join(crate::run_commands::DATABASE_FILE))
     else {
         return;
     };
     let table = ledger.process_table();
     if let Ok(Some(record)) = table.find_by_external_id(ProcessKind::BackgroundShell, id) {
-        let state = if suspended { ProcessState::Suspended } else { ProcessState::Running };
+        let state = if suspended {
+            ProcessState::Suspended
+        } else {
+            ProcessState::Running
+        };
         let now = i64::try_from(now_ms()).unwrap_or(i64::MAX);
         let _ = table.transition(&record.process_id, state, None, now);
     }
@@ -599,7 +646,11 @@ pub fn get(data_dir: &Path, id: &str) -> Result<RunnerShell, String> {
 
 /// The retained output from position `from` on.
 pub fn output(data_dir: &Path, task: &RunnerShell, from: u64) -> Result<Output, String> {
-    read_output(&task_directory(data_dir, &task.id)?, from, !task.is_running())
+    read_output(
+        &task_directory(data_dir, &task.id)?,
+        from,
+        !task.is_running(),
+    )
 }
 
 /// The output the model has not read yet, and from now on has.
@@ -672,7 +723,8 @@ mod tests {
 
     impl Scratch {
         fn new() -> Self {
-            let path = std::env::temp_dir().join(format!("lm-runner-shell-{}", uuid::Uuid::new_v4()));
+            let path =
+                std::env::temp_dir().join(format!("lm-runner-shell-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(&path).unwrap();
             Scratch(path)
         }
@@ -709,7 +761,14 @@ mod tests {
     fn an_id_can_only_name_a_directory_of_its_own() {
         let data = Path::new("/data");
         assert!(task_directory(data, &new_id()).is_ok());
-        for bad in ["", "sh-", "sh-../../../etc", "../secrets", "x", "sh-00000000000000000000000000000000"] {
+        for bad in [
+            "",
+            "sh-",
+            "sh-../../../etc",
+            "../secrets",
+            "x",
+            "sh-00000000000000000000000000000000",
+        ] {
             assert!(task_directory(data, bad).is_err(), "{bad}");
         }
     }
@@ -720,7 +779,14 @@ mod tests {
         let mut writer = OutputWriter::create(&scratch.0).unwrap();
         writer.append(b"first\n").unwrap();
         let first = read_output(&scratch.0, 0, false).unwrap();
-        assert_eq!(first, Output { text: "first\n".into(), missed: false, end: 6 });
+        assert_eq!(
+            first,
+            Output {
+                text: "first\n".into(),
+                missed: false,
+                end: 6
+            }
+        );
 
         let line = vec![b'x'; 64 * 1024];
         for _ in 0..12 {
@@ -728,14 +794,24 @@ mod tests {
         }
         writer.append(b"last\n").unwrap();
         let total = 6 + 12 * 64 * 1024 + 5;
-        assert!(fs::metadata(&writer.path).unwrap().len() <= (MAX_OUTPUT_BYTES * 2 + HEADER_BYTES) as u64);
+        assert!(
+            fs::metadata(&writer.path).unwrap().len()
+                <= (MAX_OUTPUT_BYTES * 2 + HEADER_BYTES) as u64
+        );
 
         let rest = read_output(&scratch.0, first.end, false).unwrap();
         assert!(rest.missed && rest.text.ends_with("last\n"));
         assert!(rest.text.len() <= MAX_OUTPUT_BYTES);
         assert_eq!(rest.end, total);
         let nothing = read_output(&scratch.0, rest.end, false).unwrap();
-        assert_eq!(nothing, Output { text: String::new(), missed: false, end: total });
+        assert_eq!(
+            nothing,
+            Output {
+                text: String::new(),
+                missed: false,
+                end: total
+            }
+        );
     }
 
     #[test]
@@ -776,16 +852,28 @@ mod tests {
         lost.supervisor_start_time = Some(1);
         write_task(&task_directory(&scratch.0, &lost.id).unwrap(), &lost).unwrap();
         let starting = task(&new_id());
-        write_task(&task_directory(&scratch.0, &starting.id).unwrap(), &starting).unwrap();
+        write_task(
+            &task_directory(&scratch.0, &starting.id).unwrap(),
+            &starting,
+        )
+        .unwrap();
 
         let listed = list(&scratch.0).unwrap();
         let find = |id: &str| listed.iter().find(|task| task.id == id).unwrap();
         assert_eq!(find(&lost.id).status, BackgroundShellStatus::Error);
-        assert!(find(&lost.id).reason.as_deref().unwrap().contains("background service ended"));
+        assert!(find(&lost.id)
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("background service ended"));
         assert!(find(&starting.id).is_running());
 
         clear_finished(&scratch.0).unwrap();
-        let left: Vec<_> = list(&scratch.0).unwrap().into_iter().map(|task| task.id).collect();
+        let left: Vec<_> = list(&scratch.0)
+            .unwrap()
+            .into_iter()
+            .map(|task| task.id)
+            .collect();
         assert_eq!(left, [starting.id]);
     }
 

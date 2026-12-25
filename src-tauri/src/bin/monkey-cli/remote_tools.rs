@@ -25,8 +25,15 @@ use serde_json::{json, Value};
 use crate::permission::{PermissionMode, TerminalPermissions};
 use crate::tools_cli;
 
-pub const NAMES: [&str; 7] =
-    ["read_file", "list_dir", "glob", "grep", "write_file", "edit_file", "run_shell"];
+pub const NAMES: [&str; 7] = [
+    "read_file",
+    "list_dir",
+    "glob",
+    "grep",
+    "write_file",
+    "edit_file",
+    "run_shell",
+];
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
 /// A shell command ends by itself after two minutes; this only notices a
@@ -83,7 +90,10 @@ impl std::fmt::Debug for RemoteWorkspace {
 
 impl RemoteWorkspace {
     pub fn new(snapshot: RemoteWorkspaceSnapshot) -> Self {
-        Self { snapshot, connection: Mutex::new(None) }
+        Self {
+            snapshot,
+            connection: Mutex::new(None),
+        }
     }
 
     /// What the model has to know about where it works.
@@ -105,7 +115,10 @@ impl RemoteWorkspace {
             *connection = Some(connect(&self.snapshot)?.0);
         }
         let open = connection.as_mut().expect("connected above");
-        let call = Call { tool: tool.to_string(), args: args.clone() };
+        let call = Call {
+            tool: tool.to_string(),
+            args: args.clone(),
+        };
         let answer = open.exchange(&call, CALL_TIMEOUT);
         answer.unwrap_or_else(|problem| {
             // The next call connects again. This one is not repeated, because it
@@ -132,28 +145,40 @@ impl Connection {
             .write_all(&line)
             .and_then(|()| self.stdin.flush())
             .map_err(|error| error.to_string())?;
-        let answer = self.lines.recv_timeout(timeout).map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout => "no answer".to_string(),
-            mpsc::RecvTimeoutError::Disconnected => "it was closed".to_string(),
-        })?;
+        let answer = self
+            .lines
+            .recv_timeout(timeout)
+            .map_err(|error| match error {
+                mpsc::RecvTimeoutError::Timeout => "no answer".to_string(),
+                mpsc::RecvTimeoutError::Disconnected => "it was closed".to_string(),
+            })?;
         serde_json::from_str(&answer).map_err(|_| "unexpected answer".to_string())
     }
 }
 
 fn connect(snapshot: &RemoteWorkspaceSnapshot) -> Result<(Connection, Opened), String> {
     let mut command = command_for(&snapshot.computer)?;
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("Could not start the connection to {}: {error}", snapshot.label))?;
+    let mut child = command.spawn().map_err(|error| {
+        format!(
+            "Could not start the connection to {}: {error}",
+            snapshot.label
+        )
+    })?;
     let stdin = child.stdin.take().ok_or("The connection has no input")?;
     let stdout = child.stdout.take().ok_or("The connection has no output")?;
-    let stderr = child.stderr.take().ok_or("The connection has no error output")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("The connection has no error output")?;
     let (sender, lines) = mpsc::channel();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -175,7 +200,11 @@ fn connect(snapshot: &RemoteWorkspaceSnapshot) -> Result<(Connection, Opened), S
         }
     });
 
-    let mut connection = Connection { child, stdin, lines };
+    let mut connection = Connection {
+        child,
+        stdin,
+        lines,
+    };
     let opened = connection.exchange(&json!({ "folder": snapshot.path }), CONNECT_TIMEOUT);
     match opened {
         Ok(Ok(opened)) => serde_json::from_value(opened)
@@ -185,15 +214,27 @@ fn connect(snapshot: &RemoteWorkspaceSnapshot) -> Result<(Connection, Opened), S
         Err(problem) => {
             // What it printed says more; give it the moment to arrive.
             std::thread::sleep(Duration::from_millis(200));
-            let said = problems.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let said = problems
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let said = said.trim();
-            let detail = if said.is_empty() { problem.as_str() } else { said };
-            let hint = if ["not found", "not recognized", "No such file"].iter().any(|text| said.contains(text)) {
+            let detail = if said.is_empty() {
+                problem.as_str()
+            } else {
+                said
+            };
+            let hint = if ["not found", "not recognized", "No such file"]
+                .iter()
+                .any(|text| said.contains(text))
+            {
                 format!(" The command line program `{PROGRAM}` must be installed there, where a shell finds it without a login, such as /usr/local/bin.")
             } else {
                 String::new()
             };
-            Err(format!("Could not connect to {}: {detail}{hint}", snapshot.label))
+            Err(format!(
+                "Could not connect to {}: {detail}{hint}",
+                snapshot.label
+            ))
         }
     }
 }
@@ -207,7 +248,9 @@ fn command_for(computer: &str) -> Result<Command, String> {
         command.args(["-d", distribution, "--", PROGRAM, "runner", "tools"]);
         return Ok(command);
     }
-    let id = computer.strip_prefix(SSH).ok_or("This kind of computer is not known")?;
+    let id = computer
+        .strip_prefix(SSH)
+        .ok_or("This kind of computer is not known")?;
     let registry = registry()?;
     match registry.get(id).map_err(|error| error.to_string())? {
         TargetConfig::SshRunner { config, .. } => ssh_command(config),
@@ -220,7 +263,12 @@ fn ssh_command(config: &SshRunnerConfig) -> Result<Command, String> {
     command
         .args(["-T", "-o", "ConnectTimeout=20"])
         // A connection that silently died is noticed after about a minute.
-        .args(["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"])
+        .args([
+            "-o",
+            "ServerAliveInterval=15",
+            "-o",
+            "ServerAliveCountMax=4",
+        ])
         .args(config.ssh_args().map_err(|error| error.to_string())?)
         .args([config.runner_binary.as_str(), "runner", "tools"]);
     Ok(command)
@@ -250,7 +298,10 @@ pub async fn run(
             if args["run_in_background"] == true {
                 return Err("A command cannot go on in the background on another computer. Run it without run_in_background.".to_string());
             }
-            Some(format!("On {label}: {}", args["command"].as_str().unwrap_or_default()))
+            Some(format!(
+                "On {label}: {}",
+                args["command"].as_str().unwrap_or_default()
+            ))
         }
         "write_file" => Some(format!(
             "On {label}: write {} bytes to {path}",
@@ -258,7 +309,10 @@ pub async fn run(
         )),
         "edit_file" => {
             let change = send(remote, DESCRIBE_EDIT, args).await?;
-            Some(format!("On {label}: {}", change.as_str().unwrap_or_default()))
+            Some(format!(
+                "On {label}: {}",
+                change.as_str().unwrap_or_default()
+            ))
         }
         _ => None,
     };
@@ -268,7 +322,9 @@ pub async fn run(
         } else {
             // Only the names in the path matter for its risk, not what is there.
             let root = Path::new("/");
-            perms.request_with_path(tool, &question, &root.join(path), root).await?;
+            perms
+                .request_with_path(tool, &question, &root.join(path), root)
+                .await?;
         }
     }
     send(remote, tool, args).await
@@ -285,7 +341,10 @@ async fn send(remote: &Arc<RemoteWorkspace>, tool: &str, args: &Value) -> Result
 pub fn check(computer: &str, path: &str) -> Result<Opened, String> {
     let snapshot = RemoteWorkspaceSnapshot {
         computer: computer.to_string(),
-        label: computer.split_once(':').map_or(computer, |(_, name)| name).to_string(),
+        label: computer
+            .split_once(':')
+            .map_or(computer, |(_, name)| name)
+            .to_string(),
         path: path.to_string(),
     };
     snapshot.validate()?;
@@ -302,9 +361,11 @@ pub fn computers() -> Result<Value, String> {
             json!({ "id": format!("{SSH}{id}"), "label": target.identity().display_name })
         })
         .collect();
-    computers.extend(distributions().into_iter().map(|name| {
-        json!({ "id": format!("{WSL}{name}"), "label": format!("{name} (WSL)") })
-    }));
+    computers.extend(
+        distributions()
+            .into_iter()
+            .map(|name| json!({ "id": format!("{WSL}{name}"), "label": format!("{name} (WSL)") })),
+    );
     Ok(Value::Array(computers))
 }
 
@@ -331,8 +392,10 @@ fn distributions() -> Vec<String> {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn distribution_names(output: &[u8]) -> Vec<String> {
     let text = if output.contains(&0) {
-        let units: Vec<u16> =
-            output.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+        let units: Vec<u16> = output
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(output).into_owned()
@@ -396,7 +459,10 @@ fn answer(result: &Result<Value, String>) -> Result<(), String> {
     let mut line = serde_json::to_vec(result).map_err(|error| error.to_string())?;
     line.push(b'\n');
     let mut stdout = std::io::stdout().lock();
-    stdout.write_all(&line).and_then(|()| stdout.flush()).map_err(|error| error.to_string())
+    stdout
+        .write_all(&line)
+        .and_then(|()| stdout.flush())
+        .map_err(|error| error.to_string())
 }
 
 fn open_folder(folder: &str) -> Result<(AppState, PathBuf), String> {
@@ -407,7 +473,9 @@ fn open_folder(folder: &str) -> Result<(AppState, PathBuf), String> {
         _ => PathBuf::from(folder),
     };
     if !path.is_absolute() {
-        return Err(format!("'{folder}' must be a full path, such as /home/me/project"));
+        return Err(format!(
+            "'{folder}' must be a full path, such as /home/me/project"
+        ));
     }
     let path = path
         .canonicalize()
@@ -416,12 +484,14 @@ fn open_folder(folder: &str) -> Result<(AppState, PathBuf), String> {
         return Err(format!("'{folder}' is not a folder"));
     }
     let state = AppState::default();
-    *state.workspace_roots.lock().map_err(|_| "The folder cannot be opened".to_string())? =
-        vec![WorkspaceRoot {
-            id: "remote".to_string(),
-            path: path.clone(),
-            label: folder.to_string(),
-        }];
+    *state
+        .workspace_roots
+        .lock()
+        .map_err(|_| "The folder cannot be opened".to_string())? = vec![WorkspaceRoot {
+        id: "remote".to_string(),
+        path: path.clone(),
+        label: folder.to_string(),
+    }];
     Ok((state, path))
 }
 
@@ -433,7 +503,9 @@ async fn carry_out(state: &AppState, line: &str) -> Result<Value, String> {
     match tool.as_str() {
         "read_file" => tools_cli::read_file(state, &args).map(Value::String),
         "list_dir" => tools_cli::list_dir(state, text("path")).map(Value::Array),
-        "glob" => tools_cli::glob(state, text("pattern"), args["path"].as_str()).map(|paths| json!(paths)),
+        "glob" => {
+            tools_cli::glob(state, text("pattern"), args["path"].as_str()).map(|paths| json!(paths))
+        }
         "grep" => tools_cli::grep(
             state,
             text("pattern"),
@@ -441,15 +513,28 @@ async fn carry_out(state: &AppState, line: &str) -> Result<Value, String> {
             args["structure"].as_bool().unwrap_or(false),
         )
         .map(Value::Array),
-        "write_file" => tools_cli::write_file(state, &mut perms, text("path"), text("content"), None)
+        "write_file" => {
+            tools_cli::write_file(state, &mut perms, text("path"), text("content"), None)
+                .await
+                .map(Value::String)
+        }
+        DESCRIBE_EDIT => tools_cli::describe_edit(state, &args).map(Value::String),
+        "edit_file" => tools_cli::edit_file(state, &mut perms, &args, None)
             .await
             .map(Value::String),
-        DESCRIBE_EDIT => tools_cli::describe_edit(state, &args).map(Value::String),
-        "edit_file" => tools_cli::edit_file(state, &mut perms, &args, None).await.map(Value::String),
         "run_shell" => {
-            tools_cli::run_shell(state, &mut perms, text("command"), args["cwd"].as_str(), None).await
+            tools_cli::run_shell(
+                state,
+                &mut perms,
+                text("command"),
+                args["cwd"].as_str(),
+                None,
+            )
+            .await
         }
-        other => Err(format!("The tool '{other}' does not work on another computer")),
+        other => Err(format!(
+            "The tool '{other}' does not work on another computer"
+        )),
     }
 }
 
@@ -460,7 +545,9 @@ mod tests {
     #[test]
     fn wsl_names_are_read_in_both_encodings() {
         let names = "Ubuntu\r\ndocker-desktop\r\nDebian 12\r\n";
-        let wide: Vec<u8> = "\u{feff}".chars().chain(names.chars())
+        let wide: Vec<u8> = "\u{feff}"
+            .chars()
+            .chain(names.chars())
             .flat_map(|c| (c as u32 as u16).to_le_bytes())
             .collect();
         for output in [names.as_bytes(), wide.as_slice()] {
@@ -480,9 +567,15 @@ mod tests {
             runner_binary: PROGRAM.into(),
         };
         let command = ssh_command(&config).unwrap();
-        let args: Vec<_> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
         // What follows the host is the command there; options must stand before it.
-        assert_eq!(args[args.len() - 4..], ["box.example", PROGRAM, "runner", "tools"]);
+        assert_eq!(
+            args[args.len() - 4..],
+            ["box.example", PROGRAM, "runner", "tools"]
+        );
         assert!(args.contains(&"BatchMode=yes".to_string()));
         assert!(command_for("wsl:-e").is_err());
         assert!(command_for("ftp:box").is_err());
@@ -496,17 +589,40 @@ mod tests {
         assert_eq!(opened, folder.canonicalize().unwrap());
         let call = |tool: &str, args: Value| json!({ "tool": tool, "args": args }).to_string();
 
-        let wrote = carry_out(&state, &call("write_file", json!({ "path": "a.txt", "content": "one\n" }))).await;
+        let wrote = carry_out(
+            &state,
+            &call("write_file", json!({ "path": "a.txt", "content": "one\n" })),
+        )
+        .await;
         assert!(wrote.unwrap().as_str().unwrap().starts_with("Wrote "));
         let edit = json!({ "path": "a.txt", "old_string": "one", "new_string": "two" });
-        assert!(carry_out(&state, &call(DESCRIBE_EDIT, edit.clone())).await.is_ok());
-        assert_eq!(std::fs::read_to_string(folder.join("a.txt")).unwrap(), "one\n");
+        assert!(carry_out(&state, &call(DESCRIBE_EDIT, edit.clone()))
+            .await
+            .is_ok());
+        assert_eq!(
+            std::fs::read_to_string(folder.join("a.txt")).unwrap(),
+            "one\n"
+        );
         carry_out(&state, &call("edit_file", edit)).await.unwrap();
-        assert_eq!(std::fs::read_to_string(folder.join("a.txt")).unwrap(), "two\n");
-        assert!(carry_out(&state, &call("read_file", json!({ "path": "../../etc/passwd" }))).await.is_err());
-        assert!(carry_out(&state, &call("remember", json!({ "text": "x" }))).await.is_err());
+        assert_eq!(
+            std::fs::read_to_string(folder.join("a.txt")).unwrap(),
+            "two\n"
+        );
+        assert!(carry_out(
+            &state,
+            &call("read_file", json!({ "path": "../../etc/passwd" }))
+        )
+        .await
+        .is_err());
+        assert!(carry_out(&state, &call("remember", json!({ "text": "x" })))
+            .await
+            .is_err());
 
-        for bad in ["relative/path", "/no/such/folder", &folder.join("a.txt").to_string_lossy()] {
+        for bad in [
+            "relative/path",
+            "/no/such/folder",
+            &folder.join("a.txt").to_string_lossy(),
+        ] {
             assert!(open_folder(bad).is_err(), "{bad}");
         }
         let _ = std::fs::remove_dir_all(&folder);

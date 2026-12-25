@@ -26,14 +26,23 @@ impl World {
         for folder in ["here/bin", "there/bin", "there/home/project"] {
             std::fs::create_dir_all(root.join(folder)).unwrap();
         }
-        let world = Self { root: root.canonicalize().unwrap() };
+        let world = Self {
+            root: root.canonicalize().unwrap(),
+        };
         let ssh = world.root.join("here/bin/ssh");
         std::fs::write(&ssh, SSH).unwrap();
         std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::os::unix::fs::symlink(MONKEY, world.root.join("there/bin/monkey")).unwrap();
         for host in ["box", "bare", "away"] {
             let added = world.monkey(&[
-                "targets", "add", "ssh", host, host, "--known-hosts", "/dev/null", "--name",
+                "targets",
+                "add",
+                "ssh",
+                host,
+                host,
+                "--known-hosts",
+                "/dev/null",
+                "--name",
                 &format!("The {host}"),
             ]);
             assert!(added.status.success(), "{added:?}");
@@ -49,7 +58,10 @@ impl World {
             .args(args)
             .env("HOME", &here)
             .env("XDG_DATA_HOME", here.join("data"))
-            .env(little_monkey_lib::app_paths::AGENT_HOME_ENV, here.join("agent-home"))
+            .env(
+                little_monkey_lib::app_paths::AGENT_HOME_ENV,
+                here.join("agent-home"),
+            )
             .env("PATH", format!("{}:{path}", here.join("bin").display()))
             .env("LM_TEST_SSH_LOG", self.root.join("ssh.log"))
             .env("LM_TEST_THERE", self.root.join("there"));
@@ -87,7 +99,10 @@ fn a_folder_on_another_computer_is_found_or_the_reason_is_told() {
     let listed = world.monkey(&["runner", "computers"]);
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert!(
-        listed.as_array().unwrap().contains(&json!({ "id": "ssh:box", "label": "The box" })),
+        listed
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "id": "ssh:box", "label": "The box" })),
         "{listed}"
     );
 
@@ -99,7 +114,12 @@ fn a_folder_on_another_computer_is_found_or_the_reason_is_told() {
         assert_eq!(opened["platform"], std::env::consts::OS);
     }
     let called = std::fs::read_to_string(world.root.join("ssh.log")).unwrap();
-    assert!(called.lines().all(|line| line.ends_with("box monkey runner tools")), "{called}");
+    assert!(
+        called
+            .lines()
+            .all(|line| line.ends_with("box monkey runner tools")),
+        "{called}"
+    );
 
     for (computer, folder, reason) in [
         ("ssh:box", "~/nothing", "cannot be opened"),
@@ -172,7 +192,12 @@ fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
 /// Whether the process that wrote its number into `file` is still there.
 fn alive(file: &Path) -> bool {
     let pid = std::fs::read_to_string(file).unwrap();
-    Command::new("kill").args(["-0", pid.trim()]).stderr(Stdio::null()).status().unwrap().success()
+    Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
 }
 
 #[test]
@@ -182,12 +207,18 @@ fn a_command_ends_with_the_connection_that_asked_for_it() {
 
     let wrote = served.call("write_file", json!({ "path": "a.txt", "content": "one\n" }));
     assert!(wrote["Ok"].is_string(), "{wrote}");
-    assert_eq!(std::fs::read_to_string(world.project().join("a.txt")).unwrap(), "one\n");
+    assert_eq!(
+        std::fs::read_to_string(world.project().join("a.txt")).unwrap(),
+        "one\n"
+    );
     let outside = served.call("read_file", json!({ "path": "../../../here/bin/ssh" }));
     assert!(outside["Err"].is_string(), "{outside}");
 
     let ran = served.call("run_shell", json!({ "command": "cat a.txt; exit 3" }));
-    if ran["Err"].as_str().is_some_and(|error| error.contains("confinement is unavailable")) {
+    if ran["Err"]
+        .as_str()
+        .is_some_and(|error| error.contains("confinement is unavailable"))
+    {
         eprintln!("skipped: this machine cannot confine a shell");
         return;
     }
@@ -201,6 +232,8 @@ fn a_command_ends_with_the_connection_that_asked_for_it() {
     });
     assert!(alive(&pid));
     drop(served.stdin.take());
-    wait_for("the other side to exit", || served.child.try_wait().unwrap().is_some());
+    wait_for("the other side to exit", || {
+        served.child.try_wait().unwrap().is_some()
+    });
     wait_for("the command to end", || !alive(&pid));
 }

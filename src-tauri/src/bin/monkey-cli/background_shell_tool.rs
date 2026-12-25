@@ -18,10 +18,16 @@ const LISTED_COMMAND_CHARS: usize = 200;
 
 /// Adds the background tools to `tools`, if all of them may be used.
 pub fn offer(tools: &mut Vec<Value>, state: &AppState, perms: &TerminalPermissions) {
-    if !["run_shell", "shell_output", "shell_kill"].iter().all(|name| perms.tool_allowed(name)) {
+    if !["run_shell", "shell_output", "shell_kill"]
+        .iter()
+        .all(|name| perms.tool_allowed(name))
+    {
         return;
     }
-    let Some(shell) = tools.iter_mut().find(|tool| tool["function"]["name"] == "run_shell") else {
+    let Some(shell) = tools
+        .iter_mut()
+        .find(|tool| tool["function"]["name"] == "run_shell")
+    else {
         return;
     };
     let function = &mut shell["function"];
@@ -87,12 +93,19 @@ fn describe(running: &[RunnerShell]) -> String {
     let list: Vec<String> = running
         .iter()
         .map(|task| {
-            let line = task.command.split_whitespace().collect::<Vec<_>>().join(" ");
+            let line = task
+                .command
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             let short: String = line.chars().take(LISTED_COMMAND_CHARS).collect();
             format!("{} ({short})", task.id)
         })
         .collect();
-    format!("Running in this workspace at the start of this turn: {}.", list.join("; "))
+    format!(
+        "Running in this workspace at the start of this turn: {}.",
+        list.join("; ")
+    )
 }
 
 fn data_dir() -> Result<PathBuf, String> {
@@ -177,9 +190,11 @@ fn reachable(state: &AppState, data_dir: &Path, args: &Value) -> Result<RunnerSh
         .workspace_roots
         .lock()
         .map_err(|_| "Workspace roots lock poisoned".to_string())?;
-    let open = roots
-        .iter()
-        .any(|root| root.path.canonicalize().is_ok_and(|path| path == task.workspace_root));
+    let open = roots.iter().any(|root| {
+        root.path
+            .canonicalize()
+            .is_ok_and(|path| path == task.workspace_root)
+    });
     if open {
         Ok(task)
     } else {
@@ -193,12 +208,18 @@ mod tests {
     use crate::permission::PermissionMode;
 
     fn names(tools: &[Value]) -> Vec<&str> {
-        tools.iter().filter_map(|tool| tool["function"]["name"].as_str()).collect()
+        tools
+            .iter()
+            .filter_map(|tool| tool["function"]["name"].as_str())
+            .collect()
     }
 
     #[test]
     fn the_background_tools_come_together_or_not_at_all() {
-        let base = crate::tools_def::tool_definitions().as_array().cloned().unwrap();
+        let base = crate::tools_def::tool_definitions()
+            .as_array()
+            .cloned()
+            .unwrap();
         let state = AppState::default();
         let mut perms = TerminalPermissions::new(PermissionMode::Manual);
 
@@ -206,9 +227,15 @@ mod tests {
         offer(&mut offered, &state, &perms);
         assert_eq!(offered.len(), base.len() + 2);
         assert!(names(&offered).ends_with(&["shell_output", "shell_kill"]));
-        let shell = offered.iter().find(|tool| tool["function"]["name"] == "run_shell").unwrap();
+        let shell = offered
+            .iter()
+            .find(|tool| tool["function"]["name"] == "run_shell")
+            .unwrap();
         let parameters = &shell["function"]["parameters"];
-        assert_eq!(parameters["properties"]["run_in_background"]["type"], "boolean");
+        assert_eq!(
+            parameters["properties"]["run_in_background"]["type"],
+            "boolean"
+        );
         assert_eq!(parameters["required"], json!(["command"]));
 
         // A contract that names only `run_shell` must not leave commands behind.

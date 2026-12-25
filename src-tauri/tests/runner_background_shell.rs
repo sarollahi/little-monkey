@@ -77,7 +77,12 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
         .split_whitespace()
         .skip_while(|word| !word.ends_with("STARTED"))
         .nth(1)
-        .unwrap_or_else(|| panic!("the turn started nothing: {said}\n{}", String::from_utf8_lossy(&turn.stderr)))
+        .unwrap_or_else(|| {
+            panic!(
+                "the turn started nothing: {said}\n{}",
+                String::from_utf8_lossy(&turn.stderr)
+            )
+        })
         .to_string();
 
     // The turn is over, and the command prints on.
@@ -94,7 +99,12 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
     // command is not that.
     let ledger = RunLedger::open(data.join("profile-v1.sqlite3")).unwrap();
     let table = ledger.process_table();
-    let row = || table.find_by_external_id(ProcessKind::BackgroundShell, &id).unwrap().unwrap();
+    let row = || {
+        table
+            .find_by_external_id(ProcessKind::BackgroundShell, &id)
+            .unwrap()
+            .unwrap()
+    };
     assert!(row().is_live());
     let uncertain = orphan_reclaim::reclaim_orphaned_native_trees(&table, "restart", 1).unwrap();
     assert!(uncertain.is_empty() && row().is_live());
@@ -105,7 +115,11 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
     wait_for("the process table's row to close", || !row().is_live());
     let end = runner_shell::output(&data, &stopped, 0).unwrap().end;
     std::thread::sleep(Duration::from_millis(1_500));
-    assert_eq!(runner_shell::output(&data, &stopped, 0).unwrap().end, end, "it still prints");
+    assert_eq!(
+        runner_shell::output(&data, &stopped, 0).unwrap().end,
+        end,
+        "it still prints"
+    );
 
     // One that ends by itself says how, and keeps its last words.
     let failed = start(&workspace, "echo bye; exit 3").unwrap();
@@ -113,8 +127,14 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
         !runner_shell::get(&data, &failed.id).unwrap().is_running()
     });
     let failed = runner_shell::get(&data, &failed.id).unwrap();
-    assert_eq!((failed.status, failed.exit_code), (BackgroundShellStatus::Error, Some(3)));
-    assert_eq!(runner_shell::output(&data, &failed, 0).unwrap().text, "bye\n");
+    assert_eq!(
+        (failed.status, failed.exit_code),
+        (BackgroundShellStatus::Error, Some(3))
+    );
+    assert_eq!(
+        runner_shell::output(&data, &failed, 0).unwrap().text,
+        "bye\n"
+    );
 
     // A dev server can be reached, if it was started as one.
     std::fs::write(workspace.join("index.html"), "from the server").unwrap();
@@ -125,7 +145,15 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
         said += &runner_shell::unread_output(&data, &server).unwrap().text;
         said.contains(" port ")
     });
-    let port: u16 = said.split(" port ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let port: u16 = said
+        .split(" port ")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
     let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     std::io::Write::write_all(&mut client, b"GET / HTTP/1.0\r\n\r\n").unwrap();
     let page = std::io::read_to_string(client).unwrap();
@@ -138,10 +166,17 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
 
     // One whose supervisor is killed does not stay behind, in the list or alive.
     let orphan = start(&workspace, SERVER).unwrap();
-    let record = table.find_by_external_id(ProcessKind::BackgroundShell, &orphan.id).unwrap().unwrap();
+    let record = table
+        .find_by_external_id(ProcessKind::BackgroundShell, &orphan.id)
+        .unwrap()
+        .unwrap();
     let shell = u32::try_from(record.native_pid.expect("a recorded process")).unwrap();
     let pattern = format!("background-shell {}", orphan.id);
-    assert!(Command::new("pkill").args(["-KILL", "-f", &pattern]).status().unwrap().success());
+    assert!(Command::new("pkill")
+        .args(["-KILL", "-f", &pattern])
+        .status()
+        .unwrap()
+        .success());
     wait_for("the orphan to be noticed", || {
         !runner_shell::get(&data, &orphan.id).unwrap().is_running()
     });
