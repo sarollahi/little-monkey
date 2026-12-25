@@ -1752,6 +1752,10 @@ export async function runAgentTurn(
   // ingress path, and the value only decides how the turn is labelled in the
   // ingress listing — see `ConversationSource` on the Rust side.
   origin: DesktopTurnSource = 'desktop',
+  // For a message that may be about changes and still ask only for words, such
+  // as comments on a diff: its text must not make a file change mandatory, or
+  // "this is fine as it is" would be thrown away as an answer.
+  changesOptional = false,
 ): Promise<void> {
   // Hard invariant: at most one turn per session, ever. Two turns streaming
   // into one transcript interleave their `updateLastMessage` patches and
@@ -1820,7 +1824,7 @@ export async function runAgentTurn(
         ? { ...candidate, activationPolicy: skillActivationPolicyFor(candidate.policyKey) }
         : candidate);
     }
-    const mutationRequired = requiresWorkspaceMutation(
+    const mutationRequired = !changesOptional && requiresWorkspaceMutation(
       userText,
       usePermissionStore.getState().mode,
     );

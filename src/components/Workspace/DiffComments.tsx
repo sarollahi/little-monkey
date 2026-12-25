@@ -186,7 +186,7 @@ export function DiffCommentBar() {
         title={session?.title}
         onClick={() => {
           if (!session) return;
-          sendFirst(session.id, formatDiffComments(own, t("DiffComments.intro"), t("DiffComments.oldLine")));
+          sendFirst(session.id, formatDiffComments(own, t("DiffComments.intro"), t("DiffComments.oldLine")), true);
           clear();
         }}
       >

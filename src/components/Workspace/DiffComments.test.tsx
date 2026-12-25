@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 const chat = vi.hoisted(() => ({ sendFirst: vi.fn() }));
 vi.mock("../../lib/messageQueue", async (original) => ({ ...(await original<object>()), sendFirst: chat.sendFirst }));
 
-import { formatDiffComments, useDiffCommentStore, type DiffComment } from "../../store/diffCommentStore";
+import { useDiffCommentStore } from "../../store/diffCommentStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { DiffCommentBar } from "./DiffComments";
 import { DiffViewer } from "./DiffViewer";
@@ -38,9 +38,9 @@ describe("comments on a diff", () => {
     fireEvent.click(button("Send to the agent"));
     expect(chat.sendFirst).toHaveBeenCalledExactlyOnceWith(useSessionStore.getState().activeSessionId, [
       "Please address these comments on the changes:",
-      "**`src/a.ts:2`**\n```\n2\n```\nSpell it out",
-      "**`src/a.ts:2`** (before the change)\n```\ntwo\n```\nWhy?",
-    ].join("\n\n"));
+      "src/a.ts:2\n> 2\nSpell it out",
+      "src/a.ts:2 (before the change)\n> two\nWhy?",
+    ].join("\n\n"), true);
     expect(screen.queryByText("Why?")).toBeNull();
   });
 
@@ -89,9 +89,4 @@ describe("comments on a diff", () => {
     fireEvent.keyDown(stops[0], { key: "ArrowDown" });
     expect(document.activeElement).toBe(button("Comment on line 2"));
   });
-});
-
-it("quotes code that contains a fence", () => {
-  const comment = { id: "1", root: "", path: "a.md", side: "new", line: 1, code: "````js", text: "No" } satisfies DiffComment;
-  expect(formatDiffComments([comment], "Intro", "old")).toBe("Intro\n\n**`a.md:1`**\n`````\n````js\n`````\nNo");
 });

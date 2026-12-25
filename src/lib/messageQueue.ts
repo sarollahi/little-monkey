@@ -54,7 +54,7 @@ export async function sendNextQueued(sessionId: string): Promise<void> {
       queue.setDispatching(sessionId, null);
       return;
     }
-    await runAgentTurn(sessionId, next.text, next.attachments, undefined, undefined, invocations, availableSkills, next.ultracode);
+    await runAgentTurn(sessionId, next.text, next.attachments, undefined, undefined, invocations, availableSkills, next.ultracode, undefined, undefined, next.changesOptional);
   } catch (reason) {
     const current = useMessageQueueStore.getState().dispatching[sessionId];
     // Stopped to make way for another message, which is being sent by now.
@@ -82,12 +82,13 @@ export function sendQueuedNow(sessionId: string, id: string): void {
 
 /** Sends a message written by the app for the user, such as a clicked answer,
  * ahead of whatever is queued. */
-export function sendFirst(sessionId: string, text: string): void {
+export function sendFirst(sessionId: string, text: string, changesOptional = false): void {
   useMessageQueueStore.getState().putFirst(sessionId, {
     id: crypto.randomUUID(),
     text,
     attachments: [],
     ultracode: false,
+    changesOptional,
     draft: { input: text, attachments: [], pastedPlacements: [] },
   });
   void sendNextQueued(sessionId);

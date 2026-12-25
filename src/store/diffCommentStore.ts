@@ -53,8 +53,7 @@ export function formatDiffComments(
   oldLine: string,
 ): string {
   const sorted = [...comments].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
-  return [intro, ...sorted.map(({ path, side, line, code, text }) => {
-    const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map(([run]) => run.length + 1)));
-    return `**\`${path}:${line}\`**${side === "old" ? ` (${oldLine})` : ""}\n${fence}\n${code.slice(0, MAX_CODE_CHARS)}\n${fence}\n${text}`;
-  })].join("\n\n");
+  return [intro, ...sorted.map(({ path, side, line, code, text }) =>
+    `${path}:${line}${side === "old" ? ` (${oldLine})` : ""}\n> ${code.trim().slice(0, MAX_CODE_CHARS)}\n${text}`,
+  )].join("\n\n");
 }
