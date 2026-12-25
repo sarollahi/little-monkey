@@ -44,6 +44,8 @@ it("shows findings next to their lines and has one fixed", async () => {
 
   fireEvent.click(button("Fix"));
   expect(mocks.sendFirst.mock.calls[0][1]).toMatch(/^Please fix this problem[^]*src\/a\.ts:2[^]*Breaks the count$/);
+  // "It is not a real problem" must be a possible answer.
+  expect(mocks.sendFirst.mock.calls[0][2]).toBe(true);
   expect(screen.queryByText("Breaks the count")).toBeNull();
 });
 

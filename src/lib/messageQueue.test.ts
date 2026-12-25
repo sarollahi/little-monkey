@@ -10,7 +10,7 @@ vi.mock("./agentLoop", async (importOriginal) => ({
 vi.mock("./turnInstructions", () => ({ prepareTurnInstructions: loop.prepare }));
 
 import { formatPlanNotice } from "./agentLoop";
-import { answered, sendNextQueued, sendQueuedNow } from "./messageQueue";
+import { answered, sendFirst, sendNextQueued, sendQueuedNow } from "./messageQueue";
 import { announceTurnEnd, type TurnEnd } from "./turnEnd";
 import { roundLimitMessage } from "./turnLimits";
 import { useMessageQueueStore } from "../store/messageQueueStore";
@@ -164,6 +164,14 @@ describe("queued messages", () => {
     await sendNextQueued("gone");
     expect(sent()).toEqual([]);
     expect(waiting("gone")).toEqual([]);
+  });
+
+  it("may leave it to the agent whether files have to change", async () => {
+    store().markTurnRunning(id, false);
+    sendFirst(id, "Fix src/a.ts or say why not", true);
+    await settle();
+    expect(loop.run.mock.calls[0][1]).toBe("Fix src/a.ts or say why not");
+    expect(loop.run.mock.calls[0][10]).toBe(true);
   });
 
   it("do not take an ordinary answer in brackets for a failure", () => {

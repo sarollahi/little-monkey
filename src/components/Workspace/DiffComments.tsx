@@ -20,7 +20,7 @@ function useOpenChat() {
   return {
     session,
     send: (comments: readonly DiffComment[], intro: string) => {
-      if (session) sendFirst(session.id, formatDiffComments(comments, intro, t("DiffComments.oldLine")));
+      if (session) sendFirst(session.id, formatDiffComments(comments, intro, t("DiffComments.oldLine")), true);
     },
   };
 }
