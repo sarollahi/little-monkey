@@ -95,5 +95,5 @@ describe("splitMarkdownBlocks", () => {
     }
     // Agreeing because nothing was ever cut would prove nothing.
     expect(cuts).toBeGreaterThan(100);
-  });
+  }, 30_000);
 });

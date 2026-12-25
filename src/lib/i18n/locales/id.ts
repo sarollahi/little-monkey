@@ -2183,6 +2183,15 @@ const translated: Record<string, string> = {
   "ApprovalChainModal.denyButton": "Tolak",
   "ApprovalChainModal.approveButton": "Setujui",
 
+  "KeepAwakeCard.title": "Jaga komputer ini tetap aktif",
+  "KeepAwakeCard.off": "Mati",
+  "KeepAwakeCard.whileWorking": "Saat bekerja",
+  "KeepAwakeCard.always": "Selalu",
+  "KeepAwakeCard.offDescription": "Komputer tidur seperti biasa, sehingga pekerjaan agen yang sedang berjalan terhenti sementara.",
+  "KeepAwakeCard.whileWorkingDescription": "Mencegah komputer tidur selama obrolan, tugas, atau alur kerja berjalan, lalu mengizinkannya lagi. Layar tetap dapat mati.",
+  "KeepAwakeCard.alwaysDescription": "Mencegah komputer tidur selama Little Monkey terbuka, agar tugas terjadwal dimulai tepat waktu. Layar tetap dapat mati.",
+  "KeepAwakeCard.active": "Komputer sedang dijaga tetap aktif.",
+  "KeepAwakeCard.failed": "Komputer tidak dapat dijaga tetap aktif: {{error}}",
   // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
   "SettingsModal.tabLocalApps": "Aplikasi Lokal",
   "LocalAppsPanel.description": "Publikasikan Recipe tersimpan sebagai halaman lokal kecil — token terbatas memungkinkannya menjalankan hanya recipe itu saja, tidak ada yang lain di workspace Anda.",

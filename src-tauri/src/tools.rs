@@ -1648,6 +1648,7 @@ pub fn list_workspace_paths(
 #[cfg(all(test, unix))]
 mod shell_suspend_tests {
     use super::*;
+    use crate::os_signal::wait_until_stopped;
     use std::process::Command;
     use std::time::Duration;
 
@@ -1727,16 +1728,11 @@ mod shell_suspend_tests {
         assert!(!is_stopped(pgid), "child should start out running");
 
         assert_eq!(signal_turn_shells(&state, "turn-1", true), 1);
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(
-            is_stopped(pgid),
-            "a suspended turn's shell must actually be stopped, not just latched; ps said {}",
-            process_state(pgid)
-        );
+        // Actually stopped, not just latched.
+        wait_until_stopped(pgid, true);
 
         assert_eq!(signal_turn_shells(&state, "turn-1", false), 1);
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(!is_stopped(pgid), "resume must restart the child");
+        wait_until_stopped(pgid, false);
 
         forget_shell_process_group(&state, "turn-1", pgid);
     }
@@ -1750,12 +1746,10 @@ mod shell_suspend_tests {
 
         let shell = TestShell::spawn(&state, "turn-2");
         let pgid = shell.pgid;
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(is_stopped(pgid), "ps said {}", process_state(pgid));
+        wait_until_stopped(pgid, true);
 
         signal_turn_shells(&state, "turn-2", false);
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(!is_stopped(pgid));
+        wait_until_stopped(pgid, false);
 
         forget_shell_process_group(&state, "turn-2", pgid);
     }
@@ -1769,12 +1763,9 @@ mod shell_suspend_tests {
         std::thread::sleep(Duration::from_millis(100));
 
         signal_turn_shells(&state, "turn-a", true);
+        wait_until_stopped(paused_pgid, true);
+        // Time for a signal that was wrongly sent to the other one to show.
         std::thread::sleep(Duration::from_millis(100));
-        assert!(
-            is_stopped(paused_pgid),
-            "ps said {}",
-            process_state(paused_pgid)
-        );
         assert!(
             !is_stopped(running_pgid),
             "the other pane's command must keep running"

@@ -1,7 +1,14 @@
 name: Delete branch after unmerged PR closes
 
+# GitHub blocks `pull_request_target` in public repositories by default, so this
+# uses `pull_request`. Pull requests from this repository still get the write
+# access granted below; pull requests from forks never do.
+#
+# Two kinds of closed pull request do not start this workflow, so their branches
+# have to be deleted another way: one with a merge conflict, and one closed by
+# another workflow using GITHUB_TOKEN.
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions: {}

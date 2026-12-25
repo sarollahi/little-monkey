@@ -2137,6 +2137,15 @@ const translated: Record<string, string> = {
   "ApprovalChainModal.denyButton": "거부",
   "ApprovalChainModal.approveButton": "승인",
 
+  "KeepAwakeCard.title": "이 컴퓨터를 절전 모드로 전환하지 않기",
+  "KeepAwakeCard.off": "끔",
+  "KeepAwakeCard.whileWorking": "작업 중에만",
+  "KeepAwakeCard.always": "항상",
+  "KeepAwakeCard.offDescription": "컴퓨터가 평소처럼 절전 모드로 전환되며, 에이전트가 하던 작업은 일시 중지됩니다.",
+  "KeepAwakeCard.whileWorkingDescription": "채팅, 작업 또는 워크플로가 실행되는 동안 절전 모드를 막고, 끝나면 해제합니다. 화면은 꺼질 수 있습니다.",
+  "KeepAwakeCard.alwaysDescription": "Little Monkey가 열려 있는 동안 절전 모드를 막아 예약된 작업이 제시간에 시작되도록 합니다. 화면은 꺼질 수 있습니다.",
+  "KeepAwakeCard.active": "지금 컴퓨터의 절전 모드를 막고 있습니다.",
+  "KeepAwakeCard.failed": "절전 모드를 막을 수 없습니다: {{error}}",
   // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
   "SettingsModal.tabLocalApps": "로컬 앱",
   "LocalAppsPanel.description": "저장된 레시피를 작은 로컬 페이지로 게시합니다 — 범위가 제한된 토큰을 통해 해당 레시피만 실행할 수 있으며, 워크스페이스의 다른 어떤 것도 실행할 수 없습니다.",

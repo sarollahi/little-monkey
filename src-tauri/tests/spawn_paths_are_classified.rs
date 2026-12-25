@@ -236,6 +236,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "a bundled quantization tool run against a model the user selected",
     ),
     (
+        "sleep_blocker.rs",
+        Class::ManagedService,
+        "macOS only: `/usr/bin/caffeinate -i -w <our own pid>`, held while an agent works and \
+         killed when the request is released; `-w` ends it with this app even after a crash. \
+         Every argument is a literal or this process's id, and the reason text a caller \
+         passes is not among them",
+    ),
+    (
         "desktop_control.rs",
         Class::ManagedService,
         "platform input backends for Control Desktop, gated by its own allowlist",

@@ -38,7 +38,7 @@ const TARGET_HEADROOM_FACTOR = 0.7;
 /** Cap on how much of any single dropped message's text is inlined into the summarization prompt, so one huge tool result can't blow up the summary request itself. */
 const MAX_SUMMARY_SOURCE_CHARS = 2000;
 /** Cap on the summarization prompt as a whole, for the same reason. */
-const MAX_SUMMARY_PROMPT_CHARS = 48_000;
+const MAX_SUMMARY_PROMPT_CHARS = 16_000;
 /** Cap on the summary that comes back. */
 const MAX_SUMMARY_CHARS = 6000;
 

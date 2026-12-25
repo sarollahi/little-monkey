@@ -403,6 +403,10 @@ pub mod subsystem_audit;
 // neither should grow a second copy of the state machine.
 mod process_commands;
 pub mod process_table;
+// The "Keep this computer awake" setting, which follows the table above, and the
+// operating system request it holds while something runs.
+mod keep_awake;
+mod sleep_blocker;
 // The measuring half of the process table's resource ledger: what one OS pid
 // actually cost, plus an explicit reason for every field this platform will not
 // report. Separate from `process_table` because it is all platform syscalls and
@@ -1108,6 +1112,7 @@ pub fn run() {
         .manage(turn_notifications::TurnNotificationState::default())
         .manage(palette_state)
         .manage(desktop_control_state)
+        .manage(keep_awake::KeepAwakeState::default())
         // Tier-2 interactive-artifact protocol — serves a previously
         // `artifact_publish`-ed document by id with a strict per-document
         // CSP (`connect-src 'none'`, no capability granted to this scheme —
@@ -1310,6 +1315,10 @@ pub fn run() {
                 let reap_state = reap_app.state::<AppState>();
                 process_commands::reap_desktop_processes_at_startup(&reap_app, reap_state.inner());
             }
+
+            // After the reap above, so that a turn which died with the previous
+            // session is not mistaken for work.
+            keep_awake::start(app.handle().clone());
 
             // Move destinations for egress that belongs to no run onto the
             // ledger. Attributed destinations ride their run's own drain, which
@@ -2293,6 +2302,8 @@ pub fn run() {
             desktop_control::tool_computer_set_value,
             runtime_pr_watcher::runtime_pr_watcher_state,
             runtime_pr_watcher::runtime_pr_watcher_check_now,
+            keep_awake::keep_awake_status,
+            keep_awake::keep_awake_set_mode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

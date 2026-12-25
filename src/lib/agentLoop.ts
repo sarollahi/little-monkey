@@ -3649,15 +3649,12 @@ async function runAgentTurnBody(
     // What the history may use is the window less what every request carries
     // anyway: the system prompt, the tool schemas, and room for the reply.
     const { contextLimit } = useUsageStore.getState();
-    const historyBudget = contextLimit
-      ? Math.max(
-        1,
-        contextLimit
-          - estimateHistoryTokens([systemMessage])
-          - Math.ceil(JSON.stringify(toolsForTurn).length / 4)
-          - Math.min(8192, Math.floor(contextLimit / 8)),
-      )
-      : null;
+    const fixedTokens = contextLimit
+      ? estimateHistoryTokens([systemMessage])
+        + Math.ceil(JSON.stringify(toolsForTurn).length / 4)
+        + Math.min(8192, Math.floor(contextLimit / 8))
+      : 0;
+    const historyBudget = contextLimit ? Math.max(1, contextLimit - fixedTokens) : null;
     if (
       settings.contextTrimEnabled
       && historyBudget !== null
@@ -3691,6 +3688,11 @@ async function runAgentTurnBody(
     // Strips any image content left over from earlier turns when `target`
     // can't see images — see `stripImagesForTextOnlyTarget`'s doc comment.
     const wireHistoryFor = (t: ResolvedTarget): ChatMessage[] => stripImagesForTextOnlyTarget(fullWireHistory, t);
+
+    if (settings.contextTrimEnabled && contextLimit
+      && estimateHistoryTokens(fullWireHistory) + fixedTokens - estimateHistoryTokens([systemMessage]) > contextLimit) {
+      throw new Error('The task, recent tool exchange and tool schemas exceed this model’s context budget. Choose a larger context or reduce the attached content.');
+    }
 
     const targetBeforePrivacyGate = target;
     const preparedWire = await privacyGateWireForTarget(

@@ -37,7 +37,7 @@ import { honourPause, forgetPause } from './pauseRegistry';
 import { useSubagentStore } from '../store/subagentStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
-import { routeFromActive, type RoutedTarget } from './targetRouting';
+import { assertRoutingSensitivity, routeFromActive, type RoutedTarget } from './targetRouting';
 import { recordSwarmLiveOutcome } from './swarmLiveOptimizer';
 import type { RoutingDecision } from './modelRouting';
 import { useUsageHistoryStore } from '../store/usageHistoryStore';
@@ -243,6 +243,7 @@ function resolveSubagentTarget(
       providerId: override.providerId,
       model: override.model,
     };
+    assertRoutingSensitivity(pinned, profile === 'explore' ? 'subagent_explore' : 'subagent_code');
     return { target: pinned, decision: pinnedDecision(profile, override), sequence: [pinned] };
   }
   return routeFromActive(target, {
