@@ -214,11 +214,12 @@ The normal pull-request workflow executes `pnpm test:durable-sessions
 --frontend-only` after its broad frontend tests and runs
 `pnpm test:durable-sessions --rust-only` after the Rust tests on Linux,
 Windows and macOS. A pull request that cannot reach the Rust code runs the
-Rust half on Linux only (`rust-scope` in `ci.yml`). Linux runs its focused recovery cases inside the same
-delegated cgroup and DBus Secret Service as the broad suite. Each platform
-uploads its exact `test-results/durable-session-acceptance.json` evidence
-as a GitHub Actions artifact; the macOS one may be in the linked run of the
-[helper repository](macos-ci-helper.md). The uploader tolerates an absent report after
+Rust half on Linux only (`scripts/ci-checks.mjs`). Linux runs its focused
+recovery cases inside the same delegated cgroup and DBus Secret Service as the
+broad suite. Each platform uploads its exact
+`test-results/durable-session-acceptance.json` evidence as a GitHub Actions
+artifact; those of the Rust half may be in the linked run of the
+[helper repository](ci-helper.md). The uploader tolerates an absent report after
 an earlier gate failure, but those earlier gates still fail the job; no
 missing evidence can turn a red build green.
 
