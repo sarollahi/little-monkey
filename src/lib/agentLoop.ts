@@ -113,6 +113,7 @@ import {
   type PrivacyWireCache,
 } from './privacyWire';
 import { evaluateRateLimit, recordRequest } from './rateLimitTracker';
+import { recordRunUsage, showContext, usesProvider } from './backgroundUsage';
 import {
   assertCostBudgetAllowsRequest,
   useCostControlStore,
@@ -2066,6 +2067,20 @@ async function attachDaemonTurnToChat(
           content: latestContent,
           steps: next.steps,
         }, observer);
+      },
+      onContext: (context) => showContext(link.sessionId, context),
+      onUsage: (run, total, atMs) => {
+        recordRunUsage(link.sessionId, run, total, atMs);
+        // A budget that pauses is checked before every request in this window.
+        // The runner cannot see it, so its turn is stopped from here instead.
+        if (observer || controller.signal.aborted || !usesProvider(run.spec.target)) return;
+        if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return;
+        try {
+          assertCostBudgetAllowsRequest(useCostControlStore.getState());
+        } catch (error) {
+          useSessionStore.getState().addMessage(link.sessionId, { role: 'system', content: errorMessage(error) });
+          controller.abort();
+        }
       },
     }, !observer);
     terminal = projection.terminal;

@@ -15,7 +15,7 @@ use little_monkey_lib::channels::mutation::{MutationOutcome, MUTATION_VERIFICATI
 use little_monkey_lib::checkpoints;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::run_protocol::{
-    CheckpointKind, OutputChannel, RunEvent, ToolOutcome, UsageSnapshot,
+    CheckpointKind, ContextSnapshot, OutputChannel, RunEvent, ToolOutcome, UsageSnapshot,
 };
 use little_monkey_lib::verify::{self, VerifyResult};
 use little_monkey_lib::web;
@@ -136,10 +136,19 @@ fn emit_run_event(perms: &TerminalPermissions, event: RunEvent) -> Result<(), St
 }
 
 fn record_usage(perms: &TerminalPermissions, usage: &UsageSnapshot) -> Result<(), String> {
+    record_usage_and_context(perms, usage, None)
+}
+
+fn record_usage_and_context(
+    perms: &TerminalPermissions,
+    usage: &UsageSnapshot,
+    context: Option<ContextSnapshot>,
+) -> Result<(), String> {
     emit_run_event(
         perms,
         RunEvent::UsageRecorded {
             usage: usage.clone(),
+            context,
         },
     )
 }
@@ -217,7 +226,12 @@ async fn next_reply(
                         "output token",
                     )?;
                 }
-                record_usage(perms, usage)?;
+                // Only the run's own conversation streams to an observer. A
+                // subagent's has a window of its own, which nobody looks at.
+                let context = observer
+                    .is_some()
+                    .then(|| budget.snapshot(history, result.usage.as_ref()));
+                record_usage_and_context(perms, usage, context)?;
                 return Ok(result);
             }
             Err(error) => error,
