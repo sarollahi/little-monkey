@@ -69,6 +69,7 @@ import {
   parseSkillTurn,
   type SkillInvocationSnapshot,
 } from "../../lib/skills";
+import { startInWorktree } from "../../lib/chatWorktree";
 import { sendNextQueued } from "../../lib/messageQueue";
 import { prepareTurnInstructions as prepareInstructions } from "../../lib/turnInstructions";
 import { useMessageQueueStore, type ComposerDraft, type QueuedMessage } from "../../store/messageQueueStore";
@@ -767,7 +768,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
 
   const sendVoiceTurn = useCallback((text: string, utteranceId: string) => {
     setError(null);
-    void runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice")
+    void startInWorktree(sessionId, text)
+      .then(() => runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice"))
       .catch((err: unknown) => {
         setError(err);
       });
@@ -1255,6 +1257,14 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
 
     preparingTurnRef.current = true;
     setPreparingTurn(true);
+    try {
+      await startInWorktree(sessionId, semanticText);
+    } catch (worktreeError) {
+      setError(worktreeError);
+      preparingTurnRef.current = false;
+      setPreparingTurn(false);
+      return;
+    }
     let skillInvocations: SkillInvocationSnapshot[];
     try {
       skillInvocations = await prepareTurnInstructions(semanticText);

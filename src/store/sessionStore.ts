@@ -554,6 +554,8 @@ export interface SessionStore {
   /** Promote a completed Crew answer into a normal chat where ordinary
    * permission/checkpoint behavior governs any proposed mutations. */
   promoteCrewResult: (sessionId: string) => string | null;
+  /** Link the sessions of one folder to another, which has taken its place. */
+  moveSessionsToFolder: (from: string, to: string) => void;
   /** Sets (or clears with `null`) the persona applied to `sessionId`'s system
    * prompt — see `ChatSession.personaId`. */
   setSessionPersona: (sessionId: string, personaId: string | null) => void;
@@ -2663,6 +2665,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       };
     });
     return promotedId;
+  },
+
+  moveSessionsToFolder: (from, to) => {
+    set((state) => {
+      const sessions = state.sessions.map((s) => (s.workspacePath === from ? { ...s, workspacePath: to } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
   },
 
   setSessionPersona: (sessionId, personaId) => {

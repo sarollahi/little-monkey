@@ -11,6 +11,7 @@ import { useMessageQueueStore } from "../store/messageQueueStore";
 import { sessionMessages, useSessionStore } from "../store/sessionStore";
 import { awaitsPlanApproval } from "../components/Chat/sessionStatus";
 import { runAgentTurn, stopTurn } from "./agentLoop";
+import { startInWorktree } from "./chatWorktree";
 import { textContent } from "./llamaClient";
 import { onTurnEnd } from "./turnEnd";
 import { prepareTurnInstructions } from "./turnInstructions";
@@ -48,6 +49,7 @@ export async function sendNextQueued(sessionId: string): Promise<void> {
   queue.setFailure(sessionId, null);
   const messagesBefore = sessionMessages(sessionId).length;
   try {
+    await startInWorktree(sessionId, next.text);
     const { invocations, availableSkills } = await prepareTurnInstructions(next.text);
     // It may have been taken back for editing in the meantime.
     if (!queue.remove(sessionId, next.id)) {
