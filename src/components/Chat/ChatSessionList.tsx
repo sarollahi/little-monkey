@@ -25,12 +25,12 @@ import {
   useExternalConversationMetaStore,
 } from "../../store/externalConversationMetaStore";
 import { ExternalConversationMenu } from "./ExternalConversationMenu";
-import { GroupHeading, NewGroupButton } from "./GroupHeading";
 import { useGitDeliveryStore } from "../../store/gitDeliveryStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { REMOTE_CONTROL_ENVIRONMENT } from "../../lib/conversationsClient";
 import { detectShortcutPlatform } from "../../lib/shortcuts";
 import { SessionGitBadge, SessionPreviewCard, type SessionGitContext } from "./SessionGitBadge";
+import { GroupHeading, NewGroupButton } from "./GroupHeading";
 import {
   buildSessionListView,
   environmentOptions,
