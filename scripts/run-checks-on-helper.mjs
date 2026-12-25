@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 /**
- * Runs a list of checks in the helper repository, all at the same time, and
- * waits for them. Exits 0 only if every one passed there. `helper-checks.yml`
- * calls it; the reasons and the setup are in docs/ci-helper.md.
+ * Runs a list of checks in the helper repository, all at the same time.
+ * `helper-checks.yml` calls it; the reasons and the setup are in
+ * docs/ci-helper.md.
+ *
+ * With HELPER_WAIT=true it waits for them and exits 0 only if every one passed.
+ * Otherwise it only starts them, and scripts/report-heavy-checks.mjs reports the
+ * result.
  */
 import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-export const HELPER_REPOSITORY = "AA-Box/little-monkey-ci";
+import { connect, HELPER_REPOSITORY, readLabel, setStatus } from "./report-heavy-checks.mjs";
+
 const WORKFLOW = "checks.yml";
 const LOG_LINES = 200;
 /** Before this version, starting a workflow does not say which run it started. */
@@ -27,6 +32,7 @@ export function readSettings(env) {
     sha: env.HELPER_SHA || "",
     group: env.HELPER_GROUP || "",
     saveCache: env.HELPER_SAVE_CACHE === "true",
+    wait: env.HELPER_WAIT === "true",
   };
   if (!settings.token) throw new HelperError("MACOS_HELPER_TOKEN is not set.");
   if (!/^[0-9a-f]{40}$/.test(settings.sha)) throw new HelperError(`Not a full commit id: ${settings.sha}`);
@@ -42,9 +48,9 @@ export function readSettings(env) {
 }
 
 /**
- * Starts the checks, waits for them and returns the conclusion of the whole run
- * with its address and jobs. Brief API trouble does not fail checks that may
- * run for an hour.
+ * Starts the checks and returns the address of their run. If it is to wait for
+ * them, it also returns the conclusion of the whole run and its jobs. Brief API
+ * trouble does not fail checks that may run for an hour.
  */
 export async function runOnHelper(settings, { pollMs = 60_000, retryMs = 10_000, log = console.log, signal } = {}) {
   const root = `${settings.api}/repos/${HELPER_REPOSITORY}/actions`;
@@ -107,6 +113,7 @@ export async function runOnHelper(settings, { pollMs = 60_000, retryMs = 10_000,
   if (!Number.isSafeInteger(id)) throw new HelperError("GitHub did not say which run it started.");
   const url = `https://github.com/${HELPER_REPOSITORY}/actions/runs/${id}`;
   log(`Started ${JSON.parse(settings.checks).length} checks for ${settings.sha}: ${url}`);
+  if (!settings.wait) return { url };
 
   // The helper has one job for commits that may save caches and one for all
   // others, and skips the one that does not apply.
@@ -166,12 +173,29 @@ async function describeFailure(call, jobs) {
   return parts.join("\n");
 }
 
+/** Marks the commit at once. Without it, a pull request would look finished
+ * until the first report. */
+async function markStarted({ label }, url, env) {
+  const { GITHUB_API_URL: api = "https://api.github.com", GITHUB_TOKEN: token, GITHUB_REPOSITORY: repository, HELPER_STATUS_SHA: commit } = env;
+  const { status } = readLabel(label);
+  if (!status || !token || !commit) throw new Error("This run has no status to set");
+  await setStatus(connect({ api, token }), repository, commit, { status, state: "pending", description: "Starting", url });
+}
+
 async function main() {
   const stop = new AbortController();
   for (const name of ["SIGINT", "SIGTERM"]) process.on(name, () => stop.abort());
   try {
     const settings = readSettings(process.env);
     const { conclusion, url, failure, jobs } = await runOnHelper(settings, { signal: stop.signal });
+    if (!settings.wait) {
+      // The checks run either way, and the report sets the same status later.
+      await markStarted(settings, url, process.env).catch((error) => console.log(`::warning::${error.message}`));
+      if (process.env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, `[The checks run in the helper repository](${url}). Their result is a status on the commit.\n`);
+      }
+      return;
+    }
     if (process.env.GITHUB_STEP_SUMMARY) {
       const rows = jobs.map((job) => `| [${job.name}](${job.html_url}) | ${job.conclusion}${minutes(job)} |\n`).join("");
       appendFileSync(
