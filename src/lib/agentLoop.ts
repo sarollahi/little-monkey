@@ -88,6 +88,7 @@ import { collectUserPromptSubmitContext,fireObservedHooks } from './userHooks';
 import { protectKnowledgeNoticeForModel, protectToolResult } from './untrustedContent';
 import { isBtwNotice } from './slashCommands';
 import { sessionMessages, useSessionStore } from '../store/sessionStore';
+import { groupInstructions } from './groupProject';
 import { syncSessionMailbox, syncSessionMailboxAtSafePoint } from './sessionCollaboration';
 import { effortForTarget, useModelStore } from '../store/modelStore';
 import { useUsageStore } from '../store/usageStore';
@@ -2356,6 +2357,7 @@ async function runDaemonAgentTurn(
         frozenStandards.checkerCommandIds.length > 0,
         interactive,
         session?.answerStyle ?? null,
+        groupInstructions(useSessionStore.getState().groups, session),
       ),
       skillInvocations,
     ),
@@ -3504,7 +3506,7 @@ async function runAgentTurnBody(
     // same reason (a persona switch or deletion mid-turn takes effect on the
     // very next round trip, and a dangling id just resolves to no persona —
     // see `resolvePersona`).
-    const { personaId = null, answerStyle = null } =
+    const { personaId = null, answerStyle = null, groupId = null } =
       useSessionStore.getState().sessions.find((s) => s.id === sessionId) ?? {};
     // Recomputed every iteration (not just once before the loop, same
     // "rebuilt every round trip" stance as `systemMessage` below): a
@@ -3597,6 +3599,7 @@ async function runAgentTurnBody(
             frozenStandards.checkerCommandIds.length > 0,
             interactive,
             answerStyle,
+            groupInstructions(useSessionStore.getState().groups, { groupId }),
           ),
           skillInvocations,
         ),
