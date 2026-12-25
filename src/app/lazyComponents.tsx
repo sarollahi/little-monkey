@@ -13,6 +13,7 @@ export const GroupSettings = lazy(() =>
 export const RemoteFolderDialog = lazy(() =>
   import("../components/Workspace/RemoteFolderDialog").then(({ RemoteFolderDialog }) => ({ default: RemoteFolderDialog })),
 );
+export const CheckpointCompareModal = lazy(() => import("../components/Chat/CheckpointCompareModal"));
 export const CheckpointPreviewModal = lazy(() =>
   import("../components/Chat/CheckpointPreviewModal").then(({ CheckpointPreviewModal }) => ({
     default: CheckpointPreviewModal,
