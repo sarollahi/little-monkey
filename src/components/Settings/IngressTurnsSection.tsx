@@ -12,6 +12,7 @@ import {
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * What arrived from outside, across every origin, and what it became.

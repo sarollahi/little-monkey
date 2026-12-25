@@ -46,6 +46,7 @@ import {
 } from "../../store/connectorsStore";
 import { useMcpStore, type McpOAuthPhase } from "../../store/mcpStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { McpPanel, shouldShowManualOAuthClientFields } from "./McpPanel";
 import { errorMessage } from "../../lib/errors";
 

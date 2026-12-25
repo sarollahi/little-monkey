@@ -14,6 +14,7 @@ import {
 
 import { Button } from "../ui";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { errorMessage } from "../../lib/errors";
 import { downloadProgress } from "../../lib/appUpdater";
 import {

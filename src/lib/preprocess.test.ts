@@ -8,7 +8,7 @@ import {
   PREPROCESSORS,
   type Bitmap,
 } from "./preprocess";
-import { en } from "./i18n/locales/en";
+import { en } from "./i18n/locales/enAll";
 
 /** A bitmap from a per-pixel grey level, so fixtures read as a picture. */
 function fromGrey(width: number, height: number, grey: (x: number, y: number) => number): Bitmap {

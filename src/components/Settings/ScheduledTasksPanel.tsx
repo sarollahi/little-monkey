@@ -5,6 +5,7 @@ import { CheckCircle2, ChevronRight, Clock, FolderOpen, Pencil, Play, Plus, Tras
 import { Button, IconButton, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { useRecipeStore, type DiscoveredRecipe, type Recipe } from "../../store/recipeStore";
 import { useAutomationsStore } from "../../store/automationsStore";
 import { useSessionStore } from "../../store/sessionStore";

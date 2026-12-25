@@ -34,6 +34,7 @@ import {
 import type { KnowledgeStack } from "../../store/stackStore";
 import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { ChatExportImportCard } from "./ChatExportImportCard";

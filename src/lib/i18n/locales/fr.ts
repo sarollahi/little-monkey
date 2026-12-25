@@ -1,4 +1,4 @@
-import { en } from "./en";
+import { en } from "./enAll";
 import { crewLocale } from "./crew";
 import { runLocale } from "./runs";
 import { searchLocale } from "./search";
