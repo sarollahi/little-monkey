@@ -112,7 +112,9 @@ jobs:
           while IFS=$'\t' read -r number head; do
             [ -z "$number" ] && continue
             if [[ "$head" == automation/sd-runtime-* && "$head" != "$BRANCH" ]]; then
-              gh pr close "$number" --comment "Superseded by automatic qualification of ${VERSION}."
+              # GitHub deletes a branch when its PR is merged, and a superseded
+              # update never is, so its branch has to be deleted here.
+              gh pr close "$number" --delete-branch --comment "Superseded by automatic qualification of ${VERSION}."
             fi
           done < <(gh pr list --base develop --state open --limit 100 --json number,headRefName --jq '.[] | [.number, .headRefName] | @tsv')
 
