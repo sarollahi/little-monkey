@@ -147,7 +147,7 @@ import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
-import { announceTurnEnd } from './turnEnd';
+import { announceTurnEnd, noteTurnTarget } from './turnEnd';
 import {
   buildDaemonDesktopRecipe,
   daemonDesktopRoute,
@@ -2432,6 +2432,7 @@ async function runDaemonAgentTurn(
   if (!controller) throw new Error('Desktop turn controller disappeared before daemon attach.');
   registerDurableController(queued.run_id, controller, sessionId);
   await attachDaemonTurnToChat(link, controller);
+  noteTurnTarget(sessionId, resolvedTarget);
   maybeAutoPreviewNewestArtifact(sessionId, anchorIndex);
 }
 
@@ -3855,6 +3856,7 @@ async function runAgentTurnBody(
     mutationCorrectionPending = false;
     repeatWarningPending = false;
 
+    noteTurnTarget(sessionId, target);
     const { content, toolCalls, streamError } = attempt;
     const messageId = `message-${turnId}-${iteration}`;
     durable.recorder?.recordModelOutput(messageId, content);

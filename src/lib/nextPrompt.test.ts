@@ -4,16 +4,19 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
 const model = vi.hoisted(() => ({ attemptStream: vi.fn() }));
 vi.mock("./turnEngine", async (original) => ({ ...(await original<object>()), attemptStream: model.attemptStream }));
-vi.mock("./targetRouting", async (original) => ({
-  ...(await original<object>()),
-  resolveTarget: async () => ({ kind: "ollama", baseUrl: "http://localhost", model: "m" }),
-}));
 
 import { useMessageQueueStore } from "../store/messageQueueStore";
 import { useSessionStore } from "../store/sessionStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { readSuggestion, useNextPrompt } from "./nextPrompt";
-import { announceTurnEnd } from "./turnEnd";
+import { announceTurnEnd, noteTurnTarget, type TurnEnd } from "./turnEnd";
+import type { ResolvedTarget } from "./turnEngine";
+
+const target: ResolvedTarget = { kind: "ollama", baseUrl: "http://localhost", model: "m" };
+function endTurn(end: TurnEnd): void {
+  noteTurnTarget(id, target);
+  announceTurnEnd(id, end);
+}
 
 let id = "";
 const reply = (content: string) => ({ content, toolCalls: [], streamError: null, usage: null });
@@ -35,24 +38,36 @@ beforeEach(() => {
 describe("a suggested next message", () => {
   it("appears after an answer and goes when the chat moves on", async () => {
     const { result } = renderHook(() => useNextPrompt(id));
-    act(() => announceTurnEnd(id, "done"));
+    act(() => endTurn("done"));
     await waitFor(() => expect(result.current).toBe("Run the tests"));
     act(() => useSessionStore.getState().addMessage(id, { role: "user", content: "no" }));
     expect(result.current).toBeNull();
   });
 
+  it("asks the model that answered, and nobody else", async () => {
+    endTurn("done");
+    await waitFor(() => expect(model.attemptStream).toHaveBeenCalledTimes(1));
+    expect(model.attemptStream.mock.calls[0][0]).toBe(target);
+    expect(model.attemptStream.mock.calls[0][11]).toEqual({ unattended: true });
+    await settle();
+    // The note belongs to that turn alone.
+    announceTurnEnd(id, "done");
+    await settle();
+    expect(model.attemptStream).toHaveBeenCalledTimes(1);
+  });
+
   it("costs nothing unless it is turned on", async () => {
     useSettingsStore.getState().setSuggestNextPrompt(false);
-    announceTurnEnd(id, "done");
+    endTurn("done");
     await settle();
     expect(model.attemptStream).not.toHaveBeenCalled();
   });
 
   it("is not asked for after a stop, a failure, or with messages queued", async () => {
-    announceTurnEnd(id, "cancelled");
-    announceTurnEnd(id, "error");
+    endTurn("cancelled");
+    endTurn("error");
     useMessageQueueStore.setState({ dispatching: { [id]: "x" }, queues: { [id]: [{ id: "x" } as never] } });
-    announceTurnEnd(id, "done");
+    endTurn("done");
     await settle();
     expect(model.attemptStream).not.toHaveBeenCalled();
   });
@@ -63,7 +78,7 @@ describe("a suggested next message", () => {
       signal = given;
       return new Promise(() => undefined);
     });
-    announceTurnEnd(id, "done");
+    endTurn("done");
     await waitFor(() => expect(signal).toBeDefined());
     act(() => useSessionStore.getState().markTurnRunning(id, true));
     expect(signal?.aborted).toBe(true);
