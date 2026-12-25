@@ -24,6 +24,7 @@ use little_monkey_lib::workspace;
 use little_monkey_lib::AppState;
 
 use crate::background_shell_tool;
+use crate::browser_panel_tool;
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
 use crate::compaction::{self, Compacted, ContextBudget};
@@ -115,6 +116,7 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "grep"
             | "run_shell"
             | "shell_output"
+            | "browser_panel"
             | "web_fetch"
             | "web_search"
             | "search_docs"
@@ -1572,7 +1574,7 @@ async fn execute_tool_call(
         "edit_file" => tools_cli::edit_file(state, perms, &args, checkpoint_id)
             .await
             .map(serde_json::Value::String),
-        "run_shell" if options.background_shells && args["run_in_background"] == true => {
+        "run_shell" if options.beside_the_app && args["run_in_background"] == true => {
             background_shell_tool::start(
                 state,
                 perms,
@@ -1582,11 +1584,14 @@ async fn execute_tool_call(
             )
             .await
         }
-        "shell_output" if options.background_shells => {
+        "shell_output" if options.beside_the_app => {
             background_shell_tool::output(state, &args).await
         }
-        "shell_kill" if options.background_shells => {
+        "shell_kill" if options.beside_the_app => {
             background_shell_tool::kill(state, &args).await
+        }
+        browser_panel_tool::NAME if options.beside_the_app => {
+            browser_panel_tool::run(perms, &args).await
         }
         "run_shell" => {
             tools_cli::run_shell(
@@ -2240,8 +2245,9 @@ async fn run_tool_loop(
     if options.chat_search.is_some() {
         tools_vec.extend(tools_def::chat_search_tool_defs());
     }
-    if options.background_shells {
+    if options.beside_the_app {
         background_shell_tool::offer(&mut tools_vec, state, perms);
+        tools_vec.extend(browser_panel_tool::definition());
     }
     // `task` is offered only when `--subagents` was given — mirrors the
     // desktop app's `subagentsEnabled` toggle (default off) and the

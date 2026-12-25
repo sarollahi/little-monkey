@@ -1451,7 +1451,7 @@ fn desktop_chat_options(
         memory_enabled: Some(tool_profile.memory_enabled),
         // Both set by the caller, which knows the chat and where it came from.
         chat_search: None,
-        background_shells: false,
+        beside_the_app: false,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
         context,
@@ -5440,7 +5440,7 @@ async fn run_inner(
         if recipe.placed_run.is_none() {
             options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
             // Nobody here would see, or stop, what such a run leaves behind.
-            options.background_shells = true;
+            options.beside_the_app = true;
         }
         options
     } else {

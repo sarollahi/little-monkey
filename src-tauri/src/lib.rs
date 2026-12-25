@@ -29,6 +29,8 @@ pub mod benchmark;
 // Native in-app browser pane: real tabbed child webviews (Claude-Desktop-
 // style) overlaid on the main webview via the `unstable` multiwebview API.
 pub mod browser_pane;
+// A chat turn in the resident runner reads and uses the page in that pane.
+pub mod agent_browser;
 // Disposable Chromium/CDP verification worker with request interception,
 // explicit origin grants, DNS re-checks, quotas, and durable evidence.
 pub mod browser_worker;
@@ -1323,6 +1325,7 @@ pub fn run() {
             // session is not mistaken for work.
             keep_awake::start(app.handle().clone());
             background_shell::follow_runner_shells(app.handle().clone());
+            agent_browser::serve(app.handle().clone());
 
             // Move destinations for egress that belongs to no run onto the
             // ledger. Attributed destinations ride their run's own drain, which

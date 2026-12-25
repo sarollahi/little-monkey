@@ -16,6 +16,7 @@
 mod acp;
 mod agent;
 mod background_shell_tool;
+mod browser_panel_tool;
 mod channels_cli;
 mod chat;
 mod checkpoints_cli;
@@ -335,7 +336,7 @@ impl ChatFlags {
             answer_only: false,
             quiet: false,
             chat_search: None,
-            background_shells: false,
+            beside_the_app: false,
         })
     }
 }

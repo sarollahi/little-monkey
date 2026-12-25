@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Activity, Columns2, Ellipsis, FileDiff, FolderTree, GitPullRequest, Globe2, ListTodo, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal, X } from "lucide-react";
 
@@ -624,6 +625,15 @@ function App() {
   useEffect(() => {
     if (pagesShown > 0) openRightTab("browser");
   }, [pagesShown, openRightTab]);
+
+  // The agent opens a page of this computer (`agent_browser.rs`).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const shown = listen<string>("browser-pane://show", ({ payload }) =>
+      useBrowserPaneStore.getState().showPage(payload),
+    );
+    return () => void shown.then((stop) => stop());
+  }, []);
 
   // User-resizable width for the right sidebar region, shared by every tab
   // and persisted across restarts — mirrors the terminal's own drag-to-resize
