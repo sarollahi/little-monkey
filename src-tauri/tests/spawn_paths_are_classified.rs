@@ -301,6 +301,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "`git worktree`, host-owned precisely so the model-authored shell never manages it",
     ),
     (
+        "chat_worktrees.rs",
+        Class::HostUtility,
+        "`git worktree` for a chat the user starts or removes. Argument vectors are fixed \
+         here; the variable values are the open folder, a target below the app's own data \
+         folder, and a branch name reduced to a plain slug behind `chat/`. Nothing is \
+         removed with `--force`",
+    ),
+    (
         "native_skills.rs",
         Class::HostUtility,
         "`git clone`/`fetch` for installing a skill, with a hardened config this file \
