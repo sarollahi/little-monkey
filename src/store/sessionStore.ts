@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { hasDraft } from "../lib/composerDrafts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -2005,14 +2006,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 
     // Mirrors Claude Desktop: the "New session" button always lands on a
     // single blank compose slate. If the active session was never started
-    // (no messages sent yet), swap it out for the fresh one in place rather
+    // (no messages sent yet, none half written), swap it out for the fresh one in place rather
     // than stacking another empty session next to it — the id still
     // changes (unlike a true in-place reset) so panes bound to it (see
     // `ChatWindow`'s sessionId-keyed composer-reset effect) know to clear
     // their draft state too.
     set((s) => {
       const sessions =
-        active && active.messages.length === 0 && active.comparisonBranch === null && !active.crewRun
+        active && !hasDraft(active.id) && active.messages.length === 0 && active.comparisonBranch === null && !active.crewRun
           && !active.recoveryOnly
           ? s.sessions.map((sess) => (sess.id === active.id ? session : sess))
           : [...s.sessions, session];

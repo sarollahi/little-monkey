@@ -1032,7 +1032,7 @@ pub fn run() {
                         let _ = overlay.hide();
                     }
                 } else if *shortcut == companion_shortcut_parsed {
-                    let _ = m7_companion::show_overlay(app);
+                    let _ = m7_companion::toggle_overlay(app);
                 } else if *shortcut == palette_shortcut_parsed {
                     let _ = command_palette::show_palette(app);
                 }
@@ -1051,6 +1051,11 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(url) = hosted_oauth::extract_deep_link_from_argv(&argv) {
                 hosted_oauth::handle_deep_link_urls(app, vec![url]);
+            } else if m7_companion::asked_for_companion(&argv) {
+                // On Windows this runs in a window procedure, where creating a
+                // webview would block.
+                let app = app.clone();
+                std::thread::spawn(move || m7_companion::toggle_overlay(&app));
             }
         }))
         .plugin(tauri_plugin_deep_link::init())

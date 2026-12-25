@@ -64,6 +64,7 @@ import {
   sweepPendingProcessSignals,
 } from "./lib/processSignalDelivery";
 import { paletteClient } from "./lib/paletteClient";
+import { useQuickEntry } from "./lib/quickEntry";
 import { featurePanelReducer, type FeaturePanelId } from "./lib/appShellPanels";
 import { studioClient } from "./lib/studioClient";
 import { SegmentedControl } from "./components/ui/SegmentedControl";
@@ -818,6 +819,11 @@ function App() {
     // as still closed and opens it again.
     toggleRightTab,
   ]);
+
+  useQuickEntry(useCallback(() => {
+    resetFeaturePanels();
+    setSection("chat");
+  }, [resetFeaturePanels]));
 
   // The OS-level global shortcut (works even when Little Monkey isn't the
   // focused app) is registered in Rust and, on press, shows/focuses this

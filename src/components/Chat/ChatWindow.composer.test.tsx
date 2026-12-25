@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -32,6 +33,9 @@ vi.mock("../../lib/agentLoop", async (importOriginal) => ({
 }));
 
 import ChatWindow from "./ChatWindow";
+import ChatSessionList from "./ChatSessionList";
+import { hasDraft } from "../../lib/composerDrafts";
+import { startQuickEntry } from "../../lib/quickEntry";
 import { useMessageQueueStore } from "../../store/messageQueueStore";
 import { useSessionStore } from "../../store/sessionStore";
 
@@ -94,6 +98,81 @@ describe("writing while the agent works", () => {
   it("still runs commands at once", async () => {
     await send("/usage");
     expect(queued()).toEqual([]);
+  });
+});
+
+describe("an unsent message", () => {
+  const view = (sessionId: string) => (
+    <StrictMode><ChatWindow sessionId={sessionId} onManagePrompts={noop} onOpenSettingsTab={noop} /></StrictMode>
+  );
+  const show = async (change: () => void) => {
+    change();
+    await act(async () => {});
+  };
+
+  it("stays with its chat while another one is open", async () => {
+    let rerender = (_: ReturnType<typeof view>) => {};
+    let unmount = () => {};
+    await show(() => ({ rerender, unmount } = render(view(id))));
+    fireEvent.change(box(), { target: { value: "half a thought" } });
+    expect(hasDraft(id)).toBe(true);
+    await show(() => rerender(view("other")));
+    expect(box().value).toBe("");
+    expect(hasDraft("other")).toBe(false);
+    await show(() => rerender(view(id)));
+    expect(box().value).toBe("half a thought");
+
+    // Also when something else than a chat takes the place.
+    await show(() => unmount());
+    await show(() => render(view(id)));
+    expect(box().value).toBe("half a thought");
+    expect(tauri.run).not.toHaveBeenCalled();
+
+    await send("sent now");
+    await show(() => cleanup());
+    expect(hasDraft(id)).toBe(false);
+  });
+
+  it("is sent at once when it is a quick entry, with its picture", async () => {
+    useSessionStore.getState().addMessage(id, { role: "user", content: "older" });
+    startQuickEntry({ text: "what is this?", imageDataUrl: "data:image/png;base64,AA", source: "screen", utteranceId: null, newChat: true });
+    const quick = useSessionStore.getState().activeSessionId;
+    expect(quick).not.toBe(id);
+    await show(() => render(view(quick)));
+    await waitFor(() => expect(tauri.run).toHaveBeenCalledTimes(1));
+    const [sessionId, text, attachments] = tauri.run.mock.calls[0];
+    expect([sessionId, text]).toEqual([quick, "what is this?"]);
+    expect(attachments).toMatchObject([{ kind: "image", dataUrl: "data:image/png;base64,AA" }]);
+    expect(box().value).toBe("");
+  });
+
+  it("is still there when a quick entry could not be sent", async () => {
+    tauri.run.mockRejectedValue(new Error("No model"));
+    startQuickEntry({ text: "try this", imageDataUrl: null, source: "text", utteranceId: null, newChat: true });
+    await show(() => render(view(useSessionStore.getState().activeSessionId)));
+    await waitFor(() => expect(box().value).toBe("try this"));
+    expect(screen.getAllByText(/No model/).length).toBeGreaterThan(0);
+    expect(tauri.run).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be found again in the list when nothing was sent in its chat yet", async () => {
+    const { container } = render(<ChatSessionList />);
+    const rows = () => container.textContent;
+    await open();
+    fireEvent.change(box(), { target: { value: "half a thought" } });
+    expect(rows()).not.toContain("half a thought");
+    act(() => useSessionStore.getState().newSession());
+    const second = useSessionStore.getState().activeSessionId;
+    expect(useSessionStore.getState().sessions.map((session) => session.id)).toContain(id);
+    await show(() => cleanup());
+    render(<ChatSessionList />);
+    fireEvent.click(screen.getByText("Draft: half a thought"));
+    expect(useSessionStore.getState().activeSessionId).toBe(id);
+
+    // An empty chat without one is still replaced.
+    act(() => useSessionStore.getState().switchSession(second));
+    act(() => useSessionStore.getState().newSession());
+    expect(useSessionStore.getState().sessions.map((session) => session.id)).not.toContain(second);
   });
 });
 
