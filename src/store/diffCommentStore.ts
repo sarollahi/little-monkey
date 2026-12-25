@@ -13,6 +13,8 @@ export interface DiffComment {
   /** The line as it was, to recognize it and to quote it. */
   code: string;
   text: string;
+  /** Set when a model wrote it while reviewing the changes. */
+  by?: "review";
 }
 
 export function anchorOf(line: DiffLine): Pick<DiffComment, "side" | "line" | "code"> {
@@ -31,7 +33,8 @@ interface DiffCommentStore {
   add: (comment: Omit<DiffComment, "id">) => void;
   edit: (id: string, text: string) => void;
   remove: (id: string) => void;
-  clear: (root: string) => void;
+  /** Removes a workspace's comments, or only those a review wrote. */
+  clear: (root: string, by?: DiffComment["by"]) => void;
 }
 
 export const useDiffCommentStore = create<DiffCommentStore>((set) => ({
@@ -41,7 +44,9 @@ export const useDiffCommentStore = create<DiffCommentStore>((set) => ({
     comments: state.comments.map((comment) => (comment.id === id ? { ...comment, text } : comment)),
   })),
   remove: (id) => set((state) => ({ comments: state.comments.filter((comment) => comment.id !== id) })),
-  clear: (root) => set((state) => ({ comments: state.comments.filter((comment) => comment.root !== root) })),
+  clear: (root, by) => set((state) => ({
+    comments: state.comments.filter((comment) => comment.root !== root || (by !== undefined && comment.by !== by)),
+  })),
 }));
 
 const MAX_CODE_CHARS = 300;
