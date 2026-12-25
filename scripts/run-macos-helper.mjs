@@ -58,7 +58,7 @@ export function readSettings(env) {
  */
 export async function runOnHelper(settings, { pollMs = 30_000, retryMs = 10_000, log = console.log, signal } = {}) {
   const root = `${settings.api}/repos/${HELPER_REPOSITORY}/actions`;
-  const call = async (path, { method = "GET", body, abort = signal } = {}) => {
+  const call = async (path, { method = "GET", body, abort = signal, refusals = [401, 403, 404] } = {}) => {
     const response = await fetch(root + path, {
       method,
       body: body && JSON.stringify(body),
@@ -71,7 +71,7 @@ export async function runOnHelper(settings, { pollMs = 30_000, retryMs = 10_000,
       signal: abort ? AbortSignal.any([abort, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
     });
     if (response.ok) return response;
-    const refused = [401, 403, 404].includes(response.status) && response.headers.get("x-ratelimit-remaining") !== "0";
+    const refused = refusals.includes(response.status) && response.headers.get("x-ratelimit-remaining") !== "0";
     const error = new Error(`GitHub answered ${response.status} to ${method} ${path}`);
     error.refused = refused;
     throw error;
@@ -122,7 +122,9 @@ export async function runOnHelper(settings, { pollMs = 30_000, retryMs = 10_000,
   try {
     let last;
     for (;;) {
-      const run = await withRetries(30, async () => (await call(`/runs/${id}`)).json());
+      // GitHub can answer 404 for a run it started a moment ago. That says
+      // nothing about the token, which has just started this very run.
+      const run = await withRetries(30, async () => (await call(`/runs/${id}`, { refusals: [401, 403] })).json());
       if (run.status !== last) log(`${new Date().toISOString()} ${run.status}`);
       last = run.status;
       if (run.status === "completed") {
