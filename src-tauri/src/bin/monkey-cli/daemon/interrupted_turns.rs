@@ -95,7 +95,7 @@ impl Progress {
             }
             RunEvent::ToolFinished { tool_call_id, outcome, .. } => {
                 if let Some(step) = self.step(tool_call_id) {
-                    step.outcome = Some(*outcome);
+                    step.outcome = Some(outcome.clone());
                 }
             }
             _ => {}
