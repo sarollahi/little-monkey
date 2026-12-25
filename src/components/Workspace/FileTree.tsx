@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronRight, FileText, Folder, FolderOpen, ListTodo, RefreshCw } from "lucide-react";
+import { ChevronRight, FileText, Folder, FolderOpen, ListTodo, Maximize2, RefreshCw } from "lucide-react";
 import { IconButton } from "../ui";
+import { DocumentPreview } from "./DocumentPreview";
+import { DocumentPreviewModal } from "./DocumentPreviewModal";
+import { previewKind } from "../../lib/documentPreview";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { buildSelectedFilesSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
@@ -196,6 +199,9 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewTruncated, setPreviewTruncated] = useState(false);
+  const [enlarged, setEnlarged] = useState(false);
+  // A slow file must not end up under the name of one that was chosen later.
+  const latestPath = useRef<string | null>(null);
   const { t } = useT();
 
   async function loadRoot() {
@@ -228,20 +234,30 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
 
   async function handleSelectFile(path: string) {
     setSelectedPath(path);
-    setPreviewLoading(true);
+    latestPath.current = path;
     setPreviewError(null);
+    if (previewKind(path)) {
+      // `DocumentPreview` reads these files itself.
+      setPreviewContent(null);
+      setPreviewTruncated(false);
+      setPreviewLoading(false);
+      return;
+    }
+    setPreviewLoading(true);
     try {
       const content = await invoke<string>("tool_read_file", { path });
+      if (latestPath.current !== path) return;
       const truncated = content.length > MAX_PREVIEW_CHARS;
       setPreviewContent(truncated ? content.slice(0, MAX_PREVIEW_CHARS) : content);
       setPreviewTruncated(truncated);
       onSelectFile?.(path, content);
     } catch (err) {
+      if (latestPath.current !== path) return;
       setPreviewContent(null);
       setPreviewTruncated(false);
       setPreviewError(formatError(err));
     } finally {
-      setPreviewLoading(false);
+      if (latestPath.current === path) setPreviewLoading(false);
     }
   }
 
@@ -252,6 +268,8 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
       files: [{ path: selectedPath, content: previewContent }],
     }));
   }
+
+  const showsDocument = selectedPath !== null && previewKind(selectedPath) !== null;
 
   return (
     <div className={`flex h-full min-h-0 flex-col ${className}`}>
@@ -294,10 +312,25 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
       </div>
 
       {selectedPath && (
-        <div className="max-h-72 shrink-0 overflow-auto border-t border-border bg-surface-2">
-          <div className="sticky top-0 flex items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5">
+        <div
+          className={`flex flex-col border-t border-border bg-surface-2 ${
+            showsDocument ? "min-h-0 flex-[2]" : "max-h-72 shrink-0"
+          }`}
+        >
+          <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5">
             <span className="truncate font-mono text-[11px] text-muted">{selectedPath}</span>
             <div className="ml-2 flex shrink-0 items-center gap-1">
+              {showsDocument && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEnlarged(true)}
+                  aria-label={t("DocumentPreview.enlarge")}
+                  title={t("DocumentPreview.enlarge")}
+                >
+                  <Maximize2 size={13} />
+                </IconButton>
+              )}
               <IconButton
                 size="sm"
                 variant="ghost"
@@ -312,6 +345,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
                 type="button"
                 onClick={() => {
                   setSelectedPath(null);
+                  latestPath.current = null;
                   setPreviewContent(null);
                   setPreviewError(null);
                 }}
@@ -321,24 +355,32 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               </button>
             </div>
           </div>
-          <div className="p-3">
-            {previewLoading && <p className="text-xs text-faint">{t("FileTree.loadingPreview")}</p>}
-            {previewError && <p className="text-xs text-danger">{previewError}</p>}
-            {previewContent !== null && !previewLoading && !previewError && (
-              <>
-                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">
-                  {previewContent}
-                </pre>
-                {previewTruncated && (
-                  <p className="mt-2 text-[11px] italic text-faint">
-                    {t("FileTree.previewTruncated", { maxSize: formatSize(MAX_PREVIEW_CHARS) })}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
+          {showsDocument ? (
+            <div className="min-h-0 flex-1 bg-background">
+              {/* Only one of the two, so that a large file is not loaded twice. */}
+              {!enlarged && <DocumentPreview key={selectedPath} path={selectedPath} />}
+            </div>
+          ) : (
+            <div className="overflow-auto p-3">
+              {previewLoading && <p className="text-xs text-faint">{t("FileTree.loadingPreview")}</p>}
+              {previewError && <p className="text-xs text-danger">{previewError}</p>}
+              {previewContent !== null && !previewLoading && !previewError && (
+                <>
+                  <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">
+                    {previewContent}
+                  </pre>
+                  {previewTruncated && (
+                    <p className="mt-2 text-[11px] italic text-faint">
+                      {t("FileTree.previewTruncated", { maxSize: formatSize(MAX_PREVIEW_CHARS) })}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
+      {showsDocument && enlarged && <DocumentPreviewModal path={selectedPath} onClose={() => setEnlarged(false)} />}
     </div>
   );
 }

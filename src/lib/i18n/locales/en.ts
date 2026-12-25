@@ -1,4 +1,5 @@
 import { crewLocale } from "./crew";
+import { documentPreviewLocale } from "./documentPreview";
 import { runLocale } from "./runs";
 import { searchLocale } from "./search";
 import { translationLocale } from "./translation";
@@ -51,6 +52,7 @@ import { runtimeHubLocale } from "./runtimeHub";
 export const en: Record<string, string> = {
   ...syntheticMonitoringLocale,
   ...crewLocale,
+  ...documentPreviewLocale,
   ...runLocale,
   ...searchLocale,
   ...translationLocale,
