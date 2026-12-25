@@ -209,6 +209,8 @@ pub mod mcp;
 mod safe_zip;
 // Shows PDFs, pictures and Office files of the workspace.
 mod document_preview;
+// Saves a text file edited in the Files tab.
+mod file_save;
 mod navigation_guard;
 // Small, dependency-free stdio MCP servers embedded in the binary via
 // `include_str!` and materialized on demand under the app data dir — backs
@@ -1485,6 +1487,7 @@ pub fn run() {
             tools::tool_read_file,
             document_preview::document_preview,
             document_preview::file_view_bytes,
+            file_save::file_save,
             tools::tool_list_dir,
             tools::tool_grep,
             tools::tool_glob,
