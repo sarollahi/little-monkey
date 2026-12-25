@@ -270,8 +270,13 @@ jobs:
   heavy:
     name: heavy checks
     uses: ./.github/workflows/helper-checks.yml
+    permissions:
+      contents: read
+      statuses: write
     with:
       set: ${{ github.event_name == 'pull_request' && 'pull-request' || 'ci' }}
+      # release.yml starts when this workflow has passed on main.
+      wait: ${{ github.ref == 'refs/heads/main' }}
     secrets:
       MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
 
