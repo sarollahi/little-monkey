@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CHECKS, HELPER_REPOSITORY, readSettings, runOnHelper } from "./run-macos-helper.mjs";
+import { CHECKS } from "./ci-checks.mjs";
+import { HELPER_REPOSITORY, readSettings, runOnHelper } from "./run-checks-on-helper.mjs";
 
 const SHA = "a".repeat(40);
+const LIST = JSON.stringify([
+  { check: "rust-tests", runner: "windows-latest", minutes: 180 },
+  { check: "cargo-lock", runner: "macos-latest", minutes: 20 },
+]);
 const ROOT = `/repos/${HELPER_REPOSITORY}/actions`;
 const quick = { pollMs: 1, retryMs: 1, log: () => {} };
 
@@ -37,17 +42,18 @@ async function github(t, answers) {
 const environment = (api, extra = {}) => ({
   MACOS_HELPER_API: api,
   MACOS_HELPER_TOKEN: "test-token",
-  MACOS_HELPER_CHECK: "rust-tests",
-  MACOS_HELPER_SHA: SHA,
-  MACOS_HELPER_GROUP: "pr-7",
+  HELPER_CHECKS: LIST,
+  HELPER_LABEL: "Heavy checks",
+  HELPER_SHA: SHA,
+  HELPER_GROUP: "run-7",
   ...extra,
 });
 
 const started = () => [200, { workflow_run_id: 42 }];
 
-test("starts the requested check and waits until it passes", async (t) => {
+test("starts all checks in one run and waits until they pass", async (t) => {
   const { api, requests } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
+    "POST /workflows/checks.yml/dispatches": started,
     "GET /runs/42": (n) => [200, n < 3 ? { status: "queued" } : { status: "completed", conclusion: "success" }],
   });
   const result = await runOnHelper(readSettings(environment(api)), quick);
@@ -56,52 +62,60 @@ test("starts the requested check and waits until it passes", async (t) => {
   assert.deepEqual(requests[0].body, {
     ref: "main",
     inputs: {
-      check: "rust-tests",
+      label: "Heavy checks",
+      checks: LIST,
       sha: SHA,
-      group: "pr-7",
+      group: "run-7",
       save_cache: "false",
-      runner: "macos-latest",
-      timeout_minutes: "180",
     },
   });
   assert.equal(requests[0].token, "Bearer test-token");
   assert.equal(requests.filter(({ key }) => key === "GET /runs/42").length, 3);
 });
 
-test("asks for the runner and the time limit a check needs", async (t) => {
-  const { api, requests } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
-    "GET /runs/42": () => [200, { status: "completed", conclusion: "success" }],
-  });
-  const needs = { MACOS_HELPER_CHECK: "mlx-hardware", MACOS_HELPER_RUNNER: "macos-15", MACOS_HELPER_MINUTES: "50" };
-  await runOnHelper(readSettings(environment(api, needs)), quick);
-  const { check, runner, timeout_minutes } = requests[0].body.inputs;
-  assert.deepEqual({ check, runner, timeout_minutes }, { check: "mlx-hardware", runner: "macos-15", timeout_minutes: "50" });
-});
-
 // A name missing from one of these places would fail its check, or worse, run
 // nothing and pass.
-test("the script, the action and the workflows agree on the checks", () => {
-  const github = new URL("../.github/", import.meta.url);
-  const action = readFileSync(new URL("actions/macos-check/action.yml", github), "utf8");
-  const viaAction = CHECKS.filter((check) => !["rust-tests", "computer-use-e2e"].includes(check));
+test("the table and the action agree on the checks", () => {
+  const action = readFileSync(new URL("../.github/actions/run-check/action.yml", import.meta.url), "utf8");
+  const names = [...new Set(Object.values(CHECKS).flat().map(({ check }) => check))].sort();
   const accepted = JSON.parse(/fromJSON\('(\[[^\]]+\])'\)/.exec(action)[1]);
-  assert.deepEqual(accepted, viaAction);
-  const run = [...action.matchAll(/if: inputs\.check == '([\w-]+)'/g)].map((match) => match[1]);
-  assert.deepEqual([...new Set(run)], viaAction);
+  assert.deepEqual(accepted, names);
+  const run = [...action.matchAll(/if: inputs\.check == '([\w-]+)'\n +uses: \.\/\.github\/actions\/([\w-]+)\n/g)];
+  assert.deepEqual(run.map((match) => match[1]), names);
+  assert.deepEqual(run.map((match) => match[2]), names);
+});
 
-  const workflows = new URL("workflows/", github);
-  const called = readdirSync(workflows).flatMap((file) =>
-    [...readFileSync(new URL(file, workflows), "utf8")
-      .matchAll(/uses: \.\/\.github\/workflows\/macos-check\.yml\n +with:\n +check: ([\w-]+)/g)].map((match) => match[1]));
-  assert.deepEqual([...new Set(called)].sort(), viaAction);
+test("says which check failed while the others still run", async (t) => {
+  const failed = { id: 9, name: "rust-tests (windows-latest)", status: "completed", conclusion: "failure",
+    started_at: "2026-12-25T10:00:00Z", completed_at: "2026-12-25T10:12:30Z", html_url: "https://example.test/9" };
+  const { api } = await github(t, {
+    "POST /workflows/checks.yml/dispatches": started,
+    "GET /runs/42": (n) => [200, n < 4 ? { status: "in_progress" } : { status: "completed", conclusion: "failure" }],
+    "GET /runs/42/jobs?per_page=100": (n) => (n === 1 ? [502, {}] : [200, { jobs: [failed, { id: 10, name: "cargo-lock", status: "in_progress" }] }]),
+    "GET /jobs/9/logs": () => [200, "log"],
+  });
+  const lines = [];
+  await runOnHelper(readSettings(environment(api)), { ...quick, log: (line) => lines.push(line) });
+  assert.deepEqual(lines.filter((line) => line.startsWith("failure")), ["failure: rust-tests (windows-latest) (13 min) https://example.test/9"]);
+  assert.ok(lines.findIndex((line) => line.startsWith("failure")) < lines.findIndex((line) => line.endsWith(" completed")));
+});
+
+test("a run keeps its result when its jobs cannot be read", async (t) => {
+  for (const conclusion of ["success", "failure"]) {
+    const { api } = await github(t, {
+      "POST /workflows/checks.yml/dispatches": started,
+      "GET /runs/42": () => [200, { status: "completed", conclusion }],
+      "GET /runs/42/jobs?per_page=100": () => [500, {}],
+    });
+    assert.equal((await runOnHelper(readSettings(environment(api)), quick)).conclusion, conclusion);
+  }
 });
 
 test("reports the failed step and its log", async (t) => {
   const { api } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
+    "POST /workflows/checks.yml/dispatches": started,
     "GET /runs/42": () => [200, { status: "completed", conclusion: "failure" }],
-    "GET /runs/42/jobs": () => [200, {
+    "GET /runs/42/jobs?per_page=100": () => [200, {
       jobs: [{ id: 9, name: "rust-tests", conclusion: "failure", steps: [{ name: "Rust tests", conclusion: "failure" }] }],
     }],
     "GET /jobs/9/logs": () => [200, "first\ntest agent::works ... FAILED\n"],
@@ -114,9 +128,9 @@ test("reports the failed step and its log", async (t) => {
 
 test("still names the failed step when its log cannot be read", async (t) => {
   const { api } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
+    "POST /workflows/checks.yml/dispatches": started,
     "GET /runs/42": () => [200, { status: "completed", conclusion: "failure" }],
-    "GET /runs/42/jobs": () => [200, {
+    "GET /runs/42/jobs?per_page=100": () => [200, {
       jobs: [{ id: 9, name: "rust-tests", conclusion: "failure", steps: [{ name: "Rust tests", conclusion: "failure" }] }],
     }],
     "GET /jobs/9/logs": () => [500, {}],
@@ -127,7 +141,7 @@ test("still names the failed step when its log cannot be read", async (t) => {
 
 test("rides out short API trouble", async (t) => {
   const { api } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": (n) => (n < 2 ? [502, {}] : started()),
+    "POST /workflows/checks.yml/dispatches": (n) => (n < 2 ? [502, {}] : started()),
     "GET /runs/42": (n) => (n < 4 ? [503, {}] : [200, { status: "completed", conclusion: "success" }]),
   });
   assert.equal((await runOnHelper(readSettings(environment(api)), quick)).conclusion, "success");
@@ -135,18 +149,18 @@ test("rides out short API trouble", async (t) => {
 
 test("waits for a run that GitHub does not show yet, but not forever", async (t) => {
   const { api } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
+    "POST /workflows/checks.yml/dispatches": started,
     "GET /runs/42": (n) => (n < 4 ? [404, {}] : [200, { status: "completed", conclusion: "success" }]),
   });
   assert.equal((await runOnHelper(readSettings(environment(api)), quick)).conclusion, "success");
 
-  const never = await github(t, { "POST /workflows/macos.yml/dispatches": started });
+  const never = await github(t, { "POST /workflows/checks.yml/dispatches": started });
   await assert.rejects(runOnHelper(readSettings(environment(never.api)), quick), /answered 404 to GET \/runs\/42/);
 });
 
 test("stops at once when the token is refused while waiting", async (t) => {
   const { api, requests } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
+    "POST /workflows/checks.yml/dispatches": started,
     "GET /runs/42": () => [401, {}],
   });
   await assert.rejects(runOnHelper(readSettings(environment(api)), quick), /answered 401 to GET/);
@@ -154,7 +168,7 @@ test("stops at once when the token is refused while waiting", async (t) => {
 });
 
 test("says what to do when GitHub refuses the token, without retrying", async (t) => {
-  const { api, requests } = await github(t, { "POST /workflows/macos.yml/dispatches": () => [401, {}] });
+  const { api, requests } = await github(t, { "POST /workflows/checks.yml/dispatches": () => [401, {}] });
   await assert.rejects(runOnHelper(readSettings(environment(api)), quick), /may have expired/);
   assert.equal(requests.length, 1);
 });
@@ -162,14 +176,12 @@ test("says what to do when GitHub refuses the token, without retrying", async (t
 test("refuses settings it cannot use before sending anything", () => {
   const settings = (extra) => () => readSettings(environment("http://127.0.0.1:1", extra));
   assert.throws(settings({ MACOS_HELPER_TOKEN: "" }), /is not set/);
-  assert.throws(settings({ MACOS_HELPER_CHECK: "release" }), /Unknown check/);
-  assert.throws(settings({ MACOS_HELPER_SHA: "develop" }), /Not a full commit id/);
-  assert.throws(settings({ MACOS_HELPER_GROUP: "a b" }), /Unusable group/);
-  assert.throws(settings({ MACOS_HELPER_RUNNER: "ubuntu-24.04" }), /Not a macOS runner/);
-  assert.throws(settings({ MACOS_HELPER_MINUTES: "0" }), /Unusable time limit/);
+  assert.throws(settings({ HELPER_SHA: "develop" }), /Not a full commit id/);
+  assert.throws(settings({ HELPER_GROUP: "a b" }), /Unusable group/);
+  for (const list of ["", "[]", "{}", "nope"]) assert.throws(settings({ HELPER_CHECKS: list }), /Not a list of checks/);
 });
 
-const script = fileURLToPath(new URL("./run-macos-helper.mjs", import.meta.url));
+const script = fileURLToPath(new URL("./run-checks-on-helper.mjs", import.meta.url));
 function runScript(api) {
   const child = spawn(process.execPath, [script], { env: { PATH: process.env.PATH, ...environment(api) } });
   let output = "";
@@ -180,9 +192,9 @@ function runScript(api) {
 test("fails unless the check passed, and never runs commands from its log", async (t) => {
   for (const conclusion of ["failure", "cancelled", "timed_out", "skipped"]) {
     const { api } = await github(t, {
-      "POST /workflows/macos.yml/dispatches": started,
+      "POST /workflows/checks.yml/dispatches": started,
       "GET /runs/42": () => [200, { status: "completed", conclusion }],
-      "GET /runs/42/jobs": () => [200, { jobs: [{ id: 9, name: "rust-tests", conclusion: "failure", steps: [{ name: "x", conclusion: "failure" }] }] }],
+      "GET /runs/42/jobs?per_page=100": () => [200, { jobs: [{ id: 9, name: "rust-tests", conclusion: "failure", steps: [{ name: "x", conclusion: "failure" }] }] }],
       "GET /jobs/9/logs": () => [200, "::add-mask::everything"],
     });
     const { closed, output } = runScript(api);
@@ -197,7 +209,7 @@ test("cancels the helper run when this job is cancelled", { skip: process.platfo
   let polled;
   const waiting = new Promise((resolve) => (polled = resolve));
   const { api, requests } = await github(t, {
-    "POST /workflows/macos.yml/dispatches": started,
+    "POST /workflows/checks.yml/dispatches": started,
     "GET /runs/42": () => (polled(), [200, { status: "in_progress" }]),
     "POST /runs/42/cancel": () => [202, {}],
   });

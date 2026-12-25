@@ -1,0 +1,64 @@
+name: Real Whisper transcription
+description: >
+  Provisions the model and transcribes a WAV and a browser WebM/Opus
+  recording. Needs this repository checked out at the workspace root.
+
+inputs:
+  save-cache:
+    description: >
+      Whether this run may write dependency caches. The helper repository allows
+      it only for pushes to `develop`, because all branches share its caches.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set the build environment
+      shell: bash
+      run: |
+        {
+          echo "CARGO_PROFILE_RELEASE_DEBUG=0"
+          echo "RUST_BACKTRACE=1"
+        } >> "$GITHUB_ENV"
+
+    - name: Install build and audio dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential cmake clang libclang-dev ninja-build ffmpeg
+
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        package-manager-cache: false
+        node-version: 24
+
+    - name: Stage CLI sidecar placeholder
+      env:
+        CLI_SIDECAR_TARGET: x86_64-unknown-linux-gnu
+      shell: bash
+      run: node scripts/ensure-cli-sidecar-placeholder.mjs
+
+    - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+
+    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      with:
+        workspaces: src-tauri
+        key: local-whisper-e2e-release-portable-cxxabi0
+        save-if: ${{ inputs.save-cache == 'true' }}
+
+    - name: Prepare immutable speech fixtures
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl --fail --location --retry 3 \
+          https://raw.githubusercontent.com/ggerganov/whisper.cpp/2eeeba56e9edd762b4b38467bab96c2517163158/samples/jfk.wav \
+          --output "$RUNNER_TEMP/jfk.wav"
+        ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/jfk.wav" -c:a libopus "$RUNNER_TEMP/jfk.webm"
+        echo "LITTLE_MONKEY_LOCAL_WHISPER_E2E_WAV=$RUNNER_TEMP/jfk.wav" >> "$GITHUB_ENV"
+        echo "LITTLE_MONKEY_LOCAL_WHISPER_E2E_WEBM=$RUNNER_TEMP/jfk.webm" >> "$GITHUB_ENV"
+
+    - name: Auto-provision model and transcribe both production formats
+      # Exercise the optimized application path used for shipping, including
+      # model provisioning, decode, inference and transcript extraction.
+      shell: bash
+      run: time cargo test --release --locked --manifest-path src-tauri/Cargo.toml --lib local_whisper::tests::e2e_auto_provisions_and_transcribes_real_audio -- --nocapture

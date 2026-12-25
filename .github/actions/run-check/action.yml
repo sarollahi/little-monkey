@@ -1,0 +1,178 @@
+name: Run one check
+description: >
+  Runs one check by name on a runner that already has this repository checked
+  out at the workspace root. `helper-checks.yml` and the helper repository both
+  use it. A new check needs a step here and a line in `scripts/ci-checks.mjs`.
+
+inputs:
+  check:
+    description: Name of the check
+    required: true
+  runner:
+    description: Label of the runner this runs on
+    required: true
+  save-cache:
+    description: >
+      Whether this run may write dependency caches. The helper repository allows
+      it only for pushes to `develop`, because all branches share its caches.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Accept only a known check
+      # Without this, a misspelled name would skip every step below and pass.
+      if: >-
+        !contains(fromJSON('["artifact-isolation", "cargo-lock",
+        "channel-secure-store", "computer-use-e2e", "computer-use-full-product",
+        "computer-use-mixed-browser", "computer-use-remote-windows",
+        "execution-target-contract", "execution-target-docker",
+        "execution-target-ssh", "extension-developer-loop",
+        "extension-host-runtime", "extension-sdk-guests", "hnsw-acceptance",
+        "imessage-harness", "local-whisper", "mlx-hardware", "rust-tests",
+        "sd-runtime", "sd-rust-compile", "wake-word-bundle",
+        "wake-word-runtime", "whisper-bundle", "whisper-transcription"]'), inputs.check)
+      shell: bash
+      env:
+        CHECK: ${{ inputs.check }}
+      run: |
+        echo "Unknown check: $CHECK"
+        exit 1
+
+    - name: Find the release target of this runner
+      id: release
+      shell: bash
+      env:
+        RUNNER_LABEL: ${{ inputs.runner }}
+      run: |
+        case "$RUNNER_LABEL" in
+          ubuntu-22.04 | ubuntu-24.04) target=x86_64-unknown-linux-gnu bundles=deb ;;
+          ubuntu-24.04-arm) target=aarch64-unknown-linux-gnu bundles=deb ;;
+          windows-latest) target=x86_64-pc-windows-msvc bundles=nsis ;;
+          windows-11-arm) target=aarch64-pc-windows-msvc bundles=nsis ;;
+          macos-latest | macos-15) target=aarch64-apple-darwin bundles=dmg ;;
+          *) echo "Unknown runner: $RUNNER_LABEL"; exit 1 ;;
+        esac
+        echo "target=$target" >> "$GITHUB_OUTPUT"
+        echo "bundles=$bundles" >> "$GITHUB_OUTPUT"
+
+    - if: inputs.check == 'artifact-isolation'
+      uses: ./.github/actions/artifact-isolation
+      with:
+        target: ${{ steps.release.outputs.target }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'cargo-lock'
+      uses: ./.github/actions/cargo-lock
+
+    - if: inputs.check == 'channel-secure-store'
+      uses: ./.github/actions/channel-secure-store
+      with:
+        runner: ${{ inputs.runner }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'computer-use-e2e'
+      uses: ./.github/actions/computer-use-e2e
+      with:
+        runner: ${{ inputs.runner }}
+
+    - if: inputs.check == 'computer-use-full-product'
+      uses: ./.github/actions/computer-use-full-product
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'computer-use-mixed-browser'
+      uses: ./.github/actions/computer-use-mixed-browser
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'computer-use-remote-windows'
+      uses: ./.github/actions/computer-use-remote-windows
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'execution-target-contract'
+      uses: ./.github/actions/execution-target-contract
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'execution-target-docker'
+      uses: ./.github/actions/execution-target-docker
+
+    - if: inputs.check == 'execution-target-ssh'
+      uses: ./.github/actions/execution-target-ssh
+
+    - if: inputs.check == 'extension-developer-loop'
+      uses: ./.github/actions/extension-developer-loop
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'extension-host-runtime'
+      uses: ./.github/actions/extension-host-runtime
+      with:
+        runner: ${{ inputs.runner }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'extension-sdk-guests'
+      uses: ./.github/actions/extension-sdk-guests
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'hnsw-acceptance'
+      uses: ./.github/actions/hnsw-acceptance
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'imessage-harness'
+      uses: ./.github/actions/imessage-harness
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'local-whisper'
+      uses: ./.github/actions/local-whisper
+      with:
+        target: ${{ steps.release.outputs.target }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'mlx-hardware'
+      uses: ./.github/actions/mlx-hardware
+
+    - if: inputs.check == 'rust-tests'
+      uses: ./.github/actions/rust-tests
+      with:
+        runner: ${{ inputs.runner }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'sd-runtime'
+      uses: ./.github/actions/sd-runtime
+      with:
+        target: ${{ steps.release.outputs.target }}
+
+    - if: inputs.check == 'sd-rust-compile'
+      uses: ./.github/actions/sd-rust-compile
+      with:
+        runner-label: ${{ inputs.runner }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'wake-word-bundle'
+      uses: ./.github/actions/wake-word-bundle
+      with:
+        target: ${{ steps.release.outputs.target }}
+        bundles: ${{ steps.release.outputs.bundles }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'wake-word-runtime'
+      uses: ./.github/actions/wake-word-runtime
+      with:
+        runner-label: ${{ inputs.runner }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'whisper-bundle'
+      uses: ./.github/actions/whisper-bundle
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'whisper-transcription'
+      uses: ./.github/actions/whisper-transcription
+      with:
+        save-cache: ${{ inputs.save-cache }}
