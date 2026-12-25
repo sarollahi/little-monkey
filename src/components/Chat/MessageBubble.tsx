@@ -1,14 +1,17 @@
-import { Children, createContext, isValidElement, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import { createContext, Fragment, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Components } from "react-markdown";
 import { Eye, FileText, Languages, LoaderCircle, Pencil, Split, X } from "lucide-react";
 
 import { textContent, type ChatContentPart, type ChatMessage } from "../../lib/llamaClient";
+import { parseQuestions, QUESTION_FENCE } from "../../lib/questions";
 import { countPreviewableFences, detectFenceKind, fingerprintArtifact, type ArtifactRef } from "../../lib/artifacts";
 import { isWorkspaceImageSrc } from "../../lib/imageGeneration";
 import { formatEstimatedTokens, formatPastedTextSize, shouldCollapsePastedText } from "../../lib/pastedText";
 import WorkspaceImagePreview from "./WorkspaceImagePreview";
+import Markdown, { codeInside, flattenToString, markdownComponents, mathBlock } from "./Markdown";
 import MessageActions, { Tooltip } from "./MessageActions";
+// Not lazy: a card that appears late is not scrolled into view.
+import QuestionCard from "./QuestionCard";
 import { useArtifactStore } from "../../store/artifactStore";
 import { useSessionStore } from "../../store/sessionStore";
 // Lazy: `CodeBlock` pulls in `react-syntax-highlighter`'s Prism bundle, the
@@ -16,6 +19,10 @@ import { useSessionStore } from "../../store/sessionStore";
 // via `lazyComponents.tsx` — see `CodeBlock.tsx`'s doc comment.
 const CodeBlock = lazy(() => import("./CodeBlock"));
 import { useT } from "../../lib/i18n";
+import { splitAtSteps, type TurnStep } from "../../lib/turnSteps";
+import { useSettingsStore } from "../../store/settingsStore";
+import { ActivityRow } from "./ActivityRow";
+import { recordedCalls } from "./activityTimeline";
 import { splitMarkdownBlocks } from "./markdownBlocks";
 import { textToolCallFence } from "./textToolCallFence";
 import {
@@ -62,40 +69,13 @@ export interface MessageBubbleProps {
   preferredTranslationLocale?: string | null;
 }
 
-/**
- * `react-markdown` component overrides. Styling itself comes from the
- * `@tailwindcss/typography` `prose` classes applied to the wrapping element
- * below — these overrides only adjust behavior (external links open in a new
- * tab) rather than appearance.
- */
-export const markdownComponents: Components = {
-  a: ({ children, href }) => (
-    <a href={href} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  ),
-};
-
 // Exported so `PlanCard.tsx` can render a plan's Markdown body with the exact
 // same typography as an assistant message — see this app's Plan/Act design
 // doc's explicit instruction to match `MessageBubble`'s prose classes.
+// The colors that every other element inherits (list items, table cells,
+// formulas) follow the theme too; the plugin's own are for a white page.
 export const PROSE_CLASSES =
-  "prose prose-sm max-w-none prose-headings:font-sans prose-p:text-foreground prose-headings:text-foreground prose-strong:text-foreground prose-code:font-mono prose-code:text-foreground prose-code:before:content-none prose-code:after:content-none prose-pre:bg-surface-2 prose-pre:border prose-pre:border-border prose-pre:rounded-lg prose-a:text-accent prose-blockquote:border-l-border prose-blockquote:text-muted";
-
-/** Flattens a `<code>` element's React children back into the plain text it
- * was rendered from — react-markdown gives a fenced code block's body as a
- * single string child in the overwhelming majority of cases, but this walks
- * arrays/nested elements defensively rather than assuming that shape. Used
- * only to recover the fence's raw body so `detectFenceKind` can inspect it
- * (the `xml`-vs-`svg` check needs to see the actual content, not just the
- * language tag). */
-function flattenToString(node: ReactNode): string {
-  if (typeof node === "string") return node;
-  if (typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(flattenToString).join("");
-  if (isValidElement(node)) return flattenToString((node.props as { children?: ReactNode }).children);
-  return "";
-}
+  "prose prose-sm max-w-none [--tw-prose-body:var(--color-foreground)] [--tw-prose-bullets:var(--color-faint)] [--tw-prose-counters:var(--color-muted)] [--tw-prose-hr:var(--color-border)] [--tw-prose-th-borders:var(--color-border)] [--tw-prose-td-borders:var(--color-border)] prose-headings:font-sans prose-p:text-foreground prose-headings:text-foreground prose-strong:text-foreground prose-code:font-mono prose-code:text-foreground prose-code:before:content-none prose-code:after:content-none prose-pre:bg-surface-2 prose-pre:border prose-pre:border-border prose-pre:rounded-lg prose-a:text-accent prose-blockquote:border-l-border prose-blockquote:text-muted [&_.contains-task-list]:list-none [&_.contains-task-list]:pl-1";
 
 /** Where a piece of a reply sits, for the overrides below. Context rather
  * than a closure: an override built per render is a new component type each
@@ -144,14 +124,17 @@ const AssistantImage: NonNullable<Exclude<Components["img"], string>> = ({ src, 
 const AssistantCodeBlock: NonNullable<Exclude<Components["pre"], string>> = ({ children, node }) => {
   const { t } = useT();
   const place = useContext(MarkdownBlockContext);
-  const onlyChild = Children.count(children) === 1 ? Children.only(children) : null;
-  const codeProps = isValidElement(onlyChild)
-    ? (onlyChild.props as { className?: string; children?: ReactNode })
-    : null;
+  const codeProps = codeInside(children);
   if (!codeProps || !place) return <pre>{children}</pre>;
+  const formula = mathBlock(children);
+  if (formula) return formula;
 
   const rawLang = /language-(\S+)/.exec(codeProps.className ?? "")?.[1] ?? "";
   const rawBody = flattenToString(codeProps.children).replace(/\n$/, "");
+  const questions = rawLang === QUESTION_FENCE ? parseQuestions(rawBody) : null;
+  if (questions) {
+    return <QuestionCard questions={questions} sessionId={place.sessionId} messageIndex={place.messageIndex} />;
+  }
   // A tool call the model wrote as prose is displayed as what it meant — the
   // shell command, the written file's content, the edit as a diff — rather
   // than as the wire JSON it came out as. See `textToolCallFence.ts`.
@@ -207,28 +190,70 @@ const assistantMarkdownComponents: Components = {
 const MarkdownBlock = memo(function MarkdownBlock(place: MarkdownBlockPlace) {
   return (
     <MarkdownBlockContext.Provider value={place}>
-      <ReactMarkdown components={assistantMarkdownComponents}>{place.text}</ReactMarkdown>
+      <Markdown components={assistantMarkdownComponents}>{place.text}</Markdown>
     </MarkdownBlockContext.Provider>
   );
 });
 
-function AssistantMarkdown({ content, sessionId, messageIndex }: {
+function AssistantMarkdown({ content, sessionId, messageIndex, fencesBefore }: {
   content: string;
   sessionId: string;
   messageIndex: number;
+  /** Previewable fences earlier in the same message. */
+  fencesBefore: number;
 }) {
   const blocks = useMemo(() => {
-    let previewableBefore = 0;
+    let previewableBefore = fencesBefore;
     return splitMarkdownBlocks(content).map((text) => {
       const block = { text, previewableBefore };
       previewableBefore += countPreviewableFences(text);
       return block;
     });
-  }, [content]);
+  }, [content, fencesBefore]);
   // Keyed by position: a reply only grows at its end, so the pieces before the
   // last one keep their place.
   return blocks.map((block, position) => (
     <MarkdownBlock key={position} sessionId={sessionId} messageIndex={messageIndex} {...block} />
+  ));
+}
+
+const NO_STEPS: readonly TurnStep[] = [];
+
+/** A reply with the tools it used shown where it used them. */
+function AssistantReply({ content, steps, sessionId, messageIndex }: {
+  content: string;
+  steps: readonly TurnStep[];
+  sessionId: string;
+  messageIndex: number;
+}) {
+  const answerOnly = useSettingsStore((state) => state.transcriptView === "summary");
+  const parts = useMemo(() => {
+    let fencesBefore = 0;
+    // Known by its place in the whole reply, so that a question card in it keeps
+    // the choices made so far when another view leaves the other parts out.
+    const all = splitAtSteps(content, steps).map((part, position) => {
+      const placed = { position, text: part.text, calls: recordedCalls(part.steps), fencesBefore };
+      fencesBefore += countPreviewableFences(part.text);
+      return placed;
+    });
+    if (!answerOnly) return all;
+    const answer = all.filter(({ text }) => text.trim()).pop();
+    return answer ? [{ ...answer, calls: [] }] : [];
+  }, [answerOnly, content, steps]);
+
+  return parts.map(({ position, text, calls, fencesBefore }) => (
+    <Fragment key={position}>
+      {text.trim() && (
+        <div className={PROSE_CLASSES}>
+          <AssistantMarkdown content={text} sessionId={sessionId} messageIndex={messageIndex} fencesBefore={fencesBefore} />
+        </div>
+      )}
+      {calls.length > 0 && (
+        <div className="my-2">
+          <ActivityRow calls={calls} />
+        </div>
+      )}
+    </Fragment>
   ));
 }
 
@@ -398,6 +423,7 @@ function UserBubble({
 
 function AssistantMessage({
   content,
+  steps,
   sessionId,
   index,
   at,
@@ -406,6 +432,7 @@ function AssistantMessage({
   onStartSideTask,
 }: {
   content: string;
+  steps: readonly TurnStep[];
   sessionId: string;
   index: number;
   at?: number;
@@ -417,9 +444,7 @@ function AssistantMessage({
   const pinned = chapter !== undefined;
   return (
     <div className="group w-full min-w-0">
-      <div className={PROSE_CLASSES}>
-        <AssistantMarkdown content={content} sessionId={sessionId} messageIndex={index} />
-      </div>
+      <AssistantReply content={content} steps={steps} sessionId={sessionId} messageIndex={index} />
       <div className="mt-1 flex items-center gap-0.5">
         {translationControls}
         <div
@@ -693,6 +718,8 @@ function MessageBubble({
     return (
       <AssistantMessage
         content={displayedTranslation?.translatedText ?? textContent(message.content)}
+        // Their places are in the original text, not in a translation.
+        steps={(!displayedTranslation && message.steps) || NO_STEPS}
         sessionId={sessionId}
         index={index}
         at={message.at}

@@ -5,6 +5,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
   ArchiveRestore,
+  Check,
   ChevronRight,
   Code2,
   AppWindow,
@@ -20,10 +21,12 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Rows3,
   Trash2,
 } from "lucide-react";
 
 import { type ChatSession, useSessionStore } from "../../store/sessionStore";
+import { TRANSCRIPT_VIEWS, useSettingsStore } from "../../store/settingsStore";
 import { useShortcutStore } from "../../store/shortcutStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useT } from "../../lib/i18n";
@@ -81,6 +84,8 @@ const submenuClass =
  */
 export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionMenuProps) {
   const { t } = useT();
+  const transcriptView = useSettingsStore((state) => state.transcriptView);
+  const setTranscriptView = useSettingsStore((state) => state.setTranscriptView);
   // Comparison groups are execution/result containers, not folders a user
   // can file unrelated sessions into.
   const allGroups = useSessionStore((s) => s.groups);
@@ -353,6 +358,31 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
         </span>
         {isActiveSession && <kbd className="text-xs text-faint">{shortcutLabel("sessionFork")}</kbd>}
       </button>
+
+      <div className="group/view relative">
+        <button type="button" className={itemClass}>
+          <span className="flex items-center gap-2">
+            <Rows3 size={14} className="text-faint" />
+            {t("SessionMenu.transcriptView")}
+          </span>
+          <ChevronRight size={14} className="text-faint" />
+        </button>
+        <div className={`${submenuClass} group-hover/view:visible group-hover/view:opacity-100 focus-within:visible focus-within:opacity-100`}>
+          {TRANSCRIPT_VIEWS.map((view) => (
+            <button
+              key={view}
+              type="button"
+              aria-pressed={view === transcriptView}
+              title={t(`SessionMenu.${view}ViewHint`)}
+              onClick={() => { setTranscriptView(view); onClose(); }}
+              className={itemClass}
+            >
+              <span>{t(`SessionMenu.${view}View`)}</span>
+              {view === transcriptView && <Check size={14} className="text-accent" />}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="group/translate relative">
         <button type="button" className={itemClass}>

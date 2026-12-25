@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const tauri = vi.hoisted(() => ({
+  drop: null as null | ((event: { payload: unknown }) => void),
+  run: vi.fn(),
+  suggestion: null as null | string,
+  folders: [] as string[],
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}), emit: () => Promise.resolve() }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn((command: string) => Promise.resolve(command.startsWith("conversations") ? { conversations: [] } : [])),
+  isTauri: () => true,
+}));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: (handler: (event: { payload: unknown }) => void) => {
+      tauri.drop = handler;
+      return Promise.resolve(() => { tauri.drop = null; });
+    },
+  }),
+}));
+vi.mock("@tauri-apps/plugin-fs", () => ({
+  readDir: (path: string) => tauri.folders.includes(path) ? Promise.resolve([]) : Promise.reject(new Error("not a folder")),
+  readFile: () => Promise.resolve(new Uint8Array([1, 2, 3])),
+}));
+vi.mock("../../lib/nextPrompt", () => ({ useNextPrompt: () => tauri.suggestion }));
+vi.mock("../../lib/agentLoop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/agentLoop")>()),
+  runAgentTurn: tauri.run,
+}));
+
+import ChatWindow from "./ChatWindow";
+import { useMessageQueueStore } from "../../store/messageQueueStore";
+import { useSessionStore } from "../../store/sessionStore";
+
+const noop = () => {};
+let id = "";
+const box = () => screen.getByPlaceholderText<HTMLTextAreaElement>(/./);
+const queued = () => (useMessageQueueStore.getState().queues[id] ?? []).map((message) => message.text);
+
+beforeEach(() => {
+  class Observer { observe() {} unobserve() {} disconnect() {} }
+  vi.stubGlobal("ResizeObserver", Observer);
+  vi.stubGlobal("IntersectionObserver", Observer);
+  tauri.run.mockReset().mockResolvedValue(undefined);
+  tauri.folders = [];
+  tauri.suggestion = null;
+  useMessageQueueStore.setState({ queues: {}, dispatching: {}, failures: {} });
+  useSessionStore.getState().newSession();
+  id = useSessionStore.getState().activeSessionId;
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  useSessionStore.getState().markTurnRunning(id, false);
+});
+
+async function open() {
+  render(<ChatWindow sessionId={id} onManagePrompts={noop} onOpenSettingsTab={noop} />);
+  await act(async () => {});
+}
+
+async function send(text: string) {
+  fireEvent.change(box(), { target: { value: text } });
+  await act(async () => { fireEvent.keyDown(box(), { key: "Enter" }); });
+}
+
+describe("writing while the agent works", () => {
+  beforeEach(async () => {
+    await open();
+    act(() => useSessionStore.getState().markTurnRunning(id, true));
+  });
+
+  it("queues the message and empties the box", async () => {
+    await send("and then this");
+    expect(queued()).toEqual(["and then this"]);
+    expect(box().value).toBe("");
+    expect(tauri.run).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Queued messages" }).textContent).toContain("and then this");
+  });
+
+  it("puts a queued message back in the box for editing, but never over a draft", async () => {
+    await send("first thought");
+    fireEvent.change(box(), { target: { value: "a draft" } });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(true);
+    fireEvent.change(box(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(box().value).toBe("first thought");
+    expect(queued()).toEqual([]);
+  });
+
+  it("still runs commands at once", async () => {
+    await send("/usage");
+    expect(queued()).toEqual([]);
+  });
+});
+
+describe("files", () => {
+  const drop = (payload: object) => act(async () => { tauri.drop?.({ payload: { position: { x: 5, y: 5 }, ...payload } }); });
+
+  it("attaches what is dropped, folders as folders", async () => {
+    tauri.folders = ["/work/src"];
+    await open();
+    await drop({ type: "enter", paths: ["/work/notes.md", "/work/src"] });
+    expect(screen.queryByText("Drop to attach")).not.toBeNull();
+    await drop({ type: "drop", paths: ["/work/notes.md", "/work/src"] });
+    await waitFor(() => expect(screen.queryByText("notes.md")).not.toBeNull());
+    expect(screen.queryByText("src")).not.toBeNull();
+    expect(screen.queryByText("Drop to attach")).toBeNull();
+  });
+
+  it("ignores text dragged around inside the window", async () => {
+    await open();
+    await drop({ type: "enter", paths: [] });
+    await drop({ type: "over" });
+    expect(screen.queryByText("Drop to attach")).toBeNull();
+  });
+
+  it("goes to the chat under the pointer when two are open", async () => {
+    useSessionStore.setState({ splitSessionId: "other" });
+    await open();
+    await drop({ type: "drop", paths: ["/work/notes.md"] });
+    expect(screen.queryByText("notes.md")).toBeNull();
+    useSessionStore.setState({ splitSessionId: null });
+  });
+
+  async function paste(text: string, files: File[]) {
+    const event = createEvent.paste(box(), { clipboardData: { getData: () => text, files } });
+    await act(async () => { fireEvent(box(), event); });
+    return event.defaultPrevented;
+  }
+
+  it("attaches a pasted screenshot", async () => {
+    await open();
+    expect(await paste("", [new File(["x"], "image.png", { type: "image/png" })])).toBe(true);
+    await waitFor(() => expect(screen.queryByText("image.png")).not.toBeNull());
+  });
+
+  it("pastes the text when the clipboard holds both", async () => {
+    await open();
+    expect(await paste("hello", [new File(["x"], "image.png", { type: "image/png" })])).toBe(false);
+    expect(screen.queryByText("image.png")).toBeNull();
+  });
+});
+
+describe("a question from the agent", () => {
+  const ask = (body: string) => act(async () => {
+    useSessionStore.getState().replaceMessages(id, [
+      { role: "user", content: "set it up" },
+      { role: "assistant", content: `Which way?\n\n\`\`\`question\n${body}\n\`\`\`` },
+    ]);
+  });
+  const option = (name: RegExp) => screen.findByRole<HTMLButtonElement>("button", { name });
+
+  it("is answered with one click", async () => {
+    await open();
+    await ask("Which database?\n- SQLite: one file\n- Postgres: many writers");
+    fireEvent.click(await option(/Postgres/));
+    await waitFor(() => expect(tauri.run).toHaveBeenCalledTimes(1));
+    expect(tauri.run.mock.calls[0].slice(0, 2)).toEqual([id, "> Which database?\nPostgres"]);
+  });
+
+  it("waits for every answer when there are several", async () => {
+    await open();
+    await ask("Which database?\n- SQLite\n- Postgres\n\nExtras?\n- [ ] Backups\n- [ ] Metrics");
+    const send = await option(/Send answers/);
+    fireEvent.click(await option(/SQLite/));
+    expect(send.disabled).toBe(true);
+    fireEvent.click(await option(/Metrics/));
+    fireEvent.click(await option(/Backups/));
+    fireEvent.click(send);
+    await waitFor(() => expect(tauri.run).toHaveBeenCalledTimes(1));
+    expect(tauri.run.mock.calls[0][1]).toBe("> Which database?\nSQLite\n\n> Extras?\nBackups, Metrics");
+  });
+
+  it("is closed once answered, showing the choice", async () => {
+    await open();
+    await ask("Which database?\n- SQLite\n- Postgres");
+    await act(async () => useSessionStore.getState().addMessage(id, { role: "user", content: "> Which database?\nSQLite" }));
+    const sqlite = await option(/SQLite/);
+    expect(sqlite.closest("fieldset")?.disabled).toBe(true);
+    expect(sqlite.getAttribute("aria-pressed")).toBe("true");
+    expect((await option(/Postgres/)).getAttribute("aria-pressed")).toBe("false");
+  });
+});
+
+describe("a suggested message", () => {
+  it("is taken with Tab, only into an empty box", async () => {
+    tauri.suggestion = "Run the tests";
+    await open();
+    expect(box().placeholder).toContain("Run the tests");
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("Run the tests");
+    fireEvent.change(box(), { target: { value: "my own" } });
+    fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("my own");
+    expect(tauri.run).not.toHaveBeenCalled();
+  });
+});

@@ -1108,6 +1108,8 @@ export function AutomationPanel() {
   const setVerifyEnabled = useSettingsStore((s) => s.setVerifyEnabled);
   const verifyMaxRounds = useSettingsStore((s) => s.verifyMaxRounds);
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
+  const suggestNextPrompt = useSettingsStore((s) => s.suggestNextPrompt);
+  const setSuggestNextPrompt = useSettingsStore((s) => s.setSuggestNextPrompt);
   const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
   const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
   const artifactScriptsEnabled = useSettingsStore((s) => s.artifactScriptsEnabled);
@@ -1168,6 +1170,12 @@ export function AutomationPanel() {
             onChange={setAutoVisionSwitchEnabled}
             label={t("AutomationPanel.autoVisionSwitchLabel")}
             description={t("AutomationPanel.autoVisionSwitchDescription")}
+          />
+          <Toggle
+            checked={suggestNextPrompt}
+            onChange={setSuggestNextPrompt}
+            label={t("AutomationPanel.suggestNextPromptLabel")}
+            description={t("AutomationPanel.suggestNextPromptDescription")}
           />
         </div>
       </section>

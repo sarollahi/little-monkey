@@ -1,4 +1,5 @@
 import type { ToolCall } from "../../lib/llamaClient";
+import type { TurnStep } from "../../lib/turnSteps";
 import { unwrapUntrustedContent } from "../../lib/untrustedContent";
 import { parseProgrammaticExecutionResult } from "../../lib/programmaticExecution";
 
@@ -8,6 +9,19 @@ export interface ActivityCall {
   name: string;
   args: string;
   result?: string;
+  /** Known from the runner's record, which leaves out commands and output. */
+  recorded?: true;
+}
+
+/** The calls of a turn that ran in the resident runner. */
+export function recordedCalls(steps: readonly TurnStep[]): ActivityCall[] {
+  return steps.map(({ id, name, args, outcome }) => ({
+    id,
+    name,
+    args,
+    result: outcome === undefined || outcome === "succeeded" ? outcome : JSON.stringify({ error: outcome }),
+    recorded: true,
+  }));
 }
 
 /** At most two entries are produced for one assistant round: the round's
@@ -456,6 +470,7 @@ export function activityCallLabel(name: string): string {
  * call reads as the command itself (`$ …`), anything else as its human label
  * plus subject. */
 export function activityCallCommandLine(call: ActivityCall): string {
+  if (call.recorded && (call.name === "run_shell" || call.args === "{}")) return activityCallLabel(call.name);
   const subject = activityCallSubject(call);
   return call.name === "run_shell" ? `$ ${subject}` : `${activityCallLabel(call.name)} ${subject}`;
 }

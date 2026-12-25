@@ -147,6 +147,7 @@ import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
+import { announceTurnEnd } from './turnEnd';
 import {
   buildDaemonDesktopRecipe,
   daemonDesktopRoute,
@@ -1769,6 +1770,9 @@ export async function runAgentTurn(
   }
   const controller = new AbortController();
   const turnId = turnIdOverride ?? crypto.randomUUID();
+  // Typed by somebody who can answer a question card. Recipes and replays
+  // bring their own turn id, and nobody reads a card aloud.
+  const interactive = turnIdOverride === undefined && origin === 'desktop';
   if (signal) {
     if (signal.aborted) controller.abort();
     else signal.addEventListener('abort', () => controller.abort(), { once: true });
@@ -1884,6 +1888,7 @@ export async function runAgentTurn(
         skillInvocations,
         origin,
         mutationRequired,
+        interactive,
       );
     } else {
       await runTurnGuarded(
@@ -1897,6 +1902,7 @@ export async function runAgentTurn(
         ultracode,
         mutationRequired,
         route,
+        interactive,
       );
     }
   } catch (error) {
@@ -1924,6 +1930,7 @@ export async function runAgentTurn(
     // cancellation, with bounded metadata rather than prompt/transcript.
     fireObservedHooks('Stop',{session_id:sessionId,
       args:{turn_id:turnId,outcome:controller.signal.aborted?'cancelled':turnError?'error':'done'}});
+    announceTurnEnd(sessionId, controller.signal.aborted ? 'cancelled' : turnError ? 'error' : 'done');
     // A normal completed conversation (including daemon-backed chats) is
     // eligible for memory capture ONLY after explicit operator opt-in.
     // Extraction sees only the actual user message, not arbitrary model or
@@ -2052,6 +2059,7 @@ async function attachDaemonTurnToChat(
         latestContent = daemonProjectionContent(next);
         useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
           content: latestContent,
+          steps: next.steps,
         }, observer);
       },
     }, !observer);
@@ -2059,6 +2067,7 @@ async function attachDaemonTurnToChat(
     latestContent = daemonProjectionContent(projection);
     useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
       content: latestContent,
+      steps: projection.steps,
     }, observer);
   } catch (error) {
     const message = errorMessage(error);
@@ -2144,6 +2153,7 @@ async function runDaemonAgentTurn(
   skillInvocations: SkillInvocationSnapshot[],
   origin: DesktopTurnSource,
   mutationRequired: boolean,
+  interactive: boolean,
 ): Promise<void> {
   const store = useSessionStore.getState();
   store.addMessage(sessionId, { role: 'user', content: userText });
@@ -2344,6 +2354,7 @@ async function runDaemonAgentTurn(
         docChatMode,
         frozenStandards.promptSection,
         frozenStandards.checkerCommandIds.length > 0,
+        interactive,
       ),
       skillInvocations,
     ),
@@ -2532,6 +2543,7 @@ async function runTurnGuarded(
   ultracode = false,
   mutationRequired = false,
   route: ConversationRoute = 'browser',
+  interactive = false,
 ): Promise<void> {
   if (route !== 'browser' || isTauri()) {
     throw new Error(
@@ -2593,6 +2605,7 @@ async function runTurnGuarded(
       availableSkills,
       ultracode,
       mutationRequired,
+      interactive,
     );
     maybeAutoPreviewNewestArtifact(sessionId, anchorIndex);
   } catch (error) {
@@ -2705,6 +2718,7 @@ async function runAgentTurnBody(
   availableSkills: SlashSkill[] = [],
   ultracode = false,
   mutationRequired = false,
+  interactive = false,
 ): Promise<void> {
   // Every transcript mutation this turn makes is pinned to the session the
   // turn was submitted from — the user may be running another turn in the
@@ -3578,6 +3592,7 @@ async function runAgentTurnBody(
             docChatMode,
             frozenStandards.promptSection,
             frozenStandards.checkerCommandIds.length > 0,
+            interactive,
           ),
           skillInvocations,
         ),

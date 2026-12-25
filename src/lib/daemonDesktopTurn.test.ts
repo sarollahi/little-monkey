@@ -319,6 +319,7 @@ describe("daemon desktop routing and event replay", () => {
   it("replays ordered deltas once and projects terminal status", () => {
     const initial: DaemonTurnProjection = {
       output: "",
+      steps: [],
       status: "queued",
       terminal: false,
       terminalStatus: null,
@@ -336,6 +337,22 @@ describe("daemon desktop routing and event replay", () => {
     const projected = projectDaemonTurnEvents(initial, events, run);
     expect(projected).toMatchObject({ output: "Hello world", terminal: true, terminalStatus: "succeeded", lastSequence: 4 });
     expect(projectDaemonTurnEvents(projected, events, run).output).toBe("Hello world");
+  });
+
+  it("records each tool where the reply had got to when it ran", () => {
+    const at = (sequence: number, type: string, payload: object) => ({ sequence, event: { type, payload } });
+    const projection = projectDaemonTurnEvents({
+      output: "", steps: [], status: "", terminal: false, terminalStatus: null, error: null, summary: null, lastSequence: 0,
+    }, [
+      at(1, "model_delta", { message_id: "a", channel: "assistant", text: "Looking." }),
+      at(2, "tool_proposed", { tool_call_id: "tool-1-1", tool_name: "read_file", arguments: { value: { path: "a.ts" }, redaction: "not_needed" } }),
+      at(3, "tool_finished", { tool_call_id: "tool-1-1", outcome: "succeeded" }),
+      at(4, "tool_proposed", { tool_call_id: "tool-2-1", tool_name: "run_shell", arguments: { value: { command: "[REDACTED]" }, redaction: "applied" } }),
+    ] as RunEventEnvelopeWire[], { status: "cancelled" } as RunRecord);
+    expect(projection.steps).toEqual([
+      { id: "tool-1-1", name: "read_file", args: '{"path":"a.ts"}', at: 8, outcome: "succeeded" },
+      { id: "tool-2-1", name: "run_shell", args: "{}", at: 8, outcome: "cancelled" },
+    ]);
   });
 
   it("persists reconnect cursors and removes only the completed run link", () => {
@@ -548,6 +565,7 @@ describe("daemon desktop routing and event replay", () => {
 
   it("renders approval, pause and reconciliation from authoritative run state", () => {
     const link = {
+      steps: [],
       output: "", status: "running", terminal: false, terminalStatus: null,
       error: null, summary: null, lastSequence: 0,
     } as DaemonTurnProjection;

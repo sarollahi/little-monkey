@@ -9,6 +9,7 @@
  * it can be unit-tested; `currentSystemPrompt` is the thin store-reading
  * wrapper the agent loop actually calls.
  */
+import { QUESTION_GUIDANCE } from './questions';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useRulesStore, type MemoryFact, type RuleFile } from '../store/rulesStore';
 import { useMcpStore } from '../store/mcpStore';
@@ -189,6 +190,9 @@ export interface BuildSystemPromptOptions {
   /** Task-selected, already bounded standards text. Selection happens outside
    * this pure builder so tests can continue providing plain inputs. */
   applicableStandardsSection?: string;
+  /** Whether somebody is there to answer a question card (see `questions.ts`).
+   * Off for turns nobody is watching, which would just end with a question. */
+  questionsAvailable?: boolean;
 }
 
 export function buildSystemPrompt(
@@ -208,6 +212,7 @@ export function buildSystemPrompt(
     docChatMode = false,
     subagentGuidanceAvailable = false,
     applicableStandardsSection = '',
+    questionsAvailable = false,
   } = options;
 
   const primary = roots.find((r) => r.is_primary) ?? null;
@@ -351,6 +356,7 @@ export function buildSystemPrompt(
     ...stacksLines,
     ...docChatLines,
     ...subagentGuidanceLines,
+    ...(questionsAvailable ? ['', QUESTION_GUIDANCE] : []),
     ...planModeLines,
     '',
     'Keep answers concise. Reference files by their workspace-relative path. When a task is complete, summarize what changed and stop calling tools.',
@@ -367,6 +373,7 @@ export function currentSystemPrompt(
   docChatMode: boolean = false,
   applicableStandardsSection: string = '',
   standardsVerificationAvailable: boolean = false,
+  questionsAvailable: boolean = false,
 ): string {
   const roots = useWorkspaceStore.getState().roots;
   const osLabel = detectOsLabel(typeof navigator !== 'undefined' ? navigator.platform : '');
@@ -405,6 +412,7 @@ export function currentSystemPrompt(
     docChatMode,
     subagentGuidanceAvailable,
     applicableStandardsSection,
+    questionsAvailable,
   });
   const persona = resolvePersona(usePromptStore.getState().entries, personaId);
   return composeSystemPrompt(base, persona);

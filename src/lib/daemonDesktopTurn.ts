@@ -34,6 +34,7 @@ import type { ModelTargetSnapshot } from "./modelTargets";
 import type { PermissionMode } from "../store/permissionStore";
 import type { WorkspaceRootInfo } from "../store/workspaceStore";
 import type { McpServerInfo } from "../store/mcpStore";
+import { closeSteps, withStep, type TurnStep } from "./turnSteps";
 
 export const DAEMON_DESKTOP_TURN_SCHEMA_VERSION = 4 as const;
 const ACTIVE_TURNS_KEY = "little-monkey-daemon-desktop-turns-v1";
@@ -185,6 +186,8 @@ export interface ActiveDaemonDesktopTurn {
   assistantIndex: number;
   lastSequence: number;
   output: string;
+  /** What `output` belongs with, from the same events. */
+  steps?: readonly TurnStep[];
   /** Which of the operator's own surfaces submitted the turn — the origin half
    * of its durable identity, needed to ask the backend about it. Absent on a
    * link stored by an older build, which was always the composer. */
@@ -197,6 +200,7 @@ export interface ActiveDaemonDesktopTurn {
 
 export interface DaemonTurnProjection {
   output: string;
+  steps: readonly TurnStep[];
   status: string;
   terminal: boolean;
   terminalStatus: RunRecord["status"] | null;
@@ -591,6 +595,7 @@ export async function submitDurableResume(
 function emptyProjection(link: ActiveDaemonDesktopTurn): DaemonTurnProjection {
   return {
     output: link.output,
+    steps: link.lastSequence > 0 ? link.steps ?? [] : [],
     status: "Queued in the resident runner…",
     terminal: false,
     terminalStatus: null,
@@ -610,6 +615,7 @@ export function projectDaemonTurnEvents(
     if (envelope.sequence <= next.lastSequence) continue;
     next.lastSequence = envelope.sequence;
     const event = envelope.event;
+    next.steps = withStep(next.steps, event, next.output.length);
     switch (event.type) {
       case "queued": next.status = "Queued in the resident runner…"; break;
       case "started": next.status = "Resident agent is working…"; break;
@@ -654,6 +660,7 @@ export function projectDaemonTurnEvents(
   }
   if (run?.status && ["succeeded", "failed", "cancelled", "needs_reconciliation"].includes(run.status)) {
     next.terminal = true;
+    next.steps = closeSteps(next.steps);
     next.terminalStatus = run.status;
     if (run.status === "needs_reconciliation" && !next.error) {
       next.error = "A prior external operation has an ambiguous outcome; inspection is required.";
@@ -891,7 +898,7 @@ export async function watchDaemonDesktopTurn(
         pageEnd >= run.lastSequence;
       const observableRun = caughtUp ? run : { ...run, status: "running" as const };
       projection = projectDaemonTurnEvents(projection, events, observableRun);
-      link = { ...link, lastSequence: projection.lastSequence, output: projection.output };
+      link = { ...link, lastSequence: projection.lastSequence, output: projection.output, steps: projection.steps };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
       callbacks.onProjection(projection);
@@ -921,6 +928,7 @@ export async function watchDaemonDesktopTurn(
           projection = {
             ...projection,
             output: "",
+            steps: projection.steps.map((step) => ({ ...step, at: 0 })),
             error: followUp.failure,
             terminalStatus: "failed",
           };

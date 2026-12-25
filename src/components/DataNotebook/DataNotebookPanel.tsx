@@ -1,5 +1,4 @@
 import { useState } from "react";
-import ReactMarkdown from "react-markdown";
 import {
   AlertTriangle,
   ArrowDown,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { useT } from "../../lib/i18n";
+import Markdown from "../Chat/Markdown";
 import { PROSE_CLASSES } from "../Chat/MessageBubble";
 import { useDataNotebookStore } from "../../store/dataNotebookStore";
 import type { Notebook, NotebookCell } from "../../lib/dataNotebook";
@@ -151,7 +151,7 @@ function CellCard({
 
       {cell.type === "markdown" && previewMarkdown && cell.source.trim().length > 0 ? (
         <div className={PROSE_CLASSES} onClick={() => setPreviewMarkdown(false)}>
-          <ReactMarkdown>{cell.source}</ReactMarkdown>
+          <Markdown>{cell.source}</Markdown>
         </div>
       ) : (
         <textarea

@@ -23,6 +23,9 @@ import { DEFAULT_MAX_TOOL_ROUNDS, MAX_MAX_TOOL_ROUNDS, MIN_MAX_TOOL_ROUNDS } fro
 export const STORAGE_KEY = "little-monkey-automation-settings";
 
 /** How aggressively to reclaim context-window space once `contextTrimThreshold` is crossed. */
+export const TRANSCRIPT_VIEWS = ["normal", "verbose", "summary"] as const;
+export type TranscriptView = (typeof TRANSCRIPT_VIEWS)[number];
+
 export type ContextTrimStrategy = "trim" | "summarize";
 
 /** A user-entered (never assumed) request-rate ceiling for one provider, used only to warn — see `rateLimitTracker.ts`. */
@@ -71,6 +74,10 @@ export interface SettingsState {
   verifyEnabled: boolean;
   /** How many times `runAgentTurnBody` will feed a failed verification command's output back to the model as a fix instruction and let the loop continue, before leaving the failure notice as-is. Range 0-3 (mirrors Aider's `max_reflections=3`); default 1. 0 means report-only — the same behavior as before this setting existed. */
   verifyMaxRounds: number;
+  /** How much of the agent's work a chat shows: its steps folded, unfolded, or only the answers. */
+  transcriptView: TranscriptView;
+  /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
+  suggestNextPrompt: boolean;
   /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
   maxToolRounds: number;
   /** Whether `write_file`/`edit_file`/`run_shell` calls get an LLM-judged risk classification (low/medium/high + a short reason) attached to their permission prompt — see `riskJudge.ts`'s `classifyToolCall` and `agentLoop.ts`'s `runAgentTurnBody`. Default false: it costs one extra model call per mutating tool call. Purely advisory in every mode as of Phase 2 (docs/roadmap/p2-plan-act-safety.md) — turning this on changes what the permission prompt *shows*, never what gets auto-approved. */
@@ -182,6 +189,8 @@ export interface SettingsState {
   setWebToolsEnabled: (value: boolean) => void;
   setVerifyEnabled: (value: boolean) => void;
   setVerifyMaxRounds: (value: number) => void;
+  setTranscriptView: (value: TranscriptView) => void;
+  setSuggestNextPrompt: (value: boolean) => void;
   setMaxToolRounds: (value: number) => void;
   setRiskAnnotationsEnabled: (value: boolean) => void;
   setArtifactScriptsEnabled: (value: boolean) => void;
@@ -277,6 +286,8 @@ interface PersistedShape {
   webToolsEnabled: boolean;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
+  transcriptView: TranscriptView;
+  suggestNextPrompt: boolean;
   maxToolRounds: number;
   riskAnnotationsEnabled: boolean;
   artifactScriptsEnabled: boolean;
@@ -314,6 +325,8 @@ function defaults(): PersistedShape {
     webToolsEnabled: true,
     verifyEnabled: false,
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
+    transcriptView: "normal",
+    suggestNextPrompt: false,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     riskAnnotationsEnabled: false,
     artifactScriptsEnabled: true,
@@ -432,6 +445,8 @@ function hydrate(): PersistedShape {
         parsed.verifyMaxRounds <= MAX_VERIFY_MAX_ROUNDS
           ? Math.round(parsed.verifyMaxRounds)
           : fallback.verifyMaxRounds,
+      transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
+      suggestNextPrompt: parsed.suggestNextPrompt === true,
       maxToolRounds:
         typeof parsed.maxToolRounds === "number" &&
         parsed.maxToolRounds >= MIN_MAX_TOOL_ROUNDS &&
@@ -653,6 +668,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setVerifyMaxRounds: (value) => {
     const clamped = Math.min(MAX_VERIFY_MAX_ROUNDS, Math.max(MIN_VERIFY_MAX_ROUNDS, Math.round(value)));
     set({ verifyMaxRounds: clamped });
+    persist({ ...get() });
+  },
+
+  setTranscriptView: (value) => {
+    set({ transcriptView: value });
+    persist({ ...get() });
+  },
+
+  setSuggestNextPrompt: (value) => {
+    set({ suggestNextPrompt: value });
     persist({ ...get() });
   },
 

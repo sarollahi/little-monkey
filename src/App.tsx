@@ -46,6 +46,7 @@ import { startBackupScheduler } from "./lib/backupScheduler";
 import { startUpdateWatcher } from "./lib/appUpdater";
 import { useUpdateStore } from "./store/updateStore";
 import { startSyntheticMonitoringScheduler } from "./store/syntheticMonitoringStore";
+import { TRANSCRIPT_VIEWS, useSettingsStore } from "./store/settingsStore";
 import { useT } from "./lib/i18n";
 import {
   detectShortcutPlatform,
@@ -773,6 +774,10 @@ function App() {
         openFiles: () => openRightTab("files"),
         openBackgroundTasksPanel: () => openRightTab("backgroundTasks"),
         openSideTaskPane: () => toggleRightTab("sideTasks"),
+        cycleTranscriptView: () => {
+          const { transcriptView, setTranscriptView } = useSettingsStore.getState();
+          setTranscriptView(TRANSCRIPT_VIEWS[(TRANSCRIPT_VIEWS.indexOf(transcriptView) + 1) % TRANSCRIPT_VIEWS.length]);
+        },
         sessionTogglePin: () => activeSession && session.togglePin(activeSession.id),
         sessionToggleUnread: () => activeSession && session.toggleUnread(activeSession.id),
         sessionRename: () => activeSession && session.requestRename(activeSession.id),
