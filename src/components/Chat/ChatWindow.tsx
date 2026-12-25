@@ -1080,8 +1080,10 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         command,
         usage
           ? [
-              `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
-              `Context limit: ${usageState.contextLimit?.toLocaleString() ?? "not reported by the active runtime"}`,
+              usage.context
+                ? `In the context window: ${usage.totalTokens.toLocaleString()} tokens`
+                : `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
+              `Context limit: ${(usage.context?.limit ?? usageState.contextLimit)?.toLocaleString() ?? "not reported by the active runtime"}`,
             ].join("\n")
           : "The active runtime has not reported token usage for a completed turn in this chat yet.",
       );

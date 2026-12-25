@@ -3,11 +3,12 @@
  * turn in this window is counted: the usage history and the spending ledger
  * the budget is checked against.
  */
-import type { ModelTargetSnapshotWire, RunRecord, UsageSnapshotWire } from "./runProtocol";
+import type { ContextSnapshotWire, ModelTargetSnapshotWire, RunRecord, UsageSnapshotWire } from "./runProtocol";
 import { localModelTargetKey, ollamaModelTargetKey, providerModelTargetKey } from "./modelTargets";
 import { useModelStore } from "../store/modelStore";
 import { useSessionStore } from "../store/sessionStore";
 import { useUsageHistoryStore } from "../store/usageHistoryStore";
+import { useUsageStore } from "../store/usageStore";
 import { calculateUsageCostUsd, useCostControlStore } from "../store/costControlStore";
 
 /** How the runner records a model on a local address: as a provider, because
@@ -71,4 +72,23 @@ export function recordRunUsage(sessionId: string, run: RunRecord, total: UsageSn
     costUsd: metered ? calculateUsageCostUsd(costs.rates[key], usage) : 0,
   });
   useUsageHistoryStore.getState().recordUsage(label, usage);
+}
+
+/** Shows on the chat's meter what its latest prompt was made of. */
+export function showContext(sessionId: string, context: ContextSnapshotWire): void {
+  const parts = {
+    instructions: context.instructions_tokens,
+    tools: context.tools_tokens,
+    connectedTools: context.connected_tools_tokens,
+    messages: context.messages_tokens,
+    toolResults: context.tool_results_tokens,
+  };
+  const totalTokens = Object.values(parts).reduce((sum, tokens) => sum + tokens, 0);
+  // The last answer is part of `messages` by now, so there is nothing to add to it.
+  useUsageStore.getState().setUsage(sessionId, {
+    promptTokens: totalTokens,
+    completionTokens: 0,
+    totalTokens,
+    context: { ...parts, limit: context.limit_tokens },
+  });
 }
