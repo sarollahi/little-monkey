@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { CHECKS } from "./ci-checks.mjs";
-import { HELPER_REPOSITORY, readSettings, runOnHelper } from "./run-checks-on-helper.mjs";
+import { HELPER_REPOSITORY } from "./report-heavy-checks.mjs";
+import { readSettings, runOnHelper } from "./run-checks-on-helper.mjs";
 
 const SHA = "a".repeat(40);
 const LIST = JSON.stringify([
@@ -46,6 +47,7 @@ const environment = (api, extra = {}) => ({
   HELPER_LABEL: "Heavy checks",
   HELPER_SHA: SHA,
   HELPER_GROUP: "run-7",
+  HELPER_WAIT: "true",
   ...extra,
 });
 
@@ -197,8 +199,8 @@ test("refuses settings it cannot use before sending anything", () => {
 });
 
 const script = fileURLToPath(new URL("./run-checks-on-helper.mjs", import.meta.url));
-function runScript(api) {
-  const child = spawn(process.execPath, [script], { env: { PATH: process.env.PATH, ...environment(api) } });
+function runScript(api, extra) {
+  const child = spawn(process.execPath, [script], { env: { PATH: process.env.PATH, ...environment(api, extra) } });
   let output = "";
   child.stdout.on("data", (chunk) => (output += chunk));
   return { child, closed: once(child, "close"), output: () => output };
@@ -218,6 +220,36 @@ test("fails unless the check passed, and never runs commands from its log", asyn
     assert.match(output(), /::stop-commands::(\S+)\n[^]*::add-mask::everything\n::\1::/);
     assert.doesNotMatch(output(), /test-token/);
   }
+});
+
+test("only starts the checks when nothing depends on them, and marks the commit", async (t) => {
+  const HEAD = "b".repeat(40);
+  const status = `POST /repos/sarollahi/little-monkey/statuses/${HEAD}`;
+  const extra = (api) => ({
+    HELPER_WAIT: "false", HELPER_LABEL: "CI for pull request 7", HELPER_STATUS_SHA: HEAD,
+    GITHUB_API_URL: api, GITHUB_TOKEN: "own-token", GITHUB_REPOSITORY: "sarollahi/little-monkey",
+  });
+  // The checks run even if the status cannot be set, so that must not fail the job.
+  for (const answer of [201, 403]) {
+    const { api, requests } = await github(t, { "POST /workflows/checks.yml/dispatches": started, [status]: () => [answer, {}] });
+    const { closed, output } = runScript(api, extra(api));
+    assert.equal((await closed)[0], 0, output());
+    assert.deepEqual(requests.map(({ key }) => key), ["POST /workflows/checks.yml/dispatches", status]);
+    assert.deepEqual(requests[1].body, {
+      context: "heavy checks", state: "pending", description: "Starting",
+      target_url: `https://github.com/${HELPER_REPOSITORY}/actions/runs/42`,
+    });
+    // Each token goes only to the repository it is for.
+    assert.deepEqual(requests.map(({ token }) => token), ["Bearer test-token", "Bearer own-token"]);
+    assert.equal(/::warning::/.test(output()), answer === 403);
+  }
+});
+
+test("fails when the checks cannot be started", async (t) => {
+  const { api } = await github(t, { "POST /workflows/checks.yml/dispatches": () => [401, {}] });
+  const { closed, output } = runScript(api, { HELPER_WAIT: "false" });
+  assert.equal((await closed)[0], 1);
+  assert.match(output(), /may have expired/);
 });
 
 test("cancels the helper run when this job is cancelled", { skip: process.platform === "win32" }, async (t) => {

@@ -3,8 +3,12 @@
 The heavy checks of CI run in a second repository,
 [AA-Box/little-monkey-ci](https://github.com/AA-Box/little-monkey-ci): the Rust
 tests, the Computer Use runs, the messaging services and the checks of other
-features, on Linux, Windows and macOS. One job in `sarollahi/little-monkey` starts them all and
-waits, so they still decide whether `CI` passes.
+features, on Linux, Windows and macOS. A short job in `sarollahi/little-monkey`
+starts them all. Their result appears on the commit as the status **heavy
+checks**, next to the other checks of a pull request.
+
+**`CI` can pass before the heavy checks do.** Look at both before you merge. Only
+on `main` does `CI` wait for them, because a release starts when it passes.
 
 | Set of checks | Started by |
 |---|---|
@@ -37,8 +41,9 @@ On 25 December 2026, 20 jobs were running here and 478 were waiting. Jobs on
 jobs had started after 3 seconds in the median and 6 at most.
 
 The macOS checks already ran in the helper then, but each had its own job here
-that waited for it and held one of the 20 slots. That is why one job now waits
-for all of them.
+that waited for it and held one of the 20 slots. One waiting job for each pull
+request was still too much: with 35 open pull requests, 19 of the 20 slots only
+waited. That is why one job now waits for all pull requests together.
 
 ## How it works
 
@@ -48,16 +53,24 @@ for all of them.
    the helper's `checks.yml` once, with the commit id and the list of checks.
 3. The helper gives every check a job of its own. Each checks that commit out
    and runs the commit's own `.github/actions/run-check`.
-4. The waiting job logs each check when it is done. It passes only if all of
-   them passed. For a failure it prints the failed step and the end of its log.
-   Its summary links to every job; full logs and uploaded evidence are there.
+4. The job here marks the commit as pending and ends. `report-heavy-checks.yml`
+   then updates the status every few minutes: how many checks passed, which ones
+   failed, and the final result. It links to the helper run, which has the logs
+   and the uploaded evidence. One job does this for all commits, and it ends when
+   no check is left.
+
+On `main` and in `sd-runtime-qualification.yml` the job waits instead, and passes
+only if all checks passed. For a failure it prints the failed step and the end of
+its log.
 
 Without the token, the same checks run on this account's runners, one job each.
 That covers pull requests from forks and from Dependabot, because GitHub gives
 them no secrets. To stop using the helper, delete the secret.
 
-Cancelling the waiting job cancels the helper run too. Running it again starts
-all of its checks again.
+A new push to a pull request replaces the checks of the last one. To run only the
+failed checks again, use **Re-run failed jobs** in the helper run; the status
+follows within 15 minutes. Running **heavy checks** again in `CI` starts all of
+them again.
 
 ## Adding a check
 
