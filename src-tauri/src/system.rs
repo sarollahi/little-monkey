@@ -257,21 +257,45 @@ pub fn allow_reading_dropped_files<R: Runtime>(webview: &Webview<R>, event: &Web
     }
 }
 
+/// The label and address of a session's window, or of one of its panels'.
+fn session_window(session_id: &str, panel: Option<&str>) -> Result<(String, String), String> {
+    let Some(panel) = panel else {
+        return Ok((
+            format!("session-{session_id}"),
+            format!("index.html?session={session_id}"),
+        ));
+    };
+    if panel.is_empty() || !panel.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err(format!("\"{panel}\" is not a panel."));
+    }
+    Ok((
+        format!("session-{session_id}-{panel}"),
+        format!("index.html?session={session_id}&panel={panel}"),
+    ))
+}
+
 /// Open (or focus, if already open) a second app window pre-selecting
 /// `session_id` (read via `?session=` in `src/main.tsx` on boot — see
 /// `useSessionStore.switchSession`). Backs the session menu's "Open in >
 /// New window" action ("Split view" is an in-window pane now — see
 /// `openSplit` in src/store/sessionStore.ts and App.tsx).
+///
+/// With `panel`, the window starts with that panel of the right sidebar
+/// filling it (read via `?panel=` in App.tsx), and is a window of its own next
+/// to the session's.
 #[tauri::command]
-pub fn open_session_window(app: AppHandle, session_id: String) -> Result<(), String> {
-    let label = format!("session-{session_id}");
+pub fn open_session_window(
+    app: AppHandle,
+    session_id: String,
+    panel: Option<String>,
+) -> Result<(), String> {
+    let (label, url) = session_window(&session_id, panel.as_deref())?;
 
     if let Some(existing) = app.get_webview_window(&label) {
         return existing.set_focus().map_err(|e| e.to_string());
     }
 
-    let url = WebviewUrl::App(format!("index.html?session={session_id}").into());
-    let builder = WebviewWindowBuilder::new(&app, label, url)
+    let builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(url.into()))
         .title("Little Monkey")
         .inner_size(1280.0, 800.0);
 
@@ -290,6 +314,20 @@ pub fn open_session_window(app: AppHandle, session_id: String) -> Result<(), Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panel_gets_a_window_of_its_own_next_to_its_sessions() {
+        assert_eq!(
+            session_window("1f0c", None).unwrap(),
+            ("session-1f0c".into(), "index.html?session=1f0c".into())
+        );
+        let (label, url) = session_window("1f0c", Some("backgroundTasks")).unwrap();
+        assert_eq!(url, "index.html?session=1f0c&panel=backgroundTasks");
+        assert!(is_app_window(&label));
+        assert_ne!(label, "session-1f0c");
+        assert!(session_window("1f0c", Some("x&session=2")).is_err());
+        assert!(session_window("1f0c", Some("")).is_err());
+    }
 
     #[test]
     fn only_the_apps_own_windows_count_as_such() {
