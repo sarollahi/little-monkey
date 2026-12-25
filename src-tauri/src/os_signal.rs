@@ -261,14 +261,6 @@ mod tests {
     use std::thread::sleep;
     use std::time::Duration;
 
-    fn process_state(pid: u32) -> String {
-        let output = Command::new("ps")
-            .args(["-o", "state=", "-p", &pid.to_string()])
-            .output()
-            .expect("ps runs");
-        String::from_utf8_lossy(&output.stdout).trim().to_string()
-    }
-
     /// The bug this whole change exists for: a grandchild surviving its parent's
     /// termination.
     ///
@@ -381,20 +373,10 @@ mod tests {
         sleep(Duration::from_millis(50));
 
         suspend_process_group(pid).expect("suspend succeeds");
-        sleep(Duration::from_millis(50));
-        assert!(
-            process_state(pid).starts_with('T'),
-            "expected a stopped ('T') state after suspend, got {:?}",
-            process_state(pid)
-        );
+        crate::test_support::wait_until_stopped(pid, true);
 
         resume_process_group(pid).expect("resume succeeds");
-        sleep(Duration::from_millis(50));
-        assert!(
-            !process_state(pid).starts_with('T'),
-            "expected a running state after resume, got {:?}",
-            process_state(pid)
-        );
+        crate::test_support::wait_until_stopped(pid, false);
 
         let _ = child.kill();
         let _ = child.wait();

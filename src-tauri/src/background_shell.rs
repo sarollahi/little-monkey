@@ -1152,15 +1152,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
-    fn process_state(pid: u32) -> String {
-        let output = std::process::Command::new("ps")
-            .args(["-o", "state=", "-p", &pid.to_string()])
-            .output()
-            .expect("ps runs");
-        String::from_utf8_lossy(&output.stdout).trim().to_string()
-    }
-
     /// End-to-end through the same path `process_signal` drives: a real
     /// spawned child registered in `BackgroundShellManager`, a matching
     /// process-table row admitted and moved to `Running` (mirroring the real
@@ -1243,22 +1234,12 @@ mod tests {
         let suspended = deliver_os_signal(&handle, &state, &record, ProcessSignal::Suspend)
             .expect("suspend delivers");
         assert_eq!(suspended.state, ProcessState::Suspended);
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(
-            process_state(pid).starts_with('T'),
-            "expected the real child to be OS-stopped, got {:?}",
-            process_state(pid)
-        );
+        crate::test_support::wait_until_stopped(pid, true);
 
         let resumed = deliver_os_signal(&handle, &state, &suspended, ProcessSignal::Resume)
             .expect("resume delivers");
         assert_eq!(resumed.state, ProcessState::Running);
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(
-            !process_state(pid).starts_with('T'),
-            "expected the real child to be running again, got {:?}",
-            process_state(pid)
-        );
+        crate::test_support::wait_until_stopped(pid, false);
 
         let _ = state
             .background_shell
