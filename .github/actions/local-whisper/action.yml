@@ -66,12 +66,10 @@ runs:
         save-if: ${{ inputs.save-cache == 'true' }}
 
     - name: Force regeneration of real whisper.cpp build flags evidence
-      shell: bash
-      run: |
-        set -euo pipefail
-        # Build output may be restored without the CMake cache on hosted
-        # runners; an absent cache is not proof of portable CPU flags.
-        cargo clean --manifest-path src-tauri/Cargo.toml -p whisper-rs-sys --target ${{ inputs.target }}
+      # Build output may be restored without the CMake cache on hosted
+      # runners; an absent cache is not proof of portable CPU flags.
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: cargo clean --manifest-path src-tauri/Cargo.toml -p whisper-rs-sys --target ${{ inputs.target }}
 
     - name: Build and link Little Monkey with real built-in Whisper
       # cargo check can stop before producing retained native object files;
@@ -83,40 +81,5 @@ runs:
     # tunes whisper.cpp to the runner's CPU, and the installer then dies with
     # SIGILL on a user's machine without it (see .cargo/config.toml).
     - name: Built-in Whisper is compiled for the portable CPU baseline
-      shell: bash
-      run: |
-        set -euo pipefail
-        target="src-tauri/target/${{ inputs.target }}"
-        # The native CMake crate may put its cache under an alternate `out/`
-        # prefix. Search *actual generated files*, then retain only caches
-        # that declared GGML_NATIVE. Do not count unrelated CMake builds.
-        # macOS GitHub runners use Bash 3.2, which has no mapfile.
-        # NUL-delimited read preserves spaces without relying on newer Bash.
-        all_caches=()
-        while IFS= read -r -d '' found_cache; do
-          all_caches+=("$found_cache")
-        done < <(find "$target" -type f -name CMakeCache.txt -print0)
-        caches=()
-        for cache in "${all_caches[@]}"; do
-          if grep -q '^GGML_NATIVE:' "$cache"; then
-            caches+=("$cache")
-          fi
-        done
-        if [ "${#caches[@]}" -eq 0 ]; then
-          echo "::error::No GGML_NATIVE CMakeCache.txt found after a real native build"
-          echo "Generated CMake caches (unverified):" >&2
-          printf '%s\\n' "${all_caches[@]}" >&2
-          exit 1
-        fi
-        for cache in "${caches[@]}"; do
-          echo "$cache"
-          grep -E '^(GGML_NATIVE|GGML_CPU_ARM_ARCH|GGML_AVX512|HAVE_[A-Z0-9_]+):' "$cache"
-          grep -q '^GGML_NATIVE:BOOL=OFF' "$cache"
-          if grep -qE '^(GGML_AVX512:BOOL=ON|HAVE_(SVE|MATMUL_INT8|SME):INTERNAL=1)' "$cache"; then
-            echo "::error::whisper.cpp uses instructions outside the portable baseline"
-            exit 1
-          fi
-          case '${{ inputs.target }}' in
-            aarch64-*) grep -q '^HAVE_DOTPROD:INTERNAL=1' "$cache" ;;
-          esac
-        done
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: node scripts/check-whisper-baseline.mjs src-tauri/target/${{ inputs.target }}
