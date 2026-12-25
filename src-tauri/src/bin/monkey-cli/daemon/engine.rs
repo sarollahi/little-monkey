@@ -622,6 +622,30 @@ fn hold_shape(reason: &str) -> String {
     shape
 }
 
+/// Whether this job talks to a managed model server that is already listening,
+/// rather than starting one of its own.
+///
+/// The frozen `ManagedLlama` target looks the same either way: a desktop turn
+/// names the server the app already loaded, and a `managed_model` run names a
+/// model this daemon will load. Only the recipe says which, through `local_url`
+/// (an origin that is *already listening*, see `RecipeTarget::managed_model`).
+/// A recipe that cannot be read answers no, which keeps the reservation.
+fn connects_to_running_server(job: &DaemonJob, target: &ModelTargetSnapshot) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Recipe {
+        target: RecipeOrigin,
+    }
+    #[derive(serde::Deserialize)]
+    struct RecipeOrigin {
+        local_url: Option<String>,
+    }
+    matches!(target, ModelTargetSnapshot::ManagedLlama { .. })
+        && std::fs::read(&job.recipe_snapshot)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Recipe>(&bytes).ok())
+            .is_some_and(|recipe| recipe.target.local_url.is_some())
+}
+
 /// Whether a queued retry has waited out its backoff.
 ///
 /// Derived from `updated_at_ms` rather than a new column: a retry transitions
@@ -1280,7 +1304,11 @@ impl<P: ProcessAdapter, N: NotificationAdapter, C: Clock> DaemonEngine<P, N, C> 
         JobFacts {
             class: scheduler::classify(&run.spec.kind, job.priority),
             workspace: workspace_root(&run.spec),
-            reservation: admission::reservation(target, &footprint),
+            reservation: if connects_to_running_server(job, target) {
+                Reservation::Served
+            } else {
+                admission::reservation(target, &footprint)
+            },
         }
     }
 
@@ -3958,6 +3986,51 @@ pub(super) mod tests {
             engine.store.committed_reservations().unwrap().is_empty(),
             "nothing is running, so nothing may still be reserved"
         );
+    }
+
+    /// The desktop app loads a model into its own server and then queues the turn
+    /// here. By then the free figure already excludes that model, so asking for
+    /// its memory again held the turn forever on a machine that was ready to
+    /// answer it. The job beside it names the same amount of memory but would
+    /// have to load its model, and is still held.
+    #[test]
+    fn a_turn_on_an_already_running_server_does_not_reserve_its_model_again() {
+        const FIVE_GIB: u64 = 5 * 1024 * 1024 * 1024;
+        fn five_gig_model_already_loaded(
+        ) -> Option<little_monkey_lib::runtime_adapter::HardwareSnapshot> {
+            sixteen_gig_machine().map(|mut snapshot| {
+                snapshot.available_ram_bytes = 2 * 1024 * 1024 * 1024;
+                snapshot
+            })
+        }
+        let (paths, store, shared) = admission_fixture(
+            "served",
+            &[("desktop", FIVE_GIB, "loaded"), ("cold", FIVE_GIB, "cold")],
+        );
+        std::fs::write(
+            paths.snapshots.join("job-desktop.json"),
+            br#"{"target":{"local_url":"http://127.0.0.1:8090","model":"loaded"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            paths.snapshots.join("job-cold.json"),
+            br#"{"target":{"managed_model":"cold"}}"#,
+        )
+        .unwrap();
+        let mut engine = admission_engine(paths, store, shared, fake_adapter());
+        engine.set_hardware_probe(five_gig_model_already_loaded);
+
+        engine.tick().unwrap();
+
+        let desktop = engine.store.get_job("job-desktop").unwrap().unwrap();
+        assert_eq!(desktop.state, JobState::Running, "{:?}", desktop.hold_reason);
+        assert!(
+            engine.store.committed_reservations().unwrap().is_empty(),
+            "the turn did not load the model, so it must not hold its memory"
+        );
+        let cold = engine.store.get_job("job-cold").unwrap().unwrap();
+        assert_eq!(cold.state, JobState::Queued);
+        assert!(cold.hold_reason.is_some(), "loading a model still has to fit");
     }
 
     /// A held job is not silently indistinguishable from one nothing has looked
