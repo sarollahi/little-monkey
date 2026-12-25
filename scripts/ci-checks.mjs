@@ -131,6 +131,8 @@ export const CHECKS = {
     // These three load the frontend or its browser worker.
     ...on(WINDOWS, "computer-use-full-product", 35, "always"),
     ...on(LINUX, "computer-use-mixed-browser", 35, "always"),
+    // 45 minutes: a cold Windows build plus the real UIA provider, which may take
+    // three minutes for one call.
     ...on(WINDOWS, "computer-use-remote-windows", 45, "always"),
   ],
   // Part of `CI` for pull requests only. After a merge `heavy-checks.yml` runs

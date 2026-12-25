@@ -21,8 +21,11 @@ runs:
       shell: bash
       run: |
         {
+          # Keep target/ small enough for the 14 GB hosted-runner disk
           echo "CARGO_PROFILE_DEV_DEBUG=0"
           echo "CARGO_PROFILE_TEST_DEBUG=0"
+          # Every system must run its native clone path, not silently exercise
+          # only the ordinary-copy fallback.
           echo "LITTLE_MONKEY_REQUIRE_COW_TESTS=1"
         } >> "$GITHUB_ENV"
 

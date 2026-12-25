@@ -8,6 +8,13 @@ inputs:
     description: The runner this runs on, used in names of caches and evidence
     required: true
 
+# The native acceptance path is intentionally separate from Rust unit tests:
+# it needs an interactive desktop, accessibility permissions, and a real
+# OS provider. The executable driver creates the production grant and writes
+# machine-readable evidence; fabricated traces are not accepted.
+#
+# It drives the Rust provider directly and never loads the frontend, so a
+# change that cannot reach the Rust tree cannot change its result.
 runs:
   using: composite
   steps:

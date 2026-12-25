@@ -10,6 +10,12 @@ inputs:
       it only for pushes to `develop`, because all branches share its caches.
     default: "true"
 
+# The ordinary native matrix calls the production backend directly. This
+# separate Windows leg crosses the resident remote-runner runtime, including
+# its local-consent seam, target/window ownership, signed action path,
+# redacted audit, artifact screenshot, and emergency stop. It is deliberately
+# ignored by the ordinary Rust matrix because it needs the hosted runner's
+# interactive Windows desktop and the real WPF/UIAutomation fixture.
 runs:
   using: composite
   steps:

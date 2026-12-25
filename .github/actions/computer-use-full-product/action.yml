@@ -11,6 +11,9 @@ inputs:
       it only for pushes to `develop`, because all branches share its caches.
     default: "true"
 
+# This gate is intentionally separate from the Rust native driver: the
+# frontend model/tool dispatcher runs inside the real Tauri webview and the
+# app writes evidence only after the actual IPC/native path completes.
 runs:
   using: composite
   steps:

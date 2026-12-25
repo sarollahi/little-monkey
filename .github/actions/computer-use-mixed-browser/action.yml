@@ -10,6 +10,9 @@ inputs:
       it only for pushes to `develop`, because all branches share its caches.
     default: "true"
 
+# One model run crosses the repository's owned Chromium/CDP worker and the
+# production native provider. The browser value is extracted from a DOM
+# artifact and only that observed value is passed into the native fixture.
 runs:
   using: composite
   steps:

@@ -14,6 +14,23 @@ inputs:
       it only for pushes to `develop`, because all branches share its caches.
     default: "true"
 
+# macOS admits a Keychain item to the binary that created it and asks a person
+# about any other, which is a question a background LaunchAgent has nobody to
+# answer — this job used to be absent for exactly that reason. The desktop no
+# longer writes the credential itself: `channels_set_credential` hands it to
+# the bundled `monkey-cli` on stdin, and the resident service is that same
+# executable, so the service's read is a same-program read that never reaches
+# a dialog. Granting a *foreign* binary that access unattended was tried
+# first and rejected twice — `set-generic-password-partition-list` locked out
+# even the writing binary, and `security add-generic-password -A` blocks every
+# keyring reader and would be far too broad regardless.
+#
+# What this job proves is the production path: credential written by the CLI,
+# read by the installed launchd service, adapter built from it. It does not
+# prove how narrow the item's access list is — a runner builds unsigned, and
+# an unsigned binary's items are not scoped the way a Developer ID app's are.
+# That property belongs to a signed build, and is an acceptance step in
+# docs/messaging-devices-and-phones.md rather than something CI can claim.
 runs:
   using: composite
   steps:
