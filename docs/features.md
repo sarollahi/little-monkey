@@ -38,6 +38,7 @@ name suggests, the boundary is in [Limitations](limitations.md).
 - Run saved Crew chats with a coordinator and bounded parallel persona members. Member transcripts stay isolated, coordinator synthesis is explicit, actor usage is attributed, and cancel-all reaches outstanding members.
 - Ask a side question with `/btw`. It renders as an aside, records no session usage, and every wire builder (agent loop, Compare, Crew) strips it from later turns, so neither question nor answer reaches a model again.
 - Keep multiple sessions, forks, groups, and a two-pane split view with independent streams.
+- Arrange the panels of the right sidebar: drag a tab to reorder it, or onto the lower or right part to see two panels at once, such as the changes above the terminal. The **Panel layout** menu does the same from the keyboard, and opens a panel in a window of its own (not the terminal and the browser, which belong to the window they were opened in).
 - Attach files, folders, and images; reference workspace paths with `@`; select personas and knowledge stacks; invoke skills with `/`.
 - Switch or set up the model at the point of use. The composer's picker is searchable across local, Ollama, and provider models, and adds a new one inline — install an app-owned model, connect a provider, or pull through Ollama — without a trip through Settings.
 - Paste something huge and keep the composer readable: a large paste collapses into an editable Markdown card, is reconstructed exactly in place on send, and stays local until then.
