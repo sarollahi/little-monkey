@@ -81,6 +81,8 @@ export interface SettingsState {
   verifyEnabled: boolean;
   /** How many times `runAgentTurnBody` will feed a failed verification command's output back to the model as a fix instruction and let the loop continue, before leaving the failure notice as-is. Range 0-3 (mirrors Aider's `max_reflections=3`); default 1. 0 means report-only — the same behavior as before this setting existed. */
   verifyMaxRounds: number;
+  /** Whether the system shows a notification when a chat that is out of sight is done or needs the user — see `turnNotifications.ts`. */
+  turnNotifications: boolean;
   /** How much of the agent's work a chat shows: its steps folded, unfolded, or only the answers. */
   transcriptView: TranscriptView;
   /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
@@ -205,6 +207,7 @@ export interface SettingsState {
   setAnswerStyle: (value: AnswerStyle | null) => void;
   setVerifyEnabled: (value: boolean) => void;
   setVerifyMaxRounds: (value: number) => void;
+  setTurnNotifications: (value: boolean) => void;
   setTranscriptView: (value: TranscriptView) => void;
   setSuggestNextPrompt: (value: boolean) => void;
   setNameChats: (value: boolean) => void;
@@ -307,6 +310,7 @@ interface PersistedShape {
   answerStyle: AnswerStyle | null;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
+  turnNotifications: boolean;
   transcriptView: TranscriptView;
   suggestNextPrompt: boolean;
   nameChats: boolean;
@@ -351,6 +355,7 @@ function defaults(): PersistedShape {
     answerStyle: null,
     verifyEnabled: false,
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
+    turnNotifications: true,
     transcriptView: "normal",
     suggestNextPrompt: false,
     nameChats: true,
@@ -476,6 +481,7 @@ function hydrate(): PersistedShape {
         parsed.verifyMaxRounds <= MAX_VERIFY_MAX_ROUNDS
           ? Math.round(parsed.verifyMaxRounds)
           : fallback.verifyMaxRounds,
+      turnNotifications: parsed.turnNotifications !== false,
       transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
       suggestNextPrompt: parsed.suggestNextPrompt === true,
       nameChats: parsed.nameChats !== false,
@@ -711,6 +717,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setVerifyMaxRounds: (value) => {
     const clamped = Math.min(MAX_VERIFY_MAX_ROUNDS, Math.max(MIN_VERIFY_MAX_ROUNDS, Math.round(value)));
     set({ verifyMaxRounds: clamped });
+    persist({ ...get() });
+  },
+
+  setTurnNotifications: (value) => {
+    set({ turnNotifications: value });
     persist({ ...get() });
   },
 

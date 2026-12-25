@@ -384,6 +384,10 @@ tar = "0.4.46"
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4.7"
 seccompiler = "0.5.0"
+# turn_notifications.rs: hands GTK the token that lets a clicked notification
+# raise the window on Wayland. Both are the versions Tauri already builds.
+gtk = "0.18"
+gdkwayland-sys = "0.18"
 
 # cli_install.rs (Windows only — macOS/Linux use a plain symlink via
 # `std::os::unix::fs::symlink`, no extra dependency needed): adds the CLI
@@ -392,7 +396,8 @@ seccompiler = "0.5.0"
 # implementation time.
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-windows = { version = "0.61.3", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Media_Speech", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# `Data_Xml_Dom`, `Foundation` and `UI_Notifications` are `desktop_notice.rs`.
+windows = { version = "0.61.3", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Globalization", "Win32_Media_Speech", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # cli_install.rs: broadcasts WM_SETTINGCHANGE after the PATH registry write
 # so already-open shells/Explorer notice without a logoff — the same
 # notification Windows installers send. Only the Win32 feature modules

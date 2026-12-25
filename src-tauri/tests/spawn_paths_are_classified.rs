@@ -357,6 +357,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "reads the user's login shell PATH by running it once, non-interactively",
     ),
     (
+        "desktop_notice.rs",
+        Class::HostUtility,
+        "macOS only: `/usr/bin/osascript` with one `display notification` statement. The body \
+         is fixed text; the title is a chat's name, which a model may have written, so it is \
+         quoted as an AppleScript string with its backslashes and quotes escaped. Text that \
+         skips that quoting must never reach the script",
+    ),
+    (
         "daemon_commands.rs",
         Class::HostUtility,
         "starts and stops the daemon service from the desktop app",
