@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy } from "./lazy";
 
 // Keep every on-demand surface behind its own import boundary. Importing the
 // component files directly (instead of their barrel files) prevents unrelated
