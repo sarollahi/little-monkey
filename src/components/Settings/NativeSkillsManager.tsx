@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, GitBranch, Loader2, Package, Pin, RefreshCw, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import {
   nativeSkillsClient,
   type GitSkillCandidate,
@@ -183,7 +184,7 @@ export function NativeSkillsManager() {
   const installCandidates = async (selected: GitSkillCandidate[]) => {
     if (!gitCandidates || selected.length === 0) return;
     const commands = selected.map((candidate) => `/${candidate.preview.command}`).join(", ");
-    const accepted = window.confirm(
+    const accepted = await confirmAction(
       `Install ${selected.length} skill${selected.length === 1 ? "" : "s"} (${commands}) from ${gitUrl.trim()} at commit ${gitCandidates.pinnedCommit}?\n\nEach skill's content digest was verified during preview and is re-verified on install.`,
     );
     if (!accepted) return;
@@ -201,7 +202,7 @@ export function NativeSkillsManager() {
 
   const installPreview = async () => {
     if (!preview || !previewSource) return;
-    const accepted = window.confirm(
+    const accepted = await confirmAction(
       `Install /${preview.command} from ${preview.origin}?\n\nApproval digest:\n${preview.approval_digest}`,
     );
     if (!accepted) return;
@@ -367,8 +368,8 @@ export function NativeSkillsManager() {
                         variant="ghost"
                         size="sm"
                         disabled={busy !== null}
-                        onClick={() => {
-                          if (window.confirm(`Uninstall all ${group.skills.length} skills from ${repoDisplayName(group.repository)}? Their active versions are archived for rollback.`)) {
+                        onClick={async () => {
+                          if (await confirmAction(`Uninstall all ${group.skills.length} skills from ${repoDisplayName(group.repository)}? Their active versions are archived for rollback.`)) {
                             void run(`${busyKey}:uninstall`, () => nativeSkillsClient.uninstallMany(group.scope, commands));
                           }
                         }}
@@ -431,8 +432,8 @@ export function NativeSkillsManager() {
                         variant="ghost"
                         size="sm"
                         disabled={busy !== null}
-                        onClick={() => {
-                          if (window.confirm(`Uninstall /${skill.command}? Its active version is archived for rollback.`)) {
+                        onClick={async () => {
+                          if (await confirmAction(`Uninstall /${skill.command}? Its active version is archived for rollback.`)) {
                             void run(`uninstall:${skill.command}`, () => nativeSkillsClient.uninstall(skillScope, skill.command));
                           }
                         }}

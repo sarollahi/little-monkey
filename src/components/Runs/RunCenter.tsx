@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import {
   decideRunPermission,
   requestRunCancellation,
@@ -216,7 +217,7 @@ export function RunCenter({ onClose }: RunCenterProps) {
     if (action === "retry") {
       const hasMutationBoundary = selectedRun?.status === "needs_reconciliation"
         || events.some((event) => event.event.type === "external_mutation_prepared");
-      if (hasMutationBoundary && !window.confirm(t("RunCenter.retryMutationWarning"))) return;
+      if (hasMutationBoundary && !(await confirmAction(t("RunCenter.retryMutationWarning")))) return;
       setActionBusy("retry");
       setActionError(null);
       try {

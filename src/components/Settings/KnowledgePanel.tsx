@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Download, FileText, FolderOpen, Play, Plus, 
 import { Button, IconButton, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
 import { KnowledgeV2Panel } from "./KnowledgeV2Panel";
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 import { useModelStore } from "../../store/modelStore";
 import { useKnowledgeV2Store, type KnowledgeV2Staleness } from "../../store/knowledgeV2Store";
@@ -189,7 +190,7 @@ export function KnowledgePanel() {
 
   const handleDelete = useCallback(
     async (stack: KnowledgeStack) => {
-      if (!window.confirm(t("KnowledgePanel.confirmDelete", { name: stack.name }))) return;
+      if (!(await confirmAction(t("KnowledgePanel.confirmDelete", { name: stack.name })))) return;
       await removeStack(stack.id);
       if (expandedId === stack.id) setExpandedId(null);
     },

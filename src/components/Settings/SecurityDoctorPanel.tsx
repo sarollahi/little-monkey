@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-react";
+import { confirmAction } from "../../lib/confirmAction";
 import {
   runSecurityAudit,
   type SecurityAuditReport,
@@ -117,8 +118,8 @@ export function SecurityDoctorPanel() {
     }
   }
 
-  function confirmFix() {
-    const approved = window.confirm(
+  async function confirmFix() {
+    const approved = await confirmAction(
       "Apply Security Doctor safe fixes? This can restrict permissions on Little Monkey-owned files and disable clearly unsafe MCP or remote-host listeners. It will not delete data, rotate credentials, or change workspace files.",
     );
     if (approved) void run(true);

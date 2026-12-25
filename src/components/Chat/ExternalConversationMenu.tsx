@@ -26,6 +26,7 @@ import {
   useExternalConversationMetaStore,
   type ExternalConversationMeta,
 } from "../../store/externalConversationMetaStore";
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 import { exportPortableSession } from "../../lib/portability";
 import { errorMessage } from "../../lib/errors";
@@ -197,8 +198,8 @@ export function ExternalConversationMenu({
     onClose();
   };
 
-  const handleDelete = () => {
-    if (!window.confirm(t("ExternalConversation.deleteConfirm", { title: row.title }))) return;
+  const handleDelete = async () => {
+    if (!(await confirmAction(t("ExternalConversation.deleteConfirm", { title: row.title })))) return;
     void remove(selection).then(() => forgetMeta(key));
     onClose();
   };
