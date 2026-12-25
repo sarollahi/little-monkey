@@ -159,7 +159,7 @@ export function useDiffComments(path: string | null, lines: readonly DiffLine[])
             setTarget(line);
           }}
           aria-label={t(side === "old" ? "DiffComments.addOld" : "DiffComments.add", { line: number })}
-          className={`${NUMBER_CLASSES} cursor-pointer hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none`}
+          className={`${NUMBER_CLASSES} flex cursor-pointer items-start justify-end hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none`}
         >
           {number}
         </button>
