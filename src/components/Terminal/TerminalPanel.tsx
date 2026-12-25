@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -9,6 +9,7 @@ import {
   ChevronUp,
   CircleStop,
   CornerDownLeft,
+  Globe2,
   History as HistoryIcon,
   Maximize2,
   Minimize2,
@@ -27,6 +28,8 @@ import {
 } from "lucide-react";
 
 import { useT } from "../../lib/i18n";
+import { localPage } from "../../lib/localPage";
+import { useBrowserPaneStore } from "../../store/browserPaneStore";
 import { bracketedPasteInput, useTerminalStore, buildTerminalEvidence } from "../../store/terminalStore";
 import { buildTerminalOutputSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
@@ -266,6 +269,8 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
   // single source of truth so evidence capture and session replay keep
   // working). A slid bounded tail (or restart) resets and replays.
   const output = active?.output ?? "";
+  const running = active?.status === "running";
+  const page = useMemo(() => (running ? localPage(output) : null), [running, output]);
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
@@ -523,6 +528,18 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
         >
           <Plus size={14} />
         </IconButton>
+        {page && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void useBrowserPaneStore.getState().showPage(page)}
+            title={t("TerminalPanel.openPage", { address: page })}
+            className="min-w-0"
+          >
+            <Globe2 size={13} className="shrink-0" />
+            <span className="truncate">{t("TerminalPanel.openPage", { address: new URL(page).host })}</span>
+          </Button>
+        )}
         <div className="flex-1" />
         {roots.length > 1 && (
           <select

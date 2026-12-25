@@ -901,6 +901,7 @@ const translated: Record<string, string> = {
   "TerminalPanel.closeTab": "터미널 탭 닫기",
   "TerminalPanel.workspaceLabel": "터미널 워크스페이스",
   "TerminalPanel.newTerminal": "새 터미널",
+  "TerminalPanel.openPage": "{{address}} 열기",
   "TerminalPanel.closePanel": "터미널 패널 닫기",
   "TerminalPanel.expandPanel": "터미널 패널 확대",
   "TerminalPanel.collapsePanel": "터미널 패널 축소",

@@ -901,6 +901,7 @@ const translated: Record<string, string> = {
   "TerminalPanel.closeTab": "टर्मिनल टैब बंद करें",
   "TerminalPanel.workspaceLabel": "टर्मिनल वर्कस्पेस",
   "TerminalPanel.newTerminal": "नया टर्मिनल",
+  "TerminalPanel.openPage": "{{address}} खोलें",
   "TerminalPanel.closePanel": "टर्मिनल पैनल बंद करें",
   "TerminalPanel.expandPanel": "टर्मिनल पैनल बड़ा करें",
   "TerminalPanel.collapsePanel": "टर्मिनल पैनल छोटा करें",
