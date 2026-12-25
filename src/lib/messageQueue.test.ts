@@ -78,7 +78,8 @@ describe("queued messages", () => {
 
   it("wait for a plan to be approved", async () => {
     add("second");
-    store().addMessage(id, { role: "system", content: formatPlanNotice({ title: "P", plan: "1.", status: "proposed" } as never) });
+    store().addMessage(id, { role: "assistant", content: "Here is a plan." });
+    store().addMessage(id, { role: "system", content: formatPlanNotice({ id: "p1", title: "P", plan: "1.", status: "proposed" }) });
     store().markTurnRunning(id, false);
     announceTurnEnd(id, "done");
     await settle();
