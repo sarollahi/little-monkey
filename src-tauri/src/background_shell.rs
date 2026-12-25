@@ -1234,12 +1234,12 @@ mod tests {
         let suspended = deliver_os_signal(&handle, &state, &record, ProcessSignal::Suspend)
             .expect("suspend delivers");
         assert_eq!(suspended.state, ProcessState::Suspended);
-        crate::test_support::wait_until_stopped(pid, true);
+        crate::os_signal::wait_until_stopped(pid, true);
 
         let resumed = deliver_os_signal(&handle, &state, &suspended, ProcessSignal::Resume)
             .expect("resume delivers");
         assert_eq!(resumed.state, ProcessState::Running);
-        crate::test_support::wait_until_stopped(pid, false);
+        crate::os_signal::wait_until_stopped(pid, false);
 
         let _ = state
             .background_shell

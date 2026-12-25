@@ -1693,7 +1693,7 @@ pub fn list_workspace_paths(
 #[cfg(all(test, unix))]
 mod shell_suspend_tests {
     use super::*;
-    use crate::test_support::wait_until_stopped;
+    use crate::os_signal::wait_until_stopped;
     use std::process::Command;
     use std::time::Duration;
 

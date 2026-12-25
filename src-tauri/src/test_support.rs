@@ -43,36 +43,6 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use tauri::test::MockRuntime;
 
-/// Waits until `ps` reports a process as stopped, or as no longer stopped.
-///
-/// The kernel applies a signal when the process next gets to handle it. A child
-/// that is still being loaded from a busy disk is in an uninterruptible wait
-/// (`D`) and stops only after that, so a check after a fixed time fails at
-/// random on a loaded machine.
-///
-/// Only the first character is the state; BSD `ps` appends flags to it, so a
-/// stopped process can read as `T<`.
-#[cfg(unix)]
-pub(crate) fn wait_until_stopped(pid: u32, stopped: bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let output = std::process::Command::new("ps")
-            .args(["-o", "state=", "-p", &pid.to_string()])
-            .output()
-            .expect("ps runs");
-        let state = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if state.starts_with('T') == stopped {
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "process {pid} should {} stopped, but ps says {state:?}",
-            if stopped { "be" } else { "no longer be" }
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-}
-
 /// [`tauri::test::mock_app`] with that isolation applied.
 pub(crate) fn mock_app() -> tauri::App<MockRuntime> {
     build(tauri::test::mock_builder())
