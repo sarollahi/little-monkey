@@ -78,6 +78,8 @@ export interface SettingsState {
   transcriptView: TranscriptView;
   /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
   suggestNextPrompt: boolean;
+  /** Whether a small model call names a new chat after its first answer. */
+  nameChats: boolean;
   /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
   maxToolRounds: number;
   /** Whether `write_file`/`edit_file`/`run_shell` calls get an LLM-judged risk classification (low/medium/high + a short reason) attached to their permission prompt — see `riskJudge.ts`'s `classifyToolCall` and `agentLoop.ts`'s `runAgentTurnBody`. Default false: it costs one extra model call per mutating tool call. Purely advisory in every mode as of Phase 2 (docs/roadmap/p2-plan-act-safety.md) — turning this on changes what the permission prompt *shows*, never what gets auto-approved. */
@@ -191,6 +193,7 @@ export interface SettingsState {
   setVerifyMaxRounds: (value: number) => void;
   setTranscriptView: (value: TranscriptView) => void;
   setSuggestNextPrompt: (value: boolean) => void;
+  setNameChats: (value: boolean) => void;
   setMaxToolRounds: (value: number) => void;
   setRiskAnnotationsEnabled: (value: boolean) => void;
   setArtifactScriptsEnabled: (value: boolean) => void;
@@ -288,6 +291,7 @@ interface PersistedShape {
   verifyMaxRounds: number;
   transcriptView: TranscriptView;
   suggestNextPrompt: boolean;
+  nameChats: boolean;
   maxToolRounds: number;
   riskAnnotationsEnabled: boolean;
   artifactScriptsEnabled: boolean;
@@ -327,6 +331,7 @@ function defaults(): PersistedShape {
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
     transcriptView: "normal",
     suggestNextPrompt: false,
+    nameChats: true,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     riskAnnotationsEnabled: false,
     artifactScriptsEnabled: true,
@@ -447,6 +452,7 @@ function hydrate(): PersistedShape {
           : fallback.verifyMaxRounds,
       transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
       suggestNextPrompt: parsed.suggestNextPrompt === true,
+      nameChats: parsed.nameChats !== false,
       maxToolRounds:
         typeof parsed.maxToolRounds === "number" &&
         parsed.maxToolRounds >= MIN_MAX_TOOL_ROUNDS &&
@@ -678,6 +684,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setSuggestNextPrompt: (value) => {
     set({ suggestNextPrompt: value });
+    persist({ ...get() });
+  },
+
+  setNameChats: (value) => {
+    set({ nameChats: value });
     persist({ ...get() });
   },
 

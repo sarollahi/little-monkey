@@ -1110,6 +1110,8 @@ export function AutomationPanel() {
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
   const suggestNextPrompt = useSettingsStore((s) => s.suggestNextPrompt);
   const setSuggestNextPrompt = useSettingsStore((s) => s.setSuggestNextPrompt);
+  const nameChats = useSettingsStore((s) => s.nameChats);
+  const setNameChats = useSettingsStore((s) => s.setNameChats);
   const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
   const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
   const artifactScriptsEnabled = useSettingsStore((s) => s.artifactScriptsEnabled);
@@ -1176,6 +1178,12 @@ export function AutomationPanel() {
             onChange={setSuggestNextPrompt}
             label={t("AutomationPanel.suggestNextPromptLabel")}
             description={t("AutomationPanel.suggestNextPromptDescription")}
+          />
+          <Toggle
+            checked={nameChats}
+            onChange={setNameChats}
+            label={t("AutomationPanel.nameChatsLabel")}
+            description={t("AutomationPanel.nameChatsDescription")}
           />
         </div>
       </section>
