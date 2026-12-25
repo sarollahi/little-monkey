@@ -9,6 +9,8 @@
  * it can be unit-tested; `currentSystemPrompt` is the thin store-reading
  * wrapper the agent loop actually calls.
  */
+import { answerStyleSection, type AnswerStyle } from './answerStyles';
+import { groupInstructionsSection, type GroupInstructions } from './groupProject';
 import { QUESTION_GUIDANCE } from './questions';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useRulesStore, type MemoryFact, type RuleFile } from '../store/rulesStore';
@@ -85,10 +87,22 @@ export interface ActivePersona {
  * sectioned-append convention `buildSystemPrompt` already uses for the
  * MONKEY.md rules/facts/MCP sections below, just applied on top of its
  * output instead of inside it.
+ *
+ * The chat's answer style goes in between: it refines the base prompt's
+ * default wording advice, and a persona the user wrote refines both. The
+ * instructions of the chat's group come before the two, which are chosen for
+ * the chat itself.
  */
-export function composeSystemPrompt(base: string, persona: ActivePersona | null): string {
-  if (!persona) return base;
-  return [base, '', `## Active persona: ${persona.name}`, persona.content].join('\n');
+export function composeSystemPrompt(
+  base: string,
+  persona: ActivePersona | null,
+  answerStyle: AnswerStyle | null = null,
+  group: GroupInstructions | null = null,
+): string {
+  const grouped = group ? `${base}\n\n${groupInstructionsSection(group)}` : base;
+  const styled = answerStyle ? `${grouped}\n\n${answerStyleSection(answerStyle)}` : grouped;
+  if (!persona) return styled;
+  return [styled, '', `## Active persona: ${persona.name}`, persona.content].join('\n');
 }
 
 /**
@@ -374,6 +388,8 @@ export function currentSystemPrompt(
   applicableStandardsSection: string = '',
   standardsVerificationAvailable: boolean = false,
   questionsAvailable: boolean = false,
+  answerStyle: AnswerStyle | null = null,
+  group: GroupInstructions | null = null,
 ): string {
   const roots = useWorkspaceStore.getState().roots;
   const osLabel = detectOsLabel(typeof navigator !== 'undefined' ? navigator.platform : '');
@@ -415,7 +431,7 @@ export function currentSystemPrompt(
     questionsAvailable,
   });
   const persona = resolvePersona(usePromptStore.getState().entries, personaId);
-  return composeSystemPrompt(base, persona);
+  return composeSystemPrompt(base, persona, answerStyle, group);
 }
 
 /**

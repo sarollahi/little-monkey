@@ -14,6 +14,7 @@ import {
   type AppearanceWorkspaceOverride,
   type AppearanceWorkspaceOverrides,
 } from "../lib/appearanceProfiles";
+import { asAnswerStyle, type AnswerStyle } from "../lib/answerStyles";
 import { DEFAULT_MAX_TOOL_ROUNDS, MAX_MAX_TOOL_ROUNDS, MIN_MAX_TOOL_ROUNDS } from "../lib/turnLimits";
 
 /** localStorage key the full settings blob is persisted under after every mutation.
@@ -70,6 +71,8 @@ export interface SettingsState {
   autoMemoryEnabled: boolean;
   /** Whether the `web_fetch`/`web_search` tools are offered to the model this turn (see `agentLoop.ts`'s `toolsForSettings` filter). Default true — DuckDuckGo search needs no key, so web research works out of the box, and the permission prompt shown for every call is the real gate. Turning this off makes both tools invisible to the model (not merely denied), mirroring `memoryEnabled`'s "disabled = not offered" treatment of `remember`. */
   webToolsEnabled: boolean;
+  /** The answer style new chats start with, or `null` for the normal one. */
+  answerStyle: AnswerStyle | null;
   /** Whether `runAgentTurnBody` auto-runs the current workspace's enabled verification commands (see `src-tauri/src/verify.rs`) after a turn that wrote files. Default false — running arbitrary configured shell automatically should be opt-in, mirroring `memoryEnabled`'s posture. This slice is report-only: results are appended as `[Verify]` notices, nothing is fed back to the model yet (that's a later slice's `verifyMaxRounds`). */
   verifyEnabled: boolean;
   /** How many times `runAgentTurnBody` will feed a failed verification command's output back to the model as a fix instruction and let the loop continue, before leaving the failure notice as-is. Range 0-3 (mirrors Aider's `max_reflections=3`); default 1. 0 means report-only — the same behavior as before this setting existed. */
@@ -194,6 +197,7 @@ export interface SettingsState {
   setMemoryEnabled: (value: boolean) => void;
   setAutoMemoryEnabled: (value: boolean) => void;
   setWebToolsEnabled: (value: boolean) => void;
+  setAnswerStyle: (value: AnswerStyle | null) => void;
   setVerifyEnabled: (value: boolean) => void;
   setVerifyMaxRounds: (value: number) => void;
   setTranscriptView: (value: TranscriptView) => void;
@@ -294,6 +298,7 @@ interface PersistedShape {
   memoryEnabled: boolean;
   autoMemoryEnabled: boolean;
   webToolsEnabled: boolean;
+  answerStyle: AnswerStyle | null;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
   transcriptView: TranscriptView;
@@ -336,6 +341,7 @@ function defaults(): PersistedShape {
     memoryEnabled: true,
     autoMemoryEnabled: false,
     webToolsEnabled: true,
+    answerStyle: null,
     verifyEnabled: false,
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
     transcriptView: "normal",
@@ -454,6 +460,7 @@ function hydrate(): PersistedShape {
       memoryEnabled: typeof parsed.memoryEnabled === "boolean" ? parsed.memoryEnabled : fallback.memoryEnabled,
       autoMemoryEnabled: typeof parsed.autoMemoryEnabled === "boolean" ? parsed.autoMemoryEnabled : false,
       webToolsEnabled: typeof parsed.webToolsEnabled === "boolean" ? parsed.webToolsEnabled : fallback.webToolsEnabled,
+      answerStyle: asAnswerStyle(parsed.answerStyle),
       verifyEnabled: typeof parsed.verifyEnabled === "boolean" ? parsed.verifyEnabled : fallback.verifyEnabled,
       verifyMaxRounds:
         typeof parsed.verifyMaxRounds === "number" &&
@@ -671,6 +678,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   setAutoMemoryEnabled: (value) => {
     set({ autoMemoryEnabled: value });
+    persist({ ...get() });
+  },
+
+  setAnswerStyle: (value) => {
+    set({ answerStyle: value });
     persist({ ...get() });
   },
 

@@ -21,6 +21,9 @@ import {
 } from "../lib/crewTypes";
 import { primaryRoot, useWorkspaceStore } from "./workspaceStore";
 import { usePromptStore } from "./promptStore";
+import { useSettingsStore } from "./settingsStore";
+import { asAnswerStyle, type AnswerStyle } from "../lib/answerStyles";
+import { asGroupProject, withGroupKnowledge, type GroupProject } from "../lib/groupProject";
 import type { UsageInfo } from "./usageStore";
 import type { WorkflowSpec } from "../lib/workflow";
 import { errorMessage } from "../lib/errors";
@@ -110,6 +113,9 @@ export interface ChatSession {
    * `resolvePersona`), so a deleted persona resolves to null instead of
    * leaving a session broken. */
   personaId: string | null;
+  /** How the agent words its answers in this chat, or `null` for the normal
+   * way — see `answerStyles.ts`. Read fresh every turn, like the persona. */
+  answerStyle?: AnswerStyle | null;
   /** ids of `KnowledgeStack`s (see `stackStore.ts`) attached to this session
    * — set via `StackPicker.tsx`'s checkboxes, read by `agentLoop.ts` to
    * decide whether `search_docs` is offered this turn (see `tools.ts`'s
@@ -358,6 +364,8 @@ export interface SessionGroup {
   kind: "folder" | "comparison";
   createdAt: number;
   comparison?: ComparisonMetadata;
+  /** What the chats of a `folder` share. Absent when nothing was set. */
+  project?: GroupProject;
 }
 
 export interface ComparisonCreationResult {
@@ -494,7 +502,11 @@ export interface SessionStore {
   forkSession: (id: string) => void;
   /** Create a new group and return its id (empty string, no-op if `name`
    * is blank after trimming). */
-  createGroup: (name: string) => string;
+  createGroup: (name: string, project?: GroupProject) => string;
+  /** Change a folder's name and what its chats share. */
+  updateGroup: (groupId: string, name: string, project: GroupProject) => void;
+  /** `newSession` for a chat in a group. */
+  newSessionInGroup: (groupId: string) => void;
   /** File a session under a group, or clear its group with `null`. */
   moveToGroup: (sessionId: string, groupId: string | null) => void;
   /** Delete a folder group, unfiling any sessions it held. No-op for
@@ -545,6 +557,8 @@ export interface SessionStore {
   /** Sets (or clears with `null`) the persona applied to `sessionId`'s system
    * prompt — see `ChatSession.personaId`. */
   setSessionPersona: (sessionId: string, personaId: string | null) => void;
+  /** Sets the chat's answer style, `null` for the normal one. */
+  setSessionAnswerStyle: (sessionId: string, answerStyle: AnswerStyle | null) => void;
   /** Toggles whether `stackId` is attached to `sessionId` — see
    * `ChatSession.attachedStackIds`. Called by `StackPicker.tsx`'s checkboxes. */
   toggleAttachedStack: (sessionId: string, stackId: string) => void;
@@ -743,6 +757,7 @@ function createSession(): ChatSession {
     // id (its persona got deleted) resolves to "None" at turn time same as
     // any other persona reference — see `composeSystemPrompt`.
     personaId: usePromptStore.getState().defaultPersonaId,
+    answerStyle: useSettingsStore.getState().answerStyle,
     // New sessions start with no stacks attached — the user opts in per
     // session via `StackPicker.tsx`, there's no "default stack" concept.
     attachedStackIds: [],
@@ -804,6 +819,7 @@ function cloneSessionAsFork(source: ChatSession): ChatSession {
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -841,6 +857,7 @@ function cloneComparisonBranch(source: ChatSession, groupId: string, index: numb
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -869,6 +886,7 @@ function clonePromotedBranch(source: ChatSession): ChatSession {
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -1438,6 +1456,8 @@ function normalizeGroup(raw: unknown, interruptRunning: boolean): SessionGroup |
       typeof candidate.createdAt === "number" && Number.isFinite(candidate.createdAt) ? candidate.createdAt : 0,
   };
   if (kind === "comparison") group.comparison = normalizeComparisonMetadata(candidate.comparison, interruptRunning);
+  const project = kind === "folder" ? asGroupProject(candidate.project) : undefined;
+  if (project) group.project = project;
   return group;
 }
 
@@ -1516,6 +1536,7 @@ function normalizeSession(raw: Partial<ChatSession>, interruptRunning: boolean):
     workspacePath: raw.workspacePath ?? null,
     pullRequestUrl: typeof raw.pullRequestUrl === "string" ? raw.pullRequestUrl : null,
     personaId: typeof raw.personaId === "string" ? raw.personaId : null,
+    answerStyle: asAnswerStyle(raw.answerStyle),
     attachedStackIds: Array.isArray(raw.attachedStackIds)
       ? raw.attachedStackIds.filter((id): id is string => typeof id === "string")
       : [],
@@ -1893,7 +1914,16 @@ export function planPortableSessionImport(
       imported += 1;
     }
     const knownGroupIds = new Set(groups.map((group) => group.id));
-    groups = [...groups, ...(extras.groups ?? []).filter((group) => !knownGroupIds.has(group.id))];
+    groups = [
+      ...groups,
+      ...(extras.groups ?? [])
+        .map((group) => normalizeGroup(group, true))
+        .filter((group): group is SessionGroup => group !== null && !knownGroupIds.has(group.id))
+        // A folder path in someone's file is not a choice made on this computer.
+        .map(({ project, ...group }) =>
+          project ? { ...group, project: asGroupProject({ ...project, workspacePath: null }) } : group,
+        ),
+    ];
     const knownCrewIds = new Set(crews.map((crew) => crew.id));
     crews = [...crews, ...(extras.crews ?? [])
       .map(normalizeCrewDefinition)
@@ -2278,24 +2308,46 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     });
   },
 
-  createGroup: (name) => {
+  createGroup: (name, project) => {
     const trimmed = name.trim();
     if (!trimmed) return "";
     const id = crypto.randomUUID();
     set((state) => {
-      const groups = [...state.groups, { id, name: trimmed, kind: "folder" as const, createdAt: Date.now() }];
+      const group: SessionGroup = { id, name: trimmed, kind: "folder", createdAt: Date.now() };
+      const shared = asGroupProject(project);
+      const groups = [...state.groups, shared ? { ...group, project: shared } : group];
       persist(state.sessions, state.activeSessionId, groups);
       return { groups };
     });
     return id;
   },
 
+  updateGroup: (groupId, name, project) => {
+    set((state) => {
+      const groups = state.groups.map((group) =>
+        group.id === groupId && group.kind === "folder"
+          ? { ...group, name: name.trim() || group.name, project: asGroupProject(project) }
+          : group,
+      );
+      persist(state.sessions, state.activeSessionId, groups);
+      return { groups };
+    });
+  },
+
+  newSessionInGroup: (groupId) => {
+    get().newSession();
+    get().moveToGroup(get().activeSessionId, groupId);
+  },
+
   moveToGroup: (sessionId, groupId) => {
     set((state) => {
       const target = state.sessions.find((session) => session.id === sessionId);
       if (!target || target.comparisonBranch !== null) return state;
-      if (groupId !== null && state.groups.find((group) => group.id === groupId)?.kind !== "folder") return state;
-      const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, groupId } : s));
+      const group = state.groups.find((each) => each.id === groupId);
+      if (groupId !== null && group?.kind !== "folder") return state;
+      const sessions = state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, groupId, attachedStackIds: withGroupKnowledge(s.attachedStackIds, group) } : s,
+      );
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });
@@ -2616,6 +2668,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   setSessionPersona: (sessionId, personaId) => {
     set((state) => {
       const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, personaId } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
+  setSessionAnswerStyle: (sessionId, answerStyle) => {
+    set((state) => {
+      const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, answerStyle } : s));
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });

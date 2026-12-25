@@ -490,14 +490,18 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
               >
                 <span className="truncate">{group.name}</span>
               </button>
-              <button
-                type="button"
-                onClick={(event) => { event.stopPropagation(); deleteGroup(group.id); }}
-                aria-label={t("SessionMenu.deleteGroupAriaLabel")}
-                className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover/grouprow:opacity-100 group-focus-within/grouprow:opacity-100"
-              >
-                <Trash2 size={12} />
-              </button>
+              {/* A group that holds instructions of its own is deleted in its
+                  settings, which ask first. */}
+              {!group.project && (
+                <button
+                  type="button"
+                  onClick={(event) => { event.stopPropagation(); deleteGroup(group.id); }}
+                  aria-label={t("SessionMenu.deleteGroupAriaLabel")}
+                  className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover/grouprow:opacity-100 group-focus-within/grouprow:opacity-100"
+                >
+                  <Trash2 size={12} />
+                </button>
+              )}
             </div>
           ))}
           {groups.length > 0 && <div className="my-1 border-t border-border" />}

@@ -281,6 +281,8 @@ export function buildSessionListView({
           .sort(compare)
       : [];
 
+  const filtered =
+    prefs.status !== DEFAULT_SESSION_LIST_PREFS.status || prefs.environments.length > 0;
   let sections: SessionListSection[];
   switch (prefs.groupBy) {
     case "none":
@@ -313,8 +315,15 @@ export function buildSessionListView({
           id: group.id,
           title: group.name,
           items: rest.filter((row) => row.groupId === group.id),
+          // A group is there to start chats in before it has any. One whose
+          // chats were all put away stays only if it holds something itself.
+          keep:
+            group.kind === "folder" &&
+            !filtered &&
+            (group.project !== undefined || !rows.some((row) => row.groupId === group.id)),
         }))
-        .filter((section) => section.items.length > 0);
+        .filter((section) => section.items.length > 0 || section.keep)
+        .map(({ keep: _keep, ...section }) => section);
       // Everything with no group of its own keeps the "Recents" section,
       // even when empty: it is the list's own heading, and the row the view
       // menu hangs off.
@@ -326,7 +335,5 @@ export function buildSessionListView({
       break;
   }
 
-  const filtered =
-    prefs.status !== DEFAULT_SESSION_LIST_PREFS.status || prefs.environments.length > 0;
   return { pinned, sections, archived, filtered };
 }
