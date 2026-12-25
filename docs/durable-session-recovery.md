@@ -217,7 +217,8 @@ Windows and macOS. A pull request that cannot reach the Rust code runs the
 Rust half on Linux only (`rust-scope` in `ci.yml`). Linux runs its focused recovery cases inside the same
 delegated cgroup and DBus Secret Service as the broad suite. Each platform
 uploads its exact `test-results/durable-session-acceptance.json` evidence
-as a GitHub Actions artifact. The uploader tolerates an absent report after
+as a GitHub Actions artifact; the macOS one may be in the linked run of the
+[helper repository](macos-ci-helper.md). The uploader tolerates an absent report after
 an earlier gate failure, but those earlier gates still fail the job; no
 missing evidence can turn a red build green.
 
