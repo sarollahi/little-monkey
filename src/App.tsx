@@ -1052,8 +1052,8 @@ function App() {
     setWorkspacePanelOpen(true);
   }, [activeArtifact, openRightTab]);
 
-  const handleSelectFile = useCallback((path: string, content: string) => {
-    setSelectedFile({ path, original: content, current: content });
+  const handleSelectFile = useCallback((path: string, content: string, changed = false) => {
+    setSelectedFile((prev) => ({ path, original: changed && prev?.path === path ? prev.original : content, current: content }));
   }, []);
 
   const handleRefreshDiff = useCallback(async () => {

@@ -218,6 +218,11 @@ pub mod mcp;
 // Installs MCP servers that come as one `.mcpb` file.
 mod mcp_bundles;
 mod safe_zip;
+// Shows PDFs, pictures and Office files of the workspace.
+mod document_preview;
+// Saves a text file edited in the Files tab.
+mod file_save;
+mod navigation_guard;
 // Small, dependency-free stdio MCP servers embedded in the binary via
 // `include_str!` and materialized on demand under the app data dir — backs
 // `McpPanel.tsx`'s "quick add" templates that need a real local file (e.g.
@@ -1066,6 +1071,7 @@ pub fn run() {
                 hosted_oauth::handle_deep_link_urls(app, vec![url]);
             }
         }))
+        .plugin(navigation_guard::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
@@ -1492,6 +1498,9 @@ pub fn run() {
             terminal::terminal_close,
             terminal::terminal_history,
             tools::tool_read_file,
+            document_preview::document_preview,
+            document_preview::file_view_bytes,
+            file_save::file_save,
             tools::tool_list_dir,
             tools::tool_grep,
             tools::tool_glob,

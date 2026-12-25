@@ -1,4 +1,5 @@
 import { crewLocale } from "./crew";
+import { documentPreviewLocale } from "./documentPreview";
 import { runLocale } from "./runs";
 import { searchLocale } from "./search";
 import { translationLocale } from "./translation";
@@ -53,6 +54,7 @@ import { runtimeHubLocale } from "./runtimeHub";
 export const en: Record<string, string> = {
   ...syntheticMonitoringLocale,
   ...crewLocale,
+  ...documentPreviewLocale,
   ...runLocale,
   ...searchLocale,
   ...translationLocale,
@@ -2003,6 +2005,16 @@ export const en: Record<string, string> = {
   "FileTree.closeButton": "Close",
   "FileTree.loadingPreview": "Loading preview…",
   "FileTree.previewTruncated": "Preview truncated — file is larger than {{maxSize}}.",
+  "TextFileEditor.edit": "Edit",
+  "TextFileEditor.mixedLineEnds": "This file ends its lines in different ways, so it can't be edited here without changing all of them.",
+  "TextFileEditor.unsaved": "Not saved",
+  "TextFileEditor.label": "Edit {{path}}",
+  "TextFileEditor.save": "Save",
+  "TextFileEditor.discard": "Discard changes",
+  "TextFileEditor.cancel": "Cancel",
+  "TextFileEditor.changedElsewhere": "This file was changed while you were editing it.",
+  "TextFileEditor.useTheirs": "Take the new version",
+  "TextFileEditor.useMine": "Overwrite with mine",
   "PermissionModal.title": "Permission request",
   "PermissionModal.wantsToRunTool": "Little Monkey wants to run",
   "PermissionModal.shellAlwaysConfirmText": "Shell commands always require confirmation and can't be pre-approved for the session.",
