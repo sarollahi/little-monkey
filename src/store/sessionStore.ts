@@ -470,8 +470,6 @@ export interface SessionStore {
   archiveSession: (id: string) => void;
   /** Restore an archived session to the main sidebar sections. */
   unarchiveSession: (id: string) => void;
-  /** Link the sessions of one folder to another, which has taken its place. */
-  moveSessionsToFolder: (from: string, to: string) => void;
   /** Duplicate a session (title, messages, group, workspace path) as a new
    * session and switch to it. */
   forkSession: (id: string) => void;
@@ -525,6 +523,8 @@ export interface SessionStore {
   /** Promote a completed Crew answer into a normal chat where ordinary
    * permission/checkpoint behavior governs any proposed mutations. */
   promoteCrewResult: (sessionId: string) => string | null;
+  /** Link the sessions of one folder to another, which has taken its place. */
+  moveSessionsToFolder: (from: string, to: string) => void;
   /** Sets (or clears with `null`) the persona applied to `sessionId`'s system
    * prompt — see `ChatSession.personaId`. */
   setSessionPersona: (sessionId: string, personaId: string | null) => void;
@@ -2145,14 +2145,6 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     });
   },
 
-  moveSessionsToFolder: (from, to) => {
-    set((state) => {
-      const sessions = state.sessions.map((s) => (s.workspacePath === from ? { ...s, workspacePath: to } : s));
-      persist(sessions, state.activeSessionId, state.groups);
-      return { sessions };
-    });
-  },
-
   forkSession: (id) => {
     set((state) => {
       const source = state.sessions.find((s) => s.id === id);
@@ -2497,6 +2489,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       };
     });
     return promotedId;
+  },
+
+  moveSessionsToFolder: (from, to) => {
+    set((state) => {
+      const sessions = state.sessions.map((s) => (s.workspacePath === from ? { ...s, workspacePath: to } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
   },
 
   setSessionPersona: (sessionId, personaId) => {

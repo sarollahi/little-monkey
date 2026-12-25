@@ -32,14 +32,14 @@ name suggests, the boundary is in [Limitations](limitations.md).
 - See what a turn did, and choose how much of it. Tool steps appear in the reply where they happened, also for turns that ran in the resident runner. **Transcript view** in a chat's menu, or Ctrl/⌘ O, switches between the steps folded into one line, every step listed, and only your messages and the final answers.
 - Read tables, task lists, footnotes, and math in replies. A wide table or formula scrolls by itself, and formulas may be written with `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, or a `math` block; prices such as $5 stay text.
 - Drop files and folders on a chat to attach them, or paste a picture from the clipboard. With two chats side by side, a drop goes to the one under the pointer.
-- Start a chat in its own Git worktree with **New worktree** above the message box: a folder and a `chat/…` branch made from the last commit, so several chats can work on one repository at the same time. The worktree's menu removes the folder once everything is committed; the branch stays.
-- Open a chat's folder again with one click when it is not the open one.
 - Have your next message suggested, if you turn it on under **Settings → Automation**. One small extra model call after an answer puts a suggestion in the empty message box; Tab takes it.
 - Compare one frozen prompt across two to four explicit targets with independent streaming, stop, retry, timing, usage, persistence, and response promotion. Compare runs default to no tools and keep their target snapshots when global model settings change.
 - Choose a per-turn reasoning effort (Default through Max, plus Ultracode). Ultracode fans one turn across up to four available models through the Compare pipeline and runs a synthesis pass when the branches settle; it is front-end state only and never reaches the Rust-validated effort wire type.
 - Run saved Crew chats with a coordinator and bounded parallel persona members. Member transcripts stay isolated, coordinator synthesis is explicit, actor usage is attributed, and cancel-all reaches outstanding members.
 - Ask a side question with `/btw`. It renders as an aside, records no session usage, and every wire builder (agent loop, Compare, Crew) strips it from later turns, so neither question nor answer reaches a model again.
 - Keep multiple sessions, forks, groups, and a two-pane split view with independent streams.
+- Start a chat in its own Git worktree with **New worktree** above the message box: a folder and a `chat/…` branch made from the last commit, so several chats can work on one repository at the same time. The worktree's menu removes the folder once everything is committed; the branch stays.
+- Open a chat's folder again with one click when it is not the open one.
 - Attach files, folders, and images; reference workspace paths with `@`; select personas and knowledge stacks; invoke skills with `/`.
 - Switch or set up the model at the point of use. The composer's picker is searchable across local, Ollama, and provider models, and adds a new one inline — install an app-owned model, connect a provider, or pull through Ollama — without a trip through Settings.
 - Paste something huge and keep the composer readable: a large paste collapses into an editable Markdown card, is reconstructed exactly in place on send, and stays local until then.
