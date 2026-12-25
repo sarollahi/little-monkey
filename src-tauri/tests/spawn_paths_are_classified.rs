@@ -161,6 +161,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the bundled llama.cpp server, supervised by its own health and restart policy",
     ),
     (
+        "runner_shell.rs",
+        Class::ManagedService,
+        "this program again, as the supervisor of one background command; the command itself \
+         goes through `workspace_shell` and its controller",
+    ),
+    (
         "ollama.rs",
         Class::ManagedService,
         "a host-installed Ollama server this app starts and probes",

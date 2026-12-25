@@ -1449,8 +1449,9 @@ fn desktop_chat_options(
         verify_max_rounds: Some(tool_profile.verify_max_rounds),
         subagents: tool_profile.subagents_enabled,
         memory_enabled: Some(tool_profile.memory_enabled),
-        // Set by the caller, which knows the chat and its folders.
+        // Both set by the caller, which knows the chat and where it came from.
         chat_search: None,
+        background_shells: false,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
         context,
@@ -5438,6 +5439,8 @@ async fn run_inner(
         // A run placed here by another machine would search this one's chats.
         if recipe.placed_run.is_none() {
             options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
+            // Nobody here would see, or stop, what such a run leaves behind.
+            options.background_shells = true;
         }
         options
     } else {
