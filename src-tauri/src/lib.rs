@@ -5,6 +5,8 @@
 // each hardcoding the same identifier string independently — see the module
 // doc for the drift risk this replaces.
 pub mod agent_worktrees;
+// The same for a whole chat, made and removed only by the user.
+mod chat_worktrees;
 pub mod app_paths;
 // `pub` so a future `monkey-cli` parity command (matching `checkpoints`/`rules`/
 // `memory`/`web`/`verify` above) could reuse `publish_impl`/`remove_impl`
@@ -69,6 +71,8 @@ pub mod self_integrity;
 pub mod file_tools;
 pub mod structural_grep;
 pub mod update_rollback;
+// Settings → Storage: what the app keeps on disk.
+mod storage_usage;
 // The stack registry and the embedding path, shared by v1 Knowledge Stacks
 // (`stacks`) and Knowledge 2.0 (`knowledge_service`/`knowledge_pipeline`).
 // Extracted out of `stacks` so that nothing shared lives in the module the v1→v2
@@ -163,6 +167,10 @@ pub mod realtime_voice;
 // every command through the exact same Tauri commands chat/recipes/
 // knowledge/permissions already expose — see the module doc for why.
 pub mod command_palette;
+// "This chat is done" and "this chat needs you", shown by the operating system
+// while the app is out of sight.
+mod desktop_notice;
+mod turn_notifications;
 // Safe Desktop Control — a design-validation research spike (ROADMAP.md
 // Phase 5, "Safe Desktop Control", Status: Research). Off by default,
 // never reachable from bypass mode, every action gated behind an explicit
@@ -187,6 +195,7 @@ pub mod mlx_runtime;
 // authenticated LAN policy shared by the API server and user-owned runners.
 mod artifact_commands;
 pub mod channels;
+pub mod chat_search;
 pub mod chat_template_lab;
 pub mod checkpoints;
 pub mod compatibility_hub;
@@ -206,6 +215,8 @@ mod git;
 // this module's Tauri-command surface stays desktop-app-only).
 pub mod llama;
 pub mod mcp;
+// Installs MCP servers that come as one `.mcpb` file.
+mod mcp_bundles;
 mod safe_zip;
 // Shows PDFs, pictures and Office files of the workspace.
 mod document_preview;
@@ -272,6 +283,7 @@ pub mod stacks;
 // `pub` so `monkey-cli` (slice 4) can reuse `load_impl`/`PromptEntry` directly,
 // the same reasoning as `rules`/`checkpoints` above.
 pub mod prompts;
+mod pull_request;
 // Local revision history (diff/restore/branch/compare) for everything the user
 // authors — personas, snippets, skills, workflow definitions (roadmap K24 /
 // ROADMAP #3). `pub` for the same reason as `prompts`: `WorkflowService` and
@@ -1083,6 +1095,7 @@ pub fn run() {
         .manage(m7_state)
         .manage(realtime_voice_state)
         .manage(dictation::DictationRuntime::default())
+        .manage(turn_notifications::TurnNotificationState::default())
         .manage(palette_state)
         .manage(desktop_control_state)
         // Tier-2 interactive-artifact protocol — serves a previously
@@ -1608,10 +1621,16 @@ pub fn run() {
             workspace::restore_workspace_roots,
             workspace::get_recent_workspaces,
             git::git_status,
+            chat_worktrees::chat_worktree_create,
+            chat_worktrees::chat_worktree_info,
+            chat_worktrees::chat_worktree_remove,
             git::git_commit,
             git::git_review,
             git::git_changed_files,
             git::git_file_diff,
+            pull_request::pull_request_status,
+            pull_request::pull_request_state,
+            pull_request::pull_request_merge,
             agent_worktrees::worktree_create,
             agent_worktrees::worktree_status,
             agent_worktrees::worktree_remove,
@@ -1627,6 +1646,8 @@ pub fn run() {
             mcp::mcp_restore_config,
             mcp::mcp_update_server,
             mcp::mcp_remove_server,
+            mcp_bundles::mcp_bundle_open,
+            mcp_bundles::mcp_bundle_install,
             mcp::mcp_set_enabled,
             mcp::mcp_connect,
             mcp::mcp_disconnect,
@@ -1855,6 +1876,9 @@ pub fn run() {
             update_rollback::update_snapshot_create,
             update_rollback::update_rollback_status,
             update_rollback::update_rollback_discard,
+            storage_usage::storage_report,
+            storage_usage::storage_clear_undo_history,
+            storage_usage::storage_clear_worktrees,
             update_rollback::update_rollback_apply,
             diagnostics::diagnostics_run,
             diagnostics::diagnostics_apply_fix,
@@ -2227,6 +2251,7 @@ pub fn run() {
             command_palette::palette_show,
             command_palette::palette_config_get,
             command_palette::palette_config_save,
+            turn_notifications::turn_notification_show,
             privacy_firewall::privacy_firewall_get_policy,
             privacy_firewall::privacy_firewall_save_policy,
             privacy_firewall::privacy_firewall_preview,

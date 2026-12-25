@@ -30,6 +30,7 @@ import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { REMOTE_CONTROL_ENVIRONMENT } from "../../lib/conversationsClient";
 import { detectShortcutPlatform } from "../../lib/shortcuts";
 import { SessionGitBadge, SessionPreviewCard, type SessionGitContext } from "./SessionGitBadge";
+import { GroupHeading, NewGroupButton } from "./GroupHeading";
 import {
   buildSessionListView,
   environmentOptions,
@@ -828,7 +829,7 @@ export default function ChatSessionList() {
 
   return (
     <div>
-      <div className="p-2">
+      <div className="flex gap-1.5 p-2">
         <Button
           variant="secondary"
           size="md"
@@ -836,11 +837,12 @@ export default function ChatSessionList() {
             selectExternal(null);
             newSession();
           }}
-          className="w-full justify-start"
+          className="min-w-0 flex-1 justify-start"
         >
           <Plus size={16} className="shrink-0" />
-          <span>{t("ChatSessionList.newSession")}</span>
+          <span className="truncate">{t("ChatSessionList.newSession")}</span>
         </Button>
+        <NewGroupButton />
       </div>
 
       {viewMenuAnchor && (
@@ -871,16 +873,29 @@ export default function ChatSessionList() {
           )}
         </>
       ) : (
-        sections.map((section, index) => (
-          <div key={section.id}>
-            <SectionHeading title={section.title} action={index === 0 ? viewMenuButton : undefined} />
-            {section.items.length > 0 ? (
-              <div className="flex flex-col px-2 pb-2">{section.items.map(renderRow)}</div>
-            ) : (
-              filtered && <p className="px-3 pb-2 text-xs text-faint">{t("ChatSessionList.view.noMatches")}</p>
-            )}
-          </div>
-        ))
+        sections.map((section, index) => {
+          const group = groups.find((each) => each.id === section.id && each.kind === "folder");
+          const action = index === 0 ? viewMenuButton : undefined;
+          return (
+            <div key={section.id}>
+              {group ? (
+                <GroupHeading
+                  group={group}
+                  heading={(own) => <SectionHeading title={section.title} action={own} />}
+                  action={action}
+                  empty={section.items.length === 0}
+                />
+              ) : (
+                <SectionHeading title={section.title} action={action} />
+              )}
+              {section.items.length > 0 ? (
+                <div className="flex flex-col px-2 pb-2">{section.items.map(renderRow)}</div>
+              ) : (
+                filtered && <p className="px-3 pb-2 text-xs text-faint">{t("ChatSessionList.view.noMatches")}</p>
+              )}
+            </div>
+          );
+        })
       )}
 
       {archivedRows.length > 0 && (

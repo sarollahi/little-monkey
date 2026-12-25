@@ -40,6 +40,7 @@ struct ZipMember {
     compressed_size: u32,
     uncompressed_size: u32,
     local_offset: u32,
+    unix_mode: u32,
 }
 
 #[derive(Debug)]
@@ -94,6 +95,7 @@ impl<'a> SafeZip<'a> {
             let name_len = u16_at(bytes, cursor + 28)? as usize;
             let extra_len = u16_at(bytes, cursor + 30)? as usize;
             let comment_len = u16_at(bytes, cursor + 32)? as usize;
+            let unix_mode = u32_at(bytes, cursor + 38)? >> 16;
             let local_offset = u32_at(bytes, cursor + 42)?;
             let header_end = cursor.checked_add(46).ok_or_else(overflow)?;
             let name_end = header_end.checked_add(name_len).ok_or_else(overflow)?;
@@ -144,6 +146,7 @@ impl<'a> SafeZip<'a> {
                 compressed_size,
                 uncompressed_size,
                 local_offset,
+                unix_mode,
             };
             if members.insert(name.to_string(), member).is_some() {
                 return Err(ZipError::Unsafe(
@@ -159,6 +162,12 @@ impl<'a> SafeZip<'a> {
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.members.keys().map(String::as_str)
+    }
+
+    /// The Unix file type and permissions, or zero when the program that made
+    /// the file did not record any.
+    pub fn unix_mode(&self, name: &str) -> u32 {
+        self.members.get(name).map_or(0, |member| member.unix_mode)
     }
 
     pub fn read(&self, name: &str) -> ZipResult<Option<Vec<u8>>> {
@@ -312,6 +321,7 @@ mod tests {
         let zip = SafeZip::open(&bytes, &LIMITS).unwrap();
         assert_eq!(zip.names().collect::<Vec<_>>(), ["a/run"]);
         assert_eq!(zip.require("a/run").unwrap(), b"hello");
+        assert_eq!(zip.unix_mode("a/run") & 0o777, 0o755);
         assert!(zip.read("missing").unwrap().is_none());
     }
 

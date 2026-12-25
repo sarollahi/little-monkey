@@ -11,6 +11,7 @@ import { useMessageQueueStore } from "../store/messageQueueStore";
 import { sessionMessages, useSessionStore } from "../store/sessionStore";
 import { awaitsPlanApproval } from "../components/Chat/sessionStatus";
 import { runAgentTurn, stopTurn } from "./agentLoop";
+import { startInWorktree } from "./chatWorktree";
 import { textContent } from "./llamaClient";
 import { onTurnEnd } from "./turnEnd";
 import { prepareTurnInstructions } from "./turnInstructions";
@@ -48,13 +49,14 @@ export async function sendNextQueued(sessionId: string): Promise<void> {
   queue.setFailure(sessionId, null);
   const messagesBefore = sessionMessages(sessionId).length;
   try {
+    await startInWorktree(sessionId, next.text);
     const { invocations, availableSkills } = await prepareTurnInstructions(next.text);
     // It may have been taken back for editing in the meantime.
     if (!queue.remove(sessionId, next.id)) {
       queue.setDispatching(sessionId, null);
       return;
     }
-    await runAgentTurn(sessionId, next.text, next.attachments, undefined, undefined, invocations, availableSkills, next.ultracode);
+    await runAgentTurn(sessionId, next.text, next.attachments, undefined, undefined, invocations, availableSkills, next.ultracode, undefined, undefined, next.changesOptional);
   } catch (reason) {
     const current = useMessageQueueStore.getState().dispatching[sessionId];
     // Stopped to make way for another message, which is being sent by now.
@@ -82,12 +84,13 @@ export function sendQueuedNow(sessionId: string, id: string): void {
 
 /** Sends a message written by the app for the user, such as a clicked answer,
  * ahead of whatever is queued. */
-export function sendFirst(sessionId: string, text: string): void {
+export function sendFirst(sessionId: string, text: string, changesOptional = false): void {
   useMessageQueueStore.getState().putFirst(sessionId, {
     id: crypto.randomUUID(),
     text,
     attachments: [],
     ultracode: false,
+    changesOptional,
     draft: { input: text, attachments: [], pastedPlacements: [] },
   });
   void sendNextQueued(sessionId);

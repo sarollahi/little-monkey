@@ -196,6 +196,10 @@ pub struct DesktopToolProfileSnapshot {
     #[serde(default)]
     pub standards_checker_command_ids: Vec<String>,
     pub subagents_enabled: bool,
+    /// Whether the turn may look into the user's older chats. Left out while
+    /// it is off, so such a recipe is the one an older app would have written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_search_enabled: bool,
 }
 
 /// How the turn keeps its history inside the model's context window, frozen
@@ -2355,6 +2359,7 @@ mod tests {
                 verify_max_rounds: 2,
                 standards_checker_command_ids: Vec::new(),
                 subagents_enabled: false,
+                chat_search_enabled: false,
             },
             mcp_servers: Vec::new(),
             attached_stack_ids: vec!["stack-one".to_string()],

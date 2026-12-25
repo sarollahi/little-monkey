@@ -23,6 +23,12 @@
   --c-success-soft: #f0fdf4;
   --c-warning: #d97706;
   --c-warning-soft: #fffbeb;
+  /* Parts of a whole, in this order. Checked for color blindness against the background. */
+  --c-part-1: #257de0;
+  --c-part-2: #f47230;
+  --c-part-3: #00b894;
+  --c-part-4: #f2a600;
+  --c-part-5: #ee7fac;
   --app-font-scale: 1;
   --app-sidebar-width: 18rem;
   --app-line-height: 1.5;
@@ -53,6 +59,11 @@
   --c-success-soft: rgba(74, 222, 128, 0.14);
   --c-warning: #fbbf24;
   --c-warning-soft: rgba(251, 191, 36, 0.15);
+  --c-part-1: #338ced;
+  --c-part-2: #e76624;
+  --c-part-3: #00a888;
+  --c-part-4: #d28e05;
+  --c-part-5: #e24d8b;
 }
 
 :root[data-text-scale="small"] {

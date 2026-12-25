@@ -88,6 +88,8 @@ pub struct ChatOptions {
     /// `None` keeps ordinary CLI behavior (remember offered). Desktop daemon
     /// snapshots set the exact memoryEnabled toggle.
     pub memory_enabled: Option<bool>,
+    /// The older chats this turn may look into; `None` offers no such tool.
+    pub chat_search: Option<little_monkey_lib::chat_search::ChatSearchScope>,
     /// `--max-rounds`; `None` means `turn_limits::DEFAULT_MAX_ROUNDS`.
     pub max_rounds: Option<usize>,
     /// How this turn keeps its history inside the model's context window.
