@@ -1,9 +1,11 @@
 name: Checks on the helper repository
 
 # Runs a set of heavy checks for another workflow. One job here starts all of
-# them at once in the helper repository and waits, so they take one of this
-# account's 20 job slots instead of one each. A run that may not use the helper
-# runs the same checks on this account's own runners. See docs/ci-helper.md.
+# them at once in the helper repository. It waits only if something depends on
+# the result, because it holds one of this account's 20 job slots while it does.
+# Otherwise report-heavy-checks.yml reports the result as a status on the commit.
+# A run that may not use the helper runs the same checks on this account's own
+# runners. See docs/ci-helper.md.
 on:
   workflow_call:
     inputs:
@@ -15,6 +17,10 @@ on:
         description: Full id of the commit to check, if not the one that started the workflow
         type: string
         default: ""
+      wait:
+        description: Whether the calling workflow needs the result
+        type: boolean
+        default: true
     secrets:
       MACOS_HELPER_TOKEN:
         required: false
@@ -28,6 +34,9 @@ jobs:
     runs-on: ubuntu-24.04
     # Longer than any check, so that it is the check's own limit that ends it.
     timeout-minutes: 330
+    permissions:
+      contents: read
+      statuses: write
     outputs:
       available: ${{ steps.token.outputs.available }}
       checks: ${{ steps.choose.outputs.checks }}
@@ -70,9 +79,13 @@ jobs:
           HELPER_LABEL: ${{ github.workflow }}${{ github.event.pull_request.number && format(' for pull request {0}', github.event.pull_request.number) || '' }}
           # On a pull request this is the merge commit, as for every other job.
           HELPER_SHA: ${{ inputs.sha || github.sha }}
-          # A second attempt of this run replaces the first. When a newer push
-          # cancels this run, the script cancels the helper run.
-          HELPER_GROUP: ${{ inputs.set }}-${{ github.run_id }}
+          # In a pull request, a newer push replaces the checks of the last one.
+          # Elsewhere only a second attempt of the same run does.
+          HELPER_GROUP: ${{ github.event.pull_request.number && format('pull-request-{0}', github.event.pull_request.number) || format('{0}-{1}', inputs.set, github.run_id) }}
+          HELPER_WAIT: ${{ inputs.wait }}
+          # The commit people see, not the merge commit.
+          HELPER_STATUS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
           HELPER_SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
 
   here:
