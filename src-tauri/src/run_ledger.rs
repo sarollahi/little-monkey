@@ -2330,6 +2330,35 @@ fn required_reader_version(connection: &Connection) -> LedgerResult<Option<i64>>
     )?)
 }
 
+/// Whether opening this database has nothing to write: every migration this
+/// build knows is applied, and the reader floors and `user_version` that
+/// [`apply_migrations`] restates already say what it would write.
+///
+/// `user_version` is set in the same transaction as the migrations, so reading
+/// the head there means the rows were committed with it.
+fn is_current(connection: &Connection) -> LedgerResult<bool> {
+    let user_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if user_version != SCHEMA_VERSION {
+        return Ok(false);
+    }
+    // No such column means V13 is missing whatever `user_version` claims, which
+    // is for the migrations to sort out.
+    let Ok(mut floors) =
+        connection.prepare("SELECT min_reader_version FROM schema_migrations WHERE version = ?1")
+    else {
+        return Ok(false);
+    };
+    for (version, _, _) in MIGRATION_LADDER {
+        let floor = floors
+            .query_row([*version], |row| row.get::<_, i64>(0))
+            .optional()?;
+        if floor != Some(min_reader_version_for(*version)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn apply_migrations(connection: &mut Connection) -> LedgerResult<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -2370,6 +2399,14 @@ fn apply_migrations(connection: &mut Connection) -> LedgerResult<()> {
                 return Err(LedgerError::MigrationConflict { version: *version });
             }
         }
+    }
+
+    // Everything below runs in a write transaction, and every command, every
+    // run and the daemon open this file, often at the same moment. Taking the
+    // write lock just to restate what is already there made a read fail with
+    // "database is locked" whenever another process held it past the timeout.
+    if is_current(connection)? {
+        return Ok(());
     }
 
     let has_v1_before = connection
@@ -7229,6 +7266,43 @@ mod tests {
         assert_eq!(run.last_sequence, 1);
         assert_eq!(ledger.load_events("run-reopen", 0, 10).unwrap().len(), 1);
         assert!(ledger.integrity_check().unwrap().is_ok());
+    }
+
+    /// `monkey channels list` failed with "database is locked" while another
+    /// process held the write lock. Reading does not need that lock, so neither
+    /// may opening a ledger that has nothing to migrate.
+    #[test]
+    fn opening_a_current_ledger_does_not_wait_for_another_writer() {
+        let database = TempDb::new("open-while-writing");
+        drop(RunLedger::open(&database.path).unwrap());
+
+        let mut writer = Connection::open(&database.path).unwrap();
+        let held = writer
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        let ledger = RunLedger::open(&database.path).expect("opens while another writes");
+        assert!(ledger.load_run("missing").unwrap().is_none());
+        drop(held);
+    }
+
+    /// The other half: skipping the write is only right while there is nothing
+    /// to restate.
+    #[test]
+    fn opening_a_ledger_still_restates_a_floor_or_version_that_drifted() {
+        for drift in [
+            "UPDATE schema_migrations SET min_reader_version = 1 WHERE version = 18;",
+            "PRAGMA user_version = 3;",
+        ] {
+            let database = TempDb::new("restate");
+            drop(RunLedger::open(&database.path).unwrap());
+            Connection::open(&database.path)
+                .unwrap()
+                .execute_batch(drift)
+                .unwrap();
+
+            let ledger = RunLedger::open(&database.path).unwrap();
+            assert!(is_current(&ledger.connection).unwrap(), "after {drift}");
+        }
     }
 
     #[test]

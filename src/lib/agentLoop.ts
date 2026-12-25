@@ -3902,7 +3902,7 @@ ${failure.output}`,
               parsed.status !== 'succeeded' &&
               parsed.failure;
             if (parsed && typeof parsed === 'object' && parsed.error) {
-              durable.toolFailures.push(`${toolCall.function.name}: ${String(parsed.error).slice(0, 200)}`);
+              durable.toolFailures.push(`${toolCall.function.name}: ${errorMessage(parsed.error).slice(0, 200)}`);
             } else if (programFailure) {
               durable.toolFailures.push(
                 `${toolCall.function.name}: ${String(programFailure.category ?? 'failed')} - ${String(programFailure.message ?? 'Program failed').slice(0, 180)}`,
@@ -3998,7 +3998,7 @@ ${failure.output}`,
             try {
               const parsed = JSON.parse(nestedResult) as { error?: unknown };
               if (parsed && typeof parsed === "object" && parsed.error) {
-                const message = String(parsed.error);
+                const message = errorMessage(parsed.error);
                 nestedFailure = {
                   category: /permission denied|blocked/i.test(message) ? "permission_denied" : "nested_tool_failure",
                   message,

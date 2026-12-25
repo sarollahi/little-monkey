@@ -149,10 +149,22 @@ fn relative_path(value: &str) -> Result<PathBuf, String> {
     Ok(path.to_path_buf())
 }
 
+/// Every path that differs from HEAD, staged or not.
+///
+/// `--no-renames` reports a move as the deletion and the addition it is. With
+/// rename detection git folds both into one record and names the source in a
+/// second field, and a source that goes unreported is a deletion the mutation
+/// scope check never sees.
 fn workspace_changed_files(root: &Path) -> Result<Vec<String>, String> {
     let output = run_git(
         root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+        ],
     )?;
     if !output.status.success() {
         return Err(format!(
@@ -161,17 +173,9 @@ fn workspace_changed_files(root: &Path) -> Result<Vec<String>, String> {
         ));
     }
     let mut files = Vec::new();
-    let mut skip_rename_source = false;
     for record in output.stdout.split(|byte| *byte == 0) {
-        if skip_rename_source {
-            skip_rename_source = false;
-            continue;
-        }
         if record.len() < 4 {
             continue;
-        }
-        if matches!(record[0], b'R' | b'C') {
-            skip_rename_source = true;
         }
         let value = String::from_utf8_lossy(&record[3..]).to_string();
         if value != MARKER_FILE {
@@ -1872,6 +1876,40 @@ mod tests {
         assert!(load_registry(&data).is_empty());
     }
 
+    /// The mutation scope check reads this list. A move out of a directory the
+    /// agent may not touch has to show the file it removed there, both when the
+    /// move is staged and when only the new name was announced to git.
+    #[test]
+    fn a_moved_file_reports_both_its_old_and_its_new_path() {
+        for (tag, commands) in [
+            ("staged", vec![vec!["mv", "locked/b.txt", "b.txt"]]),
+            (
+                "intent",
+                vec![
+                    vec!["mv", "locked/b.txt", "b.txt"],
+                    vec!["reset", "-q"],
+                    vec!["add", "-N", "b.txt"],
+                ],
+            ),
+        ] {
+            let data = temp_dir(&format!("data-move-{tag}"));
+            let repo = init_repo(&format!("move-{tag}"));
+            std::fs::create_dir(repo.join("locked")).unwrap();
+            std::fs::write(repo.join("locked/b.txt"), "one\ntwo\nthree\n").unwrap();
+            git(&repo, &["add", "."]);
+            git(&repo, &["commit", "-q", "-m", "locked"]);
+            let record = create(&data, &repo).unwrap();
+            for command in &commands {
+                git(Path::new(&record.path), command);
+            }
+            assert_eq!(
+                status(&data, &record.path).unwrap().changed_files,
+                vec!["b.txt".to_string(), "locked/b.txt".to_string()],
+                "{tag}"
+            );
+        }
+    }
+
     #[test]
     fn non_managed_paths_are_refused_by_every_operation() {
         let data = temp_dir("data-refuse");
@@ -2059,9 +2097,11 @@ mod tests {
             vec!["a.txt".to_string()]
         );
         restore_workspace_paths(&data, &repo, &saved.id, &["a.txt".to_string()]).unwrap();
+        // Git records only the executable bit; the rest of a restored file's
+        // mode comes from the umask, so 0o644 held only where that is 022.
         assert_eq!(
-            std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777,
-            0o644
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o111,
+            0
         );
     }
 

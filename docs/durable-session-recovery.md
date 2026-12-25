@@ -177,7 +177,9 @@ use `pnpm test:durable-sessions --frontend-only` or `--rust-only`. The command
 fails on the first real error and writes structured evidence to
 `test-results/durable-session-acceptance.json` (ignored by Git). Each check
 records the exact command, exit code, elapsed time, platform, architecture and
-Git SHA. Linux also exercises adoption of a live OS worker across a daemon
+Git SHA. The Rust cases run in one `cargo test` call, and the command fails
+unless every named case is seen to pass, so a renamed test cannot drop out
+unnoticed. Linux also exercises adoption of a live OS worker across a daemon
 replacement. These tests use fixtures, not paid models or external mutations.
 
 This **does not substitute for live fault injection** on an actual installed
@@ -211,10 +213,12 @@ by job update time and prioritizes active/reconciliation work.
 The normal pull-request workflow executes `pnpm test:durable-sessions
 --frontend-only` after its broad frontend tests and runs
 `pnpm test:durable-sessions --rust-only` after the Rust tests on Linux,
-Windows and macOS. Linux runs its focused recovery cases inside the same
+Windows and macOS. A pull request that cannot reach the Rust code runs the
+Rust half on Linux only (`rust-scope` in `ci.yml`). Linux runs its focused recovery cases inside the same
 delegated cgroup and DBus Secret Service as the broad suite. Each platform
 uploads its exact `test-results/durable-session-acceptance.json` evidence
-as a GitHub Actions artifact. The uploader tolerates an absent report after
+as a GitHub Actions artifact; the macOS one may be in the linked run of the
+[helper repository](macos-ci-helper.md). The uploader tolerates an absent report after
 an earlier gate failure, but those earlier gates still fail the job; no
 missing evidence can turn a red build green.
 
