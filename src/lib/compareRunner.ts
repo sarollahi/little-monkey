@@ -82,6 +82,7 @@ function sourceSnapshotSignature(source: {
   messages: readonly ChatMessage[];
   workspacePath: string | null;
   personaId: string | null;
+  answerStyle?: string | null;
   attachedStackIds: readonly string[];
   docChatMode: boolean;
 }): string {
@@ -89,6 +90,7 @@ function sourceSnapshotSignature(source: {
     messages: source.messages,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle ?? null,
     attachedStackIds: source.attachedStackIds,
     docChatMode: source.docChatMode,
   });
@@ -462,6 +464,8 @@ export async function startComparison(
       source.docChatMode,
       standardsContext.promptSection,
       standardsContext.checkerCommandIds.length > 0,
+      false,
+      source.answerStyle ?? null,
     ),
     cloneValue([...skillInvocations]),
   )}${COMPARE_SYSTEM_SUFFIX}`;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { asAnswerStyle } from './answerStyles';
 import { buildSubagentSystemPrompt, buildSystemPrompt, composeSystemPrompt, detectOsLabel, resolvePersona, ULTRACODE_SYSTEM_SECTION, type McpServerPromptInfo } from './systemPrompt';
 import type { MemoryFact, RuleFile } from '../store/rulesStore';
 import type { PromptEntry } from '../store/promptStore';
@@ -344,6 +345,18 @@ describe('composeSystemPrompt', () => {
     expect(composed).toContain('Focus only on bugs, not style.');
     // The persona section comes strictly after the base content, not before it.
     expect(composed.indexOf('## Active persona')).toBeGreaterThan(composed.indexOf('Mutating tools'));
+  });
+});
+
+describe('answer styles', () => {
+  it('come after the base prompt and before the persona', () => {
+    const composed = composeSystemPrompt('BASE', { name: 'Reviewer', content: 'Be critical.' }, 'formal');
+    expect(composed.startsWith('BASE\n\n## Answer style: formal\n')).toBe(true);
+    expect(composed.indexOf('## Active persona')).toBeGreaterThan(composed.indexOf('## Answer style'));
+  });
+
+  it('ignores a stored value it does not know', () => {
+    expect(['learning', 'pirate', 3, null, undefined].map(asAnswerStyle)).toEqual(['learning', null, null, null, null]);
   });
 });
 

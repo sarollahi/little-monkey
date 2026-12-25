@@ -14,6 +14,7 @@ import {
   type AppearanceWorkspaceOverride,
   type AppearanceWorkspaceOverrides,
 } from "../lib/appearanceProfiles";
+import { asAnswerStyle, type AnswerStyle } from "../lib/answerStyles";
 import { DEFAULT_MAX_TOOL_ROUNDS, MAX_MAX_TOOL_ROUNDS, MIN_MAX_TOOL_ROUNDS } from "../lib/turnLimits";
 
 /** localStorage key the full settings blob is persisted under after every mutation.
@@ -78,6 +79,8 @@ export interface SettingsState {
   transcriptView: TranscriptView;
   /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
   suggestNextPrompt: boolean;
+  /** The answer style new chats start with, or `null` for the normal one. */
+  answerStyle: AnswerStyle | null;
   /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
   maxToolRounds: number;
   /** Whether `write_file`/`edit_file`/`run_shell` calls get an LLM-judged risk classification (low/medium/high + a short reason) attached to their permission prompt — see `riskJudge.ts`'s `classifyToolCall` and `agentLoop.ts`'s `runAgentTurnBody`. Default false: it costs one extra model call per mutating tool call. Purely advisory in every mode as of Phase 2 (docs/roadmap/p2-plan-act-safety.md) — turning this on changes what the permission prompt *shows*, never what gets auto-approved. */
@@ -191,6 +194,7 @@ export interface SettingsState {
   setVerifyMaxRounds: (value: number) => void;
   setTranscriptView: (value: TranscriptView) => void;
   setSuggestNextPrompt: (value: boolean) => void;
+  setAnswerStyle: (value: AnswerStyle | null) => void;
   setMaxToolRounds: (value: number) => void;
   setRiskAnnotationsEnabled: (value: boolean) => void;
   setArtifactScriptsEnabled: (value: boolean) => void;
@@ -288,6 +292,7 @@ interface PersistedShape {
   verifyMaxRounds: number;
   transcriptView: TranscriptView;
   suggestNextPrompt: boolean;
+  answerStyle: AnswerStyle | null;
   maxToolRounds: number;
   riskAnnotationsEnabled: boolean;
   artifactScriptsEnabled: boolean;
@@ -327,6 +332,7 @@ function defaults(): PersistedShape {
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
     transcriptView: "normal",
     suggestNextPrompt: false,
+    answerStyle: null,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     riskAnnotationsEnabled: false,
     artifactScriptsEnabled: true,
@@ -447,6 +453,7 @@ function hydrate(): PersistedShape {
           : fallback.verifyMaxRounds,
       transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
       suggestNextPrompt: parsed.suggestNextPrompt === true,
+      answerStyle: asAnswerStyle(parsed.answerStyle),
       maxToolRounds:
         typeof parsed.maxToolRounds === "number" &&
         parsed.maxToolRounds >= MIN_MAX_TOOL_ROUNDS &&
@@ -678,6 +685,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setSuggestNextPrompt: (value) => {
     set({ suggestNextPrompt: value });
+    persist({ ...get() });
+  },
+
+  setAnswerStyle: (value) => {
+    set({ answerStyle: value });
     persist({ ...get() });
   },
 

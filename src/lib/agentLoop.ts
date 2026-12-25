@@ -2355,6 +2355,7 @@ async function runDaemonAgentTurn(
         frozenStandards.promptSection,
         frozenStandards.checkerCommandIds.length > 0,
         interactive,
+        session?.answerStyle ?? null,
       ),
       skillInvocations,
     ),
@@ -3503,7 +3504,8 @@ async function runAgentTurnBody(
     // same reason (a persona switch or deletion mid-turn takes effect on the
     // very next round trip, and a dangling id just resolves to no persona —
     // see `resolvePersona`).
-    const personaId = useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.personaId ?? null;
+    const { personaId = null, answerStyle = null } =
+      useSessionStore.getState().sessions.find((s) => s.id === sessionId) ?? {};
     // Recomputed every iteration (not just once before the loop, same
     // "rebuilt every round trip" stance as `systemMessage` below): a
     // model-invoked `skill` tool call in an EARLIER iteration of this same
@@ -3594,6 +3596,7 @@ async function runAgentTurnBody(
             frozenStandards.promptSection,
             frozenStandards.checkerCommandIds.length > 0,
             interactive,
+            answerStyle,
           ),
           skillInvocations,
         ),

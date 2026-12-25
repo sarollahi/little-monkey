@@ -21,6 +21,8 @@ import {
 } from "../lib/crewTypes";
 import { primaryRoot, useWorkspaceStore } from "./workspaceStore";
 import { usePromptStore } from "./promptStore";
+import { useSettingsStore } from "./settingsStore";
+import { asAnswerStyle, type AnswerStyle } from "../lib/answerStyles";
 import type { UsageInfo } from "./usageStore";
 import type { WorkflowSpec } from "../lib/workflow";
 import { errorMessage } from "../lib/errors";
@@ -104,6 +106,9 @@ export interface ChatSession {
    * `resolvePersona`), so a deleted persona resolves to null instead of
    * leaving a session broken. */
   personaId: string | null;
+  /** How the agent words its answers in this chat, or `null` for the normal
+   * way — see `answerStyles.ts`. Read fresh every turn, like the persona. */
+  answerStyle?: AnswerStyle | null;
   /** ids of `KnowledgeStack`s (see `stackStore.ts`) attached to this session
    * — set via `StackPicker.tsx`'s checkboxes, read by `agentLoop.ts` to
    * decide whether `search_docs` is offered this turn (see `tools.ts`'s
@@ -526,6 +531,8 @@ export interface SessionStore {
   /** Sets (or clears with `null`) the persona applied to `sessionId`'s system
    * prompt — see `ChatSession.personaId`. */
   setSessionPersona: (sessionId: string, personaId: string | null) => void;
+  /** Sets the chat's answer style, `null` for the normal one. */
+  setSessionAnswerStyle: (sessionId: string, answerStyle: AnswerStyle | null) => void;
   /** Toggles whether `stackId` is attached to `sessionId` — see
    * `ChatSession.attachedStackIds`. Called by `StackPicker.tsx`'s checkboxes. */
   toggleAttachedStack: (sessionId: string, stackId: string) => void;
@@ -724,6 +731,7 @@ function createSession(): ChatSession {
     // id (its persona got deleted) resolves to "None" at turn time same as
     // any other persona reference — see `composeSystemPrompt`.
     personaId: usePromptStore.getState().defaultPersonaId,
+    answerStyle: useSettingsStore.getState().answerStyle,
     // New sessions start with no stacks attached — the user opts in per
     // session via `StackPicker.tsx`, there's no "default stack" concept.
     attachedStackIds: [],
@@ -785,6 +793,7 @@ function cloneSessionAsFork(source: ChatSession): ChatSession {
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -822,6 +831,7 @@ function cloneComparisonBranch(source: ChatSession, groupId: string, index: numb
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -850,6 +860,7 @@ function clonePromotedBranch(source: ChatSession): ChatSession {
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -1476,6 +1487,7 @@ function normalizeSession(raw: Partial<ChatSession>, interruptRunning: boolean):
     crewRun: normalizeCrewRun(raw.crewRun, interruptRunning),
     workspacePath: raw.workspacePath ?? null,
     personaId: typeof raw.personaId === "string" ? raw.personaId : null,
+    answerStyle: asAnswerStyle(raw.answerStyle),
     attachedStackIds: Array.isArray(raw.attachedStackIds)
       ? raw.attachedStackIds.filter((id): id is string => typeof id === "string")
       : [],
@@ -2492,6 +2504,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   setSessionPersona: (sessionId, personaId) => {
     set((state) => {
       const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, personaId } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
+  setSessionAnswerStyle: (sessionId, answerStyle) => {
+    set((state) => {
+      const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, answerStyle } : s));
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });
