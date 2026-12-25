@@ -9,6 +9,7 @@ import {
   Brain,
   Cloud,
   Cpu,
+  Database,
   FlaskConical,
   Keyboard,
   HardDrive,
@@ -99,6 +100,7 @@ import { BackgroundAgentsPanel } from "./BackgroundAgentsPanel";
 import { PeersPanel } from "./PeersPanel";
 import { TelephonyPanel } from "./TelephonyPanel";
 import { ResourceLedgerPanel } from "./ResourceLedgerPanel";
+import { StoragePanel } from "./StoragePanel";
 import { GitDeliveryPanel } from "./GitDeliveryPanel";
 import { TriagePanel } from "../Triage/TriagePanel";
 import { ApprovalChainsPanel } from "./ApprovalChainsPanel";
@@ -132,7 +134,7 @@ interface SettingsModalProps {
   initialTabRequest?: number;
 }
 
-type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "updates" | "execution";
+type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "storage" | "updates" | "execution";
 export type SettingsTab = StaticSettingsTab | ProviderSettingsTab;
 
 const ICONS: Record<StaticSettingsTab, LucideIcon> = {
@@ -173,12 +175,13 @@ const ICONS: Record<StaticSettingsTab, LucideIcon> = {
   profiles: UsersRound,
   comparelab: FlaskConical,
   resources: Gauge,
+  storage: Database,
   updates: RefreshCw,
   execution: Server,
 };
 
 const GROUPS: { labelKey: string; ids: StaticSettingsTab[] }[] = [
-  { labelKey: "SettingsModal.groupApplication", ids: ["appearance", "updates", "security", "privacy", "diagnostics", "approvalchains", "profiles", "team", "companion", "desktopcontrol", "shortcuts", "usage", "resources", "portability"] },
+  { labelKey: "SettingsModal.groupApplication", ids: ["appearance", "updates", "security", "privacy", "diagnostics", "approvalchains", "profiles", "team", "companion", "desktopcontrol", "shortcuts", "usage", "resources", "storage", "portability"] },
   { labelKey: "SettingsModal.groupModels", ids: ["runtimehub", "local", "ollama", "providers", "comparelab"] },
   { labelKey: "SettingsModal.groupWorkspace", ids: ["knowledge", "automation", "rules", "standards", "memorystudio", "tasks", "localapps"] },
   { labelKey: "SettingsModal.groupIntegrations", ids: ["extensions", "ecosystem", "browser", "gitdelivery", "triage", "background", "execution", "connectors", "channels", "telephony", "peers", "prompts", "apiserver"] },
@@ -224,6 +227,7 @@ const LABEL_KEYS: Record<StaticSettingsTab, string> = {
   profiles: "SettingsModal.tabProfiles",
   comparelab: "SettingsModal.tabCompareLab",
   resources: "SettingsModal.tabResourceLedger",
+  storage: "SettingsModal.tabStorage",
   updates: "SettingsModal.tabUpdates",
   execution: "SettingsModal.tabExecutionTargets",
 };
@@ -529,6 +533,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
               {tab === "profiles" && <ProfilesPanel />}
               {tab === "comparelab" && <CompareLabPanel />}
               {tab === "resources" && <ResourceLedgerPanel />}
+              {tab === "storage" && <StoragePanel onOpenTab={setTab} />}
               {tab === "execution" && <ExecutionTargetsPanel />}
             </div>
           </div>

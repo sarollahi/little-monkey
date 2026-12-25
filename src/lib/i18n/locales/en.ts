@@ -42,6 +42,7 @@ import { crossRepoChangePlannerLocale } from "./crossRepoChangePlanner";
 import { visualEditModeLocale } from "./visualEditMode";
 import { localAppsLocale } from "./localApps";
 import { studioLocale } from "./studio";
+import { storageLocale } from "./storage";
 import { compareLabLocale } from "./compareLab";
 import { productionDebuggingLocale } from "./productionDebugging";
 import { designToAppLocale } from "./designToApp";
@@ -93,6 +94,7 @@ export const en: Record<string, string> = {
   ...visualEditModeLocale,
   ...localAppsLocale,
   ...studioLocale,
+  ...storageLocale,
   ...compareLabLocale,
   ...productionDebuggingLocale,
   ...designToAppLocale,

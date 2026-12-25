@@ -69,6 +69,8 @@ pub mod self_integrity;
 pub mod file_tools;
 pub mod structural_grep;
 pub mod update_rollback;
+// Settings → Storage: what the app keeps on disk.
+mod storage_usage;
 // The stack registry and the embedding path, shared by v1 Knowledge Stacks
 // (`stacks`) and Knowledge 2.0 (`knowledge_service`/`knowledge_pipeline`).
 // Extracted out of `stacks` so that nothing shared lives in the module the v1→v2
@@ -1845,6 +1847,9 @@ pub fn run() {
             update_rollback::update_snapshot_create,
             update_rollback::update_rollback_status,
             update_rollback::update_rollback_discard,
+            storage_usage::storage_report,
+            storage_usage::storage_clear_undo_history,
+            storage_usage::storage_clear_worktrees,
             update_rollback::update_rollback_apply,
             diagnostics::diagnostics_run,
             diagnostics::diagnostics_apply_fix,

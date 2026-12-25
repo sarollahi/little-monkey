@@ -1550,6 +1550,61 @@ pub fn remove(data_root: &Path, path: &str, force: bool) -> Result<(), String> {
     save_registry(data_root, &registry)
 }
 
+/// Longer than the longest time limit a turn can have.
+const ABANDONED_AFTER_MS: u64 = 73 * 60 * 60 * 1000;
+
+/// Whether the worktree's branch has commits that no other branch, remote or
+/// tag has. [`remove`] deletes the branch, and they would go with it.
+fn has_own_commits(record: &AgentWorktreeRecord) -> Result<bool, String> {
+    let exclude = format!("--exclude={}", record.branch);
+    let own = run_git_ok(
+        Path::new(&record.path),
+        &[
+            "rev-list",
+            "--max-count=1",
+            "HEAD",
+            &record.branch,
+            "--not",
+            &exclude,
+            "--branches",
+            "--remotes",
+            "--tags",
+        ],
+    )?;
+    Ok(!own.trim().is_empty())
+}
+
+/// Removes the worktrees that runs left behind, and returns how many were
+/// removed and how many were kept. One stays if it is recent, has changes or
+/// commits of its own, or cannot be checked. A turn without a time limit can
+/// outlive any age, so the caller makes sure that no agent is running.
+pub fn remove_abandoned(data_root: &Path) -> Result<(usize, usize), String> {
+    let _one = one_at_a_time();
+    let records: Vec<_> = {
+        let _guard = REGISTRY_LOCK
+            .lock()
+            .map_err(|_| "Worktree registry lock poisoned".to_string())?;
+        load_registry(data_root)
+            .into_values()
+            // Deleted by hand, so there is nothing to remove or to keep.
+            .filter(|record| Path::new(&record.path).exists())
+            .collect()
+    };
+    let now = now_ms();
+    let (mut removed, mut kept) = (0, 0);
+    for record in records {
+        let abandoned = now.saturating_sub(record.created_at_ms) > ABANDONED_AFTER_MS
+            && matches!(has_own_commits(&record), Ok(false));
+        // `remove` itself refuses one with uncommitted changes.
+        if abandoned && remove(data_root, &record.path, false).is_ok() {
+            removed += 1;
+        } else {
+            kept += 1;
+        }
+    }
+    Ok((removed, kept))
+}
+
 /// Applies the worktree's full diff (tracked changes + untracked files, via
 /// intent-to-add) onto its origin workspace root. Validated with
 /// `git apply --check` first: on any conflict the command errors and the
@@ -1893,6 +1948,50 @@ mod tests {
         remove(&data, &record.path, false).unwrap();
         assert!(!Path::new(&record.path).exists());
         assert!(load_registry(&data).is_empty());
+    }
+
+    #[test]
+    fn only_abandoned_worktrees_without_work_in_them_are_removed() {
+        let data = temp_dir("data-abandoned");
+        let repo = init_repo("abandoned");
+        let empty = create(&data, &repo).unwrap();
+        let changed = create(&data, &repo).unwrap();
+        let committed = create(&data, &repo).unwrap();
+        let committed_elsewhere = create(&data, &repo).unwrap();
+        let recent = create(&data, &repo).unwrap();
+
+        std::fs::write(Path::new(&changed.path).join("new.txt"), "work").unwrap();
+        for worktree in [&committed, &committed_elsewhere] {
+            let path = Path::new(&worktree.path);
+            // Equal content would make both the same commit.
+            std::fs::write(path.join("a.txt"), &worktree.branch).unwrap();
+            run_git_ok(path, &["commit", "-qam", "work"]).unwrap();
+        }
+        // The commit stays on the agent's branch while another one is checked out.
+        run_git_ok(
+            Path::new(&committed.path),
+            &["checkout", "-q", "-b", "other", "HEAD~1"],
+        )
+        .unwrap();
+        // This one is safe on a branch of the user's.
+        run_git_ok(&repo, &["branch", "kept", &committed_elsewhere.branch]).unwrap();
+
+        let mut registry = load_registry(&data);
+        for record in registry.values_mut() {
+            if record.path != recent.path {
+                record.created_at_ms -= ABANDONED_AFTER_MS + 1;
+            }
+        }
+        save_registry(&data, &registry).unwrap();
+
+        assert_eq!(remove_abandoned(&data).unwrap(), (2, 3));
+        assert!(!Path::new(&empty.path).exists());
+        assert!(!Path::new(&committed_elsewhere.path).exists());
+        for record in [&changed, &committed, &recent] {
+            assert!(Path::new(&record.path).join("a.txt").is_file());
+            run_git_ok(&repo, &["rev-parse", "--verify", &record.branch]).unwrap();
+        }
+        assert_eq!(load_registry(&data).len(), 3);
     }
 
     /// The mutation scope check reads this list. A move out of a directory the
