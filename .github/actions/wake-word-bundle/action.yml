@@ -16,6 +16,17 @@ inputs:
       only for pushes to `develop`, because all branches share its caches.
     default: "true"
 
+# One built installer per release target that has a runner, inspected for the
+# model files the wake word cannot work without.
+#
+# Packaging is per-bundler, not per-repository: a `.deb` proving the resource
+# glob resolved on Debian says nothing about whether the same glob reached
+# `Contents/Resources` in a `.app` or `$INSTDIR` in an NSIS installer, and
+# those are the two formats most operators install. So each bundler is asked
+# its own question, with one shared rule
+# (`scripts/verify-packaged-wake-assets.mjs`) reading whatever listing that
+# platform's tooling can produce.
+#
 # Steps without a need for Bash run under PowerShell on Windows, as they did in the
 # workflow. Staging the SD runtime depends on it: Bash there puts Git's GNU tar
 # ahead of the Windows one, and `stage-managed-runtime.mjs` extracts with an
