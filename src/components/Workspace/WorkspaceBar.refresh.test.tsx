@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The line counts above the message box follow what happens to the files. */
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ added: 1 }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
