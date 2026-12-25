@@ -1,0 +1,36 @@
+name: Report heavy checks
+
+# Shows the results of the heavy checks as a status on each commit. They run in
+# the helper repository and nobody waits for them here, so this one job does the
+# waiting for all pull requests. See docs/ci-helper.md.
+on:
+  workflow_run:
+    workflows: [CI, Heavy checks]
+    types: [completed]
+  # For checks that someone started again in the helper repository.
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  statuses: write
+
+# One at a time. A second one waits without holding a job slot, and takes over
+# what the first one did not see.
+concurrency:
+  group: report-heavy-checks
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 320
+    steps:
+      # The default branch, never the code of a pull request.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - run: node scripts/report-heavy-checks.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
