@@ -71,7 +71,10 @@ export async function runOnHelper(settings, { pollMs = 30_000, retryMs = 10_000,
       signal: abort ? AbortSignal.any([abort, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
     });
     if (response.ok) return response;
-    const refused = [401, 403, 404].includes(response.status) && response.headers.get("x-ratelimit-remaining") !== "0";
+    // A run that was just started can be missing for a moment, so a 404 to a read
+    // is worth another try. To a start it means that the token has no access.
+    const refusals = method === "GET" ? [401, 403] : [401, 403, 404];
+    const refused = refusals.includes(response.status) && response.headers.get("x-ratelimit-remaining") !== "0";
     const error = new Error(`GitHub answered ${response.status} to ${method} ${path}`);
     error.refused = refused;
     throw error;
