@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Pencil, ScanSearch, Send, Trash2, Wrench } from "lucide-react";
+import { Pencil, Send, Trash2, Wrench } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../lib/i18n";
 import { sendFirst } from "../../lib/messageQueue";
@@ -73,15 +73,12 @@ function Comment({ comment, moved = false }: { comment: DiffComment; moved?: boo
       />
     );
   }
+  const label = moved ? t("DiffComments.moved", { line: comment.line }) : comment.by === "review" ? t("ReviewChanges.finding") : null;
   return (
-    <div className="flex items-start gap-1">
-      <div className="min-w-0 flex-1">
-        {moved && <p className="truncate text-[11px] text-faint">{t("DiffComments.moved", { line: comment.line })}</p>}
-        {comment.by === "review" && (
-          <p className="flex items-center gap-1 text-[11px] text-faint"><ScanSearch size={11} aria-hidden /> {t("ReviewChanges.finding")}</p>
-        )}
-        <p className="whitespace-pre-wrap break-words text-sm text-foreground">{comment.text}</p>
-      </div>
+    <div className="flex flex-wrap items-center gap-1">
+      {/* With a label, the text gets the full width below it: the panel can be narrow. */}
+      <p className={`min-w-0 whitespace-pre-wrap break-words text-sm text-foreground ${label ? "order-last basis-full" : "flex-1"}`}>{comment.text}</p>
+      {label && <p className="min-w-0 flex-1 truncate text-[11px] text-faint" title={label}>{label}</p>}
       {comment.by === "review" && (
         <Button size="sm" variant="secondary" disabled={!session} title={session?.title} onClick={() => { send([comment], t("ReviewChanges.fixIntro")); remove(comment.id); }}>
           <Wrench size={12} /> {t("ReviewChanges.fix")}
