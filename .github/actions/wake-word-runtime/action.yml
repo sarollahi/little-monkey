@@ -1,0 +1,81 @@
+name: Real wake word runtime
+description: >
+  Runs the native wake word tests against the real model on this platform.
+  Needs this repository checked out at the workspace root.
+
+inputs:
+  runner-label:
+    description: The runner this runs on, used in the name of its cache
+    required: true
+  save-cache:
+    description: >
+      Whether this run may write dependency caches. The macOS helper allows it
+      only for pushes to `develop`, because all branches share its caches.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set the build environment
+      shell: bash
+      run: |
+        {
+          echo "CARGO_PROFILE_TEST_DEBUG=0"
+          echo "LITTLE_MONKEY_KWS_E2E=1"
+          echo "LITTLE_MONKEY_WAKE_TO_WHISPER_E2E=1"
+        } >> "$GITHUB_ENV"
+
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential cmake clang libclang-dev ninja-build
+
+    - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version: 24
+        # An empty value alone would still mean pnpm, from package.json.
+        cache: ${{ inputs.save-cache == 'true' && 'pnpm' || '' }}
+        package-manager-cache: false
+
+    - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+
+    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      with:
+        workspaces: src-tauri
+        key: local-wake-word-${{ inputs.runner-label }}-portable-cxxabi0
+        save-if: ${{ inputs.save-cache == 'true' }}
+
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Verify manifests and stage this host's authenticated assets
+      shell: bash
+      run: |
+        pnpm test:wake-assets
+        # `tauri-build` resolves every declared resource and external binary
+        # from its build script, so the CLI sidecar has to exist before any
+        # cargo command in this repository — `cargo test` included.
+        pnpm stage:cli:placeholder
+        pnpm stage:sherpa-runtime
+        pnpm stage:wake-word
+        pnpm stage:whisper
+
+    - name: Real native positive, negative, near-phrase, pause and noise fixtures
+      shell: bash
+      run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib local_wake_word::tests::real_model_detects_positive_audio_and_rejects_negative_audio -- --nocapture
+
+    - name: Real KWS hands only post-keyword PCM to real local Whisper
+      shell: bash
+      run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib local_wake_word::tests::real_wake_event_feeds_only_command_pcm_to_local_whisper -- --nocapture
+
+    - name: A session armed through silence still places the keyword inside the ring
+      shell: bash
+      run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib local_wake_word::tests::a_long_armed_session_never_places_the_keyword_before_the_audio_that_revealed_it -- --nocapture
+
+    - name: Fifteen-step acceptance walkthrough across both runtimes
+      shell: bash
+      run: pnpm test:wake-walkthrough
