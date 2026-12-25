@@ -19,6 +19,7 @@ import { SessionMenu } from "./SessionMenu";
 import { SessionListMenu, useEnvironmentLabel } from "./SessionListMenu";
 import { usePermissionStore } from "../../store/permissionStore";
 import { useSessionListViewStore } from "../../store/sessionListViewStore";
+import { useDraftStore } from "../../lib/composerDrafts";
 import { useExternalConversationStore } from "../../store/externalConversationStore";
 import {
   EMPTY_META,
@@ -185,6 +186,7 @@ export default function ChatSessionList() {
   const renameSession = useSessionStore((state) => state.renameSession);
   const renameRequestId = useSessionStore((state) => state.renameRequestId);
   const clearRenameRequest = useSessionStore((state) => state.clearRenameRequest);
+  const drafts = useDraftStore();
   const conversations = useExternalConversationStore((state) => state.conversations);
   const selectedExternal = useExternalConversationStore((state) => state.selected);
   const selectExternal = useExternalConversationStore((state) => state.select);
@@ -266,13 +268,14 @@ export default function ChatSessionList() {
 
   // Unstarted sessions (no messages yet — see `newSession`'s reset-in-place
   // logic) stay out of the sidebar entirely, same as Claude Desktop: a "New
-  // session" only earns a row once the user actually sends something.
+  // session" only earns a row once the user actually sends something, or
+  // leaves with a message half written, which would be out of reach otherwise.
   const rows = useMemo(
     () => [
       ...sessions
-        .filter((session) => session.messages.length > 0)
-        .map((session) =>
-          localRow(
+        .filter((session) => session.messages.length > 0 || session.id in drafts)
+        .map((session) => {
+          const row = localRow(
             session,
             sessionStatus(
               session,
@@ -280,8 +283,12 @@ export default function ChatSessionList() {
               turnOutcomes[session.id],
               awaitingPermission.has(session.id),
             ),
-          ),
-        ),
+          );
+          if (session.messages.length > 0) return row;
+          const { input, attachments } = drafts[session.id];
+          const text = input.trim().split("\n")[0].slice(0, 80) || (attachments[0].label ?? attachments[0].path);
+          return { ...row, title: t("ChatSessionList.draft", { text }) };
+        }),
       ...conversations.map((conversation) =>
         externalRow(conversation, externalMeta[`${conversation.environment} ${conversation.id}`]),
       ),
@@ -289,7 +296,7 @@ export default function ChatSessionList() {
     // `awaitingPermission` is a fresh Set every render; the queue it derives
     // from is the real input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, conversations, externalMeta, runningTurns, turnOutcomes, permissionQueue],
+    [sessions, drafts, conversations, externalMeta, runningTurns, turnOutcomes, permissionQueue, t],
   );
 
   const environments = useMemo(() => environmentOptions(rows), [rows]);

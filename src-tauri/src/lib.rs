@@ -303,6 +303,7 @@ mod skill_learning_commands;
 mod system;
 mod terminal;
 mod tools;
+mod tray;
 // Long-running agent shell commands that outlive the turn that started them
 // (`run_shell` with `run_in_background: true`) — see `background_shell.rs`.
 pub mod background_shell;
@@ -1050,7 +1051,7 @@ pub fn run() {
                         let _ = overlay.hide();
                     }
                 } else if *shortcut == companion_shortcut_parsed {
-                    let _ = m7_companion::show_overlay(app);
+                    let _ = m7_companion::toggle_overlay(app);
                 } else if *shortcut == palette_shortcut_parsed {
                     let _ = command_palette::show_palette(app);
                 }
@@ -1069,6 +1070,14 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(url) = hosted_oauth::extract_deep_link_from_argv(&argv) {
                 hosted_oauth::handle_deep_link_urls(app, vec![url]);
+            } else if m7_companion::asked_for_companion(&argv) {
+                // On Windows this runs in a window procedure, where creating a
+                // webview would block.
+                let app = app.clone();
+                std::thread::spawn(move || m7_companion::toggle_overlay(&app));
+            } else {
+                // Started again: the window may be hidden, see `tray.rs`.
+                tray::open_main_window(app);
             }
         }))
         .plugin(navigation_guard::init())
@@ -1083,6 +1092,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(global_shortcuts)
         .manage(AppState::default())
+        .manage(tray::TrayState::default())
         .manage(m3_state)
         .manage(quantization_state)
         .manage(unified_http_server::UnifiedHttpServerState::default())
@@ -2132,6 +2142,7 @@ pub fn run() {
             local_apps::local_apps_list,
             local_apps::local_apps_unpublish,
             local_apps::local_apps_open,
+            tray::tray_configure,
             m7_companion::m7_overlay_show,
             m7_companion::m7_overlay_hide,
             m7_companion::m7_overlay_submit,
@@ -2287,21 +2298,36 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
-        // Closing the last window a user can see must quit the app. Windows
-        // the app hides rather than closes — `companion-overlay` is hidden on
-        // dismiss (see `m7_companion::hide_overlay`) and built with
-        // `skip_taskbar(true)` — still count as live windows to the runtime,
-        // so without this the process survives its own UI: menu bar owned, no
-        // window on screen, and a dock click that opens nothing because
-        // `RunEvent::Reopen` goes unhandled.
-        if let tauri::RunEvent::WindowEvent {
-            event: tauri::WindowEvent::Destroyed,
-            ..
-        } = &event
-        {
-            if !any_window_visible(app_handle) {
+        // Closing the last window a user can see must quit the app, unless it
+        // was asked to keep running in the tray. Windows the app hides rather
+        // than closes — `companion-overlay` is hidden on dismiss (see
+        // `m7_companion::hide_overlay`) and built with `skip_taskbar(true)` —
+        // still count as live windows to the runtime, so without this the
+        // process survives its own UI: menu bar owned, and no window on screen.
+        match &event {
+            tauri::RunEvent::WindowEvent {
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if !tray::keeps_running(app_handle) && !any_window_visible(app_handle) => {
                 app_handle.exit(0);
             }
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" && tray::keeps_running(app_handle) => {
+                api.prevent_close();
+                if let Some(window) = app_handle.get_webview_window(label) {
+                    let _ = window.hide();
+                }
+            }
+            // A click on the icon in the Dock.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => tray::open_main_window(app_handle),
+            _ => {}
         }
 
         // `App::run` never returns — once the event loop is done, the

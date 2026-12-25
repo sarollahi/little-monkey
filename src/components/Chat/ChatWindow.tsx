@@ -72,6 +72,7 @@ import {
 import { startInWorktree } from "../../lib/chatWorktree";
 import { sendNextQueued } from "../../lib/messageQueue";
 import { prepareTurnInstructions as prepareInstructions } from "../../lib/turnInstructions";
+import { attachComposer, EMPTY_DRAFT, takeDraft, type UnsentMessage } from "../../lib/composerDrafts";
 import { useMessageQueueStore, type ComposerDraft, type QueuedMessage } from "../../store/messageQueueStore";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
@@ -689,11 +690,21 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
   }, []);
 
+  // What is written here stays with its chat while another one is on screen.
+  const composerRef = useRef<UnsentMessage>(EMPTY_DRAFT);
+  composerRef.current = { input, attachments, pastedPlacements };
+  const [sendDraft, setSendDraft] = useState(false);
+
   useEffect(() => {
-    setInput("");
+    const draft = takeDraft(sessionId);
+    // React runs effects twice in development, before the state below arrives.
+    composerRef.current = draft;
+    inputRef.current = draft.input;
+    setInputState(draft.input);
     setError(null);
-    setAttachments([]);
-    setPastedPlacements([]);
+    setAttachments(draft.attachments);
+    setPastedPlacements(draft.pastedPlacements);
+    setSendDraft(draft.send === true);
     setEditingPastedPath(null);
     setCompareTargets([]);
     setStartingComparison(false);
@@ -704,7 +715,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     setSlashQuery(null);
     slashStartRef.current = null;
     requestAnimationFrame(resizeTextarea);
-  }, [sessionId, resizeTextarea, setInput]);
+    return attachComposer(sessionId, () => composerRef.current);
+  }, [sessionId, resizeTextarea]);
 
   // Settings' SwarmPanel prepares an editable, user-reviewed draft in the
   // active chat. This does not execute tools or circumvent Send/approvals.
@@ -779,7 +791,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     let disposed = false;
     let unlisten: (() => void) | null = null;
     void companionClient.onCompose((payload) => {
-      if (useSessionStore.getState().activeSessionId !== sessionId) return;
+      if (payload.newChat || useSessionStore.getState().activeSessionId !== sessionId) return;
       if (payload.utteranceId) {
         sendVoiceTurn(payload.text, payload.utteranceId);
         return;
@@ -1330,6 +1342,12 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       { input: settledInput, attachments: pendingAttachments, pastedPlacements: settledPlacements },
     );
   }, [input, startingComparison, startingCrew, ultracodeMode, attachments, pastedPlacements, crewId, compareTargets, resizeTextarea, sendTurn, sessionId, prepareTurnInstructions, executeBuiltIn, appendCommandNotice, localModelStarting, setInput, recoveryOnly]);
+
+  useEffect(() => {
+    if (!sendDraft) return;
+    setSendDraft(false);
+    void handleSend();
+  }, [sendDraft, handleSend]);
 
   const handleStop = useCallback(() => {
     stopTurn(sessionId);

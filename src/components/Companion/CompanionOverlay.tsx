@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { openMicrophone } from "../../lib/microphoneAccess";
 import { Camera, Clipboard, Mic, Octagon, Send, Volume2, X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
@@ -14,6 +14,7 @@ import {
 import { wrapUntrustedContent } from "../../lib/untrustedContent";
 import { Button, IconButton } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import { useT } from "../../lib/i18n";
 
 const GRANT_LIFETIME_MS = 15 * 60_000;
 
@@ -29,6 +30,7 @@ function message(error: unknown): string {
 }
 
 export function CompanionOverlay() {
+  const { t } = useT();
   const [text, setText] = useState("");
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [grants, setGrants] = useState<CaptureGrant[]>([]);
@@ -99,7 +101,7 @@ export function CompanionOverlay() {
     return grant;
   }, [grants]);
 
-  const submit = useCallback(async () => {
+  const submit = useCallback(async (newChat: boolean) => {
     const value = text.trim() || (imageDataUrl ? "Analyze this explicit screen capture." : "");
     if (!value) return;
     setBusy("submit");
@@ -107,13 +109,37 @@ export function CompanionOverlay() {
     try {
       const grant = await ensureGrant("text");
       await companionClient.captureText(grant.grantId, value);
-      await companionClient.submitOverlay(value, imageDataUrl ? "screen" : "text", imageDataUrl);
+      await companionClient.submitOverlay(value, imageDataUrl ? "screen" : "text", imageDataUrl, null, newChat);
+      setText("");
+      setImageDataUrl(null);
     } catch (reason) {
       setError(message(reason));
     } finally {
       setBusy(null);
     }
   }, [ensureGrant, imageDataUrl, text]);
+
+  // The window is only hidden in between, so it still has the focus where it was.
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const focusText = () => textRef.current?.focus();
+    window.addEventListener("focus", focusText);
+    return () => window.removeEventListener("focus", focusText);
+  }, []);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // Enter and Escape also belong to the input methods for Chinese, Japanese and Korean.
+    if (event.nativeEvent.isComposing || event.key !== "Escape" || recording) return;
+    // While an agent controls the desktop, this window shows it.
+    if (desktopSessions.some((session) => session.active)) return;
+    event.preventDefault();
+    void companionClient.hideOverlay(false).catch((reason) => setError(message(reason)));
+  };
+  const onTextKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.key !== "Enter" || event.shiftKey) return;
+    event.preventDefault();
+    if (busy === null) void submit(true);
+  };
 
   const paste = useCallback(async () => {
     setError(null);
@@ -254,7 +280,7 @@ export function CompanionOverlay() {
   }, [text]);
 
   return (
-    <main className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+    <main onKeyDown={onKeyDown} className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
       <header
         data-tauri-drag-region
         className="flex h-11 shrink-0 items-center justify-between border-b border-border bg-surface px-3"
@@ -291,12 +317,16 @@ export function CompanionOverlay() {
         <div className="rounded-lg border border-border bg-surface p-3">
           <p className="text-xs font-medium text-muted">Explicit context</p>
           <textarea
+            ref={textRef}
             autoFocus
+            aria-describedby="companion-hint"
             value={text}
+            onKeyDown={onTextKeyDown}
             onChange={(event) => setText(event.target.value)}
-            placeholder="Type or paste only the context you want to share…"
+            placeholder={t("Companion.placeholder")}
             className="mt-2 min-h-32 w-full resize-y rounded-md border border-border bg-background p-2 text-sm outline-none focus:ring-1 focus:ring-accent"
           />
+          <p id="companion-hint" className="mt-1 text-[11px] leading-relaxed text-faint">{t("Companion.hint")}</p>
           {imageDataUrl && (
             <div className="relative mt-2 overflow-hidden rounded-md border border-border">
               <img src={imageDataUrl} alt="Explicit screen context" className="max-h-44 w-full object-contain" />
@@ -364,12 +394,15 @@ export function CompanionOverlay() {
         {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
       </section>
 
-      <footer className="flex shrink-0 items-center gap-2 border-t border-border bg-surface p-3">
-        <Button variant="danger" size="sm" disabled={busy === "stop"} onClick={() => void emergencyStop()}>
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface p-3">
+        <Button className="mr-auto" variant="danger" size="sm" disabled={busy === "stop"} onClick={() => void emergencyStop()}>
           <Octagon size={14} />Emergency stop
         </Button>
-        <Button className="ml-auto" variant="primary" disabled={busy !== null || (!text.trim() && !imageDataUrl)} onClick={() => void submit()}>
-          <Send size={15} />Use in chat
+        <Button size="sm" disabled={busy !== null || (!text.trim() && !imageDataUrl)} onClick={() => void submit(false)}>
+          {t("Companion.useInChat")}
+        </Button>
+        <Button size="sm" variant="primary" disabled={busy !== null || (!text.trim() && !imageDataUrl)} onClick={() => void submit(true)}>
+          <Send size={14} />{t("Companion.newChat")}
         </Button>
       </footer>
     </main>

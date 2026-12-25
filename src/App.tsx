@@ -65,6 +65,8 @@ import {
   sweepPendingProcessSignals,
 } from "./lib/processSignalDelivery";
 import { paletteClient } from "./lib/paletteClient";
+import { useQuickEntry } from "./lib/quickEntry";
+import { useTray } from "./lib/tray";
 import { featurePanelReducer, type FeaturePanelId } from "./lib/appShellPanels";
 import { closePanel, isShowing, movePanel, NO_PANELS, openPanel, placePanel, stripTabs, type DropTarget, type PanelLayout } from "./lib/panelLayout";
 import { PanelMenu } from "./components/Panels/PanelMenu";
@@ -857,6 +859,11 @@ function App() {
     toggleRightTab,
   ]);
 
+  useQuickEntry(useCallback(() => {
+    resetFeaturePanels();
+    setSection("chat");
+  }, [resetFeaturePanels]));
+
   // The OS-level global shortcut (works even when Little Monkey isn't the
   // focused app) is registered in Rust and, on press, shows/focuses this
   // window and emits this event — see `command_palette::show_palette`.
@@ -872,6 +879,8 @@ function App() {
       unlisten?.();
     };
   }, [openCommandPalette]);
+
+  useTray();
 
   // Boot: reattach the folders that were open at last quit rather than just
   // reading the (empty at process start) in-memory root list, so a session
