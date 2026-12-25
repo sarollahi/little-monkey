@@ -997,12 +997,8 @@ function App() {
     if (activeArtifact) setWorkspacePanelOpen(true);
   }, [activeArtifact]);
 
-  const handleSelectFile = useCallback((path: string, content: string) => {
-    setSelectedFile({ path, original: content, current: content });
-  }, []);
-
-  const handleFileChanged = useCallback((path: string, content: string) => {
-    setSelectedFile((prev) => (prev?.path === path ? { ...prev, current: content } : prev));
+  const handleSelectFile = useCallback((path: string, content: string, changed = false) => {
+    setSelectedFile((prev) => ({ path, original: changed && prev?.path === path ? prev.original : content, current: content }));
   }, []);
 
   const handleRefreshDiff = useCallback(async () => {
@@ -1603,7 +1599,7 @@ function App() {
                         ) : (
                           <div className="flex min-h-0 flex-1 flex-col">
                             <div className="min-h-0 flex-[3] border-b border-border">
-                              <FileTree key={rootsVersion} onSelectFile={handleSelectFile} onFileChanged={handleFileChanged} />
+                              <FileTree key={rootsVersion} onSelectFile={handleSelectFile} />
                             </div>
                             <div className="flex min-h-0 flex-[2] flex-col">
                               <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">

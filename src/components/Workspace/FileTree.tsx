@@ -21,10 +21,9 @@ interface DirEntry {
 
 export interface FileTreeProps {
   className?: string;
-  /** Called whenever the user successfully opens a file preview. */
-  onSelectFile?: (path: string, content: string) => void;
-  /** Called when a file that is open turns out to hold something else, such as after saving it here. */
-  onFileChanged?: (path: string, content: string) => void;
+  /** Called whenever the user successfully opens a file preview, and with
+   * `changed` when the open file holds something new, such as after saving it here. */
+  onSelectFile?: (path: string, content: string, changed?: boolean) => void;
 }
 
 const INDENT_PX = 12;
@@ -204,7 +203,7 @@ function TreeNode({
   );
 }
 
-export function FileTree({ className = "", onSelectFile, onFileChanged }: FileTreeProps) {
+export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
   const primary = useWorkspaceStore((s) => primaryRoot(s.roots));
   const activeChatSessionId = useSessionStore((state) => state.activeSessionId);
   const [rootLabel, setRootLabel] = useState<string | null>(null);
@@ -424,9 +423,9 @@ export function FileTree({ className = "", onSelectFile, onFileChanged }: FileTr
                 if (latestPath.current === selectedPath) {
                   setPreviewContent(content);
                   setPreviewError(null);
+                  onSelectFile?.(selectedPath, content, true);
                 }
                 setSizes((prev) => new Map(prev).set(selectedPath, new TextEncoder().encode(content).length));
-                onFileChanged?.(selectedPath, content);
               }}
             />
           ) : (
