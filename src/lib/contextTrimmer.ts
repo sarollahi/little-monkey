@@ -37,7 +37,7 @@ const MIN_RECENT_MESSAGES_KEPT = 4;
 const TARGET_HEADROOM_FACTOR = 0.7;
 /** Cap on how much of any single dropped message's text is inlined into the summarization prompt, so one huge tool result can't blow up the summary request itself. */
 const MAX_SUMMARY_SOURCE_CHARS = 2000;
-/** Cap on the summarization prompt as a whole, for the same reason. */
+/** Cap on the summarization prompt as a whole, so that it also fits a small context window. */
 const MAX_SUMMARY_PROMPT_CHARS = 16_000;
 /** Cap on the summary that comes back. */
 const MAX_SUMMARY_CHARS = 6000;
@@ -108,21 +108,21 @@ function userTurnBoundaries(history: ChatMessage[], from: number): number[] {
 
 /** Renders a run of messages about to be dropped into plain text for the summarization prompt — tool calls/results are described rather than replayed verbatim, and any single message's text is capped so one huge result can't dominate the prompt. */
 function renderForSummary(messages: ChatMessage[]): string {
-  return messages
-    .map((message) => {
-      if (message.role === 'tool') {
-        const result = textContent(message.content).slice(0, MAX_SUMMARY_SOURCE_CHARS);
-        return `[tool result] ${result}`;
-      }
-      const toolCalls = message.tool_calls ?? [];
-      const text = textContent(message.content).slice(0, MAX_SUMMARY_SOURCE_CHARS);
-      const hasImage = typeof message.content !== 'string' && message.content.some((part) => part.type === 'image_url');
-      const parts = [text, hasImage ? '[image attached]' : '', ...toolCalls.map((tc) => `[called tool ${tc.function.name}(${(tc.function.arguments ?? '').slice(0, MAX_SUMMARY_SOURCE_CHARS)})]`)];
-      return `${message.role}: ${parts.filter(Boolean).join(' ')}`;
-    })
-    .join('\n')
-    // The newest of what is being dropped matters most to what comes next.
-    .slice(-MAX_SUMMARY_PROMPT_CHARS);
+  const lines = messages.map((message) => {
+    if (message.role === 'tool') {
+      const result = textContent(message.content).slice(0, MAX_SUMMARY_SOURCE_CHARS);
+      return `[tool result] ${result}`;
+    }
+    const toolCalls = message.tool_calls ?? [];
+    const text = textContent(message.content).slice(0, MAX_SUMMARY_SOURCE_CHARS);
+    const hasImage = typeof message.content !== 'string' && message.content.some((part) => part.type === 'image_url');
+    const parts = [text, hasImage ? '[image attached]' : '', ...toolCalls.map((tc) => `[called tool ${tc.function.name}(${(tc.function.arguments ?? '').slice(0, MAX_SUMMARY_SOURCE_CHARS)})]`)];
+    return `${message.role}: ${parts.filter(Boolean).join(' ')}`;
+  });
+  // The newest of what is being dropped matters most to what comes next. An
+  // earlier summary stays too: it is all that is left of what came before it.
+  const earlier = messages.length > 0 && isCompactionMarker(messages[0]) ? `${lines.shift()}\n` : '';
+  return earlier + lines.join('\n').slice(-(MAX_SUMMARY_PROMPT_CHARS - earlier.length));
 }
 
 export interface CompactionResult {
@@ -196,7 +196,7 @@ export async function applyContextCompaction(history: ChatMessage[], options: Co
 /** Whether a model endpoint's error means the request was too long. Every
  * runtime words it differently and few send a code. */
 export function isContextOverflowError(error: string): boolean {
-  return /context_length_exceeded|exceed_context_size|context (?:size|window|length)|maximum context|prompt (?:is )?too long|input is too long|reduce the length/i
+  return /context_length_exceeded|exceed_context_size|context (?:size|window|length)|maximum context|exceeds.{0,30}context|prompt.{0,30}too long|input is too long|reduce the length/i
     .test(error);
 }
 

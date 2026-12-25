@@ -3649,11 +3649,9 @@ async function runAgentTurnBody(
     // What the history may use is the window less what every request carries
     // anyway: the system prompt, the tool schemas, and room for the reply.
     const { contextLimit } = useUsageStore.getState();
-    const fixedTokens = contextLimit
-      ? estimateHistoryTokens([systemMessage])
-        + Math.ceil(JSON.stringify(toolsForTurn).length / 4)
-        + Math.min(8192, Math.floor(contextLimit / 8))
-      : 0;
+    const replyReserve = contextLimit ? Math.min(8192, Math.max(256, Math.floor(contextLimit / 8))) : 0;
+    const fixedTokens = estimateHistoryTokens([systemMessage])
+      + Math.ceil(JSON.stringify(toolsForTurn).length / 4) + replyReserve;
     const historyBudget = contextLimit ? Math.max(1, contextLimit - fixedTokens) : null;
     if (
       settings.contextTrimEnabled
@@ -3760,7 +3758,8 @@ async function runAgentTurnBody(
           outboundWireHistory,
           toolsForTurn,
           signal,
-          effort,
+          // The Privacy Firewall may have moved the retry to another model.
+          effortForTarget(target),
           sessionId,
           (content) => updateLastMessage({ content }),
           true,

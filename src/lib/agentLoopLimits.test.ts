@@ -146,3 +146,10 @@ it("gives up, in the endpoint's own words, when a shorter request is refused too
   expect(mocks.attemptStream).toHaveBeenCalledTimes(6);
   expect(lastMessage().content).toContain("context_length_exceeded");
 });
+
+it("says so, without asking the model, when even a compacted request cannot fit", async () => {
+  useSettingsStore.setState({ contextTrimEnabled: true, contextTrimStrategy: "trim" });
+  useUsageStore.setState({ contextLimit: 300 });
+  await expect(runAgentTurn(SESSION_ID, "THE TASK")).rejects.toThrow("exceed this model’s context budget");
+  expect(mocks.attemptStream).not.toHaveBeenCalled();
+});

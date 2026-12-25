@@ -60,6 +60,8 @@ it('counts the arguments of tool calls', () => {
 it('tells a context overflow from other failures', () => {
   expect(isContextOverflowError('HTTP 400: {"code":"context_length_exceeded"}')).toBe(true);
   expect(isContextOverflowError('the request exceeds the available context size')).toBe(true);
+  expect(isContextOverflowError('prompt with 9000 tokens is too long')).toBe(true);
+  expect(isContextOverflowError("the request exceeds this model's context")).toBe(true);
   expect(isContextOverflowError('HTTP 401: invalid key')).toBe(false);
   expect(isContextOverflowError('fetch failed')).toBe(false);
 });
@@ -182,7 +184,7 @@ describe('applyContextCompaction', () => {
       sendForSummary: async () => 'Read files and found the bug. No edits yet.',
     });
     expect(result.changed).toBe(true);
-    expect(isCompactionMarker(result.messages[0])).toBe(true);
+    // After the summary: some chat templates accept system messages only at the start.
     expect(result.messages[1]).toBe(task);
     expect(result.messages[result.messages.length - 1]).toBe(history[history.length - 1]);
     const calls = new Set(result.messages.flatMap(m => (m.tool_calls ?? []).map(c => c.id)));
@@ -211,6 +213,17 @@ describe('applyContextCompaction', () => {
       }],
     }));
     expect(renderForSummary(messages).length).toBeLessThanOrEqual(16000);
+  });
+
+  it('keeps an earlier summary and the newest messages when a summary request is cut short', () => {
+    const rendered = renderForSummary([
+      { role: 'system', content: `${COMPACTION_MARKER_PREFIX} EARLIER SUMMARY` },
+      ...Array.from({ length: 100 }, (_, index) => assistantMsg(`message ${index} ${'x'.repeat(1000)}`)),
+    ]);
+    expect(rendered.length).toBeLessThanOrEqual(16000);
+    expect(rendered).toContain('EARLIER SUMMARY');
+    expect(rendered).toContain('message 99 ');
+    expect(rendered).not.toContain('message 0 ');
   });
 
   it('counts tool arguments in the context budget', () => {
