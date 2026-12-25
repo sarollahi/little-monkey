@@ -470,6 +470,8 @@ export interface SessionStore {
   archiveSession: (id: string) => void;
   /** Restore an archived session to the main sidebar sections. */
   unarchiveSession: (id: string) => void;
+  /** Link the sessions of one folder to another, which has taken its place. */
+  moveSessionsToFolder: (from: string, to: string) => void;
   /** Duplicate a session (title, messages, group, workspace path) as a new
    * session and switch to it. */
   forkSession: (id: string) => void;
@@ -2138,6 +2140,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   unarchiveSession: (id) => {
     set((state) => {
       const sessions = state.sessions.map((s) => (s.id === id ? { ...s, archived: false } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
+  moveSessionsToFolder: (from, to) => {
+    set((state) => {
+      const sessions = state.sessions.map((s) => (s.workspacePath === from ? { ...s, workspacePath: to } : s));
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });

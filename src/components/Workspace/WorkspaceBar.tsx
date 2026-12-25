@@ -7,6 +7,7 @@ import { Button, ContextMenu, IconButton } from "../ui";
 import { AttachmentChip } from "../Chat";
 import { selectSessionMessages, useSessionStore } from "../../store/sessionStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
+import { useWorktreeWishStore, wishForWorktree } from "../../lib/chatWorktree";
 import { useT } from "../../lib/i18n";
 
 /** Mirrors `GitStatusPayload` returned by the Rust `git_status` command (see
@@ -20,6 +21,12 @@ interface GitStatusPayload {
   changed_files: number;
   is_worktree: boolean;
   worktree_name: string | null;
+}
+
+/** Mirrors `ChatWorktreeInfo` in src-tauri/src/chat_worktrees.rs. */
+interface ChatWorktreeInfo {
+  repository: string;
+  uncommitted: number;
 }
 
 const NOT_A_REPO: GitStatusPayload = {
@@ -76,6 +83,13 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
   const locked = useSessionStore((s) => selectSessionMessages(sessionId)(s).length > 0);
 
   const primary = primaryRoot(roots);
+  // Turns run in the open folder, so a chat about another one needs it back.
+  const elsewhere = useSessionStore((s) => {
+    const folder = locked ? s.sessions.find(({ id }) => id === sessionId)?.workspacePath : null;
+    return folder && folder !== primary?.path ? folder : null;
+  });
+  const wantsWorktree = useWorktreeWishStore((s) => Boolean(s.wishes[sessionId]));
+  const [ownWorktree, setOwnWorktree] = useState<ChatWorktreeInfo | null>(null);
   const secondaries = roots.filter((r) => !r.is_primary);
 
   const [status, setStatus] = useState<GitStatusPayload | null>(null);
@@ -220,6 +234,31 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
     [openPrimary, showActionMessage],
   );
 
+  const handleRemoveWorktree = useCallback(async () => {
+    setWorktreeMenuOpen(false);
+    if (!primary || !ownWorktree) return;
+    const { path } = primary;
+    const { sessions, runningTurns, moveSessionsToFolder } = useSessionStore.getState();
+    if (sessions.some((session) => session.workspacePath === path && runningTurns[session.id])) {
+      showActionMessage("error", t("WorkspaceBar.worktreeBusy"));
+      return;
+    }
+    if (ownWorktree.uncommitted > 0) {
+      showActionMessage("error", t("WorkspaceBar.worktreeHasChanges"));
+      return;
+    }
+    const { repository } = ownWorktree;
+    if (!window.confirm(t("WorkspaceBar.confirmRemoveWorktree", { branch: status?.branch ?? "", folder: repository }))) return;
+    try {
+      await openPrimary(repository);
+      await invoke("chat_worktree_remove", { path });
+      moveSessionsToFolder(path, repository);
+      showActionMessage("success", t("WorkspaceBar.worktreeRemoved"));
+    } catch (err) {
+      showActionMessage("error", formatError(err));
+    }
+  }, [primary, ownWorktree, status?.branch, openPrimary, showActionMessage, t]);
+
   const handleAddFolderDialog = useCallback(async () => {
     try {
       const selected = await open({ directory: true, multiple: false });
@@ -290,6 +329,14 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-1.5 px-1 text-xs">
+      {elsewhere && (
+        <div role="status" className="flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-muted">
+          <span className="min-w-0 flex-1 truncate" title={elsewhere}>{t("WorkspaceBar.elsewhere", { folder: elsewhere })}</span>
+          <Button size="sm" variant="secondary" onClick={() => void handleRecentSelect(elsewhere)}>
+            <FolderOpen size={13} /> {t("WorkspaceBar.openFolder")}
+          </Button>
+        </div>
+      )}
       <div className="relative" ref={primaryMenuRef}>
         <button
           type="button"
@@ -442,8 +489,12 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
                 )}
               </div>
 
-              <span className="text-border-strong">|</span>
-              <GitFork size={12} className="shrink-0 text-faint" />
+              {(effectiveStatus.is_worktree || locked) && (
+                <>
+                  <span className="text-border-strong">|</span>
+                  <GitFork size={12} className="shrink-0 text-faint" />
+                </>
+              )}
               {effectiveStatus.is_worktree ? (
                 <div className="relative" ref={worktreeMenuRef}>
                   <button
@@ -452,6 +503,8 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
                       setPrimaryMenuOpen(false);
                       setBranchMenuOpen(false);
                       setWorktreeMenuOpen((prev) => !prev);
+                      setOwnWorktree(null);
+                      void invoke<ChatWorktreeInfo | null>("chat_worktree_info").then(setOwnWorktree, () => undefined);
                     }}
                     className="cursor-pointer truncate hover:text-foreground"
                   >
@@ -471,14 +524,34 @@ export function WorkspaceBar({ sessionId }: { sessionId: string }) {
                           icon: <SquareTerminal size={14} className="text-faint" />,
                           onClick: () => void handleOpenInTerminal(primary.path),
                         },
+                        ...(ownWorktree
+                          ? [{ label: t("WorkspaceBar.removeWorktree"), onClick: () => void handleRemoveWorktree() }]
+                          : []),
                       ]}
                     />
                   )}
                 </div>
-              ) : (
+              ) : locked && (
                 <span className="truncate text-faint">{t("WorkspaceBar.worktreeFallback")}</span>
               )}
             </div>
+          )}
+
+          {!locked && (
+            <button
+              type="button"
+              aria-pressed={wantsWorktree}
+              title={t("WorkspaceBar.newWorktreeTitle")}
+              onClick={() => wishForWorktree(sessionId, wantsWorktree ? null : true)}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 ${
+                wantsWorktree
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-border bg-surface text-muted hover:text-foreground"
+              }`}
+            >
+              <GitFork size={12} className="shrink-0" aria-hidden />
+              {t("WorkspaceBar.newWorktree")}
+            </button>
           )}
 
           <IconButton

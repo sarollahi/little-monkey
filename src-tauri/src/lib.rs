@@ -5,6 +5,8 @@
 // each hardcoding the same identifier string independently — see the module
 // doc for the drift risk this replaces.
 pub mod agent_worktrees;
+// The same for a whole chat, made and removed only by the user.
+mod chat_worktrees;
 pub mod app_paths;
 // `pub` so a future `monkey-cli` parity command (matching `checkpoints`/`rules`/
 // `memory`/`web`/`verify` above) could reuse `publish_impl`/`remove_impl`
@@ -1602,6 +1604,9 @@ pub fn run() {
             git::git_review,
             git::git_changed_files,
             git::git_file_diff,
+            chat_worktrees::chat_worktree_create,
+            chat_worktrees::chat_worktree_info,
+            chat_worktrees::chat_worktree_remove,
             agent_worktrees::worktree_create,
             agent_worktrees::worktree_status,
             agent_worktrees::worktree_remove,
