@@ -10,6 +10,14 @@ export const CrewView = lazy(() =>
 export const RunCenter = lazy(() =>
   import("../components/Runs/RunCenter").then(({ RunCenter }) => ({ default: RunCenter })),
 );
+export const SessionMenu = lazy(() =>
+  import("../components/Chat/SessionMenu").then(({ SessionMenu }) => ({ default: SessionMenu })),
+);
+export const ExternalConversationMenu = lazy(() =>
+  import("../components/Chat/ExternalConversationMenu").then(({ ExternalConversationMenu }) => ({
+    default: ExternalConversationMenu,
+  })),
+);
 export const BrowserPane = lazy(() =>
   import("../components/Browser/BrowserPane").then(({ BrowserPane }) => ({ default: BrowserPane })),
 );
