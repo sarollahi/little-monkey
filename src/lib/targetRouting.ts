@@ -457,6 +457,16 @@ export interface RoutedTarget {
  * switch-to-local still overrides a policy. Nothing here reads or writes a
  * permission mode, a workspace root, or an egress rule.
  */
+/** Local-only dispatch is a hard boundary, including explicit subagent pins. */
+export function assertRoutingSensitivity(target: ResolvedTarget, taskClass: RoutingTaskClass): void {
+  const policy = matchPolicy(useRoutingPolicyStore.getState().policies, taskClass);
+  if (policy?.sensitivity !== 'local_only') return;
+  const snapshot = snapshotForResolvedTarget(target);
+  if (!snapshot || !routingCandidate(snapshot).isLocal) {
+    throw new Error(`“${policy.name}” requires local execution. Select a compatible local model in Settings → Local Models and retry.`);
+  }
+}
+
 export function routeFromActive(active: ResolvedTarget, context: RoutingContext): RoutedTarget {
   const policies = useRoutingPolicyStore.getState().policies;
   const activeKey = snapshotForResolvedTarget(active)?.key ?? null;
@@ -469,6 +479,12 @@ export function routeFromActive(active: ResolvedTarget, context: RoutingContext)
   }
 
   const initial = routeRequest(policies, candidates, context, activeKey);
+  const matched = matchPolicy(policies, context.taskClass);
+  if (matched?.sensitivity === 'local_only' && initial.chosenKey === null) {
+    const reason = `“${matched.name}” requires local execution, but no available local model satisfies this task. Select a compatible model in Settings → Local Models and retry.`;
+    useRoutingPolicyStore.getState().recordDecision({ ...initial, reason });
+    throw new Error(reason);
+  }
   // Accuracy routing is operator opt-in, only for subagents, and only inside
   // the *already validated* policy candidate list. Explicit preferred model
   // order, per-profile model pins and the later Privacy Firewall all win.
@@ -522,7 +538,9 @@ export function routeFromActive(active: ResolvedTarget, context: RoutingContext)
     if (resolved) sequence.push(resolved);
   }
 
-  return { target: sequence[0] ?? active, decision, sequence };
+  const target = sequence[0] ?? active;
+  assertRoutingSensitivity(target, context.taskClass);
+  return { target, decision, sequence };
 }
 
 /** `routeFromActive` starting from whatever target is currently selected —
