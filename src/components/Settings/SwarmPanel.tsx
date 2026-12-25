@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { confirmAction } from '../../lib/confirmAction';
 import {composeDistributedSwarmTrace} from '../../lib/swarmDistributedTrace';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
@@ -175,7 +176,7 @@ export function SwarmPanel() {
     setMemoryBusy(true); setError(''); setNotice('');
     try {
       if (action === 'share') {
-        if (!window.confirm('Change the per-namespace memory ACL of this inbound paired device? Read grants expose text and embeddings; write grants allow durable peer records.')) return;
+        if (!(await confirmAction('Change the per-namespace memory ACL of this inbound paired device? Read grants expose text and embeddings; write grants allow durable peer records.'))) return;
         await peersMemoryShare(memoryDevice.trim(), memoryNamespace.trim(), memoryRead, memoryWrite);
         setNotice('Namespace ACL saved on this installation.');
       } else if (action === 'embed-write') {
@@ -189,7 +190,7 @@ export function SwarmPanel() {
         setNotice('Text embedded and semantically searched using the configured Knowledge 2.0 model.');
       } else if (action === 'watch' || action === 'unwatch') {
         const enabled = action === 'watch';
-        if (enabled && !window.confirm('Enable automatic vector synchronization with this paired peer every 60 seconds while the installed daemon is running? Both sides must explicitly authorize this namespace.')) return;
+        if (enabled && !(await confirmAction('Enable automatic vector synchronization with this paired peer every 60 seconds while the installed daemon is running? Both sides must explicitly authorize this namespace.'))) return;
         await peersMemoryWatch(memoryAlias.trim(), memoryNamespace.trim(), enabled);
         setNotice(enabled ? 'Resident vector autosync enabled. An offline peer is retried on subsequent ticks.' :
           'Resident vector autosync disabled for this peer and namespace.');
@@ -202,7 +203,7 @@ export function SwarmPanel() {
         });
         setNotice(updated.updated ? 'Local vector revision stored; use Sync to replicate.' : 'Identical revision already stored.');
       } else if (action === 'sync') {
-        if (!window.confirm('Replicate locally authored vector records with this explicitly paired node? Both sides must grant memory-read/write and the remote namespace ACL.')) return;
+        if (!(await confirmAction('Replicate locally authored vector records with this explicitly paired node? Both sides must grant memory-read/write and the remote namespace ACL.'))) return;
         const result = await peersMemorySync(memoryAlias.trim(), memoryNamespace.trim());
         setNotice('Vector sync complete: received ' + result.pulled + ', sent ' + result.pushed + ' records.');
       } else {
@@ -228,7 +229,7 @@ export function SwarmPanel() {
           {name:'Signed peer quorum roster',extensions:['json']},
         ]});
         if(typeof selected!=='string')return;
-        if(!window.confirm('Enroll this explicit roster of already paired device identities and TLS certificate fingerprints on THIS machine? This grants no task permissions. Your other installations must be enrolled separately.'))return;
+        if(!(await confirmAction('Enroll this explicit roster of already paired device identities and TLS certificate fingerprints on THIS machine? This grants no task permissions. Your other installations must be enrolled separately.')))return;
         const result=await daemonClusterSetup(selected);
         setClusterGroup(result.cluster);
         setClusterStatus(await daemonClusterStatus(result.cluster));
@@ -238,8 +239,8 @@ export function SwarmPanel() {
         const group=clusterGroup.trim();
         if(!group)throw Error('Enter an operator-enrolled cluster group.');
         if(action==='elect'){
-          if(!window.confirm('Request actual signed votes from the pinned paired nodes for '+
-            group+'? If a strict majority grants a lease, pre-approved local read-only resident graph tasks may start automatically. No permission grants or remote edits will be created.'))return;
+          if(!(await confirmAction('Request actual signed votes from the pinned paired nodes for '+
+            group+'? If a strict majority grants a lease, pre-approved local read-only resident graph tasks may start automatically. No permission grants or remote edits will be created.')))return;
           const answer=await daemonClusterElect(group);
           if(answer.status!=='elected'||answer.quorum<=Math.floor(answer.members/2))
             throw Error('The native election did not return a valid strict majority.');
@@ -295,7 +296,7 @@ export function SwarmPanel() {
     if(!importedFusion)return;
     setFusionActivationBusy(true);setError('');setNotice('');
     try{
-      if(!window.confirm('Switch to the evaluated fused model, execute a REAL local MLX chat completion, and restore the previous local model automatically if inference fails? Other AI provider modes are refused.'))return;
+      if(!(await confirmAction('Switch to the evaluated fused model, execute a REAL local MLX chat completion, and restore the previous local model automatically if inference fails? Other AI provider modes are refused.')))return;
       const result=await promoteVerifiedMlxFusion(importedFusion,mlxPromotionRuntime(),localStorage);
       setNotice('New fused MLX model passed a real local inference canary ('+result.nonemptyOutputChars+' output characters) and is now active. Previous weights remain installed for rollback.');
     }catch(e){setError('MLX activation failed: '+String(e));}
@@ -322,13 +323,13 @@ export function SwarmPanel() {
         throw Error('Selected MLX model folder does not match the evaluated receipt.');
       const text=await readTextFile(selectedFolder.replace(/[\\/]$/,'')+'/config.json');
       await verifyFusedModelConfig(text,receipt.fusedConfigSha256);
-      if(!window.confirm('Verify and register this fused MLX model? Native verification streams all '+
-        receipt.fusedWeights.length+' weight shards (potentially many gigabytes) and checks the config too. It does NOT activate the model.'))return;
-      if(!window.confirm('Import this locally trained MLX model directory WITHOUT activating it?\n'+
+      if(!(await confirmAction('Verify and register this fused MLX model? Native verification streams all '+
+        receipt.fusedWeights.length+' weight shards (potentially many gigabytes) and checks the config too. It does NOT activate the model.')))return;
+      if(!(await confirmAction('Import this locally trained MLX model directory WITHOUT activating it?\n'+
         receipt.fusedModelPath+'\n\n'+
         'Measured fused held-out perplexity: '+receipt.fusedTestPerplexity+
         '. The receipt and hash are local evidence, NOT a trusted signature. '+
-        'Review the folder source and tests, then select/test the model manually after import.'))return;
+        'Review the folder source and tests, then select/test the model manually after import.')))return;
       const models=await invoke<ModelInfo[]>('models_import_verified_fusion', {
         path:selectedFolder,configSha256:receipt.fusedConfigSha256,files:receipt.fusedWeights,
       });
@@ -348,7 +349,7 @@ export function SwarmPanel() {
     setError(''); setNotice('');
     const selected = await open({ multiple: false, filters: [{ name: 'Swarm JSON graph', extensions: ['json'] }] });
     if (typeof selected !== 'string') return;
-    if (!window.confirm('Register this JSON graph with the resident OS daemon? Every node must reference an already configured local recipe with manual/plan permissions. The daemon will run it even after this app closes.')) return;
+    if (!(await confirmAction('Register this JSON graph with the resident OS daemon? Every node must reference an already configured local recipe with manual/plan permissions. The daemon will run it even after this app closes.'))) return;
     setResidentBusy(true);
     try {
       const result = await daemonSwarmSubmit(selected);
@@ -381,7 +382,7 @@ export function SwarmPanel() {
       }
       const graphId = 'swarm-' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       const prepared = prepareResidentSwarm(config.spec, base, directory, graphId, mode, alternate);
-      const approved = window.confirm(
+      const approved = await confirmAction(
         'Queue ' + prepared.graph.nodes.length + ' agents as frozen resident tasks?\n\n' +
         'Model and workspace: the recipe you selected.\n' +
         (mode === 'implement'
@@ -407,7 +408,7 @@ export function SwarmPanel() {
   }
 
   async function cancelResident(id: string) {
-    if (!window.confirm('Request cancellation of every still-running job in this resident swarm? Execution may already have side effects.')) return;
+    if (!(await confirmAction('Request cancellation of every still-running job in this resident swarm? Execution may already have side effects.'))) return;
     setResidentBusy(true); setError('');
     try { await daemonSwarmCancel(id); setNotice('Cancellation requested for ' + id + '. Completion is not yet confirmed.'); await refreshResident(); }
     catch (cause) { setError('Cancellation not confirmed: ' + String(cause)); }
@@ -452,8 +453,8 @@ export function SwarmPanel() {
       const parsed:unknown=JSON.parse(contents);
       // Parse before confirmation so the confirmation describes real bounded fields.
       const prepared=compiledReviewedSwarmPack(parsed as ReviewedSwarmPack);
-      if(!window.confirm('Install locally reviewed read-only pack "'+prepared.name+
-        '" ('+prepared.phases.length+' phases)? The JSON prompts are untrusted and will require separate approval before any execution.'))return;
+      if(!(await confirmAction('Install locally reviewed read-only pack "'+prepared.name+
+        '" ('+prepared.phases.length+' phases)? The JSON prompts are untrusted and will require separate approval before any execution.')))return;
       installReviewedSwarmPack(parsed);
       setReviewedPacks(listReviewedSwarmPacks());
       setNotice('Pack installed as inert data. Nothing has executed.');
@@ -476,22 +477,22 @@ export function SwarmPanel() {
       const entry=prepareRufloMcpBridge(rufloVersion.trim());
       if(mcpServers.some(s=>s.id===entry.id))
         throw new Error('A Ruflo MCP server is already configured. Manage it in MCP Settings.');
-      if(!window.confirm(
+      if(!(await confirmAction(
         'Stage version-pinned external Ruflo MCP as DISABLED with an EMPTY tool allowlist? '+
         'No npm command will run. Ruflo tooling/mods are external executable code and not sandboxed. '+
         'You must separately inspect it, grant explicit individual tools, and enable/connect it in MCP Settings.'
-      ))return;
+      )))return;
       await addMcpServer(entry);
       setNotice('Version-pinned Ruflo MCP registered as disabled and deny-all. No process started or tools granted. Review in MCP Settings.');
     }catch(e){setError('Ruflo MCP configuration refused: '+String(e));}
     finally{setPluginBusy(null);}
   }
-  function prepareCapabilityPack() {
+  async function prepareCapabilityPack() {
     try {
       const args = {preset: capabilityPack, scope: scope.trim() || 'the current workspace'};
       const spec = buildSwarmPreset(args);
       const hasWriter = spec.phases.some(phase => phase.agents.some(agent => agent.profile === 'code'));
-      if (hasWriter && !window.confirm('This built-in capability pack includes write-capable agents. Tool-by-tool approvals are still required. Prepare its editable draft?')) return;
+      if (hasWriter && !(await confirmAction('This built-in capability pack includes write-capable agents. Tool-by-tool approvals are still required. Prepare its editable draft?'))) return;
       window.dispatchEvent(new CustomEvent('little-monkey:swarm-draft', {
         detail: {sessionId, text: (hasWriter ? 'I explicitly request code changes after verification. ' : 'Run a read-only review. ') +
           'Use this first-party workflow preset with ordinary permissions. Review before execution:\n\n```json\n'+JSON.stringify(args,null,2)+'\n```'},
@@ -513,7 +514,7 @@ export function SwarmPanel() {
     }));
     setNotice('Prepared in your active chat composer. Close Settings, review the draft and press Send to start.');
   }
-  function prepareResume(session: string, id: string) {
+  async function prepareResume(session: string, id: string) {
     const targetSession = useSessionStore.getState().sessions.find(item => item.id === session);
     const run = targetSession?.workflowRunMeta?.[id];
     if (!run) { setError('The saved workflow is no longer present in its original conversation.'); return; }
@@ -521,9 +522,9 @@ export function SwarmPanel() {
     try {
       draft = prepareSwarmResumeDraft(id, run);
     } catch (cause) { setError('Cannot prepare a safe workflow resume: ' + String(cause)); return; }
-    if (draft.requiresMutationReview && !window.confirm(
+    if (draft.requiresMutationReview && !(await confirmAction(
       'This interrupted workflow includes write-capable or isolated agents. Check the repository diff and existing side effects before authorizing any repeat execution. Prepare an editable resume request in the original chat?'
-    )) return;
+    ))) return;
     // Switching conversations re-renders ChatWindow. Deliver the draft only
     // after that render, to the listener scoped to this exact session.
     if (useSessionStore.getState().activeSessionId !== session) {
@@ -537,8 +538,8 @@ export function SwarmPanel() {
     setNotice('Resume request prepared in the original chat. Review it and press Send; no agent was launched by this button.');
     setError('');
   }
-  function decide(id: string, version: number, decision: 'approved' | 'rejected') {
-    if (decision === 'approved' && !window.confirm('Approve this model-proposed claim for use as untrusted reference in future project swarms?')) return;
+  async function decide(id: string, version: number, decision: 'approved' | 'rejected') {
+    if (decision === 'approved' && !(await confirmAction('Approve this model-proposed claim for use as untrusted reference in future project swarms?'))) return;
     try { decideSwarmNote(notebookProject, id, version, decision); setNotebookRefresh(current => current + 1); setError(''); }
     catch (cause) { setError(String(cause)); }
   }
@@ -555,10 +556,10 @@ export function SwarmPanel() {
       if (!memoryStack.trim() || !memoryNamespace.trim()) {
         throw new Error('Choose an existing Knowledge embedding stack and memory namespace first.');
       }
-      if (!window.confirm(
+      if (!(await confirmAction(
         'Embed the approved notebook evidence with the configured Knowledge 2.0 stack and store it in "'+
         memoryNamespace+'"? If peer autosync is enabled, the receiver may receive these exact evidence locations. Review their sensitivity and the selected vector revision before continuing.'
-      )) return;
+      ))) return;
       const result=await peersMemoryAddText(memoryNamespace.trim(),exportable.id,memoryStack.trim(),exportable.text,revision);
       setNotice(result.updated
         ? 'Approved notebook revision '+exportable.approvedVersion+' embedded as local vector '+exportable.id+'. Sync only to explicitly authorized peers.'
@@ -566,8 +567,8 @@ export function SwarmPanel() {
     } catch (cause) {setError('Approved claim export failed: '+String(cause));}
     finally {setMemoryBusy(false);}
   }
-  function rollback(id: string, version: number) {
-    if (!window.confirm('Restore this earlier approved revision for future swarm context?')) return;
+  async function rollback(id: string, version: number) {
+    if (!(await confirmAction('Restore this earlier approved revision for future swarm context?'))) return;
     try { revertSwarmNote(notebookProject, id, version); setNotebookRefresh(current => current + 1); setError(''); }
     catch (cause) { setError(String(cause)); }
   }
@@ -584,10 +585,10 @@ export function SwarmPanel() {
         return;
       }
       const examples = preview.supported.slice(0, 12).map(hook => hook.event + ': ' + hook.command.slice(0, 90)).join('\\n');
-      if (!window.confirm('Enable ' + preview.supported.length +
+      if (!(await confirmAction('Enable ' + preview.supported.length +
           ' executable hook commands? These run on your computer outside the model tool sandbox. Review every command before approving.\\n\\n' +
           examples + (preview.supported.length > 12 ? '\\n...' : '') +
-          '\\n\\nUnsupported groups (not installed): ' + preview.unsupported.length)) return;
+          '\\n\\nUnsupported groups (not installed): ' + preview.unsupported.length))) return;
       const store = useUserHooksStore.getState();
       const existing = new Set(store.hooks.map(hook => [hook.event, hook.command, hook.matcher ?? ''].join('\\u0000')));
       let installed = 0;
@@ -608,7 +609,7 @@ export function SwarmPanel() {
     try {
       const store = useMcpStore.getState();
       if (action === 'connect') {
-        if (!window.confirm('Launch/connect this operator-configured MCP server? External stdio servers run outside Little Monkey\'s workspace sandbox.')) return;
+        if (!(await confirmAction('Launch/connect this operator-configured MCP server? External stdio servers run outside Little Monkey\'s workspace sandbox.'))) return;
         await store.connect(id);
       } else if (action === 'disconnect') await store.disconnect(id);
       else await store.setEnabled(id, action === 'enable');
@@ -633,7 +634,7 @@ export function SwarmPanel() {
     finally { setLearningBusy(null); }
   }
   async function toggleContinuousQuality(enabled:boolean){
-    if(enabled&&!window.confirm('Enable continuously refreshed, independently tested real-model quality gates? The installed operator-owned benchmark service must write swarm-quality-latest.json to this app data folder every day. A missing, failed or stale receipt blocks quality/cost optimizer routing. No models or privileges are automatically installed.'))return;
+    if(enabled&&!(await confirmAction('Enable continuously refreshed, independently tested real-model quality gates? The installed operator-owned benchmark service must write swarm-quality-latest.json to this app data folder every day. A missing, failed or stale receipt blocks quality/cost optimizer routing. No models or privileges are automatically installed.')))return;
     if(enabled){
       setSwarmContinuousQuality(true);
       setContinuousQuality(true);
@@ -671,14 +672,14 @@ export function SwarmPanel() {
     } catch (cause) { setError('Benchmark import refused: ' + String(cause)); }
     finally { setBenchmarkBusy(false); }
   }
-  function changeBenchmarkRouting(enabled: boolean) {
+  async function changeBenchmarkRouting(enabled: boolean) {
     if (enabled && !benchmark) return;
-    if (enabled && !window.confirm('Use these operator-provided accuracy measurements to rank subagent model candidates already permitted by a routing policy? Explicit model pins still win.')) return;
+    if (enabled && !(await confirmAction('Use these operator-provided accuracy measurements to rank subagent model candidates already permitted by a routing policy? Explicit model pins still win.'))) return;
     setSwarmBenchmarkRouting(enabled);
     setBenchmarkRouting(enabled);
   }
-  function deleteBenchmark() {
-    if (!window.confirm('Clear the locally stored benchmark data and turn off quality routing?')) return;
+  async function deleteBenchmark() {
+    if (!(await confirmAction('Clear the locally stored benchmark data and turn off quality routing?'))) return;
     clearSwarmBenchmark();
     setBenchmark(null);
     setBenchmarkRouting(false);
@@ -702,17 +703,17 @@ export function SwarmPanel() {
     } catch(error) {setError('Specialist quality import refused: '+String(error));}
     finally {setBenchmarkBusy(false);}
   }
-  function toggleSpecialistQuality(enabled: boolean) {
+  async function toggleSpecialistQuality(enabled: boolean) {
     if (enabled && !selectedSpecialistQuality) return;
-    if (enabled && !window.confirm(
+    if (enabled && !(await confirmAction(
       'Enable independently checked real-model accuracy for the supplemental ' + specialistQualityDomain +
       ' reviewer only? No additional agents, tool permissions or peer capabilities are granted.'
-    )) return;
+    ))) return;
     setVerifiedSpecialistRouting(enabled, specialistQualityDomain);
     setSpecialistQualityRouting(verifiedSpecialistRoutingEnabled(specialistQualityDomain));
   }
-  function removeSpecialistQuality() {
-    if (!window.confirm('Clear verified ' + specialistQualityDomain + ' specialist accuracy and disable its ranking only?')) return;
+  async function removeSpecialistQuality() {
+    if (!(await confirmAction('Clear verified ' + specialistQualityDomain + ' specialist accuracy and disable its ranking only?'))) return;
     clearVerifiedSpecialists(specialistQualityDomain);
     setSpecialistQuality(listVerifiedSpecialists());
     setSpecialistQualityRouting(false);
@@ -833,9 +834,9 @@ export function SwarmPanel() {
             Additionally optimize price among independently graded, quality-equivalent, already eligible subagent targets. Requires six fixture observations per model, configured input/output rates, and at least three historical usage samples. Minimum 10% estimated rate savings; never overrides model pins, policy restrictions or privacy. After six real baseline completions, an eligible cheaper candidate starts at 10% canary, ramps to 30% with six recorded candidate outcomes, then to 100% with 12, unless the real-run failure/latency circuit breaker trips. Model completion is not answer correctness. This estimates token rates, not bills.
           </label>
           <label className="mt-3 flex items-start gap-2 text-xs text-foreground">
-            <input type="checkbox" checked={billingGuard} onChange={event=>{
+            <input type="checkbox" checked={billingGuard} onChange={async event=>{
               const enabled=event.target.checked;
-              if(enabled&&!window.confirm('Require independently fetched provider admin cost reports for every provider model before opting into cheaper routing? This fails closed when billing keys, exact scopes, full-month reports, or metered ledger estimates are missing. It does not verify answer correctness or settled invoices.'))return;
+              if(enabled&&!(await confirmAction('Require independently fetched provider admin cost reports for every provider model before opting into cheaper routing? This fails closed when billing keys, exact scopes, full-month reports, or metered ledger estimates are missing. It does not verify answer correctness or settled invoices.')))return;
               setBillingGuardEnabled(enabled);setBillingGuard(enabled);
               if(enabled)void synchronizeOfficialBilling();
             }}/>
@@ -958,16 +959,16 @@ export function SwarmPanel() {
           <p className="text-foreground">{candidate.domain} / {candidate.specialist} · {candidate.status} v{candidate.revision}</p>
           <p className="text-faint">{candidate.observations} graded fixtures · {Math.round(candidate.accuracy*100)}% · {candidate.target}</p>
           {candidate.status==='pending' && <div className="mt-1 flex flex-wrap gap-2">
-            <Button size="sm" onClick={()=>{
-              if(!window.confirm('Consolidate this previously independently graded reviewer choice into approved historical guidance? Source correctness still needs checking on each new repository.'))return;
+            <Button size="sm" onClick={async ()=>{
+              if(!(await confirmAction('Consolidate this previously independently graded reviewer choice into approved historical guidance? Source correctness still needs checking on each new repository.')))return;
               try{decideLearningCandidate(candidate.id,candidate.revision,'approved');setLearningRevision(n=>n+1);}catch(e){setError(String(e));}
             }}>Approve learning</Button>
             <Button size="sm" onClick={()=>{
               try{decideLearningCandidate(candidate.id,candidate.revision,'rejected');setLearningRevision(n=>n+1);}catch(e){setError(String(e));}
             }}>Reject</Button>
           </div>}
-          <Button size="sm" className="mt-1" onClick={()=>{
-            if(!window.confirm('Forget all locally retained revisions of this learning?'))return;
+          <Button size="sm" className="mt-1" onClick={async ()=>{
+            if(!(await confirmAction('Forget all locally retained revisions of this learning?')))return;
             try{forgetLearningPattern(candidate.id);setLearningRevision(n=>n+1);}catch(e){setError(String(e));}
           }}>Forget pattern</Button>
         </div>)}
@@ -1056,8 +1057,8 @@ export function SwarmPanel() {
           <p className="text-xs text-muted">{pack.description}</p>
           <div className="mt-1 flex gap-2">
             <Button size="sm" onClick={()=>prepareReviewedPack(pack)}>Prepare in chat</Button>
-            <Button size="sm" onClick={()=>{
-              if(!window.confirm('Remove this local read-only pack?'))return;
+            <Button size="sm" onClick={async ()=>{
+              if(!(await confirmAction('Remove this local read-only pack?')))return;
               try{removeReviewedSwarmPack(pack.id);setReviewedPacks(listReviewedSwarmPacks());}
               catch(e){setError(String(e));}
             }}>Remove</Button>

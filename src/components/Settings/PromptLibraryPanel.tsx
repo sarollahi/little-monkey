@@ -12,6 +12,7 @@ import {
   type PromptEntry,
   type PromptKind,
 } from "../../store/promptStore";
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 import { Pin } from "lucide-react";
 import { BUILT_IN_SLASH_COMMANDS } from "../../lib/slashCommands";
@@ -357,10 +358,10 @@ export function PromptLibraryPanel() {
                       variant="secondary"
                       size="sm"
                       disabled={proposalBusy === proposal.id}
-                      onClick={() => {
+                      onClick={async () => {
                         if (
                           proposal.riskFlags.length > 0 &&
-                          !window.confirm(`This skill has ${proposal.riskFlags.length} risk warning(s). Approve the reviewed digest anyway?`)
+                          !(await confirmAction(`This skill has ${proposal.riskFlags.length} risk warning(s). Approve the reviewed digest anyway?`))
                         ) return;
                         setProposalBusy(proposal.id);
                         setProposalError(null);

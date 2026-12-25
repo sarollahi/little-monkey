@@ -7,6 +7,7 @@
 //! macros/formulas/scripts are never executed, and external relationships are
 //! reported but never fetched.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -126,6 +127,39 @@ fn open_office_file<'a>(bytes: &'a [u8], limits: &PipelineLimits) -> PipelineRes
     )?)
 }
 
+/// The text that an event stands for. The reader reports `&amp;` and `&#228;` as
+/// events of their own, between the pieces of text around them, so whoever only
+/// takes the text events loses these characters. The pieces belong together with
+/// their spaces, which is why the reader must not trim them.
+/// An entity that the file defines itself is left out.
+pub(crate) fn xml_text<'a>(event: &Event<'a>) -> Result<Option<Cow<'a, str>>, String> {
+    let failed = |error: &dyn std::fmt::Display| error.to_string();
+    Ok(Some(match event {
+        Event::Text(text) => text.decode().map_err(|error| failed(&error))?,
+        Event::CData(text) => text.decode().map_err(|error| failed(&error))?,
+        Event::GeneralRef(reference) => match reference
+            .resolve_char_ref()
+            .map_err(|error| failed(&error))?
+        {
+            Some(character) => Cow::Owned(character.to_string()),
+            None => {
+                let name = reference.decode().map_err(|error| failed(&error))?;
+                Cow::Borrowed(
+                    quick_xml::escape::resolve_predefined_entity(&name).unwrap_or_default(),
+                )
+            }
+        },
+        _ => return Ok(None),
+    }))
+}
+
+fn push_xml_text(target: &mut String, event: &Event<'_>) -> PipelineResult<()> {
+    if let Some(text) = xml_text(event).map_err(PipelineError::InvalidExtraction)? {
+        target.push_str(&text);
+    }
+    Ok(())
+}
+
 fn local_name(name: &[u8]) -> &[u8] {
     name.rsplit(|byte| *byte == b':').next().unwrap_or(name)
 }
@@ -207,7 +241,7 @@ impl DocumentExtractor for OfficeOpenXmlExtractor {
         let document = ExtractedDocument {
             contract_version: EXTRACTOR_CONTRACT_VERSION,
             extractor_id: self.extractor_id().to_string(),
-            extractor_version: "1.0.0".to_string(),
+            extractor_version: "1.1.0".to_string(),
             source: input.object.metadata.clone(),
             format: input.format,
             security: document_security,
@@ -226,7 +260,6 @@ fn extract_docx(
 ) -> PipelineResult<Vec<ExtractedBlock>> {
     let xml = zip.require("word/document.xml")?;
     let mut reader = Reader::from_reader(xml.as_slice());
-    reader.config_mut().trim_text(true);
     let mut blocks = Vec::new();
     let mut text = String::new();
     let mut heading_path = Vec::<String>::new();
@@ -270,12 +303,8 @@ fn extract_docx(
                 b"br" if in_paragraph => text.push('\n'),
                 _ => {}
             },
-            Ok(Event::Text(value)) if in_text => {
-                text.push_str(
-                    &value
-                        .decode()
-                        .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-                );
+            Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if in_text => {
+                push_xml_text(&mut text, &event)?;
             }
             Ok(Event::End(end)) => match local_name(end.name().as_ref()) {
                 b"t" => in_text = false,
@@ -342,7 +371,6 @@ fn extract_shared_strings(zip: &SafeZip<'_>) -> PipelineResult<Vec<String>> {
         return Ok(Vec::new());
     };
     let mut reader = Reader::from_reader(xml.as_slice());
-    reader.config_mut().trim_text(true);
     let mut strings = Vec::new();
     let mut current = String::new();
     let mut in_item = false;
@@ -357,11 +385,9 @@ fn extract_shared_strings(zip: &SafeZip<'_>) -> PipelineResult<Vec<String>> {
                 b"t" if in_item => in_text = true,
                 _ => {}
             },
-            Ok(Event::Text(value)) if in_text => current.push_str(
-                &value
-                    .decode()
-                    .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-            ),
+            Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if in_text => {
+                push_xml_text(&mut current, &event)?;
+            }
             Ok(Event::End(end)) => match local_name(end.name().as_ref()) {
                 b"t" => in_text = false,
                 b"si" => {
@@ -432,7 +458,6 @@ fn extract_xlsx(
             .cloned()
             .unwrap_or_else(|| format!("Sheet{}", sheet_index + 1));
         let mut reader = Reader::from_reader(xml.as_slice());
-        reader.config_mut().trim_text(true);
         let mut cell = None::<String>;
         let mut cell_type = None::<String>;
         let mut value = String::new();
@@ -451,12 +476,10 @@ fn extract_xlsx(
                     b"t" if cell_type.as_deref() == Some("inlineStr") => in_inline = true,
                     _ => {}
                 },
-                Ok(Event::Text(text)) if in_value || in_inline => {
-                    value.push_str(
-                        &text
-                            .decode()
-                            .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-                    );
+                Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_)))
+                    if in_value || in_inline =>
+                {
+                    push_xml_text(&mut value, &event)?;
                 }
                 Ok(Event::End(end)) => match local_name(end.name().as_ref()) {
                     b"v" => in_value = false,
@@ -585,7 +608,6 @@ fn extract_pptx(
 
 fn collect_xml_text(xml: &[u8], element: &[u8]) -> PipelineResult<Vec<String>> {
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut values = Vec::new();
     let mut current = String::new();
     let mut inside = false;
@@ -595,11 +617,9 @@ fn collect_xml_text(xml: &[u8], element: &[u8]) -> PipelineResult<Vec<String>> {
                 inside = true;
                 current.clear();
             }
-            Ok(Event::Text(text)) if inside => current.push_str(
-                &text
-                    .decode()
-                    .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-            ),
+            Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if inside => {
+                push_xml_text(&mut current, &event)?;
+            }
             Ok(Event::End(end)) if local_name(end.name().as_ref()) == element => {
                 inside = false;
                 values.push(current.trim().to_string());
@@ -1200,6 +1220,52 @@ mod tests {
             &document.blocks[0].location,
             DocumentLocation::Xlsx { sheet, cell_range } if sheet == "Budget" && cell_range == "B2"
         ));
+    }
+
+    /// What each block of an Office file with these members says.
+    fn office_texts(format: DocumentFormat, members: &[(&str, &[u8])]) -> Vec<String> {
+        let object = object("application/zip", stored_zip(members));
+        let input = ExtractionInput {
+            object: &object,
+            format,
+            policy: &ExtractionPolicy::default(),
+            limits: &PipelineLimits::default(),
+            cancel: &CancellationToken::new(),
+        };
+        let document = OfficeOpenXmlExtractor.extract(input).unwrap();
+        document
+            .blocks
+            .into_iter()
+            .map(|block| block.text)
+            .collect()
+    }
+
+    #[test]
+    fn office_text_keeps_escaped_characters_and_the_spaces_between_pieces() {
+        let word = br#"<w:document><w:body><w:p><w:r><w:t xml:space="preserve">R&amp;D costs </w:t></w:r><w:r><w:t>&lt; 5 &#8364; &amp; more</w:t></w:r></w:p></w:body></w:document>"#;
+        assert_eq!(
+            office_texts(DocumentFormat::Docx, &[("word/document.xml", word)]),
+            ["R&D costs < 5 \u{20ac} & more"]
+        );
+
+        let sheet = br#"<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>x &gt; y</t></is></c><c r="C1" t="str"><v>a &amp; b</v></c></row></sheetData></worksheet>"#;
+        let strings = br#"<sst><si><r><t xml:space="preserve">Tom &amp; </t></r><r><t>Ann</t></r></si></sst>"#;
+        assert_eq!(
+            office_texts(
+                DocumentFormat::Xlsx,
+                &[
+                    ("xl/worksheets/sheet1.xml", sheet),
+                    ("xl/sharedStrings.xml", strings)
+                ],
+            ),
+            ["Tom & Ann", "x > y", "a & b"]
+        );
+
+        let slide = br#"<p:sld><a:p><a:r><a:t>Q&amp;A</a:t></a:r></a:p></p:sld>"#;
+        assert_eq!(
+            office_texts(DocumentFormat::Pptx, &[("ppt/slides/slide1.xml", slide)]),
+            ["Q&A"]
+        );
     }
 
     #[test]

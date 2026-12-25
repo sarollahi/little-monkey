@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { confirmAction } from "../../lib/confirmAction";
 import { errorMessage as formatError } from "../../lib/errors";
 import { Button, ModelListRow, StatusPill } from "../ui";
 import { providerIsConnected, useModelStore, type ProviderConfig, type ProviderModelInfo } from "../../store/modelStore";
@@ -97,7 +98,7 @@ export function ProviderCard({ provider }: ProviderCardProps) {
   }, [oauthBusy, refreshProviders, refreshProviderModels]);
 
   const handleRemoveKey = useCallback(async () => {
-    if (!window.confirm(t("ProviderCard.confirmRemoveKey", { label: provider.label }))) return;
+    if (!(await confirmAction(t("ProviderCard.confirmRemoveKey", { label: provider.label })))) return;
     await removeProviderKey(provider.id);
     setApiKey("");
   }, [provider.id, provider.label, removeProviderKey, t]);
@@ -114,7 +115,7 @@ export function ProviderCard({ provider }: ProviderCardProps) {
   }, [provider.id, refreshProviderModels]);
 
   const handleRemoveProvider = useCallback(async () => {
-    if (!window.confirm(t("ProviderCard.confirmRemoveProvider", { label: provider.label }))) return;
+    if (!(await confirmAction(t("ProviderCard.confirmRemoveProvider", { label: provider.label })))) return;
     await removeCustomProvider(provider.id);
   }, [provider.id, provider.label, removeCustomProvider, t]);
 

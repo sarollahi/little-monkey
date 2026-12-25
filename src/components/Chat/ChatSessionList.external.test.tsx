@@ -238,7 +238,7 @@ describe("ChatSessionList across environments", () => {
 
     // Rename, from the menu, is this desktop's own name for it.
     fireEvent.click(within(rowOf("ahmad")).getByRole("button", { name: "Session menu" }));
-    fireEvent.click(screen.getByRole("menu").querySelector("button:nth-of-type(3)")!);
+    fireEvent.click((await screen.findByRole("menu")).querySelector("button:nth-of-type(3)")!);
     const input = screen.getByDisplayValue("ahmad");
     fireEvent.change(input, { target: { value: "Ahmad (Telegram)" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -271,7 +271,7 @@ describe("ChatSessionList across environments", () => {
     fireEvent.click(within(rowOf("ahmad")).getByRole("button", { name: "Session menu" }));
     // The listing the refetch sees after the daemon erased the row.
     conversationsList.mockResolvedValue({ conversations: [] });
-    fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Delete"));
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(confirm.mock.calls[0]?.[0]).toContain("ahmad");
@@ -294,7 +294,7 @@ describe("ChatSessionList across environments", () => {
     await screen.findByText("ahmad");
 
     fireEvent.click(within(rowOf("ahmad")).getByRole("button", { name: "Session menu" }));
-    fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Delete"));
 
     expect(conversationsDelete).not.toHaveBeenCalled();
     expect(screen.getByText("ahmad")).toBeTruthy();
