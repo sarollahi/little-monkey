@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { ChatMessage } from "./types";
+import type { ChatMessage } from "./llamaClient";
 import { branchName, offersPullRequest, suggestText } from "./newPullRequest";
 import type { NewPullRequest } from "../store/pullRequestStore";
 
