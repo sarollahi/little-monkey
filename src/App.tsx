@@ -65,6 +65,7 @@ import {
 } from "./lib/processSignalDelivery";
 import { paletteClient } from "./lib/paletteClient";
 import { useQuickEntry } from "./lib/quickEntry";
+import { useTray } from "./lib/tray";
 import { featurePanelReducer, type FeaturePanelId } from "./lib/appShellPanels";
 import { studioClient } from "./lib/studioClient";
 import { SegmentedControl } from "./components/ui/SegmentedControl";
@@ -840,6 +841,8 @@ function App() {
       unlisten?.();
     };
   }, [openCommandPalette]);
+
+  useTray();
 
   // Boot: reattach the folders that were open at last quit rather than just
   // reading the (empty at process start) in-memory root list, so a session
