@@ -1879,6 +1879,15 @@ const translated: Record<string, string> = {
   "ApprovalChainModal.denyButton": "Refuser",
   "ApprovalChainModal.approveButton": "Approuver",
 
+  "KeepAwakeCard.title": "Garder l’ordinateur éveillé",
+  "KeepAwakeCard.off": "Désactivé",
+  "KeepAwakeCard.whileWorking": "Pendant le travail",
+  "KeepAwakeCard.always": "Toujours",
+  "KeepAwakeCard.offDescription": "L’ordinateur se met en veille comme d’habitude, ce qui interrompt le travail en cours d’un agent.",
+  "KeepAwakeCard.whileWorkingDescription": "Empêche la mise en veille tant qu’une discussion, une tâche ou un workflow s’exécute, puis l’autorise à nouveau. L’écran peut quand même s’éteindre.",
+  "KeepAwakeCard.alwaysDescription": "Empêche la mise en veille tant que Little Monkey est ouvert, pour que les tâches planifiées démarrent à l’heure. L’écran peut quand même s’éteindre.",
+  "KeepAwakeCard.active": "L’ordinateur est maintenu éveillé en ce moment.",
+  "KeepAwakeCard.failed": "Impossible de garder l’ordinateur éveillé : {{error}}",
   // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
   "SettingsModal.tabLocalApps": "Applications locales",
   "LocalAppsPanel.description": "Publiez une recette enregistrée sous forme de petite page locale — un jeton limité lui permet d'exécuter uniquement cette recette, jamais autre chose dans votre espace de travail.",
