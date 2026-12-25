@@ -33,6 +33,8 @@ name suggests, the boundary is in [Limitations](limitations.md).
 - Read tables, task lists, footnotes, and math in replies. A wide table or formula scrolls by itself, and formulas may be written with `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, or a `math` block; prices such as $5 stay text.
 - Drop files and folders on a chat to attach them, or paste a picture from the clipboard. With two chats side by side, a drop goes to the one under the pointer.
 - Have your next message suggested, if you turn it on under **Settings → Automation**. One small extra model call after an answer puts a suggestion in the empty message box; Tab takes it.
+- Have new chats named after what they are about: one small extra model call after the first answer, to the model that gave it. Turn it off under **Settings → Automation**.
+- Undo deleting or clearing a chat for ten seconds.
 - Compare one frozen prompt across two to four explicit targets with independent streaming, stop, retry, timing, usage, persistence, and response promotion. Compare runs default to no tools and keep their target snapshots when global model settings change.
 - Choose a per-turn reasoning effort (Default through Max, plus Ultracode). Ultracode fans one turn across up to four available models through the Compare pipeline and runs a synthesis pass when the branches settle; it is front-end state only and never reaches the Rust-validated effort wire type.
 - Run saved Crew chats with a coordinator and bounded parallel persona members. Member transcripts stay isolated, coordinator synthesis is explicit, actor usage is attributed, and cancel-all reaches outstanding members.
@@ -503,6 +505,7 @@ The composer autocompletes built-ins, saved prompt and persona commands, native 
 | `/plugins` | List installed declarative plugins and health. |
 | `/model [provider:model-or-name]` | Show or switch the active model. |
 | `/new` | Start a new chat without contacting a model. |
+| `/clear` | Empty this chat and keep its folder and settings. Can be undone for a few seconds. |
 | `/compact` | Compact older completed turns. |
 | `/stop` | Cancel the active turn. |
 | `/usage` | Show reported token usage for the chat. |

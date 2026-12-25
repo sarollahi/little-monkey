@@ -85,6 +85,7 @@ import { openMicrophoneSettings } from "../../lib/microphoneAccess";
 import { TalkMenu } from "./TalkMenu";
 import { QueuedMessages } from "./QueuedMessages";
 import { useFileDrop } from "./useFileDrop";
+import "../../lib/chatTitle";
 import { useNextPrompt } from "../../lib/nextPrompt";
 import { loadGeneratedImage, loadWorkspaceImage } from "../../lib/imageGeneration";
 import {
@@ -1054,6 +1055,13 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       useSessionStore.getState().newSession();
       const newSessionId = useSessionStore.getState().activeSessionId;
       appendCommandNotice(command, "Started a fresh local chat. No model request was made.", true, newSessionId);
+      return;
+    }
+    if (command === "clear") {
+      requireNoArguments();
+      const store = useSessionStore.getState();
+      if (store.runningTurns[sessionId]) throw new Error("A model turn is running. Wait for it to finish or /stop it first.");
+      if (store.clearSession(sessionId) === null) throw new Error("This chat can't be cleared. Use /new to start another one.");
       return;
     }
     if (command === "compact") {

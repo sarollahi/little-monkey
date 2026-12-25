@@ -32,7 +32,7 @@ export async function chooseAndContinueHarnessSession(): Promise<
     // recover the imported transcript, never an imaginary external live run.
     await flushSessionPersistence();
   }catch(error){
-    useSessionStore.getState().deleteSession(id);
+    useSessionStore.getState().deleteSession(id,false);
     throw error;
   }
   return {...report,newSessionId:id};
