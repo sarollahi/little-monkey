@@ -17,11 +17,13 @@ pub fn tool_definitions() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "read_file",
-                "description": "Read the full text contents of a file in the workspace. Path is resolved relative to the workspace root and must not escape it.",
+                "description": "Read a text file in the workspace. Every line comes back as its line number, a tab, then the text; long files are returned in parts, ending with a note that names the next start_line. Pass start_line and end_line to read only the lines you need, for example around a grep match. Path is resolved relative to the workspace root and must not escape it.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "Path to the file, relative to the workspace root." }
+                        "path": { "type": "string", "description": "Path to the file, relative to the workspace root." },
+                        "start_line": { "type": "integer", "description": "First line to read, counting from 1. Defaults to the start of the file." },
+                        "end_line": { "type": "integer", "description": "Last line to read, inclusive. Defaults to the end of the file." }
                     },
                     "required": ["path"],
                     "additionalProperties": false
@@ -48,13 +50,28 @@ pub fn tool_definitions() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "edit_file",
-                "description": "Replace a single unique occurrence of old_string with new_string in an existing file. Fails if old_string is not found or is not unique. Requires user permission.",
+                "description": "Replace old_string with new_string in an existing file. old_string must match one place in the file, so include enough surrounding lines, or set replace_all to change every occurrence. Copy the text without the line numbers read_file adds. Use additional_edits to make more replacements in the same file in one call; if any replacement cannot be placed, nothing is changed. Requires user permission.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "path": { "type": "string", "description": "Path to the file, relative to the workspace root." },
-                        "old_string": { "type": "string", "description": "The exact, unique text to find in the file." },
-                        "new_string": { "type": "string", "description": "The text to replace old_string with." }
+                        "old_string": { "type": "string", "description": "The text to find in the file, copied from it." },
+                        "new_string": { "type": "string", "description": "The text to replace old_string with." },
+                        "replace_all": { "type": "boolean", "description": "Replace every occurrence of old_string instead of requiring exactly one. Defaults to false." },
+                        "additional_edits": {
+                            "type": "array",
+                            "description": "Further replacements in the same file, applied in order after the first.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "old_string": { "type": "string", "description": "The text to find in the file, copied from it." },
+                                    "new_string": { "type": "string", "description": "The text to replace old_string with." },
+                                    "replace_all": { "type": "boolean", "description": "Replace every occurrence of old_string instead of requiring exactly one. Defaults to false." }
+                                },
+                                "required": ["old_string", "new_string"],
+                                "additionalProperties": false
+                            }
+                        }
                     },
                     "required": ["path", "old_string", "new_string"],
                     "additionalProperties": false
@@ -362,6 +379,47 @@ pub fn search_docs_tool_def(stack_names: &[String]) -> serde_json::Value {
             }
         }
     })
+}
+
+/// The `search_chats` and `read_chat` tools, which look into the user's older
+/// chats (see [`crate::chat_search`]). Offered only when the user has turned
+/// that on, so they are not part of [`tool_definitions`]'s base array, and not
+/// published in the contract: no third party can count on having them.
+pub fn chat_search_tool_defs() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "search_chats",
+                "description": "Search the user's older chats, for when they refer to something said or decided before that is not in this conversation. Returns the best matching chats, each with its id, title, date and the matching passages. Covers chats of the open folder and chats without a folder.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "A few distinctive words that were probably used, not a question. Leave empty to list the latest chats." },
+                        "max_results": { "type": "integer", "description": "Maximum number of chats to return, 1-10 (default 5)." }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "read_chat",
+                "description": "Read part of an older chat that search_chats found, when its passages are not enough. Returns up to 30 messages and, if there is more, the number to go on from.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "chat_id": { "type": "string", "description": "The chat_id from search_chats." },
+                        "from_message": { "type": "integer", "description": "The message number to start at (default 0, the beginning)." }
+                    },
+                    "required": ["chat_id"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+    ]
 }
 
 /// The `device_action` tool — asks a paired physical device for one bounded

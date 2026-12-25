@@ -28,6 +28,7 @@ import {
   Radar,
   Search,
   ServerCog,
+  Shapes,
   Settings as SettingsIcon,
   ShieldAlert,
   ShieldCheck,
@@ -51,6 +52,7 @@ interface AppMenuProps {
   onOpenSettings: () => void;
   onOpenRunCenter: () => void;
   onOpenGlobalSearch: () => void;
+  onOpenArtifacts: () => void;
   onOpenBrowserWorkbench: () => void;
   onOpenCommandPalette: () => void;
   onOpenIssueToPr: () => void;
@@ -165,6 +167,7 @@ export function AppMenu({
   onOpenSettings,
   onOpenRunCenter,
   onOpenGlobalSearch,
+  onOpenArtifacts,
   onOpenBrowserWorkbench,
   onOpenCommandPalette,
   onOpenIssueToPr,
@@ -239,6 +242,7 @@ export function AppMenu({
 
   const topItems: Item[] = [
     { key: "globalSearch", icon: <Search size={14} className={iconClass} />, label: t("AppMenu.globalSearch"), onOpen: onOpenGlobalSearch },
+    { key: "artifacts", icon: <Shapes size={14} className={iconClass} />, label: t("AppMenu.artifacts"), onOpen: onOpenArtifacts },
     { key: "commandPalette", icon: <Command size={14} className={iconClass} />, label: t("AppMenu.commandPalette"), onOpen: onOpenCommandPalette },
     { key: "dailyBrief", icon: <Newspaper size={14} className={iconClass} />, label: t("AppMenu.dailyBrief"), onOpen: onOpenDailyBrief },
     { key: "agentInbox", icon: <Inbox size={14} className={iconClass} />, label: t("AppMenu.agentInbox"), onOpen: onOpenAgentInbox },

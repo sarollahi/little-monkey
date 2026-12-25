@@ -238,6 +238,8 @@ export interface CompanionComposePayload {
    * submission collapses onto the run the first attempt made. Null means the
    * text lands in the composer for the operator to read and send. */
   utteranceId: string | null;
+  /** Quick entry: goes to a new chat and is sent right away; see `quickEntry.ts`. */
+  newChat?: boolean;
 }
 
 export interface ImageProgressPayload {
@@ -248,13 +250,15 @@ export interface ImageProgressPayload {
 
 export const companionClient = {
   showOverlay: () => invoke<void>("m7_overlay_show"),
-  hideOverlay: () => invoke<void>("m7_overlay_hide"),
+  /** `focusMain: false` returns to whatever was in front before. */
+  hideOverlay: (focusMain = true) => invoke<void>("m7_overlay_hide", { focusMain }),
   submitOverlay: (
     text: string,
     source: string,
     imageDataUrl: string | null = null,
     utteranceId: string | null = null,
-  ) => invoke<void>("m7_overlay_submit", { text, source, imageDataUrl, utteranceId }),
+    newChat = false,
+  ) => invoke<void>("m7_overlay_submit", { text, source, imageDataUrl, utteranceId, newChat }),
   config: () => invoke<CompanionConfig>("m7_config_get"),
   saveConfig: (config: CompanionConfig) => invoke<CompanionConfig>("m7_config_save", { config }),
   grant: (kind: CaptureKind, lifetimeMs = 15 * 60_000, applicationId: string | null = null) =>

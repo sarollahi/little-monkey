@@ -80,6 +80,9 @@ export interface ToolExecutionContext {
   onCompleted?: (toolCall: ToolCall, result: string) => void | Promise<void>;
   /** Shared run-wide native Computer Use counters and deadline. */
   computerUseBudget?: ComputerUseRunBudget;
+  /** The caller is a program, not a model: `read_file` returns the file's plain
+   * text, without the line numbers and size limit a model's context needs. */
+  plainFileReads?: boolean;
 }
 
 /** The canonical execution identity shared by run_program and its recorder. */
@@ -495,6 +498,8 @@ interface ReservedArgContext {
   workspaceRootOverride?: string;
   /** This turn's durable run id — see the `run_id` entry in `RESERVED_ARGS`. */
   learningRunId?: string;
+  /** See `ToolExecutionContext.plainFileReads`. */
+  plainFileReads?: boolean;
   /** Immutable native-skill provenance injected into a resource read after
    * the corresponding skill was invoked. Model-supplied values are scrubbed. */
   skillResourceSnapshot?: { sha256: string; sourcePath: string };
@@ -571,6 +576,11 @@ const RESERVED_ARGS: ReadonlyArray<{ key: string; resolve: (ctx: ReservedArgCont
   // worktree (`agent_worktrees::resolve_with_override`), so even a forged
   // value could only ever name a directory this app created for this purpose.
   { key: 'workspace_root_override', resolve: (ctx) => (WORKTREE_OVERRIDE_TOOLS.has(ctx.name) ? ctx.workspaceRootOverride : undefined) },
+  // Asks Rust for the numbered, size-limited rendering of a file rather than
+  // its raw text. Frontend-owned because the same command also serves the
+  // app's own UI, and because a model that could turn the limit off could end
+  // its own turn with one read of a large file.
+  { key: 'agent_view', resolve: (ctx) => (ctx.name === 'read_file' && !ctx.plainFileReads ? true : undefined) },
   // Binds a `manage_skill_learning` call to the run it was actually made
   // from. Frontend-owned like everything else here: a model-supplied
   // `run_id` is scrubbed, and even the injected value can only ever APPEND
@@ -1010,6 +1020,7 @@ async function executeToolCallInner(
     riskClassification,
     workspaceRootOverride,
     learningRunId: skill?.runId,
+    plainFileReads: executionContext?.plainFileReads,
     skillResourceSnapshot: name === 'read_skill_resource' && typeof args.command === 'string'
       ? skill?.invokedSkillSnapshots?.get(args.command.trim().replace(/^\//, '').toLowerCase())
     : undefined,
@@ -1560,6 +1571,9 @@ export interface AttemptPrivacyOptions {
    * decision outlive a policy change.
    */
   cache?: PrivacyWireCache;
+  /** Nobody is waiting for this call, so it is refused where the Privacy
+   * Firewall would ask the user. */
+  unattended?: boolean;
 }
 
 /**
@@ -1572,6 +1586,7 @@ export interface AttemptPrivacyOptions {
 async function gateProviderWire(
   messages: ChatMessage[],
   cache: PrivacyWireCache,
+  unattended: boolean,
 ): Promise<{ ok: true; messages: ChatMessage[] } | { ok: false; refusal: AttemptResult }> {
   const workspaceId = primaryRoot(useWorkspaceStore.getState().roots)?.path ?? 'global';
   const refusal = (streamError: string): { ok: false; refusal: AttemptResult } => ({
@@ -1582,7 +1597,7 @@ async function gateProviderWire(
   try {
     outcome = await gatePrivacyWireMessages(
       messages,
-      (content) => usePrivacyFirewallStore.getState().gateOutbound(content, 'cloud_model', workspaceId),
+      (content) => usePrivacyFirewallStore.getState().gateOutbound(content, 'cloud_model', workspaceId, unattended),
       cache,
     );
   } catch (error) {
@@ -1617,6 +1632,64 @@ export interface AttemptResult {
    * `usage` event arrived at all (e.g. a provider that doesn't report it, or
    * a stream that errored before one showed up). */
   usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+}
+
+/** Shortest gap between two writes of a growing reply: 25 a second still reads
+ * as continuous text. */
+const DELTA_MIN_INTERVAL_MS = 40;
+const DELTA_MAX_INTERVAL_MS = 400;
+/** Gap to leave after a slow redraw, as a multiple of what it cost, so a reply
+ * that is expensive to draw leaves most of the thread to typing and scrolling. */
+const DELTA_COST_FACTOR = 3;
+
+/**
+ * Hands a growing reply to `onDelta` at a rate the UI can draw.
+ *
+ * A fast model sends hundreds of fragments a second and each one redraws the
+ * message, so the first goes out at once and the rest are merged. Every call
+ * carries the whole reply so far, which is why dropping the ones in between
+ * loses nothing. `flush` must run before the attempt ends: it writes what is
+ * still held back and stops the timer, so nothing arrives after the caller has
+ * moved on to the next message.
+ */
+export function paceDeltas(onDelta: (content: string) => void): {
+  push: (content: string) => void;
+  flush: () => void;
+} {
+  let latest: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastAt = Number.NEGATIVE_INFINITY;
+  let intervalMs = DELTA_MIN_INTERVAL_MS;
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (latest === null) return;
+    const content = latest;
+    latest = null;
+    const startedAt = performance.now();
+    lastAt = startedAt;
+    onDelta(content);
+    // React draws a store update in a microtask, so by the next task the
+    // redraw this caused is over and can be measured.
+    setTimeout(() => {
+      const cost = (performance.now() - startedAt) * DELTA_COST_FACTOR;
+      intervalMs = Math.min(DELTA_MAX_INTERVAL_MS, Math.max(DELTA_MIN_INTERVAL_MS, cost));
+    }, 0);
+  };
+
+  return {
+    push: (content) => {
+      latest = content;
+      if (timer !== null) return;
+      const wait = lastAt + intervalMs - performance.now();
+      if (wait <= 0) flush();
+      else timer = setTimeout(flush, wait);
+    },
+    flush,
+  };
 }
 
 /**
@@ -1680,7 +1753,7 @@ export async function attemptStream(
       };
     }
     if (!privacy?.preGated) {
-      const gated = await gateProviderWire(wireHistory, privacy?.cache ?? new Map());
+      const gated = await gateProviderWire(wireHistory, privacy?.cache ?? new Map(), privacy?.unattended ?? false);
       if (!gated.ok) return gated.refusal;
       wireHistory = gated.messages;
     }
@@ -1727,13 +1800,14 @@ export async function attemptStream(
           maxTokens,
         );
 
+  const deltas = onDelta ? paceDeltas(onDelta) : null;
   try {
     for await (const event of events) {
       if (event.type === 'delta') {
         firstFragmentAtMs ??= Date.now();
         contentStarted = true;
         content += event.content;
-        onDelta?.(content);
+        deltas?.push(content);
         // Feeds the status line's live token estimate while the answer is
         // being written — `usage` doesn't arrive until the stream's final
         // chunk, so this is the only signal there is until then. Batched:
@@ -1798,6 +1872,8 @@ export async function attemptStream(
     }
   } catch (err) {
     streamError = errorMessage(err);
+  } finally {
+    deltas?.flush();
   }
 
   // A model that wrote its tool call as prose rather than emitting it on the

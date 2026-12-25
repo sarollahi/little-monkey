@@ -309,6 +309,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "`git worktree`, host-owned precisely so the model-authored shell never manages it",
     ),
     (
+        "chat_worktrees.rs",
+        Class::HostUtility,
+        "`git worktree` for a chat the user starts or removes. Argument vectors are fixed \
+         here; the variable values are the open folder, a target below the app's own data \
+         folder, and a branch name reduced to a plain slug behind `chat/`. Nothing is \
+         removed with `--force`",
+    ),
+    (
         "native_skills.rs",
         Class::HostUtility,
         "`git clone`/`fetch` for installing a skill, with a hardened config this file \
@@ -357,6 +365,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "reads the user's login shell PATH by running it once, non-interactively",
     ),
     (
+        "desktop_notice.rs",
+        Class::HostUtility,
+        "macOS only: `/usr/bin/osascript` with one `display notification` statement. The body \
+         is fixed text; the title is a chat's name, which a model may have written, so it is \
+         quoted as an AppleScript string with its backslashes and quotes escaped. Text that \
+         skips that quoting must never reach the script",
+    ),
+    (
         "daemon_commands.rs",
         Class::HostUtility,
         "starts and stops the daemon service from the desktop app",
@@ -370,6 +386,13 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "m5_delivery/github.rs",
         Class::HostUtility,
         "`gh` for pull-request delivery, with composed arguments",
+    ),
+    (
+        "pull_request.rs",
+        Class::HostUtility,
+        "`gh` and read-only `git` for the pull request of the open branch. Argument vectors \
+         are fixed here; the only variable values are a github.com pull-request address and \
+         a commit hash, both checked first. Merging starts from the user's own click",
     ),
     (
         "m5_delivery/reviewer.rs",

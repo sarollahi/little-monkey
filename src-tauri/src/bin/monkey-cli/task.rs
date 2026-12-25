@@ -20,12 +20,13 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use little_monkey_lib::context_cache;
 use little_monkey_lib::knowledge_core::KnowledgeStack;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::recipes::{self, DesktopTurnSnapshot, Recipe};
 use little_monkey_lib::run_ledger::RunLedger;
 use little_monkey_lib::run_protocol::{
-    ArtifactKind, CapabilityAssessment, CapabilityState, ClientIdentity, ClientKind,
+    classify, ArtifactKind, CapabilityAssessment, CapabilityState, ClientIdentity, ClientKind,
     ModelCapabilitiesSnapshot, ModelTargetSnapshot, PermissionDecision,
     PermissionMode as RunPermissionMode, PermissionPolicySnapshot, RiskLevel, RootAccess,
     RootGrant, RunBudgets, RunEvent, RunKind, RunSpec, RunStatus, ToolPermissionRule,
@@ -1392,12 +1393,43 @@ fn apply_desktop_execution_roots(
     Ok(())
 }
 
+/// The older chats a desktop turn may look into, if its user allows that: the
+/// ones their own search shows with the same folders open.
+fn desktop_chat_search(
+    snapshot: &recipes::DesktopTurnSnapshot,
+    app_data: Option<PathBuf>,
+) -> Option<little_monkey_lib::chat_search::ChatSearchScope> {
+    if !snapshot.tool_profile.chat_search_enabled {
+        return None;
+    }
+    Some(little_monkey_lib::chat_search::ChatSearchScope {
+        database: app_data?.join(RUN_DATABASE_FILE),
+        current_chat: snapshot.session_id.clone(),
+        folders: snapshot
+            .execution_roots
+            .iter()
+            .map(|root| root.canonical_path.clone())
+            .collect(),
+    })
+}
+
 fn desktop_chat_options(
     generation: &recipes::DesktopGenerationSettingsSnapshot,
     tool_profile: &recipes::DesktopToolProfileSnapshot,
+    context_policy: Option<&recipes::DesktopContextPolicySnapshot>,
     frozen_system: Option<String>,
     quiet: bool,
 ) -> chat::ChatOptions {
+    // A turn queued by an older app says nothing about this and gets the
+    // defaults, like any CLI turn.
+    let context = context_policy.map_or_else(Default::default, |policy| {
+        crate::compaction::CompactionSettings {
+            enabled: policy.enabled,
+            threshold_percent: policy.threshold_percent,
+            summarize: policy.summarize,
+            limit_tokens: policy.limit_tokens,
+        }
+    });
     chat::ChatOptions {
         temperature: generation.temperature,
         top_p: generation.top_p,
@@ -1417,6 +1449,12 @@ fn desktop_chat_options(
         verify_max_rounds: Some(tool_profile.verify_max_rounds),
         subagents: tool_profile.subagents_enabled,
         memory_enabled: Some(tool_profile.memory_enabled),
+        // Set by the caller, which knows the chat and its folders.
+        chat_search: None,
+        // The recipe's `max_iterations` carries the desktop's own setting.
+        max_rounds: None,
+        context,
+        answer_only: false,
         quiet,
     }
 }
@@ -5386,16 +5424,22 @@ async fn run_inner(
         apply_desktop_execution_roots(&state, snapshot)?;
     }
 
-    let options = if let Some(snapshot) = &recipe.desktop_turn {
+    let mut options = if let Some(snapshot) = &recipe.desktop_turn {
         // The recipe file is already the daemon's immutable private copy.
         // Never re-read current rules/memory here: `rendered.system` is the
         // exact composed desktop system prompt captured before queueing.
-        desktop_chat_options(
+        let mut options = desktop_chat_options(
             &snapshot.generation,
             &snapshot.tool_profile,
+            snapshot.context_policy.as_ref(),
             rendered.system.clone(),
             json_output,
-        )
+        );
+        // A run placed here by another machine would search this one's chats.
+        if recipe.placed_run.is_none() {
+            options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
+        }
+        options
     } else {
         let mut options = chat::ChatOptions {
             system: rendered.system.clone(),
@@ -5413,7 +5457,12 @@ async fn run_inner(
         options
     };
 
-    let max_iterations = recipe.max_iterations.unwrap_or(25);
+    // Lower than an interactive turn's default on purpose: nobody is watching an
+    // unattended recipe, and one that needs more can say so.
+    let max_iterations = recipe
+        .max_iterations
+        .or(cli.chat.max_rounds.map(|rounds| rounds as usize))
+        .unwrap_or(25);
     if max_iterations == 0 || max_iterations > 10_000 {
         return Err("recipe max_iterations must be between 1 and 10000".to_string());
     }
@@ -5534,6 +5583,11 @@ async fn run_inner(
             .as_ref()
             .and_then(|placed| placed.workspace_transfer.clone()),
     };
+    // What a full context means is decided per process class: an autonomous task
+    // stops rather than carrying on from a summary nobody will check.
+    if !context_cache::context_policy(classify(&run_spec.kind, 0)).compacts() {
+        options.context.enabled = false;
+    }
     // **The half of K17 S3 that makes a travelled policy more than paperwork.**
     //
     // `egress::send` resolves a run's allowlist through a process-wide source,
@@ -5981,7 +6035,7 @@ async fn run_inner(
         .last()
         .and_then(|m| m.get("content"))
         .and_then(|c| c.as_str())
-        .map(|s| s.starts_with(crate::agent::ITERATION_CAP_MESSAGE_PREFIX))
+        .map(crate::turn_limits::stopped_early)
         .unwrap_or(false);
     let final_message = history
         .last()
@@ -5995,7 +6049,14 @@ async fn run_inner(
 
     if iterations_capped {
         recorder.emit(RunEvent::Failed {
-            code: "iteration_limit".to_string(),
+            code: if final_message.as_deref().is_some_and(|message| {
+                message.starts_with(crate::turn_limits::REPEAT_MESSAGE_PREFIX)
+            }) {
+                "repeated_tool_calls"
+            } else {
+                "iteration_limit"
+            }
+            .to_string(),
             message: final_message
                 .clone()
                 .unwrap_or_else(|| "Iteration limit reached".to_string()),
@@ -6112,10 +6173,18 @@ mod tests {
             verify_max_rounds: 3,
             standards_checker_command_ids: Vec::new(),
             subagents_enabled: false,
+            chat_search_enabled: false,
+        };
+        let policy = recipes::DesktopContextPolicySnapshot {
+            enabled: true,
+            threshold_percent: 70,
+            summarize: false,
+            limit_tokens: Some(32_768),
         };
         let options = desktop_chat_options(
             &test_generation(),
             &profile,
+            Some(&policy),
             Some("system captured before queue".to_string()),
             true,
         );
@@ -6134,6 +6203,27 @@ mod tests {
         assert_eq!(options.memory_enabled, Some(false));
         assert!(!options.subagents);
         assert!(options.quiet);
+        assert_eq!(
+            options.context,
+            crate::compaction::CompactionSettings {
+                enabled: true,
+                threshold_percent: 70,
+                summarize: false,
+                limit_tokens: Some(32_768),
+            }
+        );
+    }
+
+    /// The daemon's policy, applied where a run's class is known: work someone
+    /// waits for or submitted carries on from a summary, work of its own accord
+    /// does not.
+    #[test]
+    fn only_some_kinds_of_run_may_compact_their_context() {
+        let compacts = |kind| context_cache::context_policy(classify(&kind, 0)).compacts();
+        assert!(compacts(RunKind::Interactive));
+        assert!(compacts(RunKind::Workflow));
+        assert!(!compacts(RunKind::AutonomousTask));
+        assert!(!compacts(RunKind::Scheduled));
     }
 
     #[test]

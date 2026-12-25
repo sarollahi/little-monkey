@@ -142,6 +142,27 @@ describe("settingsStore.checkpointRetention", () => {
   });
 });
 
+describe("settingsStore.chatSearchEnabled", () => {
+  it("is off until the user turns it on, and stays as set", async () => {
+    // This suite runs without a browser, so the storage is a stand-in.
+    const stored = new Map([[STORAGE_KEY, JSON.stringify({ chatSearchEnabled: "yes" })]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+    const reloaded = async () => {
+      vi.resetModules();
+      return (await import("./settingsStore")).useSettingsStore;
+    };
+    const settings = await reloaded();
+    expect(settings.getState().chatSearchEnabled).toBe(false);
+    settings.getState().setChatSearchEnabled(true);
+    expect((await reloaded()).getState().chatSearchEnabled).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("settingsStore.memoryEnabled", () => {
   beforeEach(() => {
     useSettingsStore.setState({ memoryEnabled: true });
@@ -294,6 +315,41 @@ describe("settingsStore.verifyEnabled", () => {
     const fresh = await import("./settingsStore");
     expect(fresh.useSettingsStore.getState().verifyEnabled).toBe(false);
     localStorage.removeItem(STORAGE_KEY);
+  });
+});
+
+describe("settingsStore.maxToolRounds", () => {
+  beforeEach(() => {
+    useSettingsStore.setState({ maxToolRounds: 100 });
+  });
+
+  it("clamps to 5-500, rounds, and ignores a value that is not a number", () => {
+    const { setMaxToolRounds } = useSettingsStore.getState();
+    setMaxToolRounds(1);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(5);
+    setMaxToolRounds(9_000);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(500);
+    setMaxToolRounds(60.4);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(60);
+    setMaxToolRounds(Number.NaN);
+    expect(useSettingsStore.getState().maxToolRounds).toBe(60);
+  });
+
+  it("falls back to 100 when nothing valid is stored", async () => {
+    try {
+      for (const [stored, expected] of [[{}, 100], [{ maxToolRounds: 0 }, 100], [{ maxToolRounds: "50" }, 100], [{ maxToolRounds: 50 }, 50]]) {
+        vi.stubGlobal("localStorage", {
+          getItem: (key: string) => (key === STORAGE_KEY ? JSON.stringify(stored) : null),
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        });
+        vi.resetModules();
+        const fresh = await import("./settingsStore");
+        expect(fresh.useSettingsStore.getState().maxToolRounds).toBe(expected);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

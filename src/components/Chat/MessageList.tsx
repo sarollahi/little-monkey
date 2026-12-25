@@ -1,7 +1,8 @@
-import { memo, Suspense, useEffect, useId, useRef, useState } from "react";
+import { memo, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { reapplyCheckpoint, revertCheckpoint } from "../../lib/checkpointCompensation";
 import {
+  ArrowDown,
   BookmarkX,
   BookOpen,
   Bot,
@@ -15,9 +16,10 @@ import {
   Folder,
   Globe,
   ListChecks,
-  LoaderCircle,
   MessageSquareX,
+  MessagesSquare,
   Pin,
+  Play,
   Plug,
   RefreshCw,
   Search,
@@ -29,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { textContent, type ChatMessage } from "../../lib/llamaClient";
+import { canContinue } from "../../lib/turnLimits";
 import { StatusPill } from "../ui";
 import {
   checkpointAnchorValid,
@@ -69,10 +72,16 @@ import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore"
 import type { SettingsTab } from "../Settings/SettingsModal";
 import { isCompactionMarker } from "../../lib/contextTrimmer";
 import { isBtwNotice, isCommandNotice, parseCommandNotice, type CommandNotice } from "../../lib/slashCommands";
-import { selectRunningVerifyLabel, selectTurnRunning, useSessionStore } from "../../store/sessionStore";
+import {
+  selectRunningVerifyLabel,
+  selectTurnRunning,
+  useSessionStore,
+  type MessageTranslation,
+} from "../../store/sessionStore";
 import { liveTurnTokens, selectTurnStatus, useTurnStatusStore, type TurnStatus } from "../../store/turnStatusStore";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
 import { useCheckpointStore } from "../../store/checkpointStore";
+import { useSettingsStore } from "../../store/settingsStore";
 import { useRulesStore } from "../../store/rulesStore";
 import { SaveSkillRow } from "./SaveSkillRow";
 import { useLocalAppsStore } from "../../store/localAppsStore";
@@ -84,24 +93,16 @@ import SubagentGroupCard, { type SubagentGroupTask } from "./SubagentGroupCard";
 import WorkflowChatCard from "./WorkflowChatCard";
 import { CheckpointPreviewModal } from "../../app/lazyComponents";
 import { useT } from "../../lib/i18n";
-import { StepCopyButton, ToolStepRow, TOOL_STEP_LIST_CLASSES } from "./ToolStepRow";
+import { samePlainData } from "./samePlainData";
+import { useRecentRows } from "./useRecentRows";
+import { ActivityRow, formatJson } from "./ActivityRow";
 import {
-  activityCallCommandLine,
-  activityCallCopyText,
-  activityCallDiff,
-  activityCallLabel,
-  activityDiffStat,
-  activityProgress,
-  formatActivityResult,
   groupAssistantRound,
   liveActivityLabel,
   resultLooksLikeError,
-  summarizeActivity,
   type ActivityCall,
 } from "./activityTimeline";
 import { errorMessage } from "../../lib/errors";
-import { parseProgrammaticExecutionResult, type ProgrammaticNestedCallEvidence } from "../../lib/programmaticExecution";
-import { redactPrivatePaths, redactSensitiveText } from "../../lib/durableRun";
 
 export { resultLooksLikeError } from "./activityTimeline";
 
@@ -119,6 +120,8 @@ export interface MessageListProps {
   /** Called when the user asks to regenerate the last turn — omit to hide
    * the affordance. */
   onRetry?: () => void;
+  /** Sends the follow-up that picks a stopped turn up again. */
+  onContinue?: () => void;
   /** Real transcript index represented by `messages[0]`. Comparison cards
    * render only their branch suffix, but artifact/checkpoint actions still
    * need indices into the full persisted transcript. */
@@ -352,12 +355,29 @@ function buildTimeline(messages: ChatMessage[], messageIndexOffset = 0): Timelin
   return items;
 }
 
-function formatJson(raw: string): string {
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
-  }
+const WORK_ITEMS: ReadonlySet<TimelineItem["kind"]> = new Set([
+  "activity", "subagent", "subagentGroup", "workflow", "memory", "sources", "learning",
+]);
+
+/** The summary view: what the user said, the last thing each turn answered,
+ * pictures, and whatever the user may still want to act on. */
+function withoutWork(items: TimelineItem[]): TimelineItem[] {
+  let answered = false;
+  return items
+    .reduceRight<TimelineItem[]>((kept, item) => {
+      if (item.kind === "bubble") {
+        const fromUser = item.message.role === "user";
+        if (fromUser || !answered || item.message.chapter !== undefined) kept.push(item);
+        answered = !fromUser;
+      } else if (
+        !WORK_ITEMS.has(item.kind)
+        || (item.kind === "activity" && item.calls.some((call) => call.name === "generate_image"))
+      ) {
+        kept.push(item);
+      }
+      return kept;
+    }, [])
+    .reverse();
 }
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
@@ -372,6 +392,8 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   web_fetch: Globe,
   web_search: Search,
   search_docs: BookOpen,
+  search_chats: MessagesSquare,
+  read_chat: MessagesSquare,
   // `task` (subagent delegation) is special-cased in `buildTimeline` to
   // render as a dedicated `SubagentRow` instead of a plain `ToolCallRow` —
   // kept here anyway as the icon for the "orphaned tool result" fallback
@@ -403,211 +425,6 @@ function argsImageFilename(args: string): string | null {
     return null;
   }
 }
-
-function diffBlock(text: string, marker: "-" | "+"): string {
-  const value = text.length > 0 ? text : "(empty)";
-  return value
-    .split("\n")
-    .map((line) => `${marker} ${line}`)
-    .join("\n");
-}
-
-/** One tool call as a step of `ActivityRow`'s list: its command line and copy
- * button, then any diff it produced and whatever it returned. Wrapped in the
- * `ToolStepRow` chrome a subagent's own steps use, so the parent transcript
- * and a subagent card read identically. */
-const ActivityCallDetail = memo(function ActivityCallDetail({ call }: { call: ActivityCall }) {
-  const pending = call.result === undefined;
-  const failed = call.result !== undefined && resultLooksLikeError(call.result);
-  const diff = activityCallDiff(call);
-  const result = call.result === undefined ? null : formatActivityResult(call.result);
-
-  return (
-    <ToolStepRow title={activityCallCommandLine(call)} failed={failed}>
-      <div className="flex items-start gap-2">
-        <pre className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-[11px] text-foreground">
-          {activityCallCommandLine(call)}
-        </pre>
-        <StepCopyButton text={activityCallCopyText(call)} />
-      </div>
-
-      {diff && (
-        <div
-          className="mt-2 space-y-2"
-          aria-label={`${activityCallLabel(call.name)} ${diff.state} preview`}
-        >
-          {diff.state !== "applied" && (
-            <div
-              className={`text-[10px] font-medium uppercase tracking-wide ${
-                diff.state === "attempted" ? "text-danger" : "text-warning"
-              }`}
-            >
-              {diff.state === "attempted" ? "Attempted change (failed)" : "Proposed change"}
-            </div>
-          )}
-          {diff.before && (
-            <div>
-              <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-faint">
-                {diff.state === "applied" ? "Before" : "Expected before"}
-              </div>
-              <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all border-l-2 border-danger bg-danger-soft px-2 py-1.5 font-mono text-[11px] text-danger">
-                {diffBlock(diff.before.text, "-")}
-              </pre>
-            </div>
-          )}
-          <div>
-            <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-faint">
-              {diff.state === "applied"
-                ? diff.kind === "write" ? "Added content" : "After"
-                : diff.state === "attempted" ? "Attempted content" : "Proposed content"}
-            </div>
-            <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all border-l-2 border-success bg-success-soft px-2 py-1.5 font-mono text-[11px] text-success">
-              {diffBlock(diff.after.text, "+")}
-            </pre>
-          </div>
-        </div>
-      )}
-
-      {call.name === "run_program" ? (
-        <ProgrammaticExecutionDetail call={call} />
-      ) : result ? (
-        <pre
-          className={`mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] ${
-            failed ? "text-danger" : "text-muted"
-          }`}
-        >
-          {result.text || "(no output)"}
-        </pre>
-      ) : (
-        <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-muted">
-          <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
-          {pending ? "Waiting for result…" : ""}
-        </div>
-      )}
-    </ToolStepRow>
-  );
-});
-
-const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ call }: { call: ActivityCall }) {
-  const parsed = call.result ? parseProgrammaticExecutionResult(call.result) : null;
-  const source = (() => {
-    try {
-      const value = JSON.parse(call.args) as { source?: unknown };
-      return typeof value.source === "string" ? value.source : "";
-    } catch {
-      return "";
-    }
-  })();
-  const sourcePreview = (() => {
-    const redacted = redactPrivatePaths(redactSensitiveText(source));
-    return redacted.length > 4_000 ? `${redacted.slice(0, 4_000)}\n… truncated` : redacted;
-  })();
-  const nestedCalls = parsed?.nestedCalls ?? [];
-  const failed = parsed?.status !== "succeeded" && parsed?.status !== undefined;
-  const status = parsed?.status ?? "running";
-
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-        <span className={failed ? "text-danger" : "text-muted"}>Status: {status}</span>
-        {parsed && <span>Duration: {parsed.durationMs} ms</span>}
-        <span>Nested calls: {nestedCalls.length}</span>
-      </div>
-      {sourcePreview && (
-        <div>
-          <div className="mb-1 text-faint">Program</div>
-          <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all">{sourcePreview}</pre>
-        </div>
-      )}
-      {nestedCalls.length > 0 && (
-        <div className={TOOL_STEP_LIST_CLASSES}>
-          {nestedCalls.map((nestedCall) => <ProgrammaticNestedCallRow key={nestedCall.id} call={nestedCall} />)}
-        </div>
-      )}
-      {parsed?.logs.length ? (
-        <div>
-          <div className="mb-1 text-faint">Logs</div>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all">{parsed.logs.join("\n")}</pre>
-        </div>
-      ) : null}
-      {parsed?.failure && (
-        <pre className="whitespace-pre-wrap break-all text-danger">
-          {`${parsed.failure.category}: ${parsed.failure.message}`}
-        </pre>
-      )}
-      {parsed?.value !== undefined && (
-        <div>
-          <div className="mb-1 text-faint">Result</div>
-          <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all">{formatJson(JSON.stringify(parsed.value))}</pre>
-        </div>
-      )}
-      {!parsed && <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted"><LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />Waiting for result…</div>}
-    </div>
-  );
-});
-
-const ProgrammaticNestedCallRow = memo(function ProgrammaticNestedCallRow({ call }: { call: ProgrammaticNestedCallEvidence }) {
-  const failed = call.status === "failed" || call.status === "cancelled";
-  const argumentsText = JSON.stringify(call.arguments, null, 2);
-  const details = call.result === undefined && call.failure === undefined
-    ? ""
-    : JSON.stringify(call.failure ?? call.result, null, 2);
-  return (
-    <ToolStepRow title={`${call.toolName} · ${call.status}${call.durationMs === undefined ? "" : ` · ${call.durationMs} ms`}`} failed={failed}>
-      <div className="space-y-1.5">
-        <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">{argumentsText}</pre>
-        {details ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{details}</pre> : <span className="text-xs text-muted">Waiting for result…</span>}
-      </div>
-    </ToolStepRow>
-  );
-});
-
-/** Codex-style operational timeline for one assistant round. It deliberately
- * reports only observable tool activity; model reasoning remains represented
- * by the generic live "Thinking" status below. */
-const ActivityRow = memo(function ActivityRow({ calls }: { calls: ActivityCall[] }) {
-  const [open, setOpen] = useState(false);
-  const detailsId = useId();
-  const summary = summarizeActivity(calls);
-  const progress = activityProgress(calls);
-  const { added, removed } = activityDiffStat(calls);
-
-  return (
-    <div className="flex justify-start">
-      <div className="w-full min-w-0">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={detailsId}
-          onClick={() => setOpen((prev) => !prev)}
-          className="flex w-full cursor-pointer items-center gap-1.5 py-0.5 text-left text-[13px] text-muted transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
-        >
-          <span className="min-w-0 truncate">{summary}</span>
-          {added > 0 && <span className="shrink-0 text-success">+{added}</span>}
-          {removed > 0 && <span className="shrink-0 text-danger">-{removed}</span>}
-          {progress.status === "running" && (
-            <LoaderCircle size={12} className="shrink-0 animate-spin text-faint motion-reduce:animate-none" aria-hidden />
-          )}
-          {progress.status === "failed" && (
-            <span className="shrink-0 text-danger">{progress.label}</span>
-          )}
-          <ChevronRight
-            size={13}
-            className={`shrink-0 text-faint transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
-            aria-hidden
-          />
-        </button>
-        {open && (
-          <div id={detailsId} className={`mt-1.5 max-w-[85%] ${TOOL_STEP_LIST_CLASSES}`}>
-            {calls.map((call) => (
-              <ActivityCallDetail key={call.id} call={call} />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-});
 
 /** Memoized like `MessageBubble`: props are plain strings (stable for every
  * settled call), so streaming deltas to the transcript's last message don't
@@ -1273,6 +1090,161 @@ function canRetry(messages: ChatMessage[]): boolean {
   return messages.some((m) => m.role === "user");
 }
 
+interface TimelineRowProps
+  extends Pick<
+    MessageListProps,
+    | "sessionId"
+    | "onEditUserMessage"
+    | "editingDisabled"
+    | "onStartSideTask"
+    | "onEditGeneratedImage"
+    | "onOpenBackgroundTasks"
+    | "onOpenSettingsTab"
+  > {
+  item: TimelineItem;
+  /** Only read by a checkpoint row; see `checkpointAnchorValid`. */
+  anchorValid: boolean;
+  translations: readonly MessageTranslation[] | undefined;
+  preferredTranslationLocale: string | null;
+}
+
+/**
+ * One entry of the transcript. `buildTimeline` makes new items on every render,
+ * so rows compare them by content: while a reply streams, the finished part of
+ * a long coding turn (hundreds of tool rows) is left alone.
+ */
+const TimelineRow = memo(function TimelineRow({
+  item,
+  sessionId,
+  anchorValid,
+  translations,
+  preferredTranslationLocale,
+  onEditUserMessage,
+  editingDisabled,
+  onStartSideTask,
+  onEditGeneratedImage,
+  onOpenBackgroundTasks,
+  onOpenSettingsTab,
+}: TimelineRowProps) {
+  if (item.kind === "bubble") {
+    const editable = item.message.role === "user" && onEditUserMessage;
+    const bubble = (
+      <MessageBubble
+        message={item.message}
+        index={item.index}
+        sessionId={sessionId}
+        onEditMessage={editable ? onEditUserMessage : undefined}
+        editDisabled={editingDisabled}
+        translations={translations}
+        preferredTranslationLocale={preferredTranslationLocale}
+        onStartSideTask={onStartSideTask}
+      />
+    );
+    // A message pinned as a chapter (see `MessageActions.tsx`)
+    // carries its own divider, so a long transcript reads as
+    // labelled sections instead of one undifferentiated scroll.
+    if (item.message.chapter === undefined) return bubble;
+    return (
+      <div className="flex flex-col gap-6">
+        <div className="flex items-center gap-2 text-faint">
+          <span className="h-px flex-1 bg-border" />
+          <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide">
+            <Pin size={11} />
+            {item.message.chapter}
+          </span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        {bubble}
+      </div>
+    );
+  }
+  if (item.kind === "activity") {
+    // An activity line belongs to the answer around it, so it sits
+    // 8px from both neighbours rather than the list's own 24px.
+    return (
+      <div className="-mt-4 -mb-4 space-y-3">
+        <ActivityRow calls={item.calls} />
+        {item.calls.map((call) => {
+          if (call.name !== "generate_image") return null;
+          const path = argsImageFilename(call.args);
+          if (!path) return null;
+          return (
+            <GeneratedImageCard
+              key={`generated-image-${call.id}`}
+              path={path}
+              prompt={item.prompt}
+              result={call.result}
+              failed={call.result !== undefined && resultLooksLikeError(call.result)}
+              onEdit={onEditGeneratedImage}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+  if (item.kind === "subagent") {
+    return (
+      <SubagentRow sessionId={sessionId} taskId={item.taskId} args={item.args} result={item.result} />
+    );
+  }
+  if (item.kind === "workflow") {
+    return (
+      <WorkflowChatCard
+        sessionId={sessionId}
+        runId={item.runId}
+        args={item.args}
+        result={item.result}
+        onOpenPanel={onOpenBackgroundTasks}
+      />
+    );
+  }
+  if (item.kind === "subagentGroup") {
+    return <SubagentGroupCard sessionId={sessionId} tasks={item.tasks} onOpenPanel={onOpenBackgroundTasks} />;
+  }
+  if (item.kind === "notice") {
+    return <NoticeRow text={item.text} />;
+  }
+  if (item.kind === "command") {
+    return <CommandRow notice={item.notice} />;
+  }
+  if (item.kind === "checkpoint") {
+    return (
+      <CheckpointRow
+        sessionId={sessionId}
+        notice={item.notice}
+        messageIndex={item.messageIndex}
+        anchorValid={anchorValid}
+      />
+    );
+  }
+  if (item.kind === "memory") {
+    return (
+      <MemoryRow sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
+    );
+  }
+  if (item.kind === "plan") {
+    return (
+      <PlanCard sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
+    );
+  }
+  if (item.kind === "verify") {
+    return <VerifyRow notice={item.notice} />;
+  }
+  if (item.kind === "learning") {
+    return <LearningRow notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
+  }
+  if (item.kind === "saveSkill") {
+    return <SaveSkillRow notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
+  }
+  if (item.kind === "sources") {
+    return <SourcesRow notice={item.notice} />;
+  }
+  if (item.kind === "recipe") {
+    return <RecipeRow notice={item.notice} />;
+  }
+  return <TypingIndicator />;
+}, samePlainData);
+
 /**
  * Memoized because its host re-renders for reasons that have nothing to do
  * with the transcript — every keystroke in the composer, and every frame of
@@ -1285,6 +1257,7 @@ function MessageList({
   onEditUserMessage,
   editingDisabled,
   onRetry,
+  onContinue,
   messageIndexOffset = 0,
   onStartSideTask,
   onEditGeneratedImage,
@@ -1293,182 +1266,120 @@ function MessageList({
 }: MessageListProps) {
   const { t } = useT();
   const containerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (el && stickToBottomRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages]);
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
 
   const handleScroll = () => {
     const el = containerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     stickToBottomRef.current = distanceFromBottom < 96;
+    setAwayFromEnd(!stickToBottomRef.current);
+    onScrolled();
+  };
+  const jumpToLatest = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    stickToBottomRef.current = true;
+    setAwayFromEnd(false);
+    el.scrollTop = el.scrollHeight;
   };
 
   const showRetry = Boolean(onRetry) && !editingDisabled && canRetry(messages);
+  const showContinue = Boolean(onContinue) && !editingDisabled && canContinue(messages);
   const runningVerifyLabel = useSessionStore(selectRunningVerifyLabel(sessionId));
   const turnStatus = useTurnStatusStore(selectTurnStatus(sessionId));
   // While the status line is live it replaces the bouncing-dots bubble
   // entirely — the typing item only survives for MessageList hosts whose
   // turns never register with `turnStatusStore` (e.g. crew actor panes).
-  const items = buildTimeline(messages, messageIndexOffset).filter((item) => !(turnStatus && item.kind === "typing"));
-  const session = useSessionStore((state) => state.sessions.find((candidate) => candidate.id === sessionId));
-  const messageTranslations = session?.messageTranslations ?? [];
-  const preferredTranslationLocale = session?.displayTranslationLocale ?? null;
+  const timeline = buildTimeline(messages, messageIndexOffset).filter((item) => !(turnStatus && item.kind === "typing"));
+  const summaryOnly = useSettingsStore((state) => state.transcriptView === "summary");
+  const items = summaryOnly ? withoutWork(timeline) : timeline;
+  // Two narrow subscriptions rather than the session itself, which changes
+  // with every streamed chunk.
+  const messageTranslations = useSessionStore(
+    (state) => state.sessions.find((candidate) => candidate.id === sessionId)?.messageTranslations,
+  );
+  const preferredTranslationLocale = useSessionStore(
+    (state) => state.sessions.find((candidate) => candidate.id === sessionId)?.displayTranslationLocale ?? null,
+  );
+  const { firstRow, onScrolled } = useRecentRows({ containerRef, contentRef, stickToBottomRef, total: items.length });
+
+  // Before paint, so opening a chat never shows its top first.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (el && stickToBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages]);
 
   return (
-    <div
-      ref={containerRef}
-      onScroll={handleScroll}
-      className="min-h-0 flex-1 overflow-y-auto bg-background px-4 py-6 [overscroll-behavior:contain]"
-    >
-      {items.length === 0 ? (
-        <EmptyState />
-      ) : (
-        <div className="mx-auto flex max-w-3xl flex-col gap-6">
-          {items.map((item) => {
-            if (item.kind === "bubble") {
-              const editable = item.message.role === "user" && onEditUserMessage;
-              const bubble = (
-                <MessageBubble
-                  key={item.key}
-                  message={item.message}
-                  index={item.index}
-                  sessionId={sessionId}
-                  onEditMessage={editable ? onEditUserMessage : undefined}
-                  editDisabled={editingDisabled}
-                  translations={messageTranslations}
-                  preferredTranslationLocale={preferredTranslationLocale}
-                  onStartSideTask={onStartSideTask}
-                />
-              );
-              // A message pinned as a chapter (see `MessageActions.tsx`)
-              // carries its own divider, so a long transcript reads as
-              // labelled sections instead of one undifferentiated scroll.
-              if (item.message.chapter === undefined) return bubble;
-              return (
-                <div key={item.key} className="flex flex-col gap-6">
-                  <div className="flex items-center gap-2 text-faint">
-                    <span className="h-px flex-1 bg-border" />
-                    <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide">
-                      <Pin size={11} />
-                      {item.message.chapter}
-                    </span>
-                    <span className="h-px flex-1 bg-border" />
-                  </div>
-                  {bubble}
-                </div>
-              );
-            }
-            if (item.kind === "activity") {
-              // An activity line belongs to the answer around it, so it sits
-              // 8px from both neighbours rather than the list's own 24px.
-              return (
-                <div key={item.key} className="-mt-4 -mb-4 space-y-3">
-                  <ActivityRow calls={item.calls} />
-                  {item.calls.map((call) => {
-                    if (call.name !== "generate_image") return null;
-                    const path = argsImageFilename(call.args);
-                    if (!path) return null;
-                    return (
-                      <GeneratedImageCard
-                        key={`generated-image-${call.id}`}
-                        path={path}
-                        prompt={item.prompt}
-                        result={call.result}
-                        failed={call.result !== undefined && resultLooksLikeError(call.result)}
-                        onEdit={onEditGeneratedImage}
-                      />
-                    );
-                  })}
-                </div>
-              );
-            }
-            if (item.kind === "subagent") {
-              return (
-                <SubagentRow key={item.key} sessionId={sessionId} taskId={item.taskId} args={item.args} result={item.result} />
-              );
-            }
-            if (item.kind === "workflow") {
-              return (
-                <WorkflowChatCard
-                  key={item.key}
-                  sessionId={sessionId}
-                  runId={item.runId}
-                  args={item.args}
-                  result={item.result}
-                  onOpenPanel={onOpenBackgroundTasks}
-                />
-              );
-            }
-            if (item.kind === "subagentGroup") {
-              return <SubagentGroupCard key={item.key} sessionId={sessionId} tasks={item.tasks} onOpenPanel={onOpenBackgroundTasks} />;
-            }
-            if (item.kind === "notice") {
-              return <NoticeRow key={item.key} text={item.text} />;
-            }
-            if (item.kind === "command") {
-              return <CommandRow key={item.key} notice={item.notice} />;
-            }
-            if (item.kind === "checkpoint") {
-              return (
-                <CheckpointRow
-                  key={item.key}
-                  sessionId={sessionId}
-                  notice={item.notice}
-                  messageIndex={item.messageIndex}
-                  anchorValid={checkpointAnchorValid(messages, item.notice)}
-                />
-              );
-            }
-            if (item.kind === "memory") {
-              return (
-                <MemoryRow key={item.key} sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
-              );
-            }
-            if (item.kind === "plan") {
-              return (
-                <PlanCard key={item.key} sessionId={sessionId} notice={item.notice} messageIndex={item.messageIndex} />
-              );
-            }
-            if (item.kind === "verify") {
-              return <VerifyRow key={item.key} notice={item.notice} />;
-            }
-            if (item.kind === "learning") {
-              return <LearningRow key={item.key} notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
-            }
-            if (item.kind === "saveSkill") {
-              return <SaveSkillRow key={item.key} notice={item.notice} onOpenSettingsTab={onOpenSettingsTab} />;
-            }
-            if (item.kind === "sources") {
-              return <SourcesRow key={item.key} notice={item.notice} />;
-            }
-            if (item.kind === "recipe") {
-              return <RecipeRow key={item.key} notice={item.notice} />;
-            }
-            return <TypingIndicator key={item.key} />;
-          })}
-          {runningVerifyLabel && <VerifyRunningRow label={runningVerifyLabel} />}
-          {/* Hidden while the verify row shows — one live row at a time,
-              and "thinking…" would be wrong during a verify command. */}
-          {turnStatus && !runningVerifyLabel && <TurnStatusLine status={turnStatus} />}
-          {showRetry && (
-            <div className="-mt-4 flex justify-start">
-              <button
-                type="button"
-                onClick={onRetry}
-                className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-faint transition-colors duration-150 hover:bg-surface-2 hover:text-foreground"
-              >
-                <RefreshCw size={12} />
-                {t("MessageList.regenerateButton")}
-              </button>
-            </div>
-          )}
-        </div>
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={containerRef}
+        onScroll={handleScroll}
+        className="min-h-0 flex-1 overflow-y-auto bg-background px-4 py-6 [overscroll-behavior:contain]"
+      >
+        {items.length === 0 ? (
+          <EmptyState />
+        ) : (
+          <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
+            {items.slice(firstRow).map((item) => (
+              <TimelineRow
+                key={item.key}
+                item={item}
+                sessionId={sessionId}
+                anchorValid={item.kind === "checkpoint" && checkpointAnchorValid(messages, item.notice)}
+                translations={messageTranslations}
+                preferredTranslationLocale={preferredTranslationLocale}
+                onEditUserMessage={onEditUserMessage}
+                editingDisabled={editingDisabled}
+                onStartSideTask={onStartSideTask}
+                onEditGeneratedImage={onEditGeneratedImage}
+                onOpenBackgroundTasks={onOpenBackgroundTasks}
+                onOpenSettingsTab={onOpenSettingsTab}
+              />
+            ))}
+            {runningVerifyLabel && <VerifyRunningRow label={runningVerifyLabel} />}
+            {/* Hidden while the verify row shows — one live row at a time,
+                and "thinking…" would be wrong during a verify command. */}
+            {turnStatus && !runningVerifyLabel && <TurnStatusLine status={turnStatus} />}
+            {(showRetry || showContinue) && (
+              <div className="-mt-4 flex justify-start gap-1">
+                {showContinue && (
+                  <button
+                    type="button"
+                    onClick={onContinue}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-foreground transition-colors duration-150 hover:bg-surface-2"
+                  >
+                    <Play size={12} />
+                    {t("MessageList.continueButton")}
+                  </button>
+                )}
+                {showRetry && <button
+                  type="button"
+                  onClick={onRetry}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-faint transition-colors duration-150 hover:bg-surface-2 hover:text-foreground"
+                >
+                  <RefreshCw size={12} />
+                  {t("MessageList.regenerateButton")}
+                </button>}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {awayFromEnd && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          aria-label={t("MessageList.jumpToLatest")}
+          title={t("MessageList.jumpToLatest")}
+          className="absolute bottom-3 left-1/2 flex h-8 w-8 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-muted shadow-md transition-colors duration-150 hover:bg-surface-2 hover:text-foreground"
+        >
+          <ArrowDown size={15} />
+        </button>
       )}
     </div>
   );

@@ -5,8 +5,9 @@ import {
   applyContextCompaction,
   estimateHistoryTokens,
   isCompactionMarker,
-  shouldTrim,
+  isContextOverflowError,
   renderForSummary,
+  shouldTrim,
 } from './contextTrimmer';
 import type { ChatMessage } from './llamaClient';
 
@@ -47,6 +48,24 @@ describe('estimateHistoryTokens', () => {
   });
 });
 
+it('counts the arguments of tool calls', () => {
+  const call: ChatMessage = {
+    role: 'assistant',
+    content: '',
+    tool_calls: [{ id: '1', type: 'function', function: { name: 'edit', arguments: 'x'.repeat(396) } }],
+  };
+  expect(estimateHistoryTokens([call])).toBe(100);
+});
+
+it('tells a context overflow from other failures', () => {
+  expect(isContextOverflowError('HTTP 400: {"code":"context_length_exceeded"}')).toBe(true);
+  expect(isContextOverflowError('the request exceeds the available context size')).toBe(true);
+  expect(isContextOverflowError('prompt with 9000 tokens is too long')).toBe(true);
+  expect(isContextOverflowError("the request exceeds this model's context")).toBe(true);
+  expect(isContextOverflowError('HTTP 401: invalid key')).toBe(false);
+  expect(isContextOverflowError('fetch failed')).toBe(false);
+});
+
 describe('shouldTrim', () => {
   it('never trims with an unknown context limit', () => {
     expect(shouldTrim(sampleHistory(), null, 50)).toBe(false);
@@ -73,6 +92,65 @@ describe('applyContextCompaction', () => {
     });
     expect(result.changed).toBe(false);
     expect(result.messages).toBe(history);
+  });
+
+  /** One user request followed by `rounds` finished tool exchanges. */
+  function longTurn(rounds: number): ChatMessage[] {
+    return [userMsg('THE TASK'), ...Array.from({ length: rounds }, (_, index): ChatMessage[] => [
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: ['a', 'b'].map((side) => ({
+          id: `${index}-${side}`, type: 'function' as const, function: { name: 'read_file', arguments: '{"path":"x"}' },
+        })),
+      },
+      { role: 'tool', tool_call_id: `${index}-a`, content: 'r'.repeat(400) },
+      { role: 'tool', tool_call_id: `${index}-b`, content: `result ${index}` },
+    ]).flat()];
+  }
+
+  function expectPairedToolCalls(messages: ChatMessage[]) {
+    const open = new Set<string>();
+    for (const message of messages) {
+      if (message.role === 'tool') expect(open.delete(message.tool_call_id!)).toBe(true);
+      else expect(open.size).toBe(0);
+      for (const call of message.tool_calls ?? []) open.add(call.id);
+    }
+    expect(open.size).toBe(0);
+  }
+
+  it.each([200, 600, 1200])('compacts inside one long turn without splitting an exchange (limit %i)', async (contextLimit) => {
+    const history = longTurn(12);
+    const result = await applyContextCompaction(history, {
+      strategy: 'trim', contextLimit, thresholdPercent: 85, sendForSummary: failingSummary,
+    });
+    expect(result.changed).toBe(true);
+    expect(isCompactionMarker(result.messages[0])).toBe(true);
+    // The very object, not a copy: the loop recognises its own request by it.
+    expect(result.messages[1]).toBe(history[0]);
+    expect(result.messages[result.messages.length - 1].content).toBe('result 11');
+    expectPairedToolCalls(result.messages);
+  });
+
+  it('leaves a turn alone while its only exchange is the latest one', async () => {
+    const history = longTurn(1);
+    const result = await applyContextCompaction(history, {
+      strategy: 'trim', contextLimit: 10, thresholdPercent: 85, sendForSummary: failingSummary,
+    });
+    expect(result).toEqual({ messages: history, changed: false });
+  });
+
+  it('folds an earlier summary into the next one instead of stacking them', async () => {
+    const options = { strategy: 'summarize' as const, contextLimit: 600, thresholdPercent: 85 };
+    const first = await applyContextCompaction(longTurn(12), { ...options, sendForSummary: async () => 'FIRST' });
+    let source: ChatMessage[] = [];
+    const second = await applyContextCompaction([...first.messages, ...longTurn(12).slice(1)], {
+      ...options,
+      sendForSummary: async (dropped) => { source = dropped; return 'SECOND'; },
+    });
+    expect(second.messages.filter(isCompactionMarker)).toHaveLength(1);
+    expect(second.messages[0].content).toContain('SECOND');
+    expect(renderForSummary(source)).toContain('FIRST');
   });
 
   it('trims the oldest turns and inserts a visible marker', async () => {
@@ -106,7 +184,8 @@ describe('applyContextCompaction', () => {
       sendForSummary: async () => 'Read files and found the bug. No edits yet.',
     });
     expect(result.changed).toBe(true);
-    expect(result.messages[0]).toBe(task);
+    // After the summary: some chat templates accept system messages only at the start.
+    expect(result.messages[1]).toBe(task);
     expect(result.messages[result.messages.length - 1]).toBe(history[history.length - 1]);
     const calls = new Set(result.messages.flatMap(m => (m.tool_calls ?? []).map(c => c.id)));
     for (const message of result.messages) {
@@ -134,6 +213,17 @@ describe('applyContextCompaction', () => {
       }],
     }));
     expect(renderForSummary(messages).length).toBeLessThanOrEqual(16000);
+  });
+
+  it('keeps an earlier summary and the newest messages when a summary request is cut short', () => {
+    const rendered = renderForSummary([
+      { role: 'system', content: `${COMPACTION_MARKER_PREFIX} EARLIER SUMMARY` },
+      ...Array.from({ length: 100 }, (_, index) => assistantMsg(`message ${index} ${'x'.repeat(1000)}`)),
+    ]);
+    expect(rendered.length).toBeLessThanOrEqual(16000);
+    expect(rendered).toContain('EARLIER SUMMARY');
+    expect(rendered).toContain('message 99 ');
+    expect(rendered).not.toContain('message 0 ');
   });
 
   it('counts tool arguments in the context budget', () => {

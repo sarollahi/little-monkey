@@ -196,6 +196,26 @@ pub struct DesktopToolProfileSnapshot {
     #[serde(default)]
     pub standards_checker_command_ids: Vec<String>,
     pub subagents_enabled: bool,
+    /// Whether the turn may look into the user's older chats. Left out while
+    /// it is off, so such a recipe is the one an older app would have written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_search_enabled: bool,
+}
+
+/// How the turn keeps its history inside the model's context window, frozen
+/// from the desktop's context settings when the turn was sent.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopContextPolicySnapshot {
+    pub enabled: bool,
+    /// Compact once this share of the window is in use.
+    pub threshold_percent: u32,
+    /// Replace what is removed with a summary, rather than only removing it.
+    pub summarize: bool,
+    /// The model's window in tokens as the desktop knows it. The runtime's own
+    /// answer is preferred where it gives one.
+    #[serde(default)]
+    pub limit_tokens: Option<u64>,
 }
 
 /// Frozen M6A desktop request carried inside the ordinary daemon recipe
@@ -234,6 +254,10 @@ pub struct DesktopTurnSnapshot {
     /// never made.
     #[serde(default)]
     pub workspace_mutation_required: bool,
+    /// `None` from a webview that predates the field: the run then uses the
+    /// runtime's own defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_policy: Option<DesktopContextPolicySnapshot>,
 }
 
 fn sha256_hex(value: &[u8]) -> String {
@@ -467,6 +491,11 @@ impl DesktopTurnSnapshot {
         self.generation.validate()?;
         if self.tool_profile.verify_max_rounds > 3 {
             return Err("desktop verify_max_rounds must be between 0 and 3".to_string());
+        }
+        if let Some(context) = &self.context_policy {
+            if !(10..=100).contains(&context.threshold_percent) || context.limit_tokens == Some(0) {
+                return Err("desktop context policy is out of range".to_string());
+            }
         }
         if self.tool_profile.standards_checker_command_ids.len() > 256
             || self
@@ -2330,6 +2359,7 @@ mod tests {
                 verify_max_rounds: 2,
                 standards_checker_command_ids: Vec::new(),
                 subagents_enabled: false,
+                chat_search_enabled: false,
             },
             mcp_servers: Vec::new(),
             attached_stack_ids: vec!["stack-one".to_string()],
@@ -2343,6 +2373,7 @@ mod tests {
                 content,
             }],
             workspace_mutation_required: true,
+            context_policy: None,
         });
         recipe
     }
@@ -2427,6 +2458,21 @@ mod tests {
         assert!(validate_recipe(&bad_rounds)
             .unwrap_err()
             .contains("verify_max_rounds"));
+
+        for (threshold_percent, limit_tokens) in [(9, None), (101, None), (85, Some(0))] {
+            let mut bad_policy = desktop_recipe();
+            bad_policy.desktop_turn.as_mut().unwrap().context_policy =
+                Some(DesktopContextPolicySnapshot {
+                    enabled: true,
+                    threshold_percent,
+                    summarize: true,
+                    limit_tokens,
+                });
+            assert!(
+                validate_recipe(&bad_policy).is_err(),
+                "{threshold_percent}% of {limit_tokens:?} was accepted"
+            );
+        }
 
         let mut changed_model = desktop_recipe();
         changed_model.target.model = Some("different-model".to_string());

@@ -20,8 +20,8 @@ use walkdir::WalkDir;
 use crate::output_cap::CappedStream;
 use crate::workspace::display_relative_path;
 use crate::{
-    artifact_commands, artifact_store::ArtifactStore, checkpoints, memory, native_skill_commands,
-    permissions, workspace, AppState,
+    artifact_commands, artifact_store::ArtifactStore, checkpoints, file_tools, memory,
+    native_skill_commands, permissions, workspace, AppState,
 };
 
 /// Directory names that are never descended into by [`tool_grep`] — build
@@ -66,11 +66,21 @@ const GLOB_MAX_MATCHES: usize = 300;
 /// error is returned.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Read a UTF-8 text file from the workspace.
+/// Read a UTF-8 text file from the workspace, or the lines `start_line` to
+/// `end_line` of it.
+///
+/// `agent_view` is injected by the frontend agent loop (never the model) for a
+/// read whose result goes straight into a model's context: numbered lines,
+/// bounded in size — see [`file_tools::read_for_agent`]. Without it the text
+/// comes back untouched and whole, which is what the app's own file tree,
+/// editors and importers call this command for.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn tool_read_file(
     state: tauri::State<'_, AppState>,
     path: String,
+    start_line: Option<i64>,
+    end_line: Option<i64>,
+    agent_view: Option<bool>,
     workspace_root_override: Option<String>,
 ) -> Result<String, String> {
     let (resolved, _) = crate::agent_worktrees::resolve_with_override(
@@ -83,7 +93,12 @@ pub async fn tool_read_file(
         return Err(format!("'{}' is not a file", path));
     }
 
-    std::fs::read_to_string(&resolved).map_err(|e| format!("Failed to read '{}': {}", path, e))
+    let range = file_tools::LineRange::from_args(start_line, end_line)?;
+    if agent_view.unwrap_or(false) {
+        file_tools::read_for_agent(&resolved, &path, range)
+    } else {
+        file_tools::read_raw(&resolved, &path, range)
+    }
 }
 
 /// List the immediate contents of a directory in the workspace.
@@ -572,68 +587,26 @@ pub async fn workspace_read_image(
     })
 }
 
-/// Build a short, human-readable diff-style preview (no external diff crate)
-/// for the permission prompt shown before an edit is applied.
-fn build_diff_preview(old_string: &str, new_string: &str) -> String {
-    const MAX_PREVIEW_LINES: usize = 6;
-    const MAX_LINE_CHARS: usize = 120;
-
-    fn truncate(line: &str) -> String {
-        if line.chars().count() > MAX_LINE_CHARS {
-            let mut truncated: String = line.chars().take(MAX_LINE_CHARS).collect();
-            truncated.push('…');
-            truncated
-        } else {
-            line.to_string()
-        }
-    }
-
-    let mut preview = Vec::new();
-
-    let old_lines: Vec<&str> = old_string.lines().collect();
-    for line in old_lines.iter().take(MAX_PREVIEW_LINES) {
-        preview.push(format!("- {}", truncate(line)));
-    }
-    if old_lines.len() > MAX_PREVIEW_LINES {
-        preview.push(format!(
-            "  … ({} more removed lines)",
-            old_lines.len() - MAX_PREVIEW_LINES
-        ));
-    }
-
-    let new_lines: Vec<&str> = new_string.lines().collect();
-    for line in new_lines.iter().take(MAX_PREVIEW_LINES) {
-        preview.push(format!("+ {}", truncate(line)));
-    }
-    if new_lines.len() > MAX_PREVIEW_LINES {
-        preview.push(format!(
-            "  … ({} more added lines)",
-            new_lines.len() - MAX_PREVIEW_LINES
-        ));
-    }
-
-    preview.join("\n")
-}
-
-/// Replace a single, unique occurrence of `old_string` with `new_string` in a
-/// workspace file. Permission-gated; errors if `old_string` isn't found, or
-/// is found more than once (to avoid ambiguous edits). `checkpoint_id` is
-/// injected by the frontend agent loop (not the model) so the pre-mutation
-/// backup lands in the calling turn's own checkpoint. `risk_level`/
-/// `risk_reason`/`agent_label` are likewise frontend-injected — see
-/// `tool_write_file`'s doc comment, identical treatment here.
+/// Replace `old_string` with `new_string` in a workspace file, then apply any
+/// `additional_edits` to the same file in order. Permission-gated, and all or
+/// nothing. Each `old_string` must match one place, unless its `replace_all` is
+/// set; differences in whitespace alone are tolerated — see
+/// [`file_tools::plan_edits`] for exactly which. `checkpoint_id` is injected by
+/// the frontend agent loop (not the model) so the pre-mutation backup lands in
+/// the calling turn's own checkpoint. `risk_level`/`risk_reason`/`agent_label`
+/// are likewise frontend-injected — see `tool_write_file`'s doc comment,
+/// identical treatment here.
 ///
-/// The initial `current`/`occurrences` check below (before the permission
-/// prompt) is a best-effort pre-check only, purely to build the diff preview
-/// and reject an obviously-bad call before ever prompting. The content it
-/// actually mutates is RE-READ fresh from disk after `file_write_lock` is
-/// acquired (see `tool_write_file`'s doc comment on that field/lock) and the
-/// occurrence check is redone against that fresh read — so if another
-/// concurrent `write_file`/`edit_file` call for the SAME path completed in
-/// between (most plausibly two `code`-profile subagents in the same round —
-/// see `agentLoop.ts::runToolCallsForRound`), this call correctly errors
-/// (`old_string` no longer found/unique) instead of silently clobbering that
-/// other call's write with a `replacen` computed against stale content.
+/// The plan made before the permission prompt is only there to describe the
+/// change and to reject an obviously-bad call before ever prompting. The
+/// content this actually mutates is RE-READ fresh from disk after
+/// `file_write_lock` is acquired (see `tool_write_file`'s doc comment on that
+/// field/lock) and planned again — so if another concurrent
+/// `write_file`/`edit_file` call for the SAME path completed in between (most
+/// plausibly two `code`-profile subagents in the same round — see
+/// `agentLoop.ts::runToolCallsForRound`), this call either still makes exactly
+/// the approved change or errors, instead of silently clobbering that other
+/// call's write with a result computed against stale content.
 ///
 /// `rename_all = "snake_case"`: the model's tool-call arguments arrive with
 /// snake_case keys (as declared in the frontend tool schema) and are passed
@@ -646,6 +619,8 @@ pub async fn tool_edit_file<R: tauri::Runtime>(
     path: String,
     old_string: String,
     new_string: String,
+    replace_all: Option<bool>,
+    additional_edits: Option<Vec<file_tools::EditRequest>>,
     checkpoint_id: Option<String>,
     turn_id: Option<String>,
     tool_call_id: Option<String>,
@@ -654,9 +629,12 @@ pub async fn tool_edit_file<R: tauri::Runtime>(
     agent_label: Option<String>,
     workspace_root_override: Option<String>,
 ) -> Result<String, String> {
-    if old_string.is_empty() {
-        return Err("old_string must not be empty".to_string());
-    }
+    let edits = file_tools::collect_edits(
+        old_string,
+        new_string,
+        replace_all.unwrap_or(false),
+        additional_edits.unwrap_or_default(),
+    )?;
 
     // Same before-the-prompt override point as `tool_write_file` — see its
     // comment.
@@ -673,20 +651,10 @@ pub async fn tool_edit_file<R: tauri::Runtime>(
     let current = std::fs::read_to_string(&resolved)
         .map_err(|e| format!("Failed to read '{}': {}", path, e))?;
 
-    let occurrences = current.matches(old_string.as_str()).count();
-    if occurrences == 0 {
-        return Err(format!("old_string not found in '{}'", path));
-    }
-    if occurrences > 1 {
-        return Err(format!(
-            "old_string appears {} times in '{}'; it must be unique. Include more surrounding context.",
-            occurrences, path
-        ));
-    }
+    let approved = file_tools::plan_edits(&path, &current, &edits)?;
 
     let risk = permissions::compute_risk(Some((&resolved, &root)), risk_level, risk_reason);
-    let preview = build_diff_preview(&old_string, &new_string);
-    let detail = format!("Edit {}\n{}", path, preview);
+    let detail = file_tools::describe_for_permission(&path, &approved);
 
     permissions::request_permission(
         &app,
@@ -714,27 +682,14 @@ pub async fn tool_edit_file<R: tauri::Runtime>(
     // permission prompt was pending.
     let fresh = std::fs::read_to_string(&resolved)
         .map_err(|e| format!("Failed to read '{}': {}", path, e))?;
-    let fresh_occurrences = fresh.matches(old_string.as_str()).count();
-    if fresh_occurrences == 0 {
-        return Err(format!(
-            "old_string not found in '{}' — the file changed since this edit was prepared (likely a concurrent edit).",
-            path
-        ));
-    }
-    if fresh_occurrences > 1 {
-        return Err(format!(
-            "old_string appears {} times in '{}'; it must be unique. Include more surrounding context.",
-            fresh_occurrences, path
-        ));
-    }
+    let plan = file_tools::confirm_plan(&path, &fresh, &edits, &approved)?;
 
     checkpoints::record_original(state.inner(), checkpoint_id.as_deref(), &resolved)?;
 
-    let updated = fresh.replacen(old_string.as_str(), new_string.as_str(), 1);
-    std::fs::write(&resolved, &updated)
+    std::fs::write(&resolved, &plan.updated)
         .map_err(|e| format!("Failed to write '{}': {}", path, e))?;
 
-    Ok(format!("Edited {}", path))
+    Ok(file_tools::describe_result(&path, &plan))
 }
 
 /// The foreground shells one turn currently owns, plus whether that turn is
@@ -1618,7 +1573,7 @@ pub struct WorkspacePathsResult {
 /// non-sensitive metadata (paths only, no file contents) — like
 /// [`tool_list_dir`] and [`tool_grep`], it is intentionally NOT
 /// permission-gated.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_workspace_paths(
     state: tauri::State<'_, AppState>,
 ) -> Result<WorkspacePathsResult, String> {
@@ -2101,7 +2056,7 @@ mod tests {
 
     #[test]
     fn diff_preview_contains_removed_and_added_markers() {
-        let preview = build_diff_preview("old line", "new line");
+        let preview = file_tools::build_diff_preview("old line", "new line");
         assert!(preview.contains("- old line"));
         assert!(preview.contains("+ new line"));
     }
@@ -2228,14 +2183,18 @@ mod tests {
 
         crate::test_support::build(
             tauri::test::mock_builder()
-                .invoke_handler(tauri::generate_handler![tool_edit_file])
+                .invoke_handler(tauri::generate_handler![tool_edit_file, tool_read_file])
                 .manage(state),
         )
     }
 
     fn edit_file_invoke_request(args: serde_json::Value) -> tauri::webview::InvokeRequest {
+        invoke_request("tool_edit_file", args)
+    }
+
+    fn invoke_request(command: &str, args: serde_json::Value) -> tauri::webview::InvokeRequest {
         tauri::webview::InvokeRequest {
-            cmd: "tool_edit_file".to_string(),
+            cmd: command.to_string(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
             url: if cfg!(any(windows, target_os = "android")) {
@@ -2324,6 +2283,105 @@ mod tests {
         );
     }
 
+    /// `replace_all` and `additional_edits` arrive in the model's own shape —
+    /// snake_case keys nested inside an array — so the whole call has to survive
+    /// the IPC layer, land in one write, and take one backup.
+    #[test]
+    fn edit_file_ipc_applies_several_replacements_in_one_call() {
+        let tree = TempTree::new();
+        std::fs::write(tree.path.join("hello.txt"), "a = 1\nb = 1\n    c()\n").unwrap();
+
+        let app = mock_app_with_workspace(&tree.path);
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let response = tauri::test::get_ipc_response(
+            &webview,
+            edit_file_invoke_request(serde_json::json!({
+                "path": "hello.txt",
+                "old_string": "= 1",
+                "new_string": "= 2",
+                "replace_all": true,
+                "additional_edits": [{ "old_string": "c()\n", "new_string": "d()\n" }],
+                "checkpoint_id": "test-checkpoint",
+            })),
+        );
+        assert!(response.is_ok(), "{response:?}");
+        assert_eq!(
+            std::fs::read_to_string(tree.path.join("hello.txt")).unwrap(),
+            "a = 2\nb = 2\n    d()\n"
+        );
+        use tauri::Manager;
+        let state = app.state::<crate::AppState>();
+        let checkpoints = state.checkpoints.lock().unwrap();
+        assert_eq!(checkpoints["test-checkpoint"].entries.len(), 1);
+    }
+
+    /// One replacement that cannot be placed must leave the file, and the
+    /// checkpoint, exactly as they were.
+    #[test]
+    fn edit_file_ipc_changes_nothing_when_one_replacement_fails() {
+        let tree = TempTree::new();
+        std::fs::write(tree.path.join("hello.txt"), "one\ntwo\n").unwrap();
+
+        let app = mock_app_with_workspace(&tree.path);
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let error = tauri::test::get_ipc_response(
+            &webview,
+            edit_file_invoke_request(serde_json::json!({
+                "path": "hello.txt",
+                "old_string": "one",
+                "new_string": "1",
+                "additional_edits": [{ "old_string": "absent", "new_string": "x" }],
+                "checkpoint_id": "test-checkpoint",
+            })),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("nothing was changed"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(tree.path.join("hello.txt")).unwrap(),
+            "one\ntwo\n"
+        );
+        use tauri::Manager;
+        let state = app.state::<crate::AppState>();
+        let checkpoints = state.checkpoints.lock().unwrap();
+        assert!(checkpoints["test-checkpoint"].entries.is_empty());
+    }
+
+    /// The app's own UI reads files through this same command, so numbering and
+    /// limits must appear only when the agent loop asks for them.
+    #[test]
+    fn read_file_ipc_numbers_lines_only_for_the_agent() {
+        let tree = TempTree::new();
+        std::fs::write(tree.path.join("hello.txt"), "one\ntwo\nthree\n").unwrap();
+
+        let app = mock_app_with_workspace(&tree.path);
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let read = |args: serde_json::Value| {
+            tauri::test::get_ipc_response(&webview, invoke_request("tool_read_file", args))
+                .unwrap()
+                .deserialize::<String>()
+                .unwrap()
+        };
+
+        assert_eq!(
+            read(serde_json::json!({ "path": "hello.txt" })),
+            "one\ntwo\nthree\n"
+        );
+        assert_eq!(
+            read(serde_json::json!({ "path": "hello.txt", "start_line": 2, "end_line": 2 })),
+            "two\n"
+        );
+        assert_eq!(
+            read(serde_json::json!({ "path": "hello.txt", "start_line": 2, "agent_view": true })),
+            "2\ttwo\n3\tthree\n[Showing lines 2-3 of 3.]"
+        );
+    }
+
     /// Reproduces (and pins the fix for) the `tool_edit_file` half of the
     /// review-flagged concurrent-write race: two concurrent edits targeting
     /// the SAME path, both prepared against the same pre-existing
@@ -2361,6 +2419,8 @@ mod tests {
                         "shared.txt".to_string(),
                         "OLD".to_string(),
                         new_value.to_string(),
+                        None,
+                        None,
                         Some("test-checkpoint".to_string()),
                         None,
                         None,

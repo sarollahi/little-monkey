@@ -1,0 +1,402 @@
+//! Long turns end to end: the real loop, the real request code and the real
+//! read tool, against a model server that lives in the test.
+
+use std::sync::{Arc, Mutex};
+
+use little_monkey_lib::workspace::WorkspaceRoot;
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::*;
+
+enum Reply {
+    Call(&'static str, Value),
+    Text(&'static str),
+    Refuse(&'static str),
+}
+
+struct Server {
+    base_url: String,
+    /// Bodies of the chat requests, in order.
+    requests: Arc<Mutex<Vec<Value>>>,
+}
+
+/// Serves llama-server's two endpoints. `context` is what `/props` reports;
+/// `answer` decides each reply from the request and how many came before it.
+async fn serve(
+    context: Option<u64>,
+    answer: impl Fn(&Value, usize) -> Reply + Send + Sync + 'static,
+) -> Server {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = requests.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let mut raw = Vec::new();
+            let mut chunk = [0u8; 16 * 1024];
+            let (head, body_at, length) = loop {
+                let read = socket.read(&mut chunk).await.unwrap_or(0);
+                raw.extend_from_slice(&chunk[..read]);
+                if let Some(at) = raw.windows(4).position(|part| part == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&raw[..at]).to_ascii_lowercase();
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+                    break (head, at + 4, length);
+                }
+                assert!(read > 0, "request ended before its headers did");
+            };
+            while raw.len() < body_at + length {
+                let read = socket.read(&mut chunk).await.unwrap();
+                raw.extend_from_slice(&chunk[..read]);
+            }
+
+            let (status, body) = if head.starts_with("get /props") {
+                match context {
+                    Some(n_ctx) => (
+                        "200 OK",
+                        json!({ "default_generation_settings": { "n_ctx": n_ctx } }).to_string(),
+                    ),
+                    None => ("404 Not Found", String::new()),
+                }
+            } else {
+                let request: Value =
+                    serde_json::from_slice(&raw[body_at..body_at + length]).unwrap();
+                let index = seen.lock().unwrap().len();
+                let reply = answer(&request, index);
+                seen.lock().unwrap().push(request);
+                let delta = match reply {
+                    Reply::Call(name, arguments) => json!({ "tool_calls": [{
+                        "index": 0, "id": format!("call-{index}"), "type": "function",
+                        "function": { "name": name, "arguments": arguments.to_string() }
+                    }] }),
+                    Reply::Text(text) => json!({ "content": text }),
+                    Reply::Refuse(message) => {
+                        respond(&mut socket, "400 Bad Request", message).await;
+                        continue;
+                    }
+                };
+                let event = json!({ "choices": [{ "index": 0, "delta": delta }] });
+                ("200 OK", format!("data: {event}\n\ndata: [DONE]\n\n"))
+            };
+            respond(&mut socket, status, &body).await;
+        }
+    });
+    Server { base_url, requests }
+}
+
+async fn respond(socket: &mut tokio::net::TcpStream, status: &str, body: &str) {
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = socket.write_all(response.as_bytes()).await;
+    let _ = socket.shutdown().await;
+}
+
+struct Workspace {
+    root: std::path::PathBuf,
+    state: AppState,
+}
+
+impl Workspace {
+    /// Files `0.txt`, `1.txt`, … of about `bytes` each.
+    fn with_files(count: usize, bytes: usize) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "little-monkey-long-turn-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        for index in 0..count {
+            let line = format!("file {index} says something worth reading\n");
+            std::fs::write(
+                root.join(format!("{index}.txt")),
+                line.repeat(bytes / line.len()),
+            )
+            .unwrap();
+        }
+        let state = AppState::default();
+        *state.workspace_roots.lock().unwrap() = vec![WorkspaceRoot {
+            id: "primary".to_string(),
+            path: root.clone(),
+            label: "workspace".to_string(),
+        }];
+        Self { root, state }
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+async fn run(
+    server: &Server,
+    workspace: &Workspace,
+    options: chat::ChatOptions,
+) -> (Result<(), String>, Vec<Value>, UsageSnapshot) {
+    let target = Target::Local {
+        base_url: server.base_url.clone(),
+        model: None,
+        native_ollama: false,
+    };
+    let mut history = vec![
+        json!({ "role": "system", "content": "You are a test." }),
+        json!({ "role": "user", "content": "THE TASK" }),
+    ];
+    let mut perms = TerminalPermissions::new(PermissionMode::Auto);
+    let mut usage = zero_usage();
+    let result = run_tool_loop(
+        &little_monkey_lib::egress::hardened().build().unwrap(),
+        &target,
+        &workspace.state,
+        &mut perms,
+        &mut history,
+        &chat::ChatOptions {
+            quiet: true,
+            ..options
+        },
+        None,
+        &[],
+        &[],
+        None,
+        &[],
+        &mut usage,
+        &mut ObservedMutations::default(),
+    )
+    .await;
+    (result, history, usage)
+}
+
+fn read(index: usize) -> Reply {
+    Reply::Call("read_file", json!({ "path": format!("{index}.txt") }))
+}
+
+fn is_summary_request(request: &Value) -> bool {
+    request["messages"][0]["content"]
+        .as_str()
+        .is_some_and(|text| text.starts_with("You compress the working history"))
+}
+
+/// What an endpoint checks before it answers: calls and results pair up.
+fn assert_acceptable(request: &Value) {
+    let mut open: Option<String> = None;
+    for message in request["messages"].as_array().unwrap() {
+        match message["role"].as_str().unwrap() {
+            "assistant" => {
+                assert_eq!(open, None, "a call was left unanswered");
+                open = message["tool_calls"][0]["id"].as_str().map(str::to_string);
+            }
+            "tool" => assert_eq!(open.take().as_deref(), message["tool_call_id"].as_str()),
+            _ => assert_eq!(open, None),
+        }
+    }
+    assert_eq!(open, None);
+}
+
+#[tokio::test]
+async fn a_turn_far_longer_than_the_context_window_still_finishes() {
+    const WINDOW: u64 = 32_768;
+    let workspace = Workspace::with_files(40, 20_000);
+    let rounds = std::sync::atomic::AtomicUsize::new(0);
+    let server = serve(Some(WINDOW), move |request, _| {
+        if is_summary_request(request) {
+            return Reply::Text("SUMMARY: read some files");
+        }
+        match rounds.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            round if round < 40 => read(round),
+            _ => Reply::Text("All done."),
+        }
+    })
+    .await;
+
+    let (result, history, usage) = run(&server, &workspace, Default::default()).await;
+
+    result.unwrap();
+    assert_eq!(history.last().unwrap()["content"], "All done.");
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(
+        usage.model_calls as usize,
+        requests.len(),
+        "summaries are counted"
+    );
+    assert!(requests.iter().any(is_summary_request));
+    for request in requests.iter() {
+        assert!(
+            request.to_string().len() as u64 / 4 <= WINDOW,
+            "request too large"
+        );
+        if is_summary_request(request) {
+            assert!(request.get("tools").is_none() && request.get("tool_choice").is_none());
+            continue;
+        }
+        assert_acceptable(request);
+        let task = request["messages"][1]["content"].as_str().unwrap();
+        assert!(task.starts_with("THE TASK"), "{task}");
+    }
+    let last = requests.last().unwrap()["messages"].to_string();
+    assert!(last.contains("SUMMARY: read some files"));
+    assert!(
+        last.contains("file 39 says"),
+        "the newest result has to survive"
+    );
+}
+
+#[tokio::test]
+async fn an_endpoint_that_refuses_a_long_request_gets_one_shorter_one() {
+    let workspace = Workspace::with_files(8, 4_000);
+    let refusal = r#"{"error":{"code":"context_length_exceeded","message":"too long"}}"#;
+    let server = serve(None, move |request, _| {
+        let messages = request["messages"].as_array().unwrap().len();
+        if is_summary_request(request) {
+            Reply::Text("SUMMARY")
+        } else if messages >= 14 {
+            Reply::Refuse(refusal)
+        } else if request["messages"].to_string().contains("SUMMARY") {
+            Reply::Text("Recovered.")
+        } else {
+            read((messages - 2) / 2)
+        }
+    })
+    .await;
+    let (result, history, _) = run(&server, &workspace, Default::default()).await;
+    result.unwrap();
+    assert_eq!(history.last().unwrap()["content"], "Recovered.");
+
+    // One that refuses whatever it is sent fails the turn with its own words.
+    let server = serve(None, move |request, _| {
+        if is_summary_request(request) {
+            Reply::Text("SUMMARY")
+        } else {
+            Reply::Refuse(refusal)
+        }
+    })
+    .await;
+    let (result, _, _) = run(&server, &workspace, Default::default()).await;
+    assert!(result.unwrap_err().contains("context_length_exceeded"));
+    assert!(server.requests.lock().unwrap().len() <= 3);
+}
+
+#[tokio::test]
+async fn nothing_is_removed_when_compaction_is_off() {
+    let workspace = Workspace::with_files(12, 20_000);
+    let server = serve(Some(32_768), |request, index| {
+        assert!(!is_summary_request(request));
+        if index < 12 {
+            read(index)
+        } else {
+            Reply::Text("Done.")
+        }
+    })
+    .await;
+    let options = chat::ChatOptions {
+        context: compaction::CompactionSettings {
+            enabled: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (result, history, _) = run(&server, &workspace, options).await;
+    result.unwrap();
+    assert_eq!(history.len(), 2 + 12 * 2 + 1);
+}
+
+#[tokio::test]
+async fn running_out_of_rounds_ends_with_a_progress_report() {
+    let workspace = Workspace::with_files(5, 200);
+    let server = serve(None, |request, index| {
+        if request["tool_choice"] == "none" {
+            Reply::Text("Read three files. Next: the fourth.")
+        } else {
+            read(index)
+        }
+    })
+    .await;
+    let options = chat::ChatOptions {
+        max_rounds: Some(3),
+        ..Default::default()
+    };
+    let (result, history, usage) = run(&server, &workspace, options).await;
+
+    result.unwrap();
+    let message = history.last().unwrap()["content"].as_str().unwrap();
+    assert!(turn_limits::stopped_early(message), "{message}");
+    assert!(
+        message.contains("limit of 3 tool-calling iterations"),
+        "{message}"
+    );
+    assert!(message.ends_with("Next: the fourth."), "{message}");
+    // The request for the report is the loop's own, not part of the conversation.
+    assert_eq!(history.len(), 2 + 3 * 2 + 1);
+    assert_eq!(usage.model_calls, 4);
+
+    let requests = server.requests.lock().unwrap();
+    let report = requests.last().unwrap();
+    assert!(!report["tools"].as_array().unwrap().is_empty());
+    assert_eq!(
+        report["messages"].as_array().unwrap().last().unwrap()["content"],
+        turn_limits::PROGRESS_REPORT_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn a_failed_progress_report_does_not_fail_the_turn() {
+    let workspace = Workspace::with_files(3, 200);
+    let server = serve(None, |request, index| {
+        if request["tool_choice"] == "none" {
+            Reply::Refuse("no")
+        } else {
+            read(index)
+        }
+    })
+    .await;
+    let options = chat::ChatOptions {
+        max_rounds: Some(2),
+        ..Default::default()
+    };
+    let (result, history, _) = run(&server, &workspace, options).await;
+    result.unwrap();
+    assert_eq!(
+        history.last().unwrap()["content"],
+        turn_limits::round_limit_message(2)
+    );
+}
+
+#[tokio::test]
+async fn a_model_going_in_circles_is_told_and_then_stopped() {
+    let workspace = Workspace::with_files(1, 200);
+    let server = serve(None, |request, _| {
+        if request["tool_choice"] == "none" {
+            Reply::Text("Stuck on 0.txt.")
+        } else {
+            read(0)
+        }
+    })
+    .await;
+    let (result, history, usage) = run(&server, &workspace, Default::default()).await;
+
+    result.unwrap();
+    let message = history.last().unwrap()["content"].as_str().unwrap();
+    assert!(
+        message.starts_with(turn_limits::REPEAT_MESSAGE_PREFIX),
+        "{message}"
+    );
+    assert_eq!(usage.model_calls, 7, "six rounds and the report");
+    let warned: Vec<usize> = history
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            m["content"]
+                .as_str()
+                .is_some_and(|c| c.ends_with(turn_limits::REPEAT_WARNING))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(warned, [7], "once, on the third result");
+}

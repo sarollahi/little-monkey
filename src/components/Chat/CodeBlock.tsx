@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
@@ -159,7 +159,7 @@ function RunOutput({ run }: { run: RunState }) {
  * budget (`scripts/check-bundle-budget.mjs`) the same way it did before this
  * file was split out.
  */
-export default function CodeBlock({
+function CodeBlock({
   lang,
   body,
   label,
@@ -231,3 +231,6 @@ export default function CodeBlock({
     </div>
   );
 }
+
+/** Memoized because highlighting is the most expensive thing in a reply. */
+export default memo(CodeBlock);

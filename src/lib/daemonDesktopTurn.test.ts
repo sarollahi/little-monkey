@@ -82,7 +82,10 @@ describe("daemon desktop turn snapshot", () => {
       memoryEnabled: false,
       verifyEnabled: true,
       verifyMaxRounds: 2,
+      maxToolRounds: 200,
+      contextPolicy: { enabled: true, threshold_percent: 85, summarize: true, limit_tokens: 128_000 },
       subagentsEnabled: false,
+      chatSearchEnabled: false,
       effort: "xhigh",
       mcpServers: [{
         id: "docs",
@@ -129,10 +132,12 @@ describe("daemon desktop turn snapshot", () => {
         verify_max_rounds: 2,
         subagents_enabled: false,
       },
+      context_policy: { enabled: true, threshold_percent: 85, summarize: true, limit_tokens: 128_000 },
       attached_stack_ids: ["stack-one"],
       attached_stack_names: ["Docs"],
       execution_roots: [{ canonical_path: "/workspace/project", is_primary: true }],
     });
+    expect(recipe).toMatchObject({ max_iterations: 200, timeout_seconds: 4 * 60 * 60 });
     expect(recipe.desktop_turn.execution_roots[0].root_id)
       .toBe(recipe.desktop_turn.workspace?.roots[0]?.root_id);
     expect(recipe.desktop_turn.mcp_servers).toEqual([{
@@ -164,7 +169,10 @@ describe("daemon desktop turn snapshot", () => {
       memoryEnabled: false,
       verifyEnabled: false,
       verifyMaxRounds: 0,
+      maxToolRounds: 5,
+      contextPolicy: { enabled: false, threshold_percent: 85, summarize: false, limit_tokens: null },
       subagentsEnabled: false,
+      chatSearchEnabled: false,
       effort: null,
       mcpServers: [],
       attachedStackIds: [],
@@ -313,6 +321,7 @@ describe("daemon desktop routing and event replay", () => {
   it("replays ordered deltas once and projects terminal status", () => {
     const initial: DaemonTurnProjection = {
       output: "",
+      steps: [],
       status: "queued",
       terminal: false,
       terminalStatus: null,
@@ -330,6 +339,22 @@ describe("daemon desktop routing and event replay", () => {
     const projected = projectDaemonTurnEvents(initial, events, run);
     expect(projected).toMatchObject({ output: "Hello world", terminal: true, terminalStatus: "succeeded", lastSequence: 4 });
     expect(projectDaemonTurnEvents(projected, events, run).output).toBe("Hello world");
+  });
+
+  it("records each tool where the reply had got to when it ran", () => {
+    const at = (sequence: number, type: string, payload: object) => ({ sequence, event: { type, payload } });
+    const projection = projectDaemonTurnEvents({
+      output: "", steps: [], status: "", terminal: false, terminalStatus: null, error: null, summary: null, lastSequence: 0,
+    }, [
+      at(1, "model_delta", { message_id: "a", channel: "assistant", text: "Looking." }),
+      at(2, "tool_proposed", { tool_call_id: "tool-1-1", tool_name: "read_file", arguments: { value: { path: "a.ts" }, redaction: "not_needed" } }),
+      at(3, "tool_finished", { tool_call_id: "tool-1-1", outcome: "succeeded" }),
+      at(4, "tool_proposed", { tool_call_id: "tool-2-1", tool_name: "run_shell", arguments: { value: { command: "[REDACTED]" }, redaction: "applied" } }),
+    ] as RunEventEnvelopeWire[], { status: "cancelled" } as RunRecord);
+    expect(projection.steps).toEqual([
+      { id: "tool-1-1", name: "read_file", args: '{"path":"a.ts"}', at: 8, outcome: "succeeded" },
+      { id: "tool-2-1", name: "run_shell", args: "{}", at: 8, outcome: "cancelled" },
+    ]);
   });
 
   it("persists reconnect cursors and removes only the completed run link", () => {
@@ -417,6 +442,35 @@ describe("daemon desktop routing and event replay", () => {
     expect(mocks.loadRunEvents).toHaveBeenCalledTimes(2);
     expect(mocks.loadRunEvents).toHaveBeenCalledWith("r", 8, 1_000);
     expect(mocks.daemonCancel).not.toHaveBeenCalled();
+  });
+
+  it("reports the tokens a run has used, with the time they were measured", async () => {
+    const usage = (input_tokens: number) => ({ input_tokens, output_tokens: 1, cached_input_tokens: 0, model_calls: 1, tool_calls: 0, cost_micros: null });
+    mocks.loadRunEvents
+      .mockResolvedValueOnce([
+        { sequence: 1, occurred_at_ms: 10, event: { type: "usage_recorded", payload: { usage: usage(5), context: { messages_tokens: 5 } } } },
+        { sequence: 2, occurred_at_ms: 20, event: { type: "usage_recorded", payload: { usage: usage(7) } } },
+      ] as RunEventEnvelopeWire[])
+      .mockResolvedValueOnce([
+        { sequence: 3, occurred_at_ms: 30, event: { type: "model_delta", payload: { message_id: "m", channel: "assistant", text: "Hi" } } },
+      ] as RunEventEnvelopeWire[])
+      .mockResolvedValue([
+        { sequence: 4, occurred_at_ms: 40, event: { type: "completed", payload: { summary: null, result_artifact_ids: [], usage: usage(9) } } },
+      ] as unknown as RunEventEnvelopeWire[]);
+    mocks.getRun.mockResolvedValueOnce({ status: "running" } as RunRecord)
+      .mockResolvedValueOnce({ status: "running" } as RunRecord)
+      .mockResolvedValue({ status: "succeeded" } as RunRecord);
+    mocks.ingressTurnShow.mockResolvedValue(null);
+    const seen: Array<[number, number]> = [];
+    const contexts: unknown[] = [];
+    await watchDaemonDesktopTurn(
+      { sessionId: "s", turnId: "t", runId: "r", assistantIndex: 1, lastSequence: 0, output: "" },
+      new AbortController().signal,
+      { onProjection: () => {}, onUsage: (_run, total, atMs) => seen.push([total.input_tokens, atMs]), onContext: (context) => contexts.push(context) },
+    );
+    expect(seen).toEqual([[7, 20], [9, 40]]);
+    // The later measurements say nothing about the context, which stays as it was.
+    expect(contexts).toEqual([{ messages_tokens: 5 }]);
   });
 
   it("refuses to fabricate a missing daemon run after reconnect", async () => {
@@ -542,6 +596,7 @@ describe("daemon desktop routing and event replay", () => {
 
   it("renders approval, pause and reconciliation from authoritative run state", () => {
     const link = {
+      steps: [],
       output: "", status: "running", terminal: false, terminalStatus: null,
       error: null, summary: null, lastSequence: 0,
     } as DaemonTurnProjection;

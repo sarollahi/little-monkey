@@ -164,6 +164,13 @@ export const SHORTCUTS = [
     bindings: [{ key: "s", code: "KeyS", primary: true, alt: true }],
   },
   {
+    id: "cycleTranscriptView",
+    scope: "global",
+    labelKey: "SessionMenu.transcriptView",
+    descriptionKey: "KeyboardShortcutsPanel.cycleTranscriptViewDescription",
+    bindings: [{ key: "o", code: "KeyO", primary: true }],
+  },
+  {
     id: "sendMessage",
     scope: "composer",
     labelKey: "KeyboardShortcutsPanel.sendMessage",

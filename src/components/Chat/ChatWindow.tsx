@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,7 +11,7 @@ import type { AttachmentRef } from "../../lib/agentLoop";
 import { startComparison } from "../../lib/compareRunner";
 import { startCrew } from "../../lib/crewRunner";
 import type { ModelTargetSnapshot } from "../../lib/modelTargets";
-import { isImagePath, readImageAsDataUrl } from "../../lib/imageAttachment";
+import { blobAsDataUrl, imageFiles, isFolder, isImagePath, readImageAsDataUrl } from "../../lib/imageAttachment";
 import { textContent } from "../../lib/llamaClient";
 import {
   composePromptWithPastedText,
@@ -29,7 +29,7 @@ import { selectSessionMessages, selectTurnRunning, sessionMessages, useSessionSt
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { usePromptStore } from "../../store/promptStore";
 import { useShortcutStore } from "../../store/shortcutStore";
-import MessageList from "./MessageList";
+import MessageList, { type MessageListProps } from "./MessageList";
 import RunningTasksChip from "./RunningTasksChip";
 import TaskSuggestionChips from "./TaskSuggestionChips";
 import { MentionAutocomplete } from "./MentionAutocomplete";
@@ -65,11 +65,15 @@ import {
   localPromptSkills,
   nativeSkills,
   packageAssistantSkills,
-  packageRuleInvocations,
   packageSkills,
   parseSkillTurn,
   type SkillInvocationSnapshot,
 } from "../../lib/skills";
+import { startInWorktree } from "../../lib/chatWorktree";
+import { sendNextQueued } from "../../lib/messageQueue";
+import { prepareTurnInstructions as prepareInstructions } from "../../lib/turnInstructions";
+import { attachComposer, EMPTY_DRAFT, takeDraft, type UnsentMessage } from "../../lib/composerDrafts";
+import { useMessageQueueStore, type ComposerDraft, type QueuedMessage } from "../../store/messageQueueStore";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
 import { useSkillActivationPolicyStore } from "../../store/skillActivationPolicyStore";
@@ -81,7 +85,10 @@ import { talkClient } from "../../lib/talkClient";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { openMicrophoneSettings } from "../../lib/microphoneAccess";
 import { TalkMenu } from "./TalkMenu";
-import { RealtimeTalkBar } from "./RealtimeTalkBar";
+import { QueuedMessages } from "./QueuedMessages";
+import { useFileDrop } from "./useFileDrop";
+import "../../lib/chatTitle";
+import { useNextPrompt } from "../../lib/nextPrompt";
 import { loadGeneratedImage, loadWorkspaceImage } from "../../lib/imageGeneration";
 import {
   BUILT_IN_SLASH_COMMANDS,
@@ -91,6 +98,7 @@ import {
 } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
+import { usePullRequestStore } from "../../store/pullRequestStore";
 import { useSideChatStore } from "../../store/sideChatStore";
 import SideChatPanel from "./SideChatPanel";
 import { TASK_TOOL, PRESENT_PLAN_TOOL, buildTools, toolsForWorkspace } from "../../lib/tools";
@@ -248,6 +256,16 @@ function activeModelDescription(): string {
   return state.active ? `local:${state.active.name} (${state.llamaStatus})` : `local runtime (${state.llamaStatus}; no model selected)`;
 }
 
+/** Loaded with the first realtime conversation; most chats never have one. */
+const PullRequestBar = lazy(() => import("./PullRequestBar").then((module) => ({ default: module.PullRequestBar })));
+const RealtimeTalkBar = lazy(() => import("./RealtimeTalkBar").then((module) => ({ default: module.RealtimeTalkBar })));
+
+/** Whether a message written now has to wait. */
+function turnBusy(sessionId: string): boolean {
+  return useSessionStore.getState().runningTurns[sessionId] === true
+    || sessionId in useMessageQueueStore.getState().dispatching;
+}
+
 function messageCount(sessionId: string): number {
   return useSessionStore.getState().sessions.find((entry) => entry.id === sessionId)?.messages.length ?? 0;
 }
@@ -341,12 +359,6 @@ interface ChatWindowProps {
   onOpenStudio?: () => void;
 }
 
-interface ComposerDraftSnapshot {
-  input: string;
-  attachments: AttachmentRef[];
-  pastedPlacements: PastedTextPlacement[];
-}
-
 /**
  * Whether the Always Listening setting opens Talk on its own, with no press.
  *
@@ -365,12 +377,19 @@ export function shouldAutoOpenTalk(voice: VoiceConfig): boolean {
   return voice.alwaysListening;
 }
 
+/** Reads the transcript here instead of in `ChatWindow`, so that a streamed
+ * chunk redraws the message list and not the composer with it. */
+function SessionTranscript(props: Omit<MessageListProps, "messages">) {
+  const messages = useSessionStore(selectSessionMessages(props.sessionId));
+  return <MessageList {...props} messages={messages} />;
+}
+
 export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsTab, headerActionsSlot, onOpenBackgroundTasks, onOpenPmCopilot, onOpenStudio }: ChatWindowProps) {
-  const messages = useSessionStore(selectSessionMessages(sessionId));
   const persistError = useSessionStore((state) => state.persistError);
   const roots = useWorkspaceStore((state) => state.roots);
   const { t } = useT();
 
+  const nextPrompt = useNextPrompt(sessionId);
   const [input, setInputState] = useState("");
   const inputRef = useRef("");
   const [pastedPlacements, setPastedPlacements] = useState<PastedTextPlacement[]>([]);
@@ -381,10 +400,23 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     setPastedPlacements((current) => rebasePastedTextPlacements(previous, value, current));
     setInputState(value);
   }, []);
-  const sending = useSessionStore(selectTurnRunning(sessionId));
+  const turnRunning = useSessionStore(selectTurnRunning(sessionId));
+  // A queued message being prepared counts too: another turn cannot start.
+  const sending = useMessageQueueStore((state) => sessionId in state.dispatching) || turnRunning;
+  const queueLength = useMessageQueueStore((state) => state.queues[sessionId]?.length ?? 0);
   const recoveryOnly = useSessionStore(state =>
     state.sessions.some(session => session.id === sessionId && session.recoveryOnly === true)
   );
+  const showPullRequest = useSettingsStore((state) => state.showPullRequest);
+  const openPullRequest = usePullRequestStore((state) => state.pullRequest);
+  const pullRequestRoot = usePullRequestStore((state) => state.root);
+  // A chat about another folder has nothing to do with it. One without
+  // messages will be about the open folder.
+  const pullRequest = useSessionStore((state) => {
+    const session = state.sessions.find(({ id }) => id === sessionId);
+    return Boolean(session && !session.recoveryOnly
+      && (session.messages.length === 0 || session.workspacePath === pullRequestRoot));
+  }) && showPullRequest ? openPullRequest : null;
   const sessionCollaborationEnabled=useSettingsStore((state)=>state.sessionCollaborationEnabled);
   // Read persisted SQLite inbox rows while this chat is idle and visible.
   // The mailbox NEVER starts an autonomous model execution.
@@ -411,6 +443,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   const [crewId, setCrewId] = useState<string | null>(null);
   const [ultracodeMode, setUltracodeMode] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  /** The error above, if a queued message caused it: Retry then sends that. */
+  const [failedQueued, setFailedQueued] = useState<unknown>(null);
   const [repairingService, setRepairingService] = useState(false);
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
   const [editingPastedPath, setEditingPastedPath] = useState<string | null>(null);
@@ -642,37 +676,12 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   );
 
   const prepareTurnInstructions = useCallback(async (text: string): Promise<SkillInvocationSnapshot[]> => {
-    const pluginSnapshots = await ecosystemClient.activePluginSnapshots();
-    const runtimes = pluginSnapshots.some((snapshot) => snapshot.manifest.kind === "assistant")
-      ? await ecosystemClient.pluginRuntime()
-      : [];
-    const readyAssistantIds = new Set(
-      runtimes.filter((runtime) => runtime.health === "healthy").map((runtime) => runtime.package_id),
-    );
-    let freshNativeEntries: typeof activeNativeSkills = [];
-    try {
-      await refreshNativeSkills();
-      freshNativeEntries = useNativeSkillsStore.getState().descriptors;
-    } catch {
-      // Never reuse a stale external snapshot after discovery fails.
-    }
-    const freshAvailableSkills = [
-      ...localPromptSkills(promptEntries),
-      ...nativeSkills(freshNativeEntries),
-      ...packageSkills(activePackageSkills),
-      ...packageAssistantSkills(pluginSnapshots, readyAssistantIds),
-    ];
-    const parsed = parseSkillTurn(text, [
-      ...freshAvailableSkills,
-    ]);
-    availableSkillsRef.current = freshAvailableSkills;
-    setActivePluginSnapshots(pluginSnapshots);
-    setPluginRuntimes(runtimes);
-    return [
-      ...packageRuleInvocations(pluginSnapshots, parsed?.request ?? text.trim()),
-      ...(parsed?.invocations ?? []),
-    ];
-  }, [activePackageSkills, promptEntries, refreshNativeSkills]);
+    const prepared = await prepareInstructions(text, activePackageSkills);
+    availableSkillsRef.current = prepared.availableSkills;
+    setActivePluginSnapshots(prepared.pluginSnapshots);
+    setPluginRuntimes(prepared.runtimes);
+    return prepared.invocations;
+  }, [activePackageSkills]);
 
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current;
@@ -681,11 +690,21 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
   }, []);
 
+  // What is written here stays with its chat while another one is on screen.
+  const composerRef = useRef<UnsentMessage>(EMPTY_DRAFT);
+  composerRef.current = { input, attachments, pastedPlacements };
+  const [sendDraft, setSendDraft] = useState(false);
+
   useEffect(() => {
-    setInput("");
+    const draft = takeDraft(sessionId);
+    // React runs effects twice in development, before the state below arrives.
+    composerRef.current = draft;
+    inputRef.current = draft.input;
+    setInputState(draft.input);
     setError(null);
-    setAttachments([]);
-    setPastedPlacements([]);
+    setAttachments(draft.attachments);
+    setPastedPlacements(draft.pastedPlacements);
+    setSendDraft(draft.send === true);
     setEditingPastedPath(null);
     setCompareTargets([]);
     setStartingComparison(false);
@@ -696,7 +715,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     setSlashQuery(null);
     slashStartRef.current = null;
     requestAnimationFrame(resizeTextarea);
-  }, [sessionId, resizeTextarea, setInput]);
+    return attachComposer(sessionId, () => composerRef.current);
+  }, [sessionId, resizeTextarea]);
 
   // Settings' SwarmPanel prepares an editable, user-reviewed draft in the
   // active chat. This does not execute tools or circumvent Send/approvals.
@@ -760,7 +780,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
 
   const sendVoiceTurn = useCallback((text: string, utteranceId: string) => {
     setError(null);
-    void runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice")
+    void startInWorktree(sessionId, text)
+      .then(() => runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice"))
       .catch((err: unknown) => {
         setError(err);
       });
@@ -770,7 +791,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     let disposed = false;
     let unlisten: (() => void) | null = null;
     void companionClient.onCompose((payload) => {
-      if (useSessionStore.getState().activeSessionId !== sessionId) return;
+      if (payload.newChat || useSessionStore.getState().activeSessionId !== sessionId) return;
       if (payload.utteranceId) {
         sendVoiceTurn(payload.text, payload.utteranceId);
         return;
@@ -817,31 +838,41 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     return workspacePathsPromiseRef.current;
   }, []);
 
+  const attachPaths = useCallback(async (entries: { path: string; isDir: boolean }[]) => {
+    setAttachments((prev) => {
+      const existing = new Set(prev.map((a) => a.path));
+      const additions = entries.filter(({ path }) => !existing.has(path));
+      return additions.length > 0 ? [...prev, ...additions] : prev;
+    });
+
+    for (const { path, isDir } of entries) {
+      if (isDir || !isImagePath(path)) continue;
+      try {
+        const dataUrl = await readImageAsDataUrl(path);
+        setAttachments((prev) => prev.map((a) => (a.path === path ? { ...a, kind: "image", dataUrl } : a)));
+      } catch (err) {
+        console.error(`Failed to read image "${path}"`, err);
+      }
+    }
+  }, []);
+
   const handleAddFiles = useCallback(async () => {
     try {
       const selected = await open({ multiple: true, directory: false });
       if (!selected) return;
       const paths = Array.isArray(selected) ? selected : [selected];
-      if (paths.length === 0) return;
-      setAttachments((prev) => {
-        const existing = new Set(prev.map((a) => a.path));
-        const additions = paths.filter((path) => !existing.has(path)).map((path) => ({ path, isDir: false }));
-        return additions.length > 0 ? [...prev, ...additions] : prev;
-      });
-
-      for (const path of paths) {
-        if (!isImagePath(path)) continue;
-        try {
-          const dataUrl = await readImageAsDataUrl(path);
-          setAttachments((prev) => prev.map((a) => (a.path === path ? { ...a, kind: "image", dataUrl } : a)));
-        } catch (err) {
-          console.error(`Failed to read image "${path}"`, err);
-        }
-      }
+      await attachPaths(paths.map((path) => ({ path, isDir: false })));
     } catch (err) {
       console.error("Failed to open file picker", err);
     }
-  }, []);
+  }, [attachPaths]);
+
+  const chatRef = useRef<HTMLDivElement>(null);
+  const droppingFiles = useFileDrop(chatRef, (paths) => {
+    void Promise.all(paths.map(async (path) => ({ path, isDir: await isFolder(path) })))
+      .then(attachPaths)
+      .then(() => textareaRef.current?.focus());
+  }, !recoveryOnly);
 
   const handleAddFolder = useCallback(async () => {
     try {
@@ -876,6 +907,25 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
    */
   const handlePaste = useCallback((event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = event.clipboardData.getData("text/plain");
+    // Copying from a document puts a picture of the text next to it; the text
+    // is what was meant then.
+    const images = pasted ? [] : imageFiles(event.clipboardData.files);
+    if (images.length > 0) {
+      event.preventDefault();
+      void Promise.all(images.map(async (image) => {
+        const id = crypto.randomUUID();
+        return {
+          path: `clipboard://${id}.${image.type.slice("image/".length)}`,
+          isDir: false,
+          kind: "image" as const,
+          dataUrl: await blobAsDataUrl(image, image.name),
+          label: image.name || t("ChatWindow.pastedImage"),
+        };
+      }))
+        .then((pastedImages) => setAttachments((current) => [...current, ...pastedImages]))
+        .catch((reason: unknown) => setError(reason));
+      return;
+    }
     if (!pasted || !shouldCollapsePastedText(pasted)) return;
 
     event.preventDefault();
@@ -912,7 +962,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       node?.setSelectionRange(selectionStart, selectionStart);
       resizeTextarea();
     });
-  }, [attachments, pastedPlacements, resizeTextarea, setInput]);
+  }, [attachments, pastedPlacements, resizeTextarea, setInput, t]);
 
   const handleSavePastedText = useCallback((path: string, content: string) => {
     setAttachments((current) => current.map((attachment) =>
@@ -951,7 +1001,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     pendingAttachments: AttachmentRef[],
     skillInvocations: SkillInvocationSnapshot[] = [],
     ultracode = false,
-    restoreDraft?: ComposerDraftSnapshot,
+    restoreDraft?: ComposerDraft,
   ) => {
     setError(null);
 
@@ -1033,6 +1083,13 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       appendCommandNotice(command, "Started a fresh local chat. No model request was made.", true, newSessionId);
       return;
     }
+    if (command === "clear") {
+      requireNoArguments();
+      const store = useSessionStore.getState();
+      if (store.runningTurns[sessionId]) throw new Error("A model turn is running. Wait for it to finish or /stop it first.");
+      if (store.clearSession(sessionId) === null) throw new Error("This chat can't be cleared. Use /new to start another one.");
+      return;
+    }
     if (command === "compact") {
       requireNoArguments();
       const result = await compactSessionNow(sessionId);
@@ -1057,8 +1114,10 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         command,
         usage
           ? [
-              `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
-              `Context limit: ${usageState.contextLimit?.toLocaleString() ?? "not reported by the active runtime"}`,
+              usage.context
+                ? `In the context window: ${usage.totalTokens.toLocaleString()} tokens`
+                : `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
+              `Context limit: ${(usage.context?.limit ?? usageState.contextLimit)?.toLocaleString() ?? "not reported by the active runtime"}`,
             ].join("\n")
           : "The active runtime has not reported token usage for a completed turn in this chat yet.",
       );
@@ -1187,12 +1246,39 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       });
       return;
     }
-    if (sending || startingComparison || startingCrew || preparingTurnRef.current || localModelStarting) return;
+    if (startingComparison || startingCrew || preparingTurnRef.current || localModelStarting) return;
 
     const modelAttachments = attachments.filter((attachment) => !isPastedTextPath(attachment.path));
 
+    // Read now rather than from this render: a turn that ended in between
+    // would never pick the message up.
+    if (turnBusy(sessionId)) {
+      // These start a run of their own and need the chat to be idle.
+      if (crewId || compareTargets.length >= 2) return;
+      useMessageQueueStore.getState().add(sessionId, {
+        text: semanticText,
+        attachments: modelAttachments,
+        ultracode: ultracodeMode,
+        draft: { input: settledInput, attachments, pastedPlacements: settledPlacements },
+      });
+      setInput("");
+      setAttachments([]);
+      setPastedPlacements([]);
+      setEditingPastedPath(null);
+      requestAnimationFrame(resizeTextarea);
+      return;
+    }
+
     preparingTurnRef.current = true;
     setPreparingTurn(true);
+    try {
+      await startInWorktree(sessionId, semanticText);
+    } catch (worktreeError) {
+      setError(worktreeError);
+      preparingTurnRef.current = false;
+      setPreparingTurn(false);
+      return;
+    }
     let skillInvocations: SkillInvocationSnapshot[];
     try {
       skillInvocations = await prepareTurnInstructions(semanticText);
@@ -1255,11 +1341,39 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       ultracodeMode,
       { input: settledInput, attachments: pendingAttachments, pastedPlacements: settledPlacements },
     );
-  }, [input, sending, startingComparison, startingCrew, ultracodeMode, attachments, pastedPlacements, crewId, compareTargets, resizeTextarea, sendTurn, sessionId, prepareTurnInstructions, executeBuiltIn, appendCommandNotice, localModelStarting, setInput, recoveryOnly]);
+  }, [input, startingComparison, startingCrew, ultracodeMode, attachments, pastedPlacements, crewId, compareTargets, resizeTextarea, sendTurn, sessionId, prepareTurnInstructions, executeBuiltIn, appendCommandNotice, localModelStarting, setInput, recoveryOnly]);
+
+  useEffect(() => {
+    if (!sendDraft) return;
+    setSendDraft(false);
+    void handleSend();
+  }, [sendDraft, handleSend]);
 
   const handleStop = useCallback(() => {
     stopTurn(sessionId);
   }, [sessionId]);
+
+  const handleEditQueued = useCallback((message: QueuedMessage) => {
+    if (!useMessageQueueStore.getState().remove(sessionId, message.id)) return;
+    inputRef.current = message.draft.input;
+    setInputState(message.draft.input);
+    setPastedPlacements(message.draft.pastedPlacements);
+    setAttachments(message.draft.attachments);
+    requestAnimationFrame(() => {
+      resizeTextarea();
+      textareaRef.current?.focus();
+    });
+  }, [resizeTextarea, sessionId]);
+
+  // A queued message is sent from outside this component; what went wrong
+  // there is shown in the same place as everywhere else.
+  const queueFailure = useMessageQueueStore((state) => state.failures[sessionId]);
+  useEffect(() => {
+    if (!queueFailure) return;
+    setError(queueFailure.reason);
+    setFailedQueued(queueFailure.reason);
+    useMessageQueueStore.getState().setFailure(sessionId, null);
+  }, [queueFailure, sessionId]);
 
   const serviceRepairNeeded = isExecutionServiceUnavailable(error);
   const handleRepairService = useCallback(() => {
@@ -1355,6 +1469,24 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         setPreparingTurn(false);
       });
   }, [sending, prepareTurnInstructions, sendTurn, sessionId, ultracodeMode]);
+
+  // An ordinary message, visible in the transcript: the stopped turn left its
+  // progress report there, and that is what the next one works from.
+  const handleContinue = useCallback(() => {
+    if (sending || preparingTurnRef.current) return;
+    const text = t("ChatWindow.continuePrompt");
+    preparingTurnRef.current = true;
+    setPreparingTurn(true);
+    void prepareTurnInstructions(text)
+      .then((skillInvocations) => sendTurn(text, [], skillInvocations, ultracodeMode))
+      .catch((turnError: unknown) => {
+        setError(turnError);
+      })
+      .finally(() => {
+        preparingTurnRef.current = false;
+        setPreparingTurn(false);
+      });
+  }, [sending, prepareTurnInstructions, sendTurn, t, ultracodeMode]);
 
   const closeMentionPopup = useCallback(() => {
     setMentionQuery(null);
@@ -1483,6 +1615,11 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     const { overrides } = useShortcutStore.getState();
     const platform = detectShortcutPlatform();
     const suggestionShortcut = shortcutIdForEvent(event, "suggestions", platform, overrides);
+    if (nextPrompt && !input && event.key === "Tab" && !event.shiftKey) {
+      event.preventDefault();
+      setInput(nextPrompt);
+      return;
+    }
     if (mentionQuery !== null) {
       if (suggestionShortcut === "nextSuggestion") {
         event.preventDefault();
@@ -1657,13 +1794,20 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   const stackPicker = <StackPicker sessionId={sessionId} placement={headerActionsSlot ? "down" : "up"} />;
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <MessageList
+    <div ref={chatRef} className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {droppingFiles && (
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-background/80 text-sm text-foreground">
+          {t("ChatWindow.dropFiles")}
+        </div>
+      )}
+      {/* Keyed so a chat opens at its end, whatever was scrolled to before. */}
+      <SessionTranscript
+        key={sessionId}
         sessionId={sessionId}
-        messages={messages}
         onEditUserMessage={handleEditMessage}
         editingDisabled={sending || recoveryOnly}
         onRetry={handleRetry}
+        onContinue={handleContinue}
         onStartSideTask={handleStartSideTask}
         onEditGeneratedImage={handleEditGeneratedImage}
         onOpenBackgroundTasks={onOpenBackgroundTasks}
@@ -1680,7 +1824,9 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               type="button"
               onClick={serviceRepairNeeded
                 ? handleRepairService
-                : compareTargets.length >= 2 || crewId ? handleSend : handleRetry}
+                : failedQueued === error && queueLength > 0
+                  ? () => { setError(null); void sendNextQueued(sessionId); }
+                  : compareTargets.length >= 2 || crewId ? handleSend : handleRetry}
               disabled={sending || preparingTurn || startingComparison || startingCrew || repairingService}
               className="shrink-0 cursor-pointer rounded-md border border-danger px-2 py-0.5 text-xs transition-colors hover:bg-danger hover:text-danger-foreground disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1716,6 +1862,17 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       <div className="relative shrink-0 bg-background px-4 py-3">
         <SideChatPanel sessionId={sessionId} />
         <WorkspaceBar sessionId={sessionId} />
+        {pullRequest && (
+          <Suspense fallback={null}>
+            <PullRequestBar sessionId={sessionId} pullRequest={pullRequest} />
+          </Suspense>
+        )}
+        <QueuedMessages
+          sessionId={sessionId}
+          running={sending}
+          canEdit={!input.trim() && attachments.length === 0}
+          onEdit={handleEditQueued}
+        />
         <div className="relative mx-auto max-w-3xl">
           {mentionQuery !== null && (
             <MentionAutocomplete
@@ -1769,7 +1926,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
                       name={name}
                       isDir={attachment.isDir}
                       previewUrl={attachment.kind === "image" ? attachment.dataUrl : undefined}
-                      revealPath={attachment.content === undefined ? attachment.path : undefined}
+                      revealPath={attachment.content === undefined && !attachment.path.includes("://") ? attachment.path : undefined}
                       detail={pastedText
                         ? `${formatPastedTextSize(attachment.content ?? "")} · ${formatEstimatedTokens(attachment.content ?? "")}`
                         : undefined}
@@ -1781,13 +1938,15 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               </div>
             )}
             {talkActive && talkEngine === "realtime" && voice && (
-              <RealtimeTalkBar
-                sessionId={sessionId}
-                voice={voice}
-                route={talkRoute}
-                onOpenVoiceSettings={() => onOpenSettingsTab("companion")}
-                onEnd={() => setTalkActive(false)}
-              />
+              <Suspense fallback={null}>
+                <RealtimeTalkBar
+                  sessionId={sessionId}
+                  voice={voice}
+                  route={talkRoute}
+                  onOpenVoiceSettings={() => onOpenSettingsTab("companion")}
+                  onEnd={() => setTalkActive(false)}
+                />
+              </Suspense>
             )}
             {talkStartError && (
               <p role="alert" className="mb-1.5 truncate text-xs text-danger">{talkStartError}</p>
@@ -1967,7 +2126,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
                   onPaste={handlePaste}
                   onKeyDown={handleKeyDown}
                   onScroll={syncCommandOverlayScroll}
-                  placeholder={t("ChatWindow.inputPlaceholder")}
+                  placeholder={nextPrompt ? t("ChatWindow.suggestedMessage", { message: nextPrompt }) : t("ChatWindow.inputPlaceholder")}
                   rows={1}
                   disabled={preparingTurn || startingComparison || startingCrew || recoveryOnly}
                   data-focus-ring="custom"
@@ -2002,6 +2161,18 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
                 resizeTextarea={resizeTextarea}
                 disabled={sending || preparingTurn || startingComparison || startingCrew || recoveryOnly}
               />
+              {sending && (input.trim() || hasPastedTextDraft) && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("ChatWindow.queueMessage")}
+                  title={t("ChatWindow.queueMessage")}
+                  disabled={Boolean(crewId) || compareTargets.length >= 2 || recoveryOnly}
+                  onClick={() => void handleSend()}
+                >
+                  <CornerDownLeft size={16} />
+                </IconButton>
+              )}
               <span className="group/action relative shrink-0">
                 {/* One slot, four jobs: end Talk while a voice conversation is
                     running, stop a streaming turn, send what is typed, and —

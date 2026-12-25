@@ -88,6 +88,16 @@ pub struct ChatOptions {
     /// `None` keeps ordinary CLI behavior (remember offered). Desktop daemon
     /// snapshots set the exact memoryEnabled toggle.
     pub memory_enabled: Option<bool>,
+    /// The older chats this turn may look into; `None` offers no such tool.
+    pub chat_search: Option<little_monkey_lib::chat_search::ChatSearchScope>,
+    /// `--max-rounds`; `None` means `turn_limits::DEFAULT_MAX_ROUNDS`.
+    pub max_rounds: Option<usize>,
+    /// How this turn keeps its history inside the model's context window.
+    pub context: crate::compaction::CompactionSettings,
+    /// Ask for text and nothing else. The tools stay declared where they can —
+    /// some endpoints insist on that once a history contains tool calls — but
+    /// may not be used.
+    pub answer_only: bool,
     /// Suppress assistant text on stdout. `task run --json` uses this so its
     /// stdout is exactly one JSON document; agent status still goes to stderr.
     pub quiet: bool,
@@ -210,21 +220,71 @@ pub struct TurnResult {
 
 type DeltaObserver<'a> = &'a mut dyn FnMut(&str) -> Result<(), String>;
 
-/// Streams one turn, printing assistant text to stdout as it arrives (so the
-/// CLI "feels" like it's typing, same as the GUI's streamed bubble) and
-/// collecting any requested tool calls to return once the stream ends.
-pub async fn stream_turn(
-    client: &reqwest::Client,
-    target: &Target,
-    messages: &[serde_json::Value],
-    tools: &[serde_json::Value],
-    options: &ChatOptions,
-) -> Result<TurnResult, String> {
-    stream_turn_observed(client, target, messages, tools, options, None).await
+/// Declares the tools of an OpenAI-shaped request. An empty list is left out
+/// altogether: the API rejects both `"tools": []` and a `tool_choice` with no
+/// tools behind it.
+fn apply_tools(body: &mut serde_json::Value, tools: &[serde_json::Value], options: &ChatOptions) {
+    if tools.is_empty() {
+        return;
+    }
+    body["tools"] = serde_json::json!(tools);
+    body["tool_choice"] = serde_json::json!(if options.answer_only { "none" } else { "auto" });
 }
 
-/// Same transport as [`stream_turn`], with an optional synchronous observer
-/// invoked at every decoded assistant delta before more model bytes are
+/// The context window the target is actually running with, in tokens — which is
+/// what has to fit, and is often far smaller than what the model was trained
+/// for. `None` when the runtime does not say: a cloud provider, an Ollama too
+/// old to report it, or a model that is not loaded yet.
+pub async fn context_window(
+    client: &reqwest::Client,
+    target: &Target,
+    options: &ChatOptions,
+) -> Option<u64> {
+    let positive = |value: u64| (value > 0).then_some(value);
+    match target {
+        Target::Local {
+            model,
+            native_ollama: true,
+            ..
+        } => {
+            if let Some(num_ctx) = options.num_ctx {
+                return u64::try_from(num_ctx).ok().and_then(positive);
+            }
+            let wanted = model.as_deref().unwrap_or_default();
+            ollama_api::ps(client)
+                .await
+                .ok()?
+                .models
+                .into_iter()
+                .find(|running| {
+                    running.name == wanted || running.name.strip_suffix(":latest") == Some(wanted)
+                })
+                .and_then(|running| positive(running.context_length))
+        }
+        Target::Local { base_url, .. } => {
+            let request = client
+                .get(format!("{}/props", base_url.trim_end_matches('/')))
+                .timeout(std::time::Duration::from_secs(5));
+            let response = egress::send(request).await.ok()?;
+            if !response.status().is_success() {
+                return None;
+            }
+            llama_server_context(&response.json().await.ok()?).and_then(positive)
+        }
+        Target::Provider { .. } => None,
+    }
+}
+
+/// One slot's share of the window in llama-server's `/props`: that, and not the
+/// whole, is what a single conversation gets.
+fn llama_server_context(props: &serde_json::Value) -> Option<u64> {
+    props["default_generation_settings"]["n_ctx"].as_u64()
+}
+
+/// Streams one turn, printing assistant text to stdout as it arrives (so the
+/// CLI "feels" like it's typing, same as the GUI's streamed bubble) and
+/// collecting any requested tool calls to return once the stream ends. An
+/// optional synchronous observer is invoked at every decoded assistant delta before more model bytes are
 /// consumed. The daemon task supplies a durable-ledger observer so chat UI
 /// streaming survives process/WebView restarts without scraping stdout.
 pub async fn stream_turn_observed(
@@ -254,12 +314,11 @@ pub async fn stream_turn_observed(
             let url = format!("{}/v1/chat/completions", base_url.trim_end_matches('/'));
             let mut body = serde_json::json!({
                 "messages": messages,
-                "tools": tools,
-                "tool_choice": "auto",
                 "stream": true,
                 "stream_options": { "include_usage": true },
                 "model": model.clone().unwrap_or_else(|| "local".to_string()),
             });
+            apply_tools(&mut body, tools, options);
             apply_openai_options(&mut body, options);
             client.post(url).json(&body)
         }
@@ -276,11 +335,10 @@ pub async fn stream_turn_observed(
             let api_key = little_monkey_lib::providers::read_key_with_env(provider_id)?;
             let mut body = serde_json::json!({
                 "messages": messages,
-                "tools": tools,
-                "tool_choice": "auto",
                 "stream": true,
                 "model": model,
             });
+            apply_tools(&mut body, tools, options);
             // stream_options is OpenAI-schema-specific; anthropic/gemini's
             // compat layers aren't verified to tolerate it, so skip them.
             if !matches!(provider_id.as_str(), "anthropic" | "gemini") {
@@ -369,7 +427,7 @@ pub async fn stream_turn_observed(
     // contain wire JSON. Turn it back into the call the model meant, and take
     // the JSON out of the answer the user sees. See
     // `sse::recover_text_tool_calls`.
-    if tool_calls.is_empty() {
+    if tool_calls.is_empty() && !options.answer_only {
         let (recovered_content, recovered_calls) =
             crate::sse::recover_text_tool_calls(&content, tools);
         if !recovered_calls.is_empty() {
@@ -424,7 +482,8 @@ async fn stream_turn_native(
     let req = NativeChatReq {
         model: model.to_string(),
         messages: messages.to_vec(),
-        tools: if tools.is_empty() {
+        // Ollama has no way to declare a tool and forbid its use.
+        tools: if tools.is_empty() || options.answer_only {
             None
         } else {
             Some(serde_json::Value::Array(tools.to_vec()))
@@ -577,7 +636,7 @@ async fn stream_turn_native(
     // miss (`parse_leaked_tool_calls` below); a model that leaks the OpenAI
     // JSON shape into `content` instead is the same failure with different
     // syntax.
-    if tool_calls.is_empty() {
+    if tool_calls.is_empty() && !options.answer_only {
         let (recovered_content, recovered_calls) =
             crate::sse::recover_text_tool_calls(&content, tools);
         if !recovered_calls.is_empty() {
@@ -855,6 +914,32 @@ mod tests {
         .unwrap();
         assert_eq!(observed, "live");
         assert_eq!(content, "live");
+    }
+
+    #[test]
+    fn tools_are_declared_only_when_there_are_some_and_can_be_forbidden() {
+        let tool = serde_json::json!({ "type": "function", "function": { "name": "grep" } });
+        let mut options = ChatOptions::default();
+        let mut body = serde_json::json!({});
+        apply_tools(&mut body, &[], &options);
+        assert_eq!(body, serde_json::json!({}));
+
+        apply_tools(&mut body, std::slice::from_ref(&tool), &options);
+        assert_eq!(body["tool_choice"], "auto");
+        options.answer_only = true;
+        apply_tools(&mut body, &[tool], &options);
+        assert_eq!(body["tool_choice"], "none");
+        assert_eq!(body["tools"][0]["function"]["name"], "grep");
+    }
+
+    #[test]
+    fn llama_server_reports_the_window_of_one_slot() {
+        let props = serde_json::json!({
+            "n_ctx": 32768, "total_slots": 4,
+            "default_generation_settings": { "n_ctx": 8192 }
+        });
+        assert_eq!(llama_server_context(&props), Some(8192));
+        assert_eq!(llama_server_context(&serde_json::json!({})), None);
     }
 
     #[test]

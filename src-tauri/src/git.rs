@@ -126,7 +126,7 @@ fn count_lines(bytes: &[u8]) -> u32 {
 
 /// Report the open workspace's git status: whether it's a repo at all, its
 /// current branch, and a shortstat-style change summary.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_status(state: tauri::State<'_, AppState>) -> Result<GitStatusPayload, String> {
     let root = workspace_root(state.inner())?;
 
@@ -255,7 +255,7 @@ fn condense_porcelain_code(x: char, y: char) -> String {
 
 /// List every changed path (staged, unstaged, and untracked) relative to
 /// HEAD, in porcelain order. Backs the diff panel's file list.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_changed_files(state: tauri::State<'_, AppState>) -> Result<Vec<GitChangedFile>, String> {
     let root = workspace_root(state.inner())?;
 
@@ -308,7 +308,7 @@ pub struct GitFileDiff {
 const MAX_DIFF_SIDE_BYTES: usize = 2 * 1024 * 1024;
 
 /// Load HEAD vs working-tree content for one repo-relative path.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_file_diff(
     state: tauri::State<'_, AppState>,
     path: String,
@@ -371,7 +371,7 @@ pub fn git_file_diff(
 /// Stage everything and commit with `message`. Mirrors the default behavior
 /// of a UI "Commit" button like VS Code's Source Control panel (stage all,
 /// then commit) rather than requiring a separate staging step.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_commit(state: tauri::State<'_, AppState>, message: String) -> Result<String, String> {
     let root = workspace_root(state.inner())?;
 
@@ -512,7 +512,7 @@ fn compare_url(remote: &str, target: &str, branch: &str) -> Option<String> {
 /// view) or `"working"` (HEAD vs the working tree — uncommitted changes
 /// only). Like [`git_status`], a direct human-initiated UI read, not an
 /// agent tool — no permission gate.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_review(
     state: tauri::State<'_, AppState>,
     mode: String,

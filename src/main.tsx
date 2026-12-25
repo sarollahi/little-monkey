@@ -13,7 +13,6 @@ import { useSettingsStore } from "./store/settingsStore";
 import { primaryRoot, useWorkspaceStore } from "./store/workspaceStore";
 import { hydrateSessions, useSessionStore } from "./store/sessionStore";
 import { hydratePrompts } from "./store/promptStore";
-import { CompanionOverlay } from "./components/Companion";
 import { loadLocaleTranslations } from "./lib/i18n";
 import { useLocaleStore } from "./store/localeStore";
 import { useSkillActivationPolicyStore } from "./store/skillActivationPolicyStore";
@@ -95,7 +94,8 @@ if (isFullProductE2e) {
 }
 
 if (isCompanionOverlay) {
-  void localeReady.finally(() => {
+  // Loaded only in its own window, so the main one does not start with it.
+  void Promise.all([import("./components/Companion/CompanionOverlay"), localeReady]).then(([{ CompanionOverlay }]) => {
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
         <ErrorBoundary>
@@ -118,6 +118,10 @@ if (isCompanionOverlay) {
       .then(({ reportRealtimeAcceptanceFromEnvironment }) => reportRealtimeAcceptanceFromEnvironment());
   }
 
+  // Not needed for the first paint. Every window reports its own chats.
+  void import("./lib/turnNotifications")
+    .then(({ startTurnNotifications }) => startTurnNotifications())
+    .catch((error: unknown) => console.error("Chat notifications could not start", error));
   // Marketplace update policy belongs to the application lifecycle, not to
   // whether Settings happens to be open. Only the primary window owns the
   // coordinator; secondary session windows load this entry point too.

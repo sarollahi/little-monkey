@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { hasDraft } from "../lib/composerDrafts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -21,11 +22,15 @@ import {
 } from "../lib/crewTypes";
 import { primaryRoot, useWorkspaceStore } from "./workspaceStore";
 import { usePromptStore } from "./promptStore";
+import { useSettingsStore } from "./settingsStore";
+import { asAnswerStyle, type AnswerStyle } from "../lib/answerStyles";
+import { asGroupProject, withGroupKnowledge, type GroupProject } from "../lib/groupProject";
 import type { UsageInfo } from "./usageStore";
 import type { WorkflowSpec } from "../lib/workflow";
 import { errorMessage } from "../lib/errors";
 import { fireObservedHooks } from "../lib/userHooks";
-import { isDaemonSessionDismissed, rememberDaemonSessionDismissal } from "../lib/daemonSessionDismissals";
+import { forgetDaemonSessionDismissal, isDaemonSessionDismissed, rememberDaemonSessionDismissal } from "../lib/daemonSessionDismissals";
+import { restoreSession, type UndoableSession } from "./sessionUndo";
 
 /** localStorage key sessions were persisted under BEFORE file-based
  * persistence existed — only read (once, then removed) to migrate old data.
@@ -38,9 +43,9 @@ const LEGACY_STORAGE_KEY = "little-monkey-chat-sessions";
  * each other's chats. */
 const SESSIONS_CHANGED_EVENT = "sessions://changed";
 
-/** How long after the last mutation the debounced file write fires. Streaming
- * mutates the last message on every delta — persisting each one would issue
- * an IPC file write per token, so writes are coalesced instead. */
+/** How long after the last mutation the debounced file write fires.
+ * Streaming mutates the last message on every delta — persisting each one
+ * would issue an IPC file write per token, so writes are coalesced instead. */
 const PERSIST_DEBOUNCE_MS = 400;
 
 /** Default title assigned to a freshly created session, before its first
@@ -56,6 +61,8 @@ const TITLE_MAX_LENGTH = 48;
 export interface ChatSession {
   id: string;
   title: string;
+  /** The title a model gave this chat, kept to tell it from one the user gave. */
+  modelTitle?: string;
   messages: ChatMessage[];
   /** True only if daemon admission survived but the original desktop
    * transcript was never persisted. This is an observation shell, not a
@@ -95,6 +102,9 @@ export interface ChatSession {
    * app-global and can change after a session is created. Falls back to
    * the current primary root at click time if null (older sessions). */
   workspacePath: string | null;
+  /** Address of the pull request this chat last worked on, so that the chat
+   * can be archived with it. */
+  pullRequestUrl?: string | null;
   /** id of a `PromptEntry` (`kind: "persona"`, see `promptStore.ts`) applied
    * on top of the base system prompt for this session, or `null` for none —
    * set via `setSessionPersona` (the `PersonaSelector` toolbar pill, or
@@ -104,6 +114,9 @@ export interface ChatSession {
    * `resolvePersona`), so a deleted persona resolves to null instead of
    * leaving a session broken. */
   personaId: string | null;
+  /** How the agent words its answers in this chat, or `null` for the normal
+   * way — see `answerStyles.ts`. Read fresh every turn, like the persona. */
+  answerStyle?: AnswerStyle | null;
   /** ids of `KnowledgeStack`s (see `stackStore.ts`) attached to this session
    * — set via `StackPicker.tsx`'s checkboxes, read by `agentLoop.ts` to
    * decide whether `search_docs` is offered this turn (see `tools.ts`'s
@@ -352,6 +365,8 @@ export interface SessionGroup {
   kind: "folder" | "comparison";
   createdAt: number;
   comparison?: ComparisonMetadata;
+  /** What the chats of a `folder` share. Absent when nothing was set. */
+  project?: GroupProject;
 }
 
 export interface ComparisonCreationResult {
@@ -458,8 +473,19 @@ export interface SessionStore {
    * target's `unread` flag, mirroring "opening it marks it read". */
   switchSession: (id: string) => void;
   /** Remove a session; if it was active, activate the next-most-recent one
-   * (or a brand new session if none remain). */
-  deleteSession: (id: string) => void;
+   * (or a brand new session if none remain). `undoable: false` is for one the
+   * user never saw. */
+  deleteSession: (id: string, undoable?: boolean) => void;
+  /** Put an empty chat with the same settings in this one's place, under a new
+   * id: recovery adds answers it finds missing to the old one. Returns the new
+   * id, or null for a chat that is running, compared, a Crew or read-only. */
+  clearSession: (id: string) => string | null;
+  /** The chat deleted or cleared last, for `undoSession`. Never persisted. */
+  undoableSession: UndoableSession | null;
+  undoSession: () => void;
+  forgetUndoableSession: () => void;
+  /** Name a chat, unless the user already has. */
+  setModelTitle: (id: string, title: string) => void;
   /** Rename a session's title (trimmed; no-op if the result is empty). */
   renameSession: (id: string, title: string) => void;
   /** Toggle whether a session is pinned to the top of the sidebar. */
@@ -470,12 +496,18 @@ export interface SessionStore {
   archiveSession: (id: string) => void;
   /** Restore an archived session to the main sidebar sections. */
   unarchiveSession: (id: string) => void;
+  /** Remember which pull request a session works on. */
+  setPullRequestUrl: (id: string, url: string | null) => void;
   /** Duplicate a session (title, messages, group, workspace path) as a new
    * session and switch to it. */
   forkSession: (id: string) => void;
   /** Create a new group and return its id (empty string, no-op if `name`
    * is blank after trimming). */
-  createGroup: (name: string) => string;
+  createGroup: (name: string, project?: GroupProject) => string;
+  /** Change a folder's name and what its chats share. */
+  updateGroup: (groupId: string, name: string, project: GroupProject) => void;
+  /** `newSession` for a chat in a group. */
+  newSessionInGroup: (groupId: string) => void;
   /** File a session under a group, or clear its group with `null`. */
   moveToGroup: (sessionId: string, groupId: string | null) => void;
   /** Delete a folder group, unfiling any sessions it held. No-op for
@@ -523,9 +555,13 @@ export interface SessionStore {
   /** Promote a completed Crew answer into a normal chat where ordinary
    * permission/checkpoint behavior governs any proposed mutations. */
   promoteCrewResult: (sessionId: string) => string | null;
+  /** Link the sessions of one folder to another, which has taken its place. */
+  moveSessionsToFolder: (from: string, to: string) => void;
   /** Sets (or clears with `null`) the persona applied to `sessionId`'s system
    * prompt — see `ChatSession.personaId`. */
   setSessionPersona: (sessionId: string, personaId: string | null) => void;
+  /** Sets the chat's answer style, `null` for the normal one. */
+  setSessionAnswerStyle: (sessionId: string, answerStyle: AnswerStyle | null) => void;
   /** Toggles whether `stackId` is attached to `sessionId` — see
    * `ChatSession.attachedStackIds`. Called by `StackPicker.tsx`'s checkboxes. */
   toggleAttachedStack: (sessionId: string, stackId: string) => void;
@@ -724,6 +760,7 @@ function createSession(): ChatSession {
     // id (its persona got deleted) resolves to "None" at turn time same as
     // any other persona reference — see `composeSystemPrompt`.
     personaId: usePromptStore.getState().defaultPersonaId,
+    answerStyle: useSettingsStore.getState().answerStyle,
     // New sessions start with no stacks attached — the user opts in per
     // session via `StackPicker.tsx`, there's no "default stack" concept.
     attachedStackIds: [],
@@ -785,6 +822,7 @@ function cloneSessionAsFork(source: ChatSession): ChatSession {
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -822,6 +860,7 @@ function cloneComparisonBranch(source: ChatSession, groupId: string, index: numb
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -850,6 +889,7 @@ function clonePromotedBranch(source: ChatSession): ChatSession {
     crewRun: null,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
     subagentRuns: cloneSubagentRuns(source.subagentRuns),
@@ -951,6 +991,25 @@ function deriveTitle(content: string): string {
   const collapsed = content.trim().replace(/\n+/g, " ");
   if (collapsed.length <= TITLE_MAX_LENGTH) return collapsed;
   return `${collapsed.slice(0, TITLE_MAX_LENGTH)}…`;
+}
+
+function titleFromMessage(message: ChatMessage): string {
+  return deriveTitle(textContent(message.content)) || "Image attachment";
+}
+
+/** Whether nobody chose this chat's title. */
+export function hasAutomaticTitle(session: ChatSession): boolean {
+  if (session.title === DEFAULT_TITLE || session.title === session.modelTitle) return true;
+  const first = session.messages.find((message) => message.role === "user");
+  return first !== undefined && session.title === titleFromMessage(first);
+}
+
+/** A real user action ends this session. Observed once, outside Zustand's pure
+ * state updater. Shell hooks never run from model-authored text. */
+function endSession(id: string, sessions: readonly ChatSession[]): void {
+  if (!sessions.some((session) => session.id === id)) return;
+  rememberDaemonSessionDismissal(id);
+  fireObservedHooks("SessionEnd", { session_id: id });
 }
 
 interface PersistedShape {
@@ -1400,6 +1459,8 @@ function normalizeGroup(raw: unknown, interruptRunning: boolean): SessionGroup |
       typeof candidate.createdAt === "number" && Number.isFinite(candidate.createdAt) ? candidate.createdAt : 0,
   };
   if (kind === "comparison") group.comparison = normalizeComparisonMetadata(candidate.comparison, interruptRunning);
+  const project = kind === "folder" ? asGroupProject(candidate.project) : undefined;
+  if (project) group.project = project;
   return group;
 }
 
@@ -1463,6 +1524,7 @@ function normalizeSession(raw: Partial<ChatSession>, interruptRunning: boolean):
   return {
     id: raw.id as string,
     title: raw.title as string,
+    ...(typeof raw.modelTitle === "string" ? { modelTitle: raw.modelTitle } : {}),
     messages,
     recoveryOnly: raw.recoveryOnly === true,
     createdAt: raw.createdAt as number,
@@ -1475,7 +1537,9 @@ function normalizeSession(raw: Partial<ChatSession>, interruptRunning: boolean):
     comparisonBranch: normalizeComparisonBranch(raw.comparisonBranch, interruptRunning),
     crewRun: normalizeCrewRun(raw.crewRun, interruptRunning),
     workspacePath: raw.workspacePath ?? null,
+    pullRequestUrl: typeof raw.pullRequestUrl === "string" ? raw.pullRequestUrl : null,
     personaId: typeof raw.personaId === "string" ? raw.personaId : null,
+    answerStyle: asAnswerStyle(raw.answerStyle),
     attachedStackIds: Array.isArray(raw.attachedStackIds)
       ? raw.attachedStackIds.filter((id): id is string => typeof id === "string")
       : [],
@@ -1535,10 +1599,22 @@ function parsePersisted(raw: string | null, interruptRunning: boolean): Persiste
 // per-token `updateLastMessage` calls coalesce into one file write per
 // PERSIST_DEBOUNCE_MS. `flushPersist` always writes the LATEST snapshot, so
 // nothing is ever lost to coalescing, only delayed.
+//
+// The snapshot is kept as references and only becomes JSON when it is written.
+// That is safe because the store never edits a session in place, and it is what
+// keeps a mutation cheap: serializing here meant converting the whole history
+// for each streamed chunk, only for the next chunk to throw the result away.
 // ---------------------------------------------------------------------------
 
+interface PersistedSnapshot {
+  sessions: ChatSession[];
+  activeSessionId: string;
+  groups: SessionGroup[];
+  crews: CrewDefinition[];
+}
+
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingPayload: string | null = null;
+let pendingSnapshot: PersistedSnapshot | null = null;
 // File saves must be FIFO: a slow earlier write must never overwrite a
 // completed workflow checkpoint written later. Awaitable barriers share this
 // queue with the ordinary debounced chat saves.
@@ -1549,9 +1625,19 @@ function flushPersist(): Promise<void> {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
-  const payload = pendingPayload;
-  pendingPayload = null;
-  if (payload === null) return persistenceQueue;
+  const snapshot = pendingSnapshot;
+  pendingSnapshot = null;
+  if (snapshot === null) return persistenceQueue;
+
+  let payload: string;
+  try {
+    payload = JSON.stringify(snapshot);
+  } catch (err) {
+    useSessionStore.setState({ persistError: errorMessage(err) });
+    const failed = Promise.reject(err);
+    void failed.catch(() => undefined);
+    return failed;
+  }
 
   const next = persistenceQueue.catch(() => undefined).then(async () => {
     try {
@@ -1589,12 +1675,7 @@ function persist(
   // sessions live in memory only, and attempting the invoke would surface a
   // persist-error banner on every mutation.
   if (!isTauri()) return;
-  try {
-    pendingPayload = JSON.stringify({ sessions, activeSessionId, groups, crews });
-  } catch (err) {
-    useSessionStore.setState({ persistError: errorMessage(err) });
-    return;
-  }
+  pendingSnapshot = { sessions, activeSessionId, groups, crews };
   if (persistTimer === null) {
     persistTimer = setTimeout(() => { void flushPersist(); }, PERSIST_DEBOUNCE_MS);
   }
@@ -1691,7 +1772,7 @@ async function listenForOtherWindowSaves(): Promise<void> {
     // now would visibly discard it (e.g. a just-typed user message). Skip —
     // our imminent flush notifies the other window instead, and subsequent
     // events converge us onto whoever saved last.
-    if (pendingPayload !== null) return;
+    if (pendingSnapshot !== null) return;
     void rehydrateFromFile();
   });
 }
@@ -1836,7 +1917,16 @@ export function planPortableSessionImport(
       imported += 1;
     }
     const knownGroupIds = new Set(groups.map((group) => group.id));
-    groups = [...groups, ...(extras.groups ?? []).filter((group) => !knownGroupIds.has(group.id))];
+    groups = [
+      ...groups,
+      ...(extras.groups ?? [])
+        .map((group) => normalizeGroup(group, true))
+        .filter((group): group is SessionGroup => group !== null && !knownGroupIds.has(group.id))
+        // A folder path in someone's file is not a choice made on this computer.
+        .map(({ project, ...group }) =>
+          project ? { ...group, project: asGroupProject({ ...project, workspacePath: null }) } : group,
+        ),
+    ];
     const knownCrewIds = new Set(crews.map((crew) => crew.id));
     crews = [...crews, ...(extras.crews ?? [])
       .map(normalizeCrewDefinition)
@@ -1898,6 +1988,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   turnOutcomes: {},
   turnSessions: {},
   persistError: null,
+  undoableSession: null,
 
   markTurnSession: (turnId, sessionId) => {
     set((state) => {
@@ -1988,14 +2079,14 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 
     // Mirrors Claude Desktop: the "New session" button always lands on a
     // single blank compose slate. If the active session was never started
-    // (no messages sent yet), swap it out for the fresh one in place rather
+    // (no messages sent yet, none half written), swap it out for the fresh one in place rather
     // than stacking another empty session next to it — the id still
     // changes (unlike a true in-place reset) so panes bound to it (see
     // `ChatWindow`'s sessionId-keyed composer-reset effect) know to clear
     // their draft state too.
     set((s) => {
       const sessions =
-        active && active.messages.length === 0 && active.comparisonBranch === null && !active.crewRun
+        active && !hasDraft(active.id) && active.messages.length === 0 && active.comparisonBranch === null && !active.crewRun
           && !active.recoveryOnly
           ? s.sessions.map((sess) => (sess.id === active.id ? session : sess))
           : [...s.sessions, session];
@@ -2025,22 +2116,28 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     });
   },
 
-  deleteSession: (id) => {
-    // A real user action ends this session. Observe it once, outside Zustand's
-    // pure state updater, and never run shell hooks from model-authored text.
-    if(get().sessions.some(session=>session.id===id)) {
-      rememberDaemonSessionDismissal(id);
-      fireObservedHooks('SessionEnd',{session_id:id});
-    }
+  deleteSession: (id, undoable = true) => {
+    endSession(id, get().sessions);
     set((state) => {
-      const deleted = state.sessions.find((s) => s.id === id);
+      const index = state.sessions.findIndex((s) => s.id === id);
+      if (index === -1) return state;
+      const deleted = state.sessions[index];
       let remaining = state.sessions.filter((s) => s.id !== id);
-      const comparisonId = deleted?.comparisonBranch?.comparisonId ?? null;
+      const comparisonId = deleted.comparisonBranch?.comparisonId ?? null;
       let groups = state.groups;
+      let endedComparison: UndoableSession["endedComparison"] = null;
       if (comparisonId !== null) {
         const survivors = remaining.filter((session) => session.comparisonBranch?.comparisonId === comparisonId);
+        const group = state.groups.find((candidate) => candidate.kind === "comparison" && candidate.id === comparisonId);
         if (survivors.length < 2) {
-          groups = state.groups.filter((group) => !(group.kind === "comparison" && group.id === comparisonId));
+          const [survivor] = survivors;
+          if (group) {
+            endedComparison = {
+              group,
+              survivor: survivor?.comparisonBranch ? { id: survivor.id, branch: survivor.comparisonBranch } : null,
+            };
+          }
+          groups = state.groups.filter((candidate) => candidate !== group);
           remaining = remaining.map((session) =>
             session.comparisonBranch?.comparisonId === comparisonId
               ? { ...session, groupId: null, comparisonBranch: null }
@@ -2050,10 +2147,16 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       }
       // Close the split pane if it was showing the deleted session.
       const splitSessionId = state.splitSessionId === id ? null : state.splitSessionId;
+      const wasActive = state.activeSessionId === id;
+      const undo = (replacementId: string | null) => ({
+        undoableSession: undoable
+          ? { kind: "deleted" as const, session: deleted, index, wasActive, replacementId, endedComparison }
+          : state.undoableSession,
+      });
 
-      if (state.activeSessionId !== id) {
+      if (!wasActive) {
         persist(remaining, state.activeSessionId, groups);
-        return { sessions: remaining, groups, splitSessionId };
+        return { sessions: remaining, groups, splitSessionId, ...undo(null) };
       }
 
       let nextActive: ChatSession;
@@ -2078,9 +2181,61 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
         activeSessionId: nextActive.id,
         splitSessionId: splitSessionId === nextActive.id ? null : splitSessionId,
         messages: nextActive.messages,
+        ...undo(remaining.length === 0 ? nextActive.id : null),
       };
     });
   },
+
+  clearSession: (id) => {
+    const target = get().sessions.find((s) => s.id === id);
+    if (!target || target.comparisonBranch || target.crewRun || target.recoveryOnly || get().runningTurns[id]) return null;
+    endSession(id, get().sessions);
+    const fresh: ChatSession = {
+      ...createSession(),
+      title: hasAutomaticTitle(target) ? DEFAULT_TITLE : target.title,
+      pinned: target.pinned,
+      groupId: target.groupId,
+      workspacePath: target.workspacePath,
+      personaId: target.personaId,
+      attachedStackIds: [...target.attachedStackIds],
+      docChatMode: target.docChatMode,
+    };
+    set((state) => {
+      const index = state.sessions.findIndex((s) => s.id === id);
+      const sessions = state.sessions.map((s) => (s.id === id ? fresh : s));
+      const wasActive = state.activeSessionId === id;
+      const activeSessionId = wasActive ? fresh.id : state.activeSessionId;
+      persist(sessions, activeSessionId, state.groups);
+      return {
+        sessions,
+        activeSessionId,
+        splitSessionId: state.splitSessionId === id ? fresh.id : state.splitSessionId,
+        messages: wasActive ? fresh.messages : state.messages,
+        undoableSession: { kind: "cleared", session: target, index, wasActive, replacementId: fresh.id, endedComparison: null },
+      };
+    });
+    return fresh.id;
+  },
+
+  undoSession: () => {
+    const { undoableSession } = get();
+    if (!undoableSession) return;
+    const { session, replacementId } = undoableSession;
+    forgetDaemonSessionDismissal(session.id);
+    set((state) => {
+      const restored = restoreSession(state, undoableSession);
+      persist(restored.sessions, restored.activeSessionId, restored.groups);
+      const split = state.splitSessionId === replacementId && replacementId !== null ? session.id : state.splitSessionId;
+      return {
+        ...restored,
+        splitSessionId: split === restored.activeSessionId ? null : split,
+        messages: restored.sessions.find((s) => s.id === restored.activeSessionId)?.messages ?? state.messages,
+        undoableSession: null,
+      };
+    });
+  },
+
+  forgetUndoableSession: () => set({ undoableSession: null }),
 
   renameSession: (id, title) => {
     const trimmed = title.trim();
@@ -2089,6 +2244,16 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       const sessions = state.sessions.map((s) =>
         s.id === id ? { ...s, title: trimmed, updatedAt: Date.now() } : s
       );
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
+  setModelTitle: (id, title) => {
+    set((state) => {
+      const target = state.sessions.find((s) => s.id === id);
+      if (!target || !hasAutomaticTitle(target)) return state;
+      const sessions = state.sessions.map((s) => (s.id === id ? { ...s, title, modelTitle: title } : s));
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });
@@ -2126,6 +2291,15 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     });
   },
 
+  setPullRequestUrl: (id, url) => {
+    set((state) => {
+      if (!state.sessions.some((s) => s.id === id && (s.pullRequestUrl ?? null) !== url)) return state;
+      const sessions = state.sessions.map((s) => (s.id === id ? { ...s, pullRequestUrl: url } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
   forkSession: (id) => {
     set((state) => {
       const source = state.sessions.find((s) => s.id === id);
@@ -2137,24 +2311,46 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     });
   },
 
-  createGroup: (name) => {
+  createGroup: (name, project) => {
     const trimmed = name.trim();
     if (!trimmed) return "";
     const id = crypto.randomUUID();
     set((state) => {
-      const groups = [...state.groups, { id, name: trimmed, kind: "folder" as const, createdAt: Date.now() }];
+      const group: SessionGroup = { id, name: trimmed, kind: "folder", createdAt: Date.now() };
+      const shared = asGroupProject(project);
+      const groups = [...state.groups, shared ? { ...group, project: shared } : group];
       persist(state.sessions, state.activeSessionId, groups);
       return { groups };
     });
     return id;
   },
 
+  updateGroup: (groupId, name, project) => {
+    set((state) => {
+      const groups = state.groups.map((group) =>
+        group.id === groupId && group.kind === "folder"
+          ? { ...group, name: name.trim() || group.name, project: asGroupProject(project) }
+          : group,
+      );
+      persist(state.sessions, state.activeSessionId, groups);
+      return { groups };
+    });
+  },
+
+  newSessionInGroup: (groupId) => {
+    get().newSession();
+    get().moveToGroup(get().activeSessionId, groupId);
+  },
+
   moveToGroup: (sessionId, groupId) => {
     set((state) => {
       const target = state.sessions.find((session) => session.id === sessionId);
       if (!target || target.comparisonBranch !== null) return state;
-      if (groupId !== null && state.groups.find((group) => group.id === groupId)?.kind !== "folder") return state;
-      const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, groupId } : s));
+      const group = state.groups.find((each) => each.id === groupId);
+      if (groupId !== null && group?.kind !== "folder") return state;
+      const sessions = state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, groupId, attachedStackIds: withGroupKnowledge(s.attachedStackIds, group) } : s,
+      );
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });
@@ -2472,9 +2668,25 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     return promotedId;
   },
 
+  moveSessionsToFolder: (from, to) => {
+    set((state) => {
+      const sessions = state.sessions.map((s) => (s.workspacePath === from ? { ...s, workspacePath: to } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
   setSessionPersona: (sessionId, personaId) => {
     set((state) => {
       const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, personaId } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
+  setSessionAnswerStyle: (sessionId, answerStyle) => {
+    set((state) => {
+      const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, answerStyle } : s));
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });
@@ -2714,13 +2926,8 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       // `toWireMessages`.
       const messages = [...target.messages, msg.at === undefined ? { ...msg, at: now } : msg];
 
-      const derivedText = msg.role === "user" ? textContent(msg.content).trim() : "";
       const title =
-        target.title === DEFAULT_TITLE && !hadUserMessage && msg.role === "user"
-          ? derivedText.length > 0
-            ? deriveTitle(derivedText)
-            : "Image attachment"
-          : target.title;
+        target.title === DEFAULT_TITLE && !hadUserMessage && msg.role === "user" ? titleFromMessage(msg) : target.title;
 
       const sessions = state.sessions.map((session) =>
         session.id === sessionId ? { ...session, messages, title, updatedAt: now } : session

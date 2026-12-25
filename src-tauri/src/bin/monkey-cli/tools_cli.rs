@@ -9,7 +9,7 @@
 use std::time::{Duration, SystemTime};
 
 use globset::GlobBuilder;
-use little_monkey_lib::{checkpoints, memory, workspace, AppState};
+use little_monkey_lib::{checkpoints, file_tools, memory, workspace, AppState};
 use regex::Regex;
 use walkdir::WalkDir;
 
@@ -42,12 +42,32 @@ fn memories_file_path() -> Option<std::path::PathBuf> {
     Some(dir.join("memories.json"))
 }
 
-pub fn read_file(state: &AppState, path: &str) -> Result<String, String> {
+/// `args` is the model's own tool call: `path`, and optionally `start_line` and
+/// `end_line`. The result is numbered and bounded — see
+/// [`file_tools::read_for_agent`].
+pub fn read_file(state: &AppState, args: &serde_json::Value) -> Result<String, String> {
+    let path = args["path"].as_str().unwrap_or_default();
     let (resolved, _) = workspace::resolve_path_and_root(state, path)?;
     if !resolved.is_file() {
         return Err(format!("'{path}' is not a file"));
     }
-    std::fs::read_to_string(&resolved).map_err(|e| format!("Failed to read '{path}': {e}"))
+    let range = file_tools::LineRange::from_args(
+        line_argument(args, "start_line")?,
+        line_argument(args, "end_line")?,
+    )?;
+    file_tools::read_for_agent(&resolved, path, range)
+}
+
+/// A line number that is present but unusable is an error, not a silent read of
+/// the whole file the model did not ask for.
+fn line_argument(args: &serde_json::Value, name: &str) -> Result<Option<i64>, String> {
+    match args.get(name) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(value) => value
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| format!("{name} must be a whole number")),
+    }
 }
 
 pub fn list_dir(state: &AppState, path: &str) -> Result<Vec<serde_json::Value>, String> {
@@ -230,61 +250,37 @@ pub async fn write_file(
     Ok(format!("Wrote {} bytes to {}", content.len(), path))
 }
 
-/// Same short diff-style preview as `tools.rs::build_diff_preview`, shown in
-/// the permission prompt before an edit is applied.
-fn build_diff_preview(old_string: &str, new_string: &str) -> String {
-    const MAX_PREVIEW_LINES: usize = 6;
-    const MAX_LINE_CHARS: usize = 120;
-
-    fn truncate(line: &str) -> String {
-        if line.chars().count() > MAX_LINE_CHARS {
-            let mut truncated: String = line.chars().take(MAX_LINE_CHARS).collect();
-            truncated.push('…');
-            truncated
-        } else {
-            line.to_string()
-        }
-    }
-
-    let mut preview = Vec::new();
-
-    let old_lines: Vec<&str> = old_string.lines().collect();
-    for line in old_lines.iter().take(MAX_PREVIEW_LINES) {
-        preview.push(format!("- {}", truncate(line)));
-    }
-    if old_lines.len() > MAX_PREVIEW_LINES {
-        preview.push(format!(
-            "  … ({} more removed lines)",
-            old_lines.len() - MAX_PREVIEW_LINES
-        ));
-    }
-
-    let new_lines: Vec<&str> = new_string.lines().collect();
-    for line in new_lines.iter().take(MAX_PREVIEW_LINES) {
-        preview.push(format!("+ {}", truncate(line)));
-    }
-    if new_lines.len() > MAX_PREVIEW_LINES {
-        preview.push(format!(
-            "  … ({} more added lines)",
-            new_lines.len() - MAX_PREVIEW_LINES
-        ));
-    }
-
-    preview.join("\n")
+/// Every replacement an `edit_file` call asks for: `old_string`/`new_string`/
+/// `replace_all`, then `additional_edits`.
+fn edits_from_args(args: &serde_json::Value) -> Result<Vec<file_tools::EditRequest>, String> {
+    let additional = match args.get("additional_edits") {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(value) => serde_json::from_value(value.clone())
+            .map_err(|e| format!("Invalid additional_edits: {e}"))?,
+    };
+    file_tools::collect_edits(
+        args["old_string"].as_str().unwrap_or_default().to_string(),
+        args["new_string"].as_str().unwrap_or_default().to_string(),
+        args["replace_all"].as_bool().unwrap_or(false),
+        additional,
+    )
 }
 
-/// `checkpoint_id`: see `write_file` above.
+/// `args` is the model's own tool call. `checkpoint_id`: see `write_file`
+/// above.
+///
+/// The file is read again after the permission prompt, exactly as the desktop's
+/// `tool_edit_file` does: a prompt can stay open for as long as the user likes,
+/// and writing the text prepared before it would undo whatever else changed the
+/// file in the meantime.
 pub async fn edit_file(
     state: &AppState,
     perms: &mut TerminalPermissions,
-    path: &str,
-    old_string: &str,
-    new_string: &str,
+    args: &serde_json::Value,
     checkpoint_id: Option<&str>,
 ) -> Result<String, String> {
-    if old_string.is_empty() {
-        return Err("old_string must not be empty".to_string());
-    }
+    let path = args["path"].as_str().unwrap_or_default();
+    let edits = edits_from_args(args)?;
 
     let (resolved, root) = workspace::resolve_path_and_root(state, path)?;
     if !resolved.is_file() {
@@ -293,27 +289,26 @@ pub async fn edit_file(
 
     let current =
         std::fs::read_to_string(&resolved).map_err(|e| format!("Failed to read '{path}': {e}"))?;
-    let occurrences = current.matches(old_string).count();
-    if occurrences == 0 {
-        return Err(format!("old_string not found in '{path}'"));
-    }
-    if occurrences > 1 {
-        return Err(format!(
-            "old_string appears {occurrences} times in '{path}'; it must be unique. Include more surrounding context."
-        ));
-    }
+    let approved = file_tools::plan_edits(path, &current, &edits)?;
 
-    let preview = build_diff_preview(old_string, new_string);
-    let detail = format!("Edit {path}\n{preview}");
+    let detail = file_tools::describe_for_permission(path, &approved);
     perms
         .request_with_path("edit_file", &detail, &resolved, &root)
         .await?;
 
+    let _write_guard = state
+        .file_write_lock
+        .lock()
+        .map_err(|_| "File-write lock poisoned".to_string())?;
+    let fresh =
+        std::fs::read_to_string(&resolved).map_err(|e| format!("Failed to read '{path}': {e}"))?;
+    let plan = file_tools::confirm_plan(path, &fresh, &edits, &approved)?;
+
     checkpoints::record_original(state, checkpoint_id, &resolved)?;
 
-    let updated = current.replacen(old_string, new_string, 1);
-    std::fs::write(&resolved, &updated).map_err(|e| format!("Failed to write '{path}': {e}"))?;
-    Ok(format!("Edited {path}"))
+    std::fs::write(&resolved, &plan.updated)
+        .map_err(|e| format!("Failed to write '{path}': {e}"))?;
+    Ok(file_tools::describe_result(path, &plan))
 }
 
 /// `checkpoint_id`: no snapshotting happens for shell commands (side effects
@@ -453,6 +448,7 @@ pub async fn remember(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::permission::PermissionMode;
     use little_monkey_lib::workspace::WorkspaceRoot;
 
     struct TestWorkspace {
@@ -486,6 +482,66 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn read_file_numbers_lines_and_honours_a_range() {
+        let workspace = TestWorkspace::new();
+        std::fs::write(
+            workspace.root.join("src/main.rs"),
+            "one\ntwo\nthree\nfour\n",
+        )
+        .unwrap();
+        let read = |args: serde_json::Value| read_file(&workspace.state, &args);
+
+        let whole = read(serde_json::json!({ "path": "src/main.rs" })).unwrap();
+        assert_eq!(whole, "1\tone\n2\ttwo\n3\tthree\n4\tfour\n");
+        let part =
+            read(serde_json::json!({ "path": "src/main.rs", "start_line": 2, "end_line": 3 }))
+                .unwrap();
+        assert!(part.starts_with("2\ttwo\n3\tthree\n"), "{part}");
+        assert!(part.contains("[Showing lines 2-3 of 4.]"), "{part}");
+
+        let error =
+            read(serde_json::json!({ "path": "src/main.rs", "start_line": "2" })).unwrap_err();
+        assert_eq!(error, "start_line must be a whole number");
+    }
+
+    #[tokio::test]
+    async fn edit_file_applies_every_replacement_or_none() {
+        let workspace = TestWorkspace::new();
+        let file = workspace.root.join("src/main.rs");
+        std::fs::write(&file, "one\ntwo\nthree\n").unwrap();
+        let mut perms = TerminalPermissions::new(PermissionMode::Bypass);
+
+        let failing = serde_json::json!({
+            "path": "src/main.rs", "old_string": "one", "new_string": "1",
+            "additional_edits": [{ "old_string": "missing", "new_string": "x" }]
+        });
+        let error = edit_file(&workspace.state, &mut perms, &failing, None)
+            .await
+            .unwrap_err();
+        assert!(!error.is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\nthree\n");
+
+        let working = serde_json::json!({
+            "path": "src/main.rs", "old_string": "one", "new_string": "1",
+            "additional_edits": [{ "old_string": "three", "new_string": "3" }]
+        });
+        let message = edit_file(&workspace.state, &mut perms, &working, None)
+            .await
+            .unwrap();
+        assert!(message.starts_with("Edited src/main.rs"), "{message}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "1\ntwo\n3\n");
+
+        let malformed = serde_json::json!({
+            "path": "src/main.rs", "old_string": "1", "new_string": "one", "additional_edits": "two"
+        });
+        let error = edit_file(&workspace.state, &mut perms, &malformed, None)
+            .await
+            .unwrap_err();
+        assert!(error.starts_with("Invalid additional_edits"), "{error}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "1\ntwo\n3\n");
     }
 
     #[test]

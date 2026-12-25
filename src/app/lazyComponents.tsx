@@ -7,6 +7,9 @@ export const CompareView = lazy(() => import("../components/Chat/CompareView"));
 export const CrewView = lazy(() =>
   import("../components/Chat/CrewView").then(({ CrewView }) => ({ default: CrewView })),
 );
+export const GroupSettings = lazy(() =>
+  import("../components/Chat/GroupSettings").then(({ GroupSettings }) => ({ default: GroupSettings })),
+);
 export const CheckpointPreviewModal = lazy(() =>
   import("../components/Chat/CheckpointPreviewModal").then(({ CheckpointPreviewModal }) => ({
     default: CheckpointPreviewModal,
@@ -95,6 +98,9 @@ export const ProcessesPanel = lazy(() =>
 );
 export const GlobalSearch = lazy(() =>
   import("../components/Search/GlobalSearch").then(({ GlobalSearch }) => ({ default: GlobalSearch })),
+);
+export const ArtifactLibrary = lazy(() =>
+  import("../components/ArtifactLibrary/ArtifactLibrary").then(({ ArtifactLibrary }) => ({ default: ArtifactLibrary })),
 );
 export const CommandPalette = lazy(() =>
   import("../components/Palette/CommandPalette").then(({ CommandPalette }) => ({ default: CommandPalette })),

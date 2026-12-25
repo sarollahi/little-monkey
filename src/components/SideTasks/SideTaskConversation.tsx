@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2, Square } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
 import { IconButton, StatusPill } from "../ui";
-import { markdownComponents, PROSE_CLASSES } from "../Chat/MessageBubble";
+import Markdown from "../Chat/Markdown";
+import { PROSE_CLASSES } from "../Chat/MessageBubble";
 import { ToolCallRow } from "../Chat/MessageList";
 import type { SideTaskRecord } from "../../store/sideTaskStore";
 import { cancelSideTask } from "../../lib/sideTaskRunner";
@@ -122,7 +122,7 @@ export function SideTaskConversation({ task }: { task: SideTaskRecord }) {
               </div>
             ) : row.kind === "assistant" ? (
               <div key={row.key} className={PROSE_CLASSES}>
-                <ReactMarkdown components={markdownComponents}>{row.text}</ReactMarkdown>
+                <Markdown>{row.text}</Markdown>
               </div>
             ) : (
               <ToolCallRow key={row.key} name={row.name} args={row.args} result={row.result} />

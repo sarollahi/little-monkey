@@ -52,7 +52,7 @@ import { AGENT_TEAM_TOOLS, teamForRun, type AgentTeamRuntime } from './agentTeam
 
 
 /** Hard cap on model/tool round trips for a single subagent run — smaller
- * than the parent's own `MAX_ITERATIONS` (25, agentLoop.ts) since a
+ * than the parent's own limit (`maxToolRounds`, 100 by default) since a
  * subagent's task is meant to be scoped and narrow; a child that still
  * hasn't settled on a final answer after this many round trips is far more
  * likely runaway than legitimately thorough. */

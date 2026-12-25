@@ -240,7 +240,7 @@ impl DurableRunRecorder {
             .checked_add(1)
             .ok_or_else(|| "run event sequence overflow".to_string())?;
         state.last_occurred_at_ms = occurred_at_ms;
-        if let RunEvent::UsageRecorded { usage } | RunEvent::Completed { usage, .. } =
+        if let RunEvent::UsageRecorded { usage, .. } | RunEvent::Completed { usage, .. } =
             &envelope.event
         {
             state.usage = usage.clone();
@@ -283,7 +283,7 @@ impl CliRunEventSink for DurableRunRecorder {
 fn latest_usage(ledger: &RunLedger, stored: &StoredRun) -> Result<UsageSnapshot, String> {
     let mut latest = None;
     visit_event_pages(ledger, &stored.spec.run_id, |envelope| {
-        if let RunEvent::UsageRecorded { usage } | RunEvent::Completed { usage, .. } =
+        if let RunEvent::UsageRecorded { usage, .. } | RunEvent::Completed { usage, .. } =
             &envelope.event
         {
             latest = Some(usage.clone());
@@ -679,7 +679,7 @@ pub fn normalize_semantic_stream(events: &[RunEventEnvelope]) -> Vec<NormalizedS
                 model_channel.get_or_insert_with(|| channel.clone());
                 model_output.push_str(text);
             }
-            RunEvent::UsageRecorded { usage } => final_usage = Some(usage.clone()),
+            RunEvent::UsageRecorded { usage, .. } => final_usage = Some(usage.clone()),
             event => {
                 flush_model(
                     &mut normalized,
@@ -1013,6 +1013,21 @@ mod tests {
             .contains("super-secret"));
     }
 
+    /// The replacements of an `edit_file` call are file content wherever they
+    /// sit in the arguments.
+    #[test]
+    fn every_replacement_of_an_edit_is_redacted() {
+        let (payload, _) = redacted_tool_arguments(
+            "edit_file",
+            r#"{"path":"a.rs","old_string":"secret-1","new_string":"secret-2",
+                "additional_edits":[{"old_string":"secret-3","new_string":"secret-4"}]}"#,
+        );
+        let stored = payload.value.to_string();
+        assert!(!stored.contains("secret-"), "{stored}");
+        assert!(stored.contains("a.rs"), "{stored}");
+        assert_eq!(payload.redaction, RedactionState::Applied);
+    }
+
     #[test]
     fn mutation_content_and_shell_commands_are_not_persisted_in_arguments() {
         let (write, _) = redacted_tool_arguments(
@@ -1147,6 +1162,7 @@ mod tests {
                 1_007,
                 RunEvent::UsageRecorded {
                     usage: usage.clone(),
+                    context: None,
                 },
             ),
             envelope(
@@ -1241,6 +1257,7 @@ mod tests {
                 9_006,
                 RunEvent::UsageRecorded {
                     usage: usage.clone(),
+                    context: None,
                 },
             ),
             envelope(

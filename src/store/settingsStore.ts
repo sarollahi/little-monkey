@@ -14,6 +14,8 @@ import {
   type AppearanceWorkspaceOverride,
   type AppearanceWorkspaceOverrides,
 } from "../lib/appearanceProfiles";
+import { asAnswerStyle, type AnswerStyle } from "../lib/answerStyles";
+import { DEFAULT_MAX_TOOL_ROUNDS, MAX_MAX_TOOL_ROUNDS, MIN_MAX_TOOL_ROUNDS } from "../lib/turnLimits";
 
 /** localStorage key the full settings blob is persisted under after every mutation.
  * Exported so tests can clear it and re-import the module to genuinely
@@ -22,6 +24,9 @@ import {
 export const STORAGE_KEY = "little-monkey-automation-settings";
 
 /** How aggressively to reclaim context-window space once `contextTrimThreshold` is crossed. */
+export const TRANSCRIPT_VIEWS = ["normal", "verbose", "summary"] as const;
+export type TranscriptView = (typeof TRANSCRIPT_VIEWS)[number];
+
 export type ContextTrimStrategy = "trim" | "summarize";
 
 /** A user-entered (never assumed) request-rate ceiling for one provider, used only to warn — see `rateLimitTracker.ts`. */
@@ -64,12 +69,33 @@ export interface SettingsState {
   /** Explicit opt-in for post-turn model extraction of user-provided stable
    * facts and conservative correction of existing agent memories. */
   autoMemoryEnabled: boolean;
+  /** Whether the agent may look into older chats (`search_chats`, `read_chat`).
+   * Off until the user asks for it: with a cloud model, what it finds leaves
+   * the machine, also from chats that were held with a local one. */
+  chatSearchEnabled: boolean;
   /** Whether the `web_fetch`/`web_search` tools are offered to the model this turn (see `agentLoop.ts`'s `toolsForSettings` filter). Default true — DuckDuckGo search needs no key, so web research works out of the box, and the permission prompt shown for every call is the real gate. Turning this off makes both tools invisible to the model (not merely denied), mirroring `memoryEnabled`'s "disabled = not offered" treatment of `remember`. */
   webToolsEnabled: boolean;
+  /** The answer style new chats start with, or `null` for the normal one. */
+  answerStyle: AnswerStyle | null;
   /** Whether `runAgentTurnBody` auto-runs the current workspace's enabled verification commands (see `src-tauri/src/verify.rs`) after a turn that wrote files. Default false — running arbitrary configured shell automatically should be opt-in, mirroring `memoryEnabled`'s posture. This slice is report-only: results are appended as `[Verify]` notices, nothing is fed back to the model yet (that's a later slice's `verifyMaxRounds`). */
   verifyEnabled: boolean;
   /** How many times `runAgentTurnBody` will feed a failed verification command's output back to the model as a fix instruction and let the loop continue, before leaving the failure notice as-is. Range 0-3 (mirrors Aider's `max_reflections=3`); default 1. 0 means report-only — the same behavior as before this setting existed. */
   verifyMaxRounds: number;
+  /** Whether the system shows a notification when a chat that is out of sight is done or needs the user — see `turnNotifications.ts`. */
+  turnNotifications: boolean;
+  /** How much of the agent's work a chat shows: its steps folded, unfolded, or only the answers. */
+  transcriptView: TranscriptView;
+  /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
+  suggestNextPrompt: boolean;
+  /** Whether a small model call names a new chat after its first answer. */
+  nameChats: boolean;
+  /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
+  maxToolRounds: number;
+  /** Ask GitHub, through `gh`, about the pull request of the open branch and
+   * show it above the composer. */
+  showPullRequest: boolean;
+  /** Archive the chats that worked on a pull request once it is merged or closed. */
+  archiveFinishedChats: boolean;
   /** Whether `write_file`/`edit_file`/`run_shell` calls get an LLM-judged risk classification (low/medium/high + a short reason) attached to their permission prompt — see `riskJudge.ts`'s `classifyToolCall` and `agentLoop.ts`'s `runAgentTurnBody`. Default false: it costs one extra model call per mutating tool call. Purely advisory in every mode as of Phase 2 (docs/roadmap/p2-plan-act-safety.md) — turning this on changes what the permission prompt *shows*, never what gets auto-approved. */
   riskAnnotationsEnabled: boolean;
   /** Whether HTML artifacts render via the tier-2 `artifact://` protocol (`sandbox="allow-scripts"`, no `allow-same-origin` — an opaque, no-IPC, no-network origin; see `src-tauri/src/artifacts.rs`) so inline `<script>` tags actually run. Default true. When false, every artifact — including HTML with inline scripts — renders via tier-1 only (`<iframe sandbox="" srcdoc>`), where scripts are inert by construction; see `ArtifactPane.tsx`. */
@@ -176,9 +202,18 @@ export interface SettingsState {
   setProcessWallBudgetHours: (value: number) => void;
   setMemoryEnabled: (value: boolean) => void;
   setAutoMemoryEnabled: (value: boolean) => void;
+  setChatSearchEnabled: (value: boolean) => void;
   setWebToolsEnabled: (value: boolean) => void;
+  setAnswerStyle: (value: AnswerStyle | null) => void;
   setVerifyEnabled: (value: boolean) => void;
   setVerifyMaxRounds: (value: number) => void;
+  setTurnNotifications: (value: boolean) => void;
+  setTranscriptView: (value: TranscriptView) => void;
+  setSuggestNextPrompt: (value: boolean) => void;
+  setNameChats: (value: boolean) => void;
+  setMaxToolRounds: (value: number) => void;
+  setShowPullRequest: (value: boolean) => void;
+  setArchiveFinishedChats: (value: boolean) => void;
   setRiskAnnotationsEnabled: (value: boolean) => void;
   setArtifactScriptsEnabled: (value: boolean) => void;
   setArtifactAutoPreview: (value: boolean) => void;
@@ -270,9 +305,18 @@ interface PersistedShape {
   processWallBudgetHours: number;
   memoryEnabled: boolean;
   autoMemoryEnabled: boolean;
+  chatSearchEnabled: boolean;
   webToolsEnabled: boolean;
+  answerStyle: AnswerStyle | null;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
+  turnNotifications: boolean;
+  transcriptView: TranscriptView;
+  suggestNextPrompt: boolean;
+  nameChats: boolean;
+  maxToolRounds: number;
+  showPullRequest: boolean;
+  archiveFinishedChats: boolean;
   riskAnnotationsEnabled: boolean;
   artifactScriptsEnabled: boolean;
   artifactAutoPreview: boolean;
@@ -306,9 +350,18 @@ function defaults(): PersistedShape {
     processWallBudgetHours: DEFAULT_PROCESS_WALL_BUDGET_HOURS,
     memoryEnabled: true,
     autoMemoryEnabled: false,
+    chatSearchEnabled: false,
     webToolsEnabled: true,
+    answerStyle: null,
     verifyEnabled: false,
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
+    turnNotifications: true,
+    transcriptView: "normal",
+    suggestNextPrompt: false,
+    nameChats: true,
+    maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
+    showPullRequest: true,
+    archiveFinishedChats: false,
     riskAnnotationsEnabled: false,
     artifactScriptsEnabled: true,
     artifactAutoPreview: false,
@@ -418,7 +471,9 @@ function hydrate(): PersistedShape {
           : fallback.processWallBudgetHours,
       memoryEnabled: typeof parsed.memoryEnabled === "boolean" ? parsed.memoryEnabled : fallback.memoryEnabled,
       autoMemoryEnabled: typeof parsed.autoMemoryEnabled === "boolean" ? parsed.autoMemoryEnabled : false,
+      chatSearchEnabled: parsed.chatSearchEnabled === true,
       webToolsEnabled: typeof parsed.webToolsEnabled === "boolean" ? parsed.webToolsEnabled : fallback.webToolsEnabled,
+      answerStyle: asAnswerStyle(parsed.answerStyle),
       verifyEnabled: typeof parsed.verifyEnabled === "boolean" ? parsed.verifyEnabled : fallback.verifyEnabled,
       verifyMaxRounds:
         typeof parsed.verifyMaxRounds === "number" &&
@@ -426,6 +481,18 @@ function hydrate(): PersistedShape {
         parsed.verifyMaxRounds <= MAX_VERIFY_MAX_ROUNDS
           ? Math.round(parsed.verifyMaxRounds)
           : fallback.verifyMaxRounds,
+      turnNotifications: parsed.turnNotifications !== false,
+      transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
+      suggestNextPrompt: parsed.suggestNextPrompt === true,
+      nameChats: parsed.nameChats !== false,
+      maxToolRounds:
+        typeof parsed.maxToolRounds === "number" &&
+        parsed.maxToolRounds >= MIN_MAX_TOOL_ROUNDS &&
+        parsed.maxToolRounds <= MAX_MAX_TOOL_ROUNDS
+          ? Math.round(parsed.maxToolRounds)
+          : fallback.maxToolRounds,
+      showPullRequest: parsed.showPullRequest !== false,
+      archiveFinishedChats: parsed.archiveFinishedChats === true,
       riskAnnotationsEnabled:
         typeof parsed.riskAnnotationsEnabled === "boolean" ? parsed.riskAnnotationsEnabled : fallback.riskAnnotationsEnabled,
       artifactScriptsEnabled:
@@ -627,6 +694,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ autoMemoryEnabled: value });
     persist({ ...get() });
   },
+  setChatSearchEnabled: (value) => {
+    set({ chatSearchEnabled: value });
+    persist({ ...get() });
+  },
+
+  setAnswerStyle: (value) => {
+    set({ answerStyle: value });
+    persist({ ...get() });
+  },
 
   setWebToolsEnabled: (value) => {
     set({ webToolsEnabled: value });
@@ -641,6 +717,43 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setVerifyMaxRounds: (value) => {
     const clamped = Math.min(MAX_VERIFY_MAX_ROUNDS, Math.max(MIN_VERIFY_MAX_ROUNDS, Math.round(value)));
     set({ verifyMaxRounds: clamped });
+    persist({ ...get() });
+  },
+
+  setTurnNotifications: (value) => {
+    set({ turnNotifications: value });
+    persist({ ...get() });
+  },
+
+  setTranscriptView: (value) => {
+    set({ transcriptView: value });
+    persist({ ...get() });
+  },
+
+  setSuggestNextPrompt: (value) => {
+    set({ suggestNextPrompt: value });
+    persist({ ...get() });
+  },
+
+  setNameChats: (value) => {
+    set({ nameChats: value });
+    persist({ ...get() });
+  },
+
+  setMaxToolRounds: (value) => {
+    if (!Number.isFinite(value)) return;
+    const clamped = Math.min(MAX_MAX_TOOL_ROUNDS, Math.max(MIN_MAX_TOOL_ROUNDS, Math.round(value)));
+    set({ maxToolRounds: clamped });
+    persist({ ...get() });
+  },
+
+  setShowPullRequest: (value) => {
+    set({ showPullRequest: value });
+    persist({ ...get() });
+  },
+
+  setArchiveFinishedChats: (value) => {
+    set({ archiveFinishedChats: value });
     persist({ ...get() });
   },
 

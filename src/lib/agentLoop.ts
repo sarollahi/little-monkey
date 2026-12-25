@@ -6,7 +6,7 @@
  * and whenever the model asks for tool calls, execute them through Tauri's
  * sandboxed + permission-gated commands (see src-tauri/src/tools.rs), feed
  * the results back as `tool` messages, and repeat. The loop ends as soon as
- * a turn produces a plain answer with no tool calls, or after MAX_ITERATIONS
+ * a turn produces a plain answer with no tool calls, or after `maxToolRounds`
  * round trips as a safety cap against runaway/looping models.
  *
  * On top of that base loop, this module also owns three client-side
@@ -42,7 +42,15 @@ import { cachedLearningMode, skillLearningClient } from './skillLearningClient';
 import { mcpToolDefs } from './mcpTools';
 import { executableExtensionToolDefs } from './executableExtensionTools';
 import { isVisionCapableLocalModel, isVisionCapableOllamaModel, isVisionCapableProviderModel } from './visionModels';
-import { applyContextCompaction, renderForSummary, shouldTrim, estimateHistoryTokens } from './contextTrimmer';
+import {
+  applyContextCompaction,
+  estimateHistoryTokens,
+  isContextOverflowError,
+  renderForSummary,
+  shouldTrim,
+} from './contextTrimmer';
+import { desktopContextExposure } from './contextExposure';
+import { REPEAT_MESSAGE, REPEAT_WARNING, RepeatGuard, roundLimitMessage, stoppedEarly } from './turnLimits';
 import {
   abortedPromise,
   attemptStream,
@@ -80,6 +88,7 @@ import { collectUserPromptSubmitContext,fireObservedHooks } from './userHooks';
 import { protectKnowledgeNoticeForModel, protectToolResult } from './untrustedContent';
 import { isBtwNotice } from './slashCommands';
 import { sessionMessages, useSessionStore } from '../store/sessionStore';
+import { groupInstructions } from './groupProject';
 import { syncSessionMailbox, syncSessionMailboxAtSafePoint } from './sessionCollaboration';
 import { effortForTarget, useModelStore } from '../store/modelStore';
 import { useUsageStore } from '../store/usageStore';
@@ -104,6 +113,7 @@ import {
   type PrivacyWireCache,
 } from './privacyWire';
 import { evaluateRateLimit, recordRequest } from './rateLimitTracker';
+import { recordRunUsage, showContext, usesProvider } from './backgroundUsage';
 import {
   assertCostBudgetAllowsRequest,
   useCostControlStore,
@@ -139,6 +149,7 @@ import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
+import { announceTurnEnd, noteTurnTarget, noteTurnWaiting } from './turnEnd';
 import {
   buildDaemonDesktopRecipe,
   daemonDesktopRoute,
@@ -170,9 +181,6 @@ import {
   type ProgrammaticNestedToolResult,
   type ProgrammaticToolContext,
 } from "./programmaticExecution";
-
-/** Hard cap on model/tool round trips for a single call to runAgentTurn. */
-const MAX_ITERATIONS = 25;
 
 /** Prefix identifying a synthetic model-switch notice (auto-failover or
  * vision auto-switch) inserted into the transcript — mirrors
@@ -1214,6 +1222,31 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
   if (sessionState.runningTurns[sessionId]) {
     throw new Error("Stop the active turn before compacting this chat.");
   }
+  return compactTranscript(sessionId, 100);
+}
+
+/** Compacts a transcript that is over the user's threshold before a resident
+ * turn starts from it. The runner would otherwise do it itself, but only for
+ * that run: it cannot write to this transcript, so a long chat would pay for
+ * the same summary again on every message. */
+async function compactTranscriptBeforeTurn(sessionId: string, signal: AbortSignal): Promise<void> {
+  const settings = useSettingsStore.getState();
+  if (!settings.contextTrimEnabled) return;
+  const { contextLimit } = useUsageStore.getState();
+  if (!shouldTrim(sessionMessages(sessionId), contextLimit, settings.contextTrimThreshold)) return;
+  try {
+    await compactTranscript(sessionId, settings.contextTrimThreshold, signal);
+  } catch (error) {
+    // The turn can still run; the runner compacts its own copy.
+    console.warn('Could not compact the transcript before the turn:', error);
+  }
+}
+
+async function compactTranscript(
+  sessionId: string,
+  thresholdPercent: number,
+  signal?: AbortSignal,
+): Promise<{ changed: boolean; removedMessages: number }> {
   const history = sessionMessages(sessionId);
   if (history.length === 0) return { changed: false, removedMessages: 0 };
 
@@ -1234,7 +1267,7 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
   const result = await applyContextCompaction(history, {
     strategy: settings.contextTrimStrategy,
     contextLimit: useUsageStore.getState().contextLimit,
-    thresholdPercent: 100,
+    thresholdPercent,
     sendForSummary: async (dropped) => {
       let summaryMessages: ChatMessage[] = [
         {
@@ -1281,7 +1314,7 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
         target,
         summaryMessages,
         [],
-        undefined,
+        signal,
         effortForTarget(target),
         sessionId,
         undefined,
@@ -1295,7 +1328,7 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
       return summary.content.trim() || '(summary unavailable)';
     },
   });
-  if (!result.changed) return { changed: false, removedMessages: 0 };
+  if (!result.changed || signal?.aborted) return { changed: false, removedMessages: 0 };
   useSessionStore.getState().replaceMessages(sessionId, result.messages);
   return {
     changed: true,
@@ -1721,6 +1754,10 @@ export async function runAgentTurn(
   // ingress path, and the value only decides how the turn is labelled in the
   // ingress listing — see `ConversationSource` on the Rust side.
   origin: DesktopTurnSource = 'desktop',
+  // For a message that may be about changes and still ask only for words, such
+  // as comments on a diff: its text must not make a file change mandatory, or
+  // "this is fine as it is" would be thrown away as an answer.
+  changesOptional = false,
 ): Promise<void> {
   // Hard invariant: at most one turn per session, ever. Two turns streaming
   // into one transcript interleave their `updateLastMessage` patches and
@@ -1739,6 +1776,9 @@ export async function runAgentTurn(
   }
   const controller = new AbortController();
   const turnId = turnIdOverride ?? crypto.randomUUID();
+  // Typed by somebody who can answer a question card. Recipes and replays
+  // bring their own turn id, and nobody reads a card aloud.
+  const interactive = turnIdOverride === undefined && origin === 'desktop';
   if (signal) {
     if (signal.aborted) controller.abort();
     else signal.addEventListener('abort', () => controller.abort(), { once: true });
@@ -1786,7 +1826,7 @@ export async function runAgentTurn(
         ? { ...candidate, activationPolicy: skillActivationPolicyFor(candidate.policyKey) }
         : candidate);
     }
-    const mutationRequired = requiresWorkspaceMutation(
+    const mutationRequired = !changesOptional && requiresWorkspaceMutation(
       userText,
       usePermissionStore.getState().mode,
     );
@@ -1854,6 +1894,7 @@ export async function runAgentTurn(
         skillInvocations,
         origin,
         mutationRequired,
+        interactive,
       );
     } else {
       await runTurnGuarded(
@@ -1867,6 +1908,7 @@ export async function runAgentTurn(
         ultracode,
         mutationRequired,
         route,
+        interactive,
       );
     }
   } catch (error) {
@@ -1894,6 +1936,7 @@ export async function runAgentTurn(
     // cancellation, with bounded metadata rather than prompt/transcript.
     fireObservedHooks('Stop',{session_id:sessionId,
       args:{turn_id:turnId,outcome:controller.signal.aborted?'cancelled':turnError?'error':'done'}});
+    announceTurnEnd(sessionId, controller.signal.aborted ? 'cancelled' : turnError ? 'error' : 'done');
     // A normal completed conversation (including daemon-backed chats) is
     // eligible for memory capture ONLY after explicit operator opt-in.
     // Extraction sees only the actual user message, not arbitrary model or
@@ -1988,6 +2031,11 @@ function daemonProjectionContent(
     return projection.output || projection.status || 'Background turn stopped.';
   }
   const error = projection.error || projection.status || 'The resident agent did not complete the turn.';
+  if (stoppedEarly(error)) {
+    // Out of rounds is not a fault, and the notice with its progress report has
+    // normally been streamed as part of the output already.
+    return stoppedEarly(projection.output) ? projection.output.trimStart() : `${projection.output}\n\n${error}`.trimStart();
+  }
   return projection.output ? `${projection.output}\n\n[Background run error: ${error}]` : `[Background run error: ${error}]`;
 }
 
@@ -2015,15 +2063,32 @@ async function attachDaemonTurnToChat(
       },
       onProjection: (next) => {
         latestContent = daemonProjectionContent(next);
+        if (!observer) noteTurnWaiting(link.sessionId, !next.terminal && next.status.startsWith('Waiting for approval'));
         useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
           content: latestContent,
+          steps: next.steps,
         }, observer);
+      },
+      onContext: (context) => showContext(link.sessionId, context),
+      onUsage: (run, total, atMs) => {
+        recordRunUsage(link.sessionId, run, total, atMs);
+        // A budget that pauses is checked before every request in this window.
+        // The runner cannot see it, so its turn is stopped from here instead.
+        if (observer || controller.signal.aborted || !usesProvider(run.spec.target)) return;
+        if (['succeeded', 'failed', 'cancelled'].includes(run.status)) return;
+        try {
+          assertCostBudgetAllowsRequest(useCostControlStore.getState());
+        } catch (error) {
+          useSessionStore.getState().addMessage(link.sessionId, { role: 'system', content: errorMessage(error) });
+          controller.abort();
+        }
       },
     }, !observer);
     terminal = projection.terminal;
     latestContent = daemonProjectionContent(projection);
     useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
       content: latestContent,
+      steps: projection.steps,
     }, observer);
   } catch (error) {
     const message = errorMessage(error);
@@ -2109,11 +2174,14 @@ async function runDaemonAgentTurn(
   skillInvocations: SkillInvocationSnapshot[],
   origin: DesktopTurnSource,
   mutationRequired: boolean,
+  interactive: boolean,
 ): Promise<void> {
   const store = useSessionStore.getState();
-  const priorMessages = sessionMessages(sessionId);
-  const anchorIndex = priorMessages.length;
   store.addMessage(sessionId, { role: 'user', content: userText });
+  const sentMessage = sessionMessages(sessionId).slice(-1)[0];
+  await compactTranscriptBeforeTurn(sessionId, signal);
+  const anchorIndex = sessionMessages(sessionId).indexOf(sentMessage);
+  const priorMessages = sessionMessages(sessionId).slice(0, anchorIndex);
 
   const { textRefs, images, unresolved } = await resolveReferences(userText, attachments);
   const frozenStandards = await freezeStandardsForTask(
@@ -2307,6 +2375,9 @@ async function runDaemonAgentTurn(
         docChatMode,
         frozenStandards.promptSection,
         frozenStandards.checkerCommandIds.length > 0,
+        interactive,
+        session?.answerStyle ?? null,
+        groupInstructions(useSessionStore.getState().groups, session),
       ),
       skillInvocations,
     ),
@@ -2319,8 +2390,18 @@ async function runDaemonAgentTurn(
     memoryEnabled: settings.memoryEnabled,
     verifyEnabled: settings.verifyEnabled,
     verifyMaxRounds: settings.verifyMaxRounds,
+    maxToolRounds: settings.maxToolRounds,
+    contextPolicy: {
+      enabled: settings.contextTrimEnabled,
+      // The runner accepts whole percentages from 10; the setting goes to 1.
+      threshold_percent: Math.min(100, Math.max(10, Math.round(settings.contextTrimThreshold))),
+      summarize: settings.contextTrimStrategy === 'summarize',
+      limit_tokens: useUsageStore.getState().contextLimit || null,
+    },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
     subagentsEnabled: settings.subagentsEnabled,
+    // Not for a turn that someone other than the user at this window may have started.
+    chatSearchEnabled: settings.chatSearchEnabled && interactive,
     effort: effortForTarget(resolvedTarget) ?? null,
     mcpServers: useMcpStore.getState().servers,
     attachedStackIds,
@@ -2376,6 +2457,7 @@ async function runDaemonAgentTurn(
   if (!controller) throw new Error('Desktop turn controller disappeared before daemon attach.');
   registerDurableController(queued.run_id, controller, sessionId);
   await attachDaemonTurnToChat(link, controller);
+  noteTurnTarget(sessionId, resolvedTarget);
   maybeAutoPreviewNewestArtifact(sessionId, anchorIndex);
 }
 
@@ -2487,6 +2569,7 @@ async function runTurnGuarded(
   ultracode = false,
   mutationRequired = false,
   route: ConversationRoute = 'browser',
+  interactive = false,
 ): Promise<void> {
   if (route !== 'browser' || isTauri()) {
     throw new Error(
@@ -2548,6 +2631,7 @@ async function runTurnGuarded(
       availableSkills,
       ultracode,
       mutationRequired,
+      interactive,
     );
     maybeAutoPreviewNewestArtifact(sessionId, anchorIndex);
   } catch (error) {
@@ -2660,6 +2744,7 @@ async function runAgentTurnBody(
   availableSkills: SlashSkill[] = [],
   ultracode = false,
   mutationRequired = false,
+  interactive = false,
 ): Promise<void> {
   // Every transcript mutation this turn makes is pinned to the session the
   // turn was submitted from — the user may be running another turn in the
@@ -3388,8 +3473,32 @@ async function runAgentTurnBody(
   // `userHooks.ts`'s failure posture).
   const userPromptHookContext = await collectUserPromptSubmitContext(sessionId);
 
+  const maxToolRounds = settings.maxToolRounds;
+  const repeatGuard = new RepeatGuard();
+  let repeatWarningPending = false;
+  let stopNotice = roundLimitMessage(maxToolRounds);
   let contextRecoveryUsed = false;
-  for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+
+  /** Compacts the stored transcript; returns the shorter history, or `null` if
+   * nothing could go. */
+  const compactHistory = async (
+    current: ChatMessage[],
+    limit: number,
+    thresholdPercent: number,
+  ): Promise<ChatMessage[] | null> => {
+    const result = await applyContextCompaction(current, {
+      strategy: settings.contextTrimStrategy,
+      contextLimit: limit,
+      thresholdPercent,
+      sendForSummary,
+    });
+    if (!result.changed) return null;
+    replaceMessages(result.messages);
+    desktopContextExposure.forgetSession(sessionId);
+    return result.messages;
+  };
+
+  for (let iteration = 0; iteration < maxToolRounds; iteration++) {
     if (signal) await parkHere();
     // Stop button fired while a tool call was executing (between model
     // round trips, where there's no stream to abort) — don't start another.
@@ -3419,7 +3528,8 @@ async function runAgentTurnBody(
     // same reason (a persona switch or deletion mid-turn takes effect on the
     // very next round trip, and a dangling id just resolves to no persona —
     // see `resolvePersona`).
-    const personaId = useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.personaId ?? null;
+    const { personaId = null, answerStyle = null, groupId = null } =
+      useSessionStore.getState().sessions.find((s) => s.id === sessionId) ?? {};
     // Recomputed every iteration (not just once before the loop, same
     // "rebuilt every round trip" stance as `systemMessage` below): a
     // model-invoked `skill` tool call in an EARLIER iteration of this same
@@ -3509,6 +3619,9 @@ async function runAgentTurnBody(
             docChatMode,
             frozenStandards.promptSection,
             frozenStandards.checkerCommandIds.length > 0,
+            interactive,
+            answerStyle,
+            groupInstructions(useSessionStore.getState().groups, { groupId }),
           ),
           skillInvocations,
         ),
@@ -3533,22 +3646,19 @@ async function runAgentTurnBody(
         .join('\n\n'),
     };
 
-    const contextLimit = useUsageStore.getState().contextLimit;
-    // Reserve room for the actual system prompt, schemas and generated reply.
-    // This remains an estimate until the runtime supplies exact tokenization.
-    const replyReserve = contextLimit ? Math.min(8192, Math.max(256, Math.floor(contextLimit / 4))) : 0;
+    // What the history may use is the window less what every request carries
+    // anyway: the system prompt, the tool schemas, and room for the reply.
+    const { contextLimit } = useUsageStore.getState();
+    const replyReserve = contextLimit ? Math.min(8192, Math.max(256, Math.floor(contextLimit / 8))) : 0;
     const fixedTokens = estimateHistoryTokens([systemMessage])
       + Math.ceil(JSON.stringify(toolsForTurn).length / 4) + replyReserve;
     const historyBudget = contextLimit ? Math.max(1, contextLimit - fixedTokens) : null;
-    if (settings.contextTrimEnabled && shouldTrim(history, historyBudget, settings.contextTrimThreshold)) {
-      const compacted = await applyContextCompaction(history, {
-        strategy: settings.contextTrimStrategy, contextLimit: historyBudget,
-        thresholdPercent: settings.contextTrimThreshold, sendForSummary,
-      });
-      if (compacted.changed) {
-        replaceMessages(compacted.messages);
-        history = compacted.messages;
-      }
+    if (
+      settings.contextTrimEnabled
+      && historyBudget !== null
+      && shouldTrim(history, historyBudget, settings.contextTrimThreshold)
+    ) {
+      history = await compactHistory(history, historyBudget, settings.contextTrimThreshold) ?? history;
     }
 
     // Build the wire payload for this request: the system prompt first, then
@@ -3558,7 +3668,7 @@ async function runAgentTurnBody(
     // itself (and what's stored/rendered) is left untouched. No substitution
     // is needed when there were no text references (`wireContent === null`):
     // `storedUserMessage` already carries any images directly.
-    let fullWireHistory: ChatMessage[] = [
+    const buildWireHistory = (): ChatMessage[] => [
       systemMessage,
       ...(wireContent !== null
         ? history.map((message) => (message === storedUserMessage ? { ...message, content: wireContent } : message))
@@ -3566,11 +3676,13 @@ async function runAgentTurnBody(
       ...(mutationCorrectionPending
         ? [{ role: 'system' as const, content: WORKSPACE_MUTATION_CORRECTION }]
         : []),
+      ...(repeatWarningPending ? [{ role: 'system' as const, content: REPEAT_WARNING }] : []),
     ]
       // `/btw` side-question exchanges are display-only: stored in the
       // transcript but never part of the conversation a model sees.
       .filter((message) => !isBtwNotice(message))
       .map(hardenSourcesNoticeForModel);
+    let fullWireHistory = buildWireHistory();
     // Strips any image content left over from earlier turns when `target`
     // can't see images — see `stripImagesForTextOnlyTarget`'s doc comment.
     const wireHistoryFor = (t: ResolvedTarget): ChatMessage[] => stripImagesForTextOnlyTarget(fullWireHistory, t);
@@ -3611,32 +3723,51 @@ async function runAgentTurnBody(
       { preGated: true },
     );
 
-    if (settings.contextTrimEnabled && !contextRecoveryUsed && !attempt.contentStarted
-      && attempt.streamError !== null
-      && /context_length_exceeded|context window|maximum context|prompt.{0,30}too long|exceeds.{0,30}context/i.test(attempt.streamError)) {
+    // The estimate above can be wrong, and a cloud model's window may not be
+    // known at all. When the endpoint itself says the request was too long,
+    // compact and ask the same target once more.
+    if (
+      attempt.streamError !== null
+      && !attempt.contentStarted
+      && settings.contextTrimEnabled
+      && !contextRecoveryUsed
+      && isContextOverflowError(attempt.streamError)
+    ) {
       contextRecoveryUsed = true;
-      const compacted = await applyContextCompaction(history, {
-        strategy: settings.contextTrimStrategy,
-        contextLimit: historyBudget ?? Math.max(1, Math.floor(estimateHistoryTokens(history) / 2)),
-        thresholdPercent: 50, sendForSummary,
-      });
-      if (compacted.changed) {
-        if (attempt.usage) durable.recorder?.recordUsage(attempt.usage.promptTokens, attempt.usage.completionTokens);
-        replaceMessages(compacted.messages);
-        history = compacted.messages;
-        fullWireHistory = [systemMessage, ...history.map(message =>
-          wireContent !== null && message === storedUserMessage ? { ...message, content: wireContent } : message),
-          ...(mutationCorrectionPending ? [{ role: 'system' as const, content: WORKSPACE_MUTATION_CORRECTION }] : []),
-        ].filter(message => !isBtwNotice(message)).map(hardenSourcesNoticeForModel);
-        const recovered = await privacyGateWireForTarget(target, wireHistoryFor(target));
-        if (!recovered) return;
-        target = recovered.target;
-        outboundWireHistory = recovered.messages;
+      const shorter = await compactHistory(
+        history,
+        Math.min(historyBudget ?? Infinity, estimateHistoryTokens(history)),
+        50,
+      );
+      if (shorter) {
+        if (attempt.usage) {
+          durable.recorder?.recordUsage(attempt.usage.promptTokens, attempt.usage.completionTokens);
+        }
+        history = shorter;
+        fullWireHistory = buildWireHistory();
+        const targetBeforeRecovery = target;
+        const prepared = await privacyGateWireForTarget(targetBeforeRecovery, wireHistoryFor(targetBeforeRecovery));
+        if (!prepared) return;
+        target = prepared.target;
+        outboundWireHistory = target === targetBeforeRecovery ? prepared.messages : wireHistoryFor(target);
+        // Compacting replaced the transcript, placeholder included.
         addMessage({ role: 'assistant', content: '' });
         consumeComputerUseModelCall();
-        attempt = await attemptStream(target, recovered.messages, toolsForTurn, signal,
-          effortForTarget(target), sessionId, content => updateLastMessage({ content }),
-          true, undefined, durable.recorder?.runId, true, { preGated: true });
+        attempt = await attemptStream(
+          target,
+          outboundWireHistory,
+          toolsForTurn,
+          signal,
+          // The Privacy Firewall may have moved the retry to another model.
+          effortForTarget(target),
+          sessionId,
+          (content) => updateLastMessage({ content }),
+          true,
+          undefined,
+          durable.recorder?.runId,
+          true,
+          { preGated: true },
+        );
       }
     }
 
@@ -3752,7 +3883,9 @@ async function runAgentTurnBody(
     // model round trip (including any failover attempts above). Never persist
     // it into the transcript or let it bias later turns.
     mutationCorrectionPending = false;
+    repeatWarningPending = false;
 
+    noteTurnTarget(sessionId, target);
     const { content, toolCalls, streamError } = attempt;
     const messageId = `message-${turnId}-${iteration}`;
     durable.recorder?.recordModelOutput(messageId, content);
@@ -3902,7 +4035,9 @@ ${failure.output}`,
               parsed.status !== 'succeeded' &&
               parsed.failure;
             if (parsed && typeof parsed === 'object' && parsed.error) {
-              durable.toolFailures.push(`${toolCall.function.name}: ${errorMessage(parsed.error).slice(0, 200)}`);
+              // First line only: a failed edit quotes nearby file text on
+              // the lines after it, for the model rather than the record.
+              durable.toolFailures.push(`${toolCall.function.name}: ${errorMessage(parsed.error).split('\n', 1)[0].slice(0, 200)}`);
             } else if (programFailure) {
               durable.toolFailures.push(
                 `${toolCall.function.name}: ${String(programFailure.category ?? 'failed')} - ${String(programFailure.message ?? 'Program failed').slice(0, 180)}`,
@@ -3987,7 +4122,7 @@ ${failure.output}`,
             undefined,
             extensionRegistry,
             undefined,
-            toolExecutionContext,
+            { ...toolExecutionContext, plainFileReads: true },
           );
           const cancelled = nestedResult === CANCELLED_TOOL_RESULT || nestedSignal.aborted;
           await recorder?.recordToolFinished(nestedToolCallId, nestedResult, Date.now() - nestedStartedAt, cancelled);
@@ -4054,12 +4189,24 @@ ${failure.output}`,
     if (signal) await parkHere();
     if (signal?.aborted) return;
 
+    const repetition = repeatGuard.observe(toolCalls.map((call, index) => ({
+      name: call.function.name,
+      arguments: call.function.arguments ?? '',
+      result: results[index],
+    })));
+    if (repetition === 'stop') {
+      stopNotice = REPEAT_MESSAGE;
+      break;
+    }
+    if (repetition === 'warn') repeatWarningPending = true;
+
     // Loop again: the model gets the tool results appended to its history.
   }
 
-  // Safety cap reached: the model kept requesting tools without ever
-  // settling on a final answer. Surface this clearly instead of looping
-  // forever or silently truncating.
+  // Out of rounds, or going in circles: the model kept requesting tools without
+  // ever settling on a final answer. Say so clearly instead of looping forever
+  // or silently truncating. Unlike a resident turn this needs no progress
+  // report: the tool calls stay in the transcript for "Continue" to build on.
   if (enforceMutation && (!mutationSucceeded || unresolvedMutationFailures.size > 0)) {
     const unresolvedFailure = unresolvedMutationFailures.values().next().value as string | undefined;
     const failureMessage = unresolvedFailure !== undefined
@@ -4069,9 +4216,6 @@ ${failure.output}`,
     addMessage({ role: 'assistant', content: failureMessage });
     return;
   }
-  durable.failure = `Reached the safety limit of ${MAX_ITERATIONS} tool-calling iterations.`;
-  addMessage({
-    role: 'assistant',
-    content: `Stopped after reaching the safety limit of ${MAX_ITERATIONS} tool-calling iterations without a final answer.`,
-  });
+  durable.failure = stopNotice;
+  addMessage({ role: 'assistant', content: stopNotice });
 }

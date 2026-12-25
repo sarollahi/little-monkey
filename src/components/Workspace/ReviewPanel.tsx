@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   ChevronDown,
@@ -21,7 +21,9 @@ import {
 import { useT } from "../../lib/i18n";
 import { Button, IconButton } from "../ui";
 import { CriteriaCoverageSection } from "./CriteriaCoverageSection";
-import { DiffViewer, computeDiff, type DiffLine } from "./DiffViewer";
+import { DiffCommentBar, useDiffComments, type DiffComments } from "./DiffComments";
+import { ReviewButton, ReviewStatus, useReview } from "./ReviewChanges";
+import { DiffViewer, computeDiff, startsChange, type DiffLine } from "./DiffViewer";
 import type { ReviewCoverageInput } from "../../lib/reviewCoverage";
 
 /** Mirrors Rust `ReviewFilePayload` / `ReviewPayload` in src-tauri/src/git.rs. */
@@ -251,13 +253,15 @@ function lineBg(type: DiffLine["type"] | undefined): string {
   return "";
 }
 
-function SideCell({ line, side }: { line: DiffLine | null; side: "old" | "new" }) {
-  const number = line ? (side === "old" ? line.oldLineNo : line.newLineNo) : null;
+function SideCell({ line, side, tabStop, comments }: {
+  line: DiffLine | null;
+  side: "old" | "new";
+  tabStop: boolean;
+  comments: DiffComments;
+}) {
   return (
     <div className={`flex min-w-0 flex-1 ${lineBg(line?.type)}`}>
-      <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">
-        {number ?? ""}
-      </span>
+      {line ? comments.number(line, side, tabStop) : <span className="w-10 shrink-0" />}
       <span className="min-w-0 flex-1 whitespace-pre-wrap break-all px-1.5 text-muted">
         {line ? (line.text.length > 0 ? line.text : " ") : ""}
       </span>
@@ -300,10 +304,9 @@ function FileDiff({ row, layout, expanded, loading, onToggle, t }: {
   t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   const [expandedRuns, setExpandedRuns] = useState<Set<number>>(new Set());
-  const segments = useMemo(
-    () => (row.content === null ? [] : segmentDiff(computeDiff(row.content.old, row.content.new))),
-    [row.content],
-  );
+  const lines = useMemo(() => (row.content === null ? [] : computeDiff(row.content.old, row.content.new)), [row.content]);
+  const segments = useMemo(() => segmentDiff(lines), [lines]);
+  const comments = useDiffComments(row.path, lines);
   const unavailable = unavailableKey(row, loading);
 
   return (
@@ -324,9 +327,10 @@ function FileDiff({ row, layout, expanded, loading, onToggle, t }: {
         unavailable !== null ? (
           <p className="px-4 py-3 text-xs text-faint">{t(unavailable)}</p>
         ) : (
-          <div className="font-mono text-xs leading-relaxed">
+          <div data-diff className="font-mono text-xs leading-relaxed">
+            {comments.moved}
             {segments.map((segment, segmentIndex) => {
-              if (segment.kind === "collapsed" && !expandedRuns.has(segmentIndex)) {
+              if (segment.kind === "collapsed" && !expandedRuns.has(segmentIndex) && !segment.lines.some(comments.has)) {
                 return (
                   <CollapsedBar
                     key={segmentIndex}
@@ -338,24 +342,31 @@ function FileDiff({ row, layout, expanded, loading, onToggle, t }: {
               }
               if (layout === "split") {
                 return splitRows(segment.lines).map((row, rowIndex) => (
-                  <div key={`${segmentIndex}:${rowIndex}`} className="flex border-b border-transparent">
-                    <SideCell line={row.old} side="old" />
-                    <div className="w-px shrink-0 bg-border" />
-                    <SideCell line={row.new} side="new" />
-                  </div>
+                  <Fragment key={`${segmentIndex}:${rowIndex}`}>
+                    <div className="flex border-b border-transparent">
+                      <SideCell line={row.old} side="old" tabStop={rowIndex === 0 && row.old !== row.new} comments={comments} />
+                      <div className="w-px shrink-0 bg-border" />
+                      <SideCell line={row.new} side="new" tabStop={rowIndex === 0 && row.old !== row.new} comments={comments} />
+                    </div>
+                    {row.old && row.old !== row.new && comments.below(row.old)}
+                    {row.new && comments.below(row.new)}
+                  </Fragment>
                 ));
               }
               return segment.lines.map((line, lineIndex) => (
-                <div key={`${segmentIndex}:${lineIndex}`} className={`flex ${lineBg(line.type)}`}>
-                  <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">{line.oldLineNo ?? ""}</span>
-                  <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">{line.newLineNo ?? ""}</span>
-                  <span className={`w-4 shrink-0 select-none text-center ${line.type === "added" ? "text-success" : line.type === "removed" ? "text-danger" : "text-faint"}`}>
-                    {line.type === "added" ? "+" : line.type === "removed" ? "-" : " "}
-                  </span>
-                  <span className="min-w-0 flex-1 whitespace-pre-wrap break-all px-2 text-muted">
-                    {line.text.length > 0 ? line.text : " "}
-                  </span>
-                </div>
+                <Fragment key={`${segmentIndex}:${lineIndex}`}>
+                  <div className={`flex ${lineBg(line.type)}`}>
+                    {comments.number(line, "old", startsChange(segment.lines, lineIndex))}
+                    {comments.number(line, "new", startsChange(segment.lines, lineIndex))}
+                    <span className={`w-4 shrink-0 select-none text-center ${line.type === "added" ? "text-success" : line.type === "removed" ? "text-danger" : "text-faint"}`}>
+                      {line.type === "added" ? "+" : line.type === "removed" ? "-" : " "}
+                    </span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-all px-2 text-muted">
+                      {line.text.length > 0 ? line.text : " "}
+                    </span>
+                  </div>
+                  {comments.below(line)}
+                </Fragment>
               ));
             })}
           </div>
@@ -416,12 +427,10 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     }
   }, []);
 
-  // Deliberately no dependency on `t`: useT() returns a fresh function every
-  // render, and depending on it would give `refresh` a new identity per
-  // render — which made the `[base, refresh]` effect below refetch
-  // `git_review` on every parent re-render (visibly "refreshing" during
-  // sidebar resize drags). The error is stored as an i18n key and
-  // translated at render time instead.
+  // Deliberately no dependency on `t`: it changes with the language, and a new
+  // identity for `refresh` makes the `[base, refresh]` effect below fetch
+  // `git_review` again. The error is stored as an i18n key and translated at
+  // render time instead.
   const refresh = useCallback(async (nextBase: ReviewBase) => {
     if (!isTauri()) {
       setError("ReviewPanel.desktopOnly");
@@ -556,6 +565,11 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     };
   }, [review, rows]);
 
+  const changes = useReview(
+    rows.flatMap(({ path, content }) => (content ? [{ path, old: content.old, new: content.new }] : [])),
+    rows.filter((row) => row.content === null).map((row) => row.path),
+  );
+
   const selectedRow = filteredRows.find((row) => row.path === selectedPath) ?? null;
 
   return (
@@ -654,6 +668,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
         >
           <Folder size={14} />
         </IconButton>
+        <ReviewButton review={changes} disabled={loading || !rows.some((row) => row.content)} />
         <Button size="sm" variant="secondary" onClick={openPr} disabled={!review?.pr_url}>
           <GitPullRequest size={13} /> {t("ReviewPanel.createPr")}
         </Button>
@@ -664,6 +679,8 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
           {error.startsWith("ReviewPanel.") ? t(error) : error}
         </div>
       )}
+
+      <ReviewStatus state={changes.state} />
 
       {/* Criteria coverage over the whole change, so it spans both columns. */}
       <CriteriaCoverageSection review={coverageInput} mode={base} t={t} onRevealPath={revealFile} />
@@ -701,7 +718,9 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col p-3">
                     <DiffViewer
+                      key={selectedRow.path}
                       fileName={selectedRow.path}
+                      commentPath={selectedRow.path}
                       oldValue={selectedRow.content?.old ?? ""}
                       newValue={selectedRow.content?.new ?? ""}
                       oldTitle={t(base === "branch" ? "ReviewPanel.oldTitleBranch" : "ReviewPanel.oldTitle")}
@@ -771,6 +790,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
           </div>
         )}
       </div>
+      <DiffCommentBar />
     </div>
   );
 }

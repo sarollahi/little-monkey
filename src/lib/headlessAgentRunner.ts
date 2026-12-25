@@ -24,6 +24,7 @@ import {
   type SkillToolContext,
 } from './turnEngine';
 import { applyAllowedToolsRestriction } from './allowedTools';
+import { FileReadCoverage } from './fileReadCoverage';
 import { protectToolResult } from './untrustedContent';
 import { isVisionCapableProviderModel } from './visionModels';
 import { errorMessage } from "./errors";
@@ -43,7 +44,8 @@ function emptyMcpRegistry(): McpToolRegistry {
  * than the model's own tool-call list. */
 export interface HeadlessAgentEvidence {
   executedTools: string[];
-  /** Paths from successful, actually-dispatched read_file tool results. */
+  /** Paths whose every line was returned by successful, actually-dispatched
+   * read_file calls. Reading part of a file does not put it here. */
   successfulFileReads?: string[];
   toolFailures: string[];
   permissionRequests: string[];
@@ -183,6 +185,7 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
     promptTokens: 0,
     completionTokens: 0,
   };
+  const fileReads = new FileReadCoverage();
 
   const finish = async (
     outcome: HeadlessAgentResult['outcome'],
@@ -322,7 +325,7 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
               if (typeof args.path === 'string') {
                 // Keep only paths, never file contents or tokens in telemetry.
                 const path = args.path.trim().replace(/\\/g, '/').replace(/^\.\//, '');
-                if (path) (evidence.successfulFileReads ??= []).push(path);
+                if (path && fileReads.record(path, resultContent)) (evidence.successfulFileReads ??= []).push(path);
               }
             } catch { /* An unparseable read is never accepted as coverage. */ }
           }

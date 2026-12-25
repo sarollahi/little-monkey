@@ -7,6 +7,7 @@ export type BuiltInSlashCommandName =
   | "plugins"
   | "model"
   | "new"
+  | "clear"
   | "compact"
   | "stop"
   | "usage"
@@ -28,6 +29,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly BuiltInSlashCommand[] = [
   { command: "plugins", name: "Plugins", description: "List installed declarative plugins and health.", usage: "/plugins" },
   { command: "model", name: "Model", description: "Show or switch the active model.", usage: "/model [provider:model-or-name]" },
   { command: "new", name: "New chat", description: "Start a fresh chat without contacting a model.", usage: "/new" },
+  { command: "clear", name: "Clear chat", description: "Empty this chat and keep its folder and settings.", usage: "/clear" },
   { command: "compact", name: "Compact", description: "Compact older complete turns now.", usage: "/compact" },
   { command: "stop", name: "Stop", description: "Cancel the active turn.", usage: "/stop" },
   { command: "usage", name: "Usage", description: "Show real token usage reported for this chat.", usage: "/usage" },

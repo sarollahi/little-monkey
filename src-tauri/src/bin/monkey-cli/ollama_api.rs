@@ -97,6 +97,10 @@ pub struct PsModel {
     pub digest: String,
     #[serde(default)]
     pub expires_at: String,
+    /// The window the model was loaded with. Zero from an Ollama that predates
+    /// reporting it.
+    #[serde(default)]
+    pub context_length: u64,
 }
 
 #[derive(Debug, Deserialize)]

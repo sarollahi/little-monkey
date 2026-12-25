@@ -3816,6 +3816,15 @@ told the upstream broke, and the correct response to a 502 is to retry the
 identical request. Retrying is the one thing that cannot work here. It is now
 its own error variant and a **413**, which asks for the shortening that actually
 helps. Nothing on this side failed: the request was never forwarded.
+
+**Shipped — the resident runner and `monkey-cli` compact, and follow the table.**
+Until this they had no compaction at all, and a packaged desktop turn runs there,
+not in the chat loop. `monkey-cli/compaction.rs` summarizes the oldest finished
+exchanges of a history, including those of the turn still running, and `task.rs`
+switches it off for a run whose class refuses. Each compaction is a status event
+on the run, which is what the Batch row asks for. A class that refuses has no
+budget of its own here: it goes on to the endpoint's refusal, as before.
+
 **Shipped — the context budget as a K4 limit, enforced before the request.**
 
 Migration V17 adds `max_context_tokens` to `agent_processes`, the fifth `max_*`

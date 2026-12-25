@@ -10,7 +10,7 @@
  * backend, and the way to prove it is to watch what a Send touches: the bridge,
  * and never `streamChat`.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -58,10 +58,13 @@ vi.mock("./ingressClient", async (importOriginal) => ({
 
 import { runAgentTurn } from "./agentLoop";
 import { recoverDaemonDesktopTurns } from "./daemonTurnRecovery";
+import { providerModelTargetKey } from "./modelTargets";
+import { useCostControlStore } from "../store/costControlStore";
 import { useModelStore } from "../store/modelStore";
 import { usePermissionStore } from "../store/permissionStore";
 import { useSessionStore, type ChatSession } from "../store/sessionStore";
 import { useSettingsStore } from "../store/settingsStore";
+import { useUsageStore } from "../store/usageStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 
 const HEALTHY_DAEMON = {
@@ -127,7 +130,15 @@ function seedTarget(): void {
 }
 
 interface SubmittedRecipe {
-  desktop_turn: { workspace_mutation_required: boolean; turn_id: string; session_id: string };
+  max_iterations: number;
+  desktop_turn: {
+    workspace_mutation_required: boolean;
+    turn_id: string;
+    session_id: string;
+    history: Array<{ role: string; content: string }>;
+    context_policy: Record<string, unknown>;
+    tool_profile: Record<string, unknown>;
+  };
 }
 
 beforeEach(() => {
@@ -177,6 +188,51 @@ function submittedRecipe(): SubmittedRecipe {
   return mocks.submitDaemonDesktopTurn.mock.calls[0][1] as SubmittedRecipe;
 }
 
+describe("what a background turn spends", () => {
+  const run = (provider_id: string) => ({
+    status: "running",
+    spec: { run_id: "run-1", workspace: null, target: { kind: "provider", provider_id, model: "big" } },
+  });
+  const usage = { input_tokens: 2_000_000, output_tokens: 0, cached_input_tokens: 0, model_calls: 1, tool_calls: 0, cost_micros: null };
+  /** Runs a turn that reports `usage`, and says whether it was stopped for it. */
+  const spend = async (provider_id: string) => {
+    let stopped = false;
+    mocks.watchDaemonDesktopTurn.mockImplementation(async (_link, signal: AbortSignal, callbacks) => {
+      callbacks.onUsage(run(provider_id), usage, Date.now());
+      stopped = signal.aborted;
+      return { output: "Hi", steps: [], status: "done", terminal: true, terminalStatus: stopped ? "cancelled" : "succeeded", error: null, summary: null, lastSequence: 3 };
+    });
+    await runAgentTurn("s-1", "What is in here?");
+    return stopped;
+  };
+  const initial = useCostControlStore.getState();
+  beforeEach(() => {
+    useCostControlStore.setState({ entries: [] });
+    initial.setRate(providerModelTargetKey("acme", "big"), { inputPerMillionUsd: 1, outputPerMillionUsd: 1 });
+    initial.setPolicy({ enabled: true, dailyBudgetUsd: 1, enforcement: "pause" });
+  });
+  afterEach(() => initial.setPolicy(initial.policy));
+
+  it("counts towards the budget, which stops the turn when it says so", async () => {
+    expect(await spend("acme")).toBe(true);
+    expect(useCostControlStore.getState().entries).toMatchObject([{ runId: "run-1", sessionId: "s-1", costUsd: 2 }]);
+    const last = useSessionStore.getState().sessions[0].messages.slice(-1)[0];
+    expect(last.role).toBe("system");
+    expect(last.content).toMatch(/budget/i);
+  });
+
+  it("only warns when the budget is set to warn", async () => {
+    initial.setPolicy({ enforcement: "warn" });
+    expect(await spend("acme")).toBe(false);
+    expect(useCostControlStore.getState().entries).toHaveLength(1);
+  });
+
+  it("does not stop a model on this computer", async () => {
+    useCostControlStore.setState({ entries: [{ id: "e", occurredAtMs: Date.now(), targetKey: "k", targetLabel: "k", sessionId: "x", runId: "x", costUsd: 5, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } }] });
+    expect(await spend("local-openai-compatible")).toBe(false);
+  });
+});
+
 describe("lost first-save session safety", () => {
   it("refuses a new model turn from a read-only recovered shell", async () => {
     seedSession("recovered-1");
@@ -190,6 +246,91 @@ describe("lost first-save session safety", () => {
     expect(mocks.submitDaemonDesktopTurn).not.toHaveBeenCalled();
     expect(mocks.watchDaemonDesktopTurn).not.toHaveBeenCalled();
     expect(streamed).toEqual([]);
+  });
+});
+
+describe("long turns and long chats", () => {
+  const lastContent = () => useSessionStore.getState().sessions[0].messages.slice(-1)[0].content;
+
+  afterEach(() => {
+    useUsageStore.setState({ contextLimit: null });
+    useSettingsStore.setState({ maxToolRounds: 100, contextTrimEnabled: true, contextTrimStrategy: "summarize" });
+  });
+
+  it("freezes the round limit and the context settings into the turn", async () => {
+    useSettingsStore.setState({ maxToolRounds: 40, contextTrimStrategy: "trim", contextTrimThreshold: 70 });
+    useUsageStore.setState({ contextLimit: 32_768 });
+    await runAgentTurn("s-1", "explain what this project does");
+    const recipe = submittedRecipe();
+    expect(recipe.max_iterations).toBe(40);
+    expect(recipe.desktop_turn.context_policy).toEqual({
+      enabled: true, threshold_percent: 70, summarize: false, limit_tokens: 32_768,
+    });
+    useSettingsStore.setState({ contextTrimThreshold: 85 });
+  });
+
+  it("lets only a turn sent at this window look into older chats, and only when allowed", async () => {
+    const allowed = async (origin: "desktop" | "voice" = "desktop") => {
+      mocks.submitDaemonDesktopTurn.mockClear();
+      await runAgentTurn("s-1", "what did we decide?", [], undefined, undefined, [], [], false, null, origin);
+      return "chat_search_enabled" in submittedRecipe().desktop_turn.tool_profile;
+    };
+    expect(await allowed()).toBe(false);
+    useSettingsStore.setState({ chatSearchEnabled: true });
+    expect(await allowed()).toBe(true);
+    expect(await allowed("voice")).toBe(false);
+    useSettingsStore.setState({ chatSearchEnabled: false });
+  });
+
+  it("shows a stopped turn's notice and progress report once, not as a run error", async () => {
+    const notice = "Stopped after reaching the safety limit of 100 tool-calling iterations without a final answer.";
+    const finished = {
+      status: "done", terminal: true, terminalStatus: "failed", summary: null, lastSequence: 3,
+      error: `${notice}\n\nRead three files.`,
+    };
+    mocks.watchDaemonDesktopTurn.mockResolvedValue({
+      ...finished, output: `Looking.\n\n${notice}\n\nRead three files.`,
+    });
+    await runAgentTurn("s-1", "explain what this project does");
+    expect(lastContent()).toBe(`Looking.\n\n${notice}\n\nRead three files.`);
+
+    // An observer that missed the stream still gets the whole message.
+    seedSession("s-1");
+    mocks.watchDaemonDesktopTurn.mockResolvedValue({ ...finished, output: "Looking." });
+    await runAgentTurn("s-1", "explain what this project does");
+    expect(lastContent()).toBe(`Looking.\n\n${notice}\n\nRead three files.`);
+  });
+
+  it("compacts a long transcript once, for this turn and the ones after it", async () => {
+    const old = Array.from({ length: 6 }, (_, index) => [
+      { role: "user" as const, content: `question ${index} ${"q".repeat(4_000)}` },
+      { role: "assistant" as const, content: `answer ${index} ${"a".repeat(4_000)}` },
+    ]).flat();
+    useSessionStore.getState().replaceMessages("s-1", old);
+    useUsageStore.setState({ contextLimit: 8_192 });
+
+    await runAgentTurn("s-1", "and what about the tests?");
+
+    const { history } = submittedRecipe().desktop_turn;
+    expect(streamed).toHaveLength(1);
+    expect(JSON.stringify(history)).toContain("answered in the webview");
+    expect(JSON.stringify(history)).not.toContain("question 0");
+    expect(history[history.length - 1]).toMatchObject({ role: "user", content: "and what about the tests?" });
+
+    await runAgentTurn("s-1", "thanks");
+    expect(streamed).toHaveLength(1);
+  });
+
+  it("sends the transcript whole when compaction is turned off", async () => {
+    useSessionStore.getState().replaceMessages("s-1", [
+      { role: "user", content: "q".repeat(40_000) },
+      { role: "assistant", content: "a" },
+    ]);
+    useUsageStore.setState({ contextLimit: 8_192 });
+    useSettingsStore.setState({ contextTrimEnabled: false });
+    await runAgentTurn("s-1", "go on");
+    expect(streamed).toEqual([]);
+    expect(submittedRecipe().desktop_turn.context_policy).toMatchObject({ enabled: false });
   });
 });
 

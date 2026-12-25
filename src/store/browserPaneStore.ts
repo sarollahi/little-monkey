@@ -38,6 +38,14 @@ function isLocalTab(id: string): boolean {
   return id.startsWith("local-");
 }
 
+function siteOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 let nextLocalId = 0;
 
 function storedWidth(): number {
@@ -74,6 +82,9 @@ interface BrowserPaneStore {
   tabs: BrowserPaneTab[];
   activeId: string | null;
   width: number;
+  /** Counts the pages the app itself was asked to show: each one brings the
+   * pane to the front, also when it is open behind another panel. */
+  shown: number;
   /** Last command error, surfaced as a dismissible banner in the pane. */
   error: string | null;
 
@@ -82,6 +93,9 @@ interface BrowserPaneStore {
   setError(error: string | null): void;
   /** Open a New Tab (local, no webview) or a native tab at `url`. */
   openTab(url?: string): Promise<void>;
+  /** Bring the pane to the front with the site of `url`, in the tab that is
+   * already there or a new one. */
+  showPage(url: string): Promise<void>;
   closeTab(id: string): Promise<void>;
   selectTab(id: string): Promise<void>;
   /** Navigate the given tab from the address bar (or a start-page action). */
@@ -105,6 +119,7 @@ export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
   tabs: [],
   activeId: null,
   width: storedWidth(),
+  shown: 0,
   error: null,
 
   setOpen: (open) => set({ open }),
@@ -177,6 +192,14 @@ export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
         // Nothing native left to hide.
       }
     }
+  },
+
+  showPage: async (url) => {
+    const site = siteOf(url);
+    const there = get().tabs.find((tab) => !isLocalTab(tab.id) && siteOf(tab.url) === site);
+    // The page first: the pane fills itself with a New Tab when it opens empty.
+    await (there ? get().selectTab(there.id) : get().openTab(url));
+    set((state) => ({ open: true, shown: state.shown + 1 }));
   },
 
   selectTab: async (id) => {
