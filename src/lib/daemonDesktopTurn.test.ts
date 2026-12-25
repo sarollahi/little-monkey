@@ -442,6 +442,32 @@ describe("daemon desktop routing and event replay", () => {
     expect(mocks.daemonCancel).not.toHaveBeenCalled();
   });
 
+  it("reports the tokens a run has used, with the time they were measured", async () => {
+    const usage = (input_tokens: number) => ({ input_tokens, output_tokens: 1, cached_input_tokens: 0, model_calls: 1, tool_calls: 0, cost_micros: null });
+    mocks.loadRunEvents
+      .mockResolvedValueOnce([
+        { sequence: 1, occurred_at_ms: 10, event: { type: "usage_recorded", payload: { usage: usage(5) } } },
+        { sequence: 2, occurred_at_ms: 20, event: { type: "usage_recorded", payload: { usage: usage(7) } } },
+      ] as RunEventEnvelopeWire[])
+      .mockResolvedValueOnce([
+        { sequence: 3, occurred_at_ms: 30, event: { type: "model_delta", payload: { message_id: "m", channel: "assistant", text: "Hi" } } },
+      ] as RunEventEnvelopeWire[])
+      .mockResolvedValue([
+        { sequence: 4, occurred_at_ms: 40, event: { type: "completed", payload: { summary: null, result_artifact_ids: [], usage: usage(9) } } },
+      ] as unknown as RunEventEnvelopeWire[]);
+    mocks.getRun.mockResolvedValueOnce({ status: "running" } as RunRecord)
+      .mockResolvedValueOnce({ status: "running" } as RunRecord)
+      .mockResolvedValue({ status: "succeeded" } as RunRecord);
+    mocks.ingressTurnShow.mockResolvedValue(null);
+    const seen: Array<[number, number]> = [];
+    await watchDaemonDesktopTurn(
+      { sessionId: "s", turnId: "t", runId: "r", assistantIndex: 1, lastSequence: 0, output: "" },
+      new AbortController().signal,
+      { onProjection: () => {}, onUsage: (_run, total, atMs) => seen.push([total.input_tokens, atMs]) },
+    );
+    expect(seen).toEqual([[7, 20], [9, 40]]);
+  });
+
   it("refuses to fabricate a missing daemon run after reconnect", async () => {
     mocks.getRun.mockResolvedValue(null);
     mocks.loadRunEvents.mockResolvedValue([]);

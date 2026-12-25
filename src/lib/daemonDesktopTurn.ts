@@ -20,6 +20,7 @@ import {
   type PermissionPolicySnapshotWire,
   type RunEventEnvelopeWire,
   type RunRecord,
+  type UsageSnapshotWire,
   type WorkspaceContextWire,
 } from "./runProtocol";
 import {
@@ -207,10 +208,15 @@ export interface DaemonTurnProjection {
   error: string | null;
   summary: string | null;
   lastSequence: number;
+  /** All tokens the run has used so far, and when that was last measured. */
+  usage?: { total: UsageSnapshotWire; atMs: number };
 }
 
 export interface WatchDaemonTurnCallbacks {
   onProjection: (projection: DaemonTurnProjection) => void;
+  /** The run used more tokens. `total` counts from the run's start, and a
+   * replay after a restart reports it again. */
+  onUsage?: (run: RunRecord, total: UsageSnapshotWire, atMs: number) => void;
   onLinkChanged?: (link: ActiveDaemonDesktopTurn) => void;
 }
 
@@ -615,6 +621,9 @@ export function projectDaemonTurnEvents(
     if (envelope.sequence <= next.lastSequence) continue;
     next.lastSequence = envelope.sequence;
     const event = envelope.event;
+    if ((event.type === "usage_recorded" || event.type === "completed") && event.payload.usage) {
+      next.usage = { total: event.payload.usage, atMs: envelope.occurred_at_ms };
+    }
     next.steps = withStep(next.steps, event, next.output.length);
     switch (event.type) {
       case "queued": next.status = "Queued in the resident runner…"; break;
@@ -897,7 +906,11 @@ export async function watchDaemonDesktopTurn(
       const caughtUp = typeof run.lastSequence !== "number" ||
         pageEnd >= run.lastSequence;
       const observableRun = caughtUp ? run : { ...run, status: "running" as const };
+      const usedBefore = projection.usage;
       projection = projectDaemonTurnEvents(projection, events, observableRun);
+      if (projection.usage && projection.usage !== usedBefore) {
+        callbacks.onUsage?.(run, projection.usage.total, projection.usage.atMs);
+      }
       link = { ...link, lastSequence: projection.lastSequence, output: projection.output, steps: projection.steps };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
