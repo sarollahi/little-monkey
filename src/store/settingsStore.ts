@@ -71,6 +71,8 @@ export interface SettingsState {
   autoMemoryEnabled: boolean;
   /** Whether the `web_fetch`/`web_search` tools are offered to the model this turn (see `agentLoop.ts`'s `toolsForSettings` filter). Default true — DuckDuckGo search needs no key, so web research works out of the box, and the permission prompt shown for every call is the real gate. Turning this off makes both tools invisible to the model (not merely denied), mirroring `memoryEnabled`'s "disabled = not offered" treatment of `remember`. */
   webToolsEnabled: boolean;
+  /** The answer style new chats start with, or `null` for the normal one. */
+  answerStyle: AnswerStyle | null;
   /** Whether `runAgentTurnBody` auto-runs the current workspace's enabled verification commands (see `src-tauri/src/verify.rs`) after a turn that wrote files. Default false — running arbitrary configured shell automatically should be opt-in, mirroring `memoryEnabled`'s posture. This slice is report-only: results are appended as `[Verify]` notices, nothing is fed back to the model yet (that's a later slice's `verifyMaxRounds`). */
   verifyEnabled: boolean;
   /** How many times `runAgentTurnBody` will feed a failed verification command's output back to the model as a fix instruction and let the loop continue, before leaving the failure notice as-is. Range 0-3 (mirrors Aider's `max_reflections=3`); default 1. 0 means report-only — the same behavior as before this setting existed. */
@@ -79,8 +81,6 @@ export interface SettingsState {
   transcriptView: TranscriptView;
   /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
   suggestNextPrompt: boolean;
-  /** The answer style new chats start with, or `null` for the normal one. */
-  answerStyle: AnswerStyle | null;
   /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
   maxToolRounds: number;
   /** Whether `write_file`/`edit_file`/`run_shell` calls get an LLM-judged risk classification (low/medium/high + a short reason) attached to their permission prompt — see `riskJudge.ts`'s `classifyToolCall` and `agentLoop.ts`'s `runAgentTurnBody`. Default false: it costs one extra model call per mutating tool call. Purely advisory in every mode as of Phase 2 (docs/roadmap/p2-plan-act-safety.md) — turning this on changes what the permission prompt *shows*, never what gets auto-approved. */
@@ -190,11 +190,11 @@ export interface SettingsState {
   setMemoryEnabled: (value: boolean) => void;
   setAutoMemoryEnabled: (value: boolean) => void;
   setWebToolsEnabled: (value: boolean) => void;
+  setAnswerStyle: (value: AnswerStyle | null) => void;
   setVerifyEnabled: (value: boolean) => void;
   setVerifyMaxRounds: (value: number) => void;
   setTranscriptView: (value: TranscriptView) => void;
   setSuggestNextPrompt: (value: boolean) => void;
-  setAnswerStyle: (value: AnswerStyle | null) => void;
   setMaxToolRounds: (value: number) => void;
   setRiskAnnotationsEnabled: (value: boolean) => void;
   setArtifactScriptsEnabled: (value: boolean) => void;
@@ -288,11 +288,11 @@ interface PersistedShape {
   memoryEnabled: boolean;
   autoMemoryEnabled: boolean;
   webToolsEnabled: boolean;
+  answerStyle: AnswerStyle | null;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
   transcriptView: TranscriptView;
   suggestNextPrompt: boolean;
-  answerStyle: AnswerStyle | null;
   maxToolRounds: number;
   riskAnnotationsEnabled: boolean;
   artifactScriptsEnabled: boolean;
@@ -328,11 +328,11 @@ function defaults(): PersistedShape {
     memoryEnabled: true,
     autoMemoryEnabled: false,
     webToolsEnabled: true,
+    answerStyle: null,
     verifyEnabled: false,
     verifyMaxRounds: DEFAULT_VERIFY_MAX_ROUNDS,
     transcriptView: "normal",
     suggestNextPrompt: false,
-    answerStyle: null,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     riskAnnotationsEnabled: false,
     artifactScriptsEnabled: true,
@@ -444,6 +444,7 @@ function hydrate(): PersistedShape {
       memoryEnabled: typeof parsed.memoryEnabled === "boolean" ? parsed.memoryEnabled : fallback.memoryEnabled,
       autoMemoryEnabled: typeof parsed.autoMemoryEnabled === "boolean" ? parsed.autoMemoryEnabled : false,
       webToolsEnabled: typeof parsed.webToolsEnabled === "boolean" ? parsed.webToolsEnabled : fallback.webToolsEnabled,
+      answerStyle: asAnswerStyle(parsed.answerStyle),
       verifyEnabled: typeof parsed.verifyEnabled === "boolean" ? parsed.verifyEnabled : fallback.verifyEnabled,
       verifyMaxRounds:
         typeof parsed.verifyMaxRounds === "number" &&
@@ -453,7 +454,6 @@ function hydrate(): PersistedShape {
           : fallback.verifyMaxRounds,
       transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
       suggestNextPrompt: parsed.suggestNextPrompt === true,
-      answerStyle: asAnswerStyle(parsed.answerStyle),
       maxToolRounds:
         typeof parsed.maxToolRounds === "number" &&
         parsed.maxToolRounds >= MIN_MAX_TOOL_ROUNDS &&
@@ -662,6 +662,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     persist({ ...get() });
   },
 
+  setAnswerStyle: (value) => {
+    set({ answerStyle: value });
+    persist({ ...get() });
+  },
+
   setWebToolsEnabled: (value) => {
     set({ webToolsEnabled: value });
     persist({ ...get() });
@@ -685,11 +690,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setSuggestNextPrompt: (value) => {
     set({ suggestNextPrompt: value });
-    persist({ ...get() });
-  },
-
-  setAnswerStyle: (value) => {
-    set({ answerStyle: value });
     persist({ ...get() });
   },
 
