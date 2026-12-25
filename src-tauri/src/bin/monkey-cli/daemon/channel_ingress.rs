@@ -832,7 +832,11 @@ pub(super) fn queue_options_for(
 /// nudge belongs to this one job's snapshot and to nothing else — not to the
 /// accepted turn, not to the session transcript, not to the next turn.
 fn continuation_instruction(ingress: &ConversationIngress) -> Option<String> {
-    match ingress.continuation.as_ref()?.kind {
+    let continuation = ingress.continuation.as_ref()?;
+    if let Some(record) = &continuation.progress {
+        return Some(super::interrupted_turns::instruction(record));
+    }
+    match continuation.kind {
         ContinuationKind::MutationCorrection => {
             Some(little_monkey_lib::channels::mutation::WORKSPACE_MUTATION_CORRECTION.to_string())
         }

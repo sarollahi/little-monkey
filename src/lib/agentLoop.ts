@@ -2468,11 +2468,11 @@ export function hasDesktopTurnController(sessionId: string): boolean {
 }
 
 /** Detaches (never cancels) a recovery observer still watching an older run
- * of `sessionId`, so discovery can attach the newer authoritative one.
- * Returns true when an observer was detached. */
-export function detachStaleRecoveredObserver(sessionId: string, runId: string): boolean {
+ * of `sessionId`, so discovery can attach the newer authoritative one. `runIds`
+ * are the runs of the newest turn. Returns true when an observer was detached. */
+export function detachStaleRecoveredObserver(sessionId: string, runIds: readonly string[]): boolean {
   const watching = recoveredObserverRuns.get(sessionId);
-  if (watching === undefined || watching === runId) return false;
+  if (watching === undefined || runIds.includes(watching)) return false;
   turnControllers.get(sessionId)?.abort();
   return true;
 }

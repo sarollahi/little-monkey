@@ -43,6 +43,11 @@ describe('stoppedEarly', () => {
     expect(stoppedEarly(`Looking at the parser.\n\n${REPEAT_MESSAGE}\n\nDone so far: nothing.`)).toBe(true);
   });
 
+  it('knows the runner\'s notice about a cut-off turn', () => {
+    expect(stoppedEarly('Text.\n\nStopped because the background runner was interrupted during a step that may be half done (run_shell).')).toBe(true);
+    expect(stoppedEarly('The background runner was interrupted. The turn goes on in a new run.')).toBe(false);
+  });
+
   it('ignores answers that merely talk about stopping', () => {
     expect(stoppedEarly('I stopped the server. It had Stopped after reaching the safety limit of its queue.')).toBe(false);
     expect(stoppedEarly('')).toBe(false);

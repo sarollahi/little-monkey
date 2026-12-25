@@ -750,6 +750,9 @@ interface DurableFollowUp {
   /** A continuation the backend submitted. The UI watches it; it never starts
    * it — see the ownership boundary in `agentLoop.ts`. */
   runId?: string;
+  /** The continuation goes on where a cut-off run ended, instead of replacing
+   * its answer. */
+  goesOn?: boolean;
   /** The contract's own verdict, to be shown in place of an answer that claimed
    * a change it did not make. */
   failure?: string;
@@ -765,20 +768,26 @@ interface DurableFollowUp {
 async function durableFollowUp(
   link: ActiveDaemonDesktopTurn,
   watched: ReadonlySet<string>,
+  failed: boolean,
 ): Promise<DurableFollowUp | null> {
   const deadline = Date.now() + CONTRACT_SETTLE_TIMEOUT_MS;
   for (;;) {
     const detail = await ingressTurnShow(link.source ?? "desktop", link.sessionId, link.turnId)
       .catch(() => null);
     const turn = detail?.turn ?? null;
-    // No durable row (an older daemon, or a turn that never reached ingress)
-    // and nothing that promised a change: there is nothing to follow.
-    if (!turn || !turn.mutation_required) return null;
-    const unwatched = (detail?.continuations ?? []).filter(
-      (child) => child.run_id !== null && !watched.has(child.run_id),
-    );
-    const continuation = unwatched[unwatched.length - 1];
-    if (continuation?.run_id) return { runId: continuation.run_id };
+    // No durable row: an older daemon, or a turn that never reached ingress.
+    if (!turn) return null;
+    const continuations = detail?.continuations ?? [];
+    // Oldest first, so what follows this run stands behind it.
+    const next = continuations
+      .slice(continuations.findIndex((child) => child.run_id === link.runId) + 1)
+      .find((child) => child.run_id !== null && !watched.has(child.run_id)
+        // The runner queues the rest of a cut-off turn before its run fails. A
+        // turn the person froze and resumed is not that.
+        && (child.continuation_kind === "resume" ? failed : turn.mutation_required));
+    if (next?.run_id) return { runId: next.run_id, goesOn: next.continuation_kind === "resume" };
+    // Nothing that promised a change: there is nothing more to follow.
+    if (!turn.mutation_required) return null;
     if (turn.mutation_state === "unmet" || turn.mutation_state === "interrupted") {
       return { failure: turn.mutation_detail ?? undefined };
     }
@@ -928,19 +937,28 @@ export async function watchDaemonDesktopTurn(
       if (projection.terminal) {
         // The operator asked to stop; a stopped turn is not corrected.
         if (signal.aborted) return projection;
-        const followUp = await durableFollowUp(link, watched);
+        const followUp = await durableFollowUp(link, watched, projection.terminalStatus === "failed");
         if (followUp?.runId) {
           // The durable backend is running a continuation of this same accepted
           // turn. Its answer replaces the one that claimed a change it did not
           // make, exactly as the in-process loop used to discard that answer —
-          // except that the attempt is a durable run this only watches.
+          // except that the attempt is a durable run this only watches. The rest
+          // of a cut-off turn is added to what the turn had shown until then.
           const finished = link.runId;
+          const before = followUp.goesOn
+            // Every run numbers its steps from the start again.
+            ? projection.steps.map((step) => ({ ...step, id: `${finished}/${step.id}` }))
+            : [];
+          const output = followUp.goesOn && projection.output ? `${projection.output.trimEnd()}\n\n` : "";
           watched.add(followUp.runId);
-          link = { ...link, runId: followUp.runId, lastSequence: 0, output: "" };
+          link = { ...link, runId: followUp.runId, lastSequence: 0, output, steps: before };
           removeActiveDaemonTurn(finished);
           projection = {
             ...emptyProjection(link),
-            status: "Making the requested workspace change…",
+            steps: before,
+            status: followUp.goesOn
+              ? "Going on after an interruption…"
+              : "Making the requested workspace change…",
           };
           saveActiveDaemonTurn(link);
           callbacks.onLinkChanged?.(link);

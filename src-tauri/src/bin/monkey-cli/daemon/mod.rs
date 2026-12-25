@@ -29,6 +29,7 @@ pub(crate) mod fail_points;
 #[cfg(test)]
 mod ingress_contract;
 pub(crate) mod ingress_store;
+mod interrupted_turns;
 mod issue_to_pr_monitor;
 mod ledger;
 /// The whole path against a real provider account, agent included.
