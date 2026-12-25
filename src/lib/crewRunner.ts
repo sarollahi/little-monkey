@@ -41,6 +41,7 @@ import { useModelStore } from "../store/modelStore";
 import { usePromptStore } from "../store/promptStore";
 import { useRulesStore } from "../store/rulesStore";
 import { useSessionStore } from "../store/sessionStore";
+import { groupInstructions } from "./groupProject";
 import { useStackStore, type StackQueryResult } from "../store/stackStore";
 import { useUsageHistoryStore } from "../store/usageHistoryStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
@@ -1254,6 +1255,7 @@ export async function startCrew(
   }
   for (const actor of actors) preflightTarget(actor.modelTarget);
 
+  const shared = groupInstructions(useSessionStore.getState().groups, source);
   const coordinatorSystem = [
     composeSkillSystemPrompt(
       currentSystemPrompt(
@@ -1262,6 +1264,9 @@ export async function startCrew(
         source.docChatMode,
         standardsContext.promptSection,
         standardsContext.checkerCommandIds.length > 0,
+        false,
+        null,
+        shared,
       ),
       cloneValue([...skillInvocations]),
     ),
@@ -1280,6 +1285,9 @@ export async function startCrew(
           source.docChatMode,
           standardsContext.promptSection,
           standardsContext.checkerCommandIds.length > 0,
+          false,
+          null,
+          shared,
         ),
         cloneValue([...skillInvocations]),
       ),

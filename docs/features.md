@@ -38,6 +38,7 @@ name suggests, the boundary is in [Limitations](limitations.md).
 - Run saved Crew chats with a coordinator and bounded parallel persona members. Member transcripts stay isolated, coordinator synthesis is explicit, actor usage is attributed, and cancel-all reaches outstanding members.
 - Ask a side question with `/btw`. It renders as an aside, records no session usage, and every wire builder (agent loop, Compare, Crew) strips it from later turns, so neither question nor answer reaches a model again.
 - Keep multiple sessions, forks, groups, and a two-pane split view with independent streams.
+- Use a group of chats as a project. Its settings, in the sidebar next to its name, hold instructions that every chat in the group follows, the folder a new chat opens, and the knowledge it gets. **+** next to the name starts a chat there.
 - Attach files, folders, and images; reference workspace paths with `@`; select personas and knowledge stacks; invoke skills with `/`.
 - Pick an answer style per chat (normal, concise, explanatory, learning, formal) in the persona menu, and which one new chats start with. A style changes the wording of answers, not tools or permissions. A persona you write yourself comes after it and has the last word.
 - Switch or set up the model at the point of use. The composer's picker is searchable across local, Ollama, and provider models, and adds a new one inline — install an app-owned model, connect a provider, or pull through Ollama — without a trip through Settings.

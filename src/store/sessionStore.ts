@@ -23,6 +23,7 @@ import { primaryRoot, useWorkspaceStore } from "./workspaceStore";
 import { usePromptStore } from "./promptStore";
 import { useSettingsStore } from "./settingsStore";
 import { asAnswerStyle, type AnswerStyle } from "../lib/answerStyles";
+import { asGroupProject, withGroupKnowledge, type GroupProject } from "../lib/groupProject";
 import type { UsageInfo } from "./usageStore";
 import type { WorkflowSpec } from "../lib/workflow";
 import { errorMessage } from "../lib/errors";
@@ -357,6 +358,8 @@ export interface SessionGroup {
   kind: "folder" | "comparison";
   createdAt: number;
   comparison?: ComparisonMetadata;
+  /** What the chats of a `folder` share. Absent when nothing was set. */
+  project?: GroupProject;
 }
 
 export interface ComparisonCreationResult {
@@ -480,7 +483,11 @@ export interface SessionStore {
   forkSession: (id: string) => void;
   /** Create a new group and return its id (empty string, no-op if `name`
    * is blank after trimming). */
-  createGroup: (name: string) => string;
+  createGroup: (name: string, project?: GroupProject) => string;
+  /** Change a folder's name and what its chats share. */
+  updateGroup: (groupId: string, name: string, project: GroupProject) => void;
+  /** `newSession` for a chat in a group. */
+  newSessionInGroup: (groupId: string) => void;
   /** File a session under a group, or clear its group with `null`. */
   moveToGroup: (sessionId: string, groupId: string | null) => void;
   /** Delete a folder group, unfiling any sessions it held. No-op for
@@ -1411,6 +1418,8 @@ function normalizeGroup(raw: unknown, interruptRunning: boolean): SessionGroup |
       typeof candidate.createdAt === "number" && Number.isFinite(candidate.createdAt) ? candidate.createdAt : 0,
   };
   if (kind === "comparison") group.comparison = normalizeComparisonMetadata(candidate.comparison, interruptRunning);
+  const project = kind === "folder" ? asGroupProject(candidate.project) : undefined;
+  if (project) group.project = project;
   return group;
 }
 
@@ -1865,7 +1874,16 @@ export function planPortableSessionImport(
       imported += 1;
     }
     const knownGroupIds = new Set(groups.map((group) => group.id));
-    groups = [...groups, ...(extras.groups ?? []).filter((group) => !knownGroupIds.has(group.id))];
+    groups = [
+      ...groups,
+      ...(extras.groups ?? [])
+        .map((group) => normalizeGroup(group, true))
+        .filter((group): group is SessionGroup => group !== null && !knownGroupIds.has(group.id))
+        // A folder path in someone's file is not a choice made on this computer.
+        .map(({ project, ...group }) =>
+          project ? { ...group, project: asGroupProject({ ...project, workspacePath: null }) } : group,
+        ),
+    ];
     const knownCrewIds = new Set(crews.map((crew) => crew.id));
     crews = [...crews, ...(extras.crews ?? [])
       .map(normalizeCrewDefinition)
@@ -2010,10 +2028,17 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     return true;
   },
 
-  newSession: () => {
+  newSession: () => get().newSessionInGroup(""),
+
+  newSessionInGroup: (groupId) => {
     const state = get();
     const active = state.sessions.find((s) => s.id === state.activeSessionId);
     const session = createSession();
+    const group = state.groups.find((each) => each.id === groupId && each.kind === "folder");
+    if (group) {
+      session.groupId = group.id;
+      session.attachedStackIds = withGroupKnowledge([], group);
+    }
 
     // Mirrors Claude Desktop: the "New session" button always lands on a
     // single blank compose slate. If the active session was never started
@@ -2166,24 +2191,41 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     });
   },
 
-  createGroup: (name) => {
+  createGroup: (name, project) => {
     const trimmed = name.trim();
     if (!trimmed) return "";
     const id = crypto.randomUUID();
     set((state) => {
-      const groups = [...state.groups, { id, name: trimmed, kind: "folder" as const, createdAt: Date.now() }];
+      const group: SessionGroup = { id, name: trimmed, kind: "folder", createdAt: Date.now() };
+      const shared = asGroupProject(project);
+      const groups = [...state.groups, shared ? { ...group, project: shared } : group];
       persist(state.sessions, state.activeSessionId, groups);
       return { groups };
     });
     return id;
   },
 
+  updateGroup: (groupId, name, project) => {
+    set((state) => {
+      const groups = state.groups.map((group) =>
+        group.id === groupId && group.kind === "folder"
+          ? { ...group, name: name.trim() || group.name, project: asGroupProject(project) }
+          : group,
+      );
+      persist(state.sessions, state.activeSessionId, groups);
+      return { groups };
+    });
+  },
+
   moveToGroup: (sessionId, groupId) => {
     set((state) => {
       const target = state.sessions.find((session) => session.id === sessionId);
       if (!target || target.comparisonBranch !== null) return state;
-      if (groupId !== null && state.groups.find((group) => group.id === groupId)?.kind !== "folder") return state;
-      const sessions = state.sessions.map((s) => (s.id === sessionId ? { ...s, groupId } : s));
+      const group = state.groups.find((each) => each.id === groupId);
+      if (groupId !== null && group?.kind !== "folder") return state;
+      const sessions = state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, groupId, attachedStackIds: withGroupKnowledge(s.attachedStackIds, group) } : s,
+      );
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });

@@ -13,6 +13,7 @@ import {
 import { composeReferencedText } from "./mentions";
 import { textContent, type ChatMessage } from "./llamaClient";
 import { currentSystemPrompt } from "./systemPrompt";
+import { groupInstructions } from "./groupProject";
 import { freezeStandardsForTask } from "./standardsExecution";
 import { attemptStream, type ResolvedTarget } from "./turnEngine";
 import {
@@ -466,6 +467,7 @@ export async function startComparison(
       standardsContext.checkerCommandIds.length > 0,
       false,
       source.answerStyle ?? null,
+      groupInstructions(useSessionStore.getState().groups, source),
     ),
     cloneValue([...skillInvocations]),
   )}${COMPARE_SYSTEM_SUFFIX}`;
