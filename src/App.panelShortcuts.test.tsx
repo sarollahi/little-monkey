@@ -31,6 +31,7 @@ vi.mock("./components/Chat/ChatSessionList", () => ({ default: () => null }));
 
 import App from "./App";
 import { useTerminalStore } from "./store/terminalStore";
+import { useBrowserPaneStore } from "./store/browserPaneStore";
 
 const tab = (kind: string) => document.querySelector(`[data-right-tab="${kind}"]`);
 
@@ -57,6 +58,26 @@ describe("panel shortcuts", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("brings the browser to the front for a page, also from behind another panel", async () => {
+    await act(async () => {
+      render(<App />);
+    });
+    const front = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-right-tab]")].find((each) => each.classList.contains("bg-surface-2"))
+        ?.dataset.rightTab;
+    const show = () => act(async () => useBrowserPaneStore.getState().showPage("http://localhost:5173/"));
+
+    await show();
+    expect(front()).toBe("browser");
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "`", code: "Backquote", ctrlKey: true });
+    });
+    expect(front()).toBe("terminal");
+    await show();
+    expect(front()).toBe("browser");
+    useBrowserPaneStore.setState({ open: false, tabs: [], activeId: null, shown: 0, error: null });
   });
 
   it.each([

@@ -614,6 +614,13 @@ function App() {
     if (browserPaneOpen && !rightTabs.includes("browser")) openRightTab("browser");
   }, [browserPaneOpen, rightTabs, openRightTab]);
 
+  // A page the user asked to see (`showPage`) also comes to the front when the
+  // browser's tab is there already, behind another one.
+  const pagesShown = useBrowserPaneStore((state) => state.shown);
+  useEffect(() => {
+    if (pagesShown > 0) openRightTab("browser");
+  }, [pagesShown, openRightTab]);
+
   // User-resizable width for the right sidebar region, shared by every tab
   // and persisted across restarts — mirrors the terminal's own drag-to-resize
   // (TerminalPanel.tsx).

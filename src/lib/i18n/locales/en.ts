@@ -295,6 +295,7 @@ export const en: Record<string, string> = {
   "TerminalPanel.closeTab": "Close terminal tab",
   "TerminalPanel.workspaceLabel": "Terminal workspace",
   "TerminalPanel.newTerminal": "New terminal",
+  "TerminalPanel.openPage": "Open {{address}}",
   "TerminalPanel.closePanel": "Close terminal panel",
   "TerminalPanel.expandPanel": "Expand terminal panel",
   "TerminalPanel.collapsePanel": "Collapse terminal panel",

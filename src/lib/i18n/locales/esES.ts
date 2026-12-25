@@ -902,6 +902,7 @@ const translated: Record<string, string> = {
   "TerminalPanel.closeTab": "Cerrar pestaña del terminal",
   "TerminalPanel.workspaceLabel": "Espacio de trabajo del terminal",
   "TerminalPanel.newTerminal": "Nuevo terminal",
+  "TerminalPanel.openPage": "Abrir {{address}}",
   "TerminalPanel.closePanel": "Cerrar panel del terminal",
   "TerminalPanel.expandPanel": "Ampliar panel del terminal",
   "TerminalPanel.collapsePanel": "Contraer panel del terminal",
