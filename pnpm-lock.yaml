@@ -11,7 +11,7 @@ overrides:
   source-map-js: ^1.2.2
   postcss-selector-parser: ^7.1.8
   dompurify: ^3.5.0
-  katex: ^0.18.2
+  katex: ^0.19.1
   ws: ^8.23.0
   es-toolkit: ^1.53.1
   semver@^6.0.0: ^6.3.2
@@ -49,8 +49,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       katex:
-        specifier: ^0.18.2
-        version: 0.18.11
+        specifier: ^0.19.1
+        version: 0.19.1
       lucide-react:
         specifier: ^1.23.0
         version: 1.23.0(react@19.2.7)
@@ -1521,9 +1521,8 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
-  katex@0.18.11:
-    resolution: {integrity: sha512-yvyz/2VMKqoho/35Hat5w37wIEdWJ5ElVMidTAlWrxr5uW4aBGsEpveTmKh18/zw08v/7lGswCPon4OhqmqrTA==}
-    deprecated: Accidentally published with breaking changes. Use 0.19.0 instead.
+  katex@0.19.1:
+    resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
 
   khroma@2.1.0:
@@ -3535,7 +3534,7 @@ snapshots:
 
   json5@2.2.3: {}
 
-  katex@0.18.11:
+  katex@0.19.1:
     dependencies:
       commander: 15.0.0
 
@@ -3808,7 +3807,7 @@ snapshots:
       dayjs: 1.11.21
       dompurify: 3.5.1
       es-toolkit: 1.54.0
-      katex: 0.18.11
+      katex: 0.19.1
       khroma: 2.1.0
       marked: 16.4.2
       roughjs: 4.6.6
@@ -3897,7 +3896,7 @@ snapshots:
     dependencies:
       '@types/katex': 0.16.8
       devlop: 1.1.0
-      katex: 0.18.11
+      katex: 0.19.1
       micromark-factory-space: 2.0.1
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
