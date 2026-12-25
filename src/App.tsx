@@ -991,11 +991,13 @@ function App() {
   }, [rootsVersion]);
 
   // Clicking "Preview" on a code fence should actually reveal the pane, even
-  // if the user had collapsed it — otherwise `artifactStore.open()` would
-  // silently do nothing visible.
+  // if its tab is closed or the user had collapsed it — otherwise
+  // `artifactStore.open()` would silently do nothing visible.
   useEffect(() => {
-    if (activeArtifact) setWorkspacePanelOpen(true);
-  }, [activeArtifact]);
+    if (!activeArtifact) return;
+    openRightTab("files");
+    setWorkspacePanelOpen(true);
+  }, [activeArtifact, openRightTab]);
 
   const handleSelectFile = useCallback((path: string, content: string) => {
     setSelectedFile({ path, original: content, current: content });
