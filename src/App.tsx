@@ -1001,6 +1001,10 @@ function App() {
     setSelectedFile({ path, original: content, current: content });
   }, []);
 
+  const handleFileChanged = useCallback((path: string, content: string) => {
+    setSelectedFile((prev) => (prev?.path === path ? { ...prev, current: content } : prev));
+  }, []);
+
   const handleRefreshDiff = useCallback(async () => {
     if (!selectedFile) return;
     setDiffLoading(true);
@@ -1599,7 +1603,7 @@ function App() {
                         ) : (
                           <div className="flex min-h-0 flex-1 flex-col">
                             <div className="min-h-0 flex-[3] border-b border-border">
-                              <FileTree key={rootsVersion} onSelectFile={handleSelectFile} />
+                              <FileTree key={rootsVersion} onSelectFile={handleSelectFile} onFileChanged={handleFileChanged} />
                             </div>
                             <div className="flex min-h-0 flex-[2] flex-col">
                               <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">

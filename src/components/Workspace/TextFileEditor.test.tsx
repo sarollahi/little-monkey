@@ -54,6 +54,21 @@ describe("editing a file in the Files tab", () => {
     expect(useFileDraftStore.getState().drafts).toEqual({});
   });
 
+  it("shows the new size and hands on the new text", async () => {
+    const changed = vi.fn();
+    render(<FileTree onFileChanged={changed} />);
+    await open("b.txt");
+    press("Edit");
+    type("b.txt", "bee é\n");
+    press("Save");
+    await waitFor(() => expect(changed).toHaveBeenCalledWith("b.txt", "bee é\n"));
+    const row = () => screen.getByText("b.txt", { selector: "[role=treeitem] *" }).closest("[role=treeitem]")!.textContent;
+    expect(row()).toBe("b.txt7 B");
+    // Reading the folder again has the last word.
+    press("Refresh file tree");
+    await waitFor(() => expect(row()).toBe("b.txt1 B"));
+  });
+
   it("keeps an unfinished edit while another file or panel is open", async () => {
     const { unmount } = render(<FileTree />);
     await open("a.txt");

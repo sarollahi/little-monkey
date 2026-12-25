@@ -23,6 +23,8 @@ export interface FileTreeProps {
   className?: string;
   /** Called whenever the user successfully opens a file preview. */
   onSelectFile?: (path: string, content: string) => void;
+  /** Called when a file that is open turns out to hold something else, such as after saving it here. */
+  onFileChanged?: (path: string, content: string) => void;
 }
 
 const INDENT_PX = 12;
@@ -70,6 +72,7 @@ function TreeNode({
   depth,
   selectedPath,
   unsaved,
+  sizes,
   onSelectFile,
 }: {
   entry: DirEntry;
@@ -78,6 +81,8 @@ function TreeNode({
   selectedPath: string | null;
   /** Files with changes that are not saved. */
   unsaved: ReadonlySet<string>;
+  /** Sizes of files that changed after their folder was read. */
+  sizes: ReadonlyMap<string, number>;
   onSelectFile: (path: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -111,6 +116,7 @@ function TreeNode({
   }
 
   const isSelected = !entry.is_dir && selectedPath === path;
+  const size = sizes.get(path) ?? entry.size;
   const indent = depth * INDENT_PX + BASE_INDENT_PX;
   const childIndent = (depth + 1) * INDENT_PX + BASE_INDENT_PX;
 
@@ -156,9 +162,9 @@ function TreeNode({
             ●
           </span>
         )}
-        {!entry.is_dir && entry.size > 0 && (
+        {!entry.is_dir && size > 0 && (
           <span className="ml-auto shrink-0 pl-2 font-mono text-[10px] text-faint">
-            {formatSize(entry.size)}
+            {formatSize(size)}
           </span>
         )}
       </div>
@@ -188,6 +194,7 @@ function TreeNode({
                 depth={depth + 1}
                 selectedPath={selectedPath}
                 unsaved={unsaved}
+                sizes={sizes}
                 onSelectFile={onSelectFile}
               />
             ))}
@@ -197,13 +204,14 @@ function TreeNode({
   );
 }
 
-export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
+export function FileTree({ className = "", onSelectFile, onFileChanged }: FileTreeProps) {
   const primary = useWorkspaceStore((s) => primaryRoot(s.roots));
   const activeChatSessionId = useSessionStore((state) => state.activeSessionId);
   const [rootLabel, setRootLabel] = useState<string | null>(null);
   const [rootEntries, setRootEntries] = useState<DirEntry[] | null>(null);
   const [rootError, setRootError] = useState<string | null>(null);
   const [rootLoading, setRootLoading] = useState(false);
+  const [sizes, setSizes] = useState<ReadonlyMap<string, number>>(new Map());
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [previewContent, setPreviewContent] = useState<string | null>(null);
@@ -227,6 +235,8 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
       setRootLabel(primary.label);
       const entries = await invoke<DirEntry[]>("tool_list_dir", { path: "." });
       setRootEntries(sortEntries(entries));
+      // Only this folder was read again.
+      setSizes((prev) => new Map([...prev].filter(([path]) => path.includes("/"))));
     } catch (err) {
       setRootError(formatError(err));
       setRootEntries(null);
@@ -334,6 +344,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               depth={0}
               selectedPath={selectedPath}
               unsaved={unsaved}
+              sizes={sizes}
               onSelectFile={(p) => void handleSelectFile(p)}
             />
           ))}
@@ -410,8 +421,12 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               draft={draft}
               onDone={(content) => {
                 if (content === null) return void handleSelectFile(selectedPath);
-                setPreviewContent(content);
-                setPreviewError(null);
+                if (latestPath.current === selectedPath) {
+                  setPreviewContent(content);
+                  setPreviewError(null);
+                }
+                setSizes((prev) => new Map(prev).set(selectedPath, new TextEncoder().encode(content).length));
+                onFileChanged?.(selectedPath, content);
               }}
             />
           ) : (
