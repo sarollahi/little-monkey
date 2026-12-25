@@ -12,7 +12,7 @@ On every pull request that touches these paths, the live acceptance runs against
 
 Before the harness runs, the workflow speaks IMAP and SMTP to that server itself with `openssl s_client -CAfile ... -verify_hostname ...` and logs both mailboxes in. A container that is listening but not serving, a certificate that does not chain to the job's own authority or does not match the name, and a server that came up with no mailboxes at all each fail there in seconds with the server's own words, rather than three minutes later as a credential-free "the daemon could not reach the mailbox over IMAP".
 
-`workflow_dispatch` remains, and is now the way to run the same acceptance against a mailbox an operator owns — a real provider, a real app password, a certificate that chains to a public root, and no extra authority named. A successful run, not merely the presence of the harness, is still the evidence required before calling any of this demonstrated end to end.
+Starting `email-installed-service-e2e.yml` by hand is the way to run the same acceptance against a mailbox an operator owns — a real provider, a real app password, a certificate that chains to a public root, and no extra authority named. A successful run, not merely the presence of the harness, is still the evidence required before calling any of this demonstrated end to end.
 
 The initial automated service target is Linux `systemd --user`. macOS is intentionally not claimed by this acceptance, and Windows should receive its own installed-service run before a platform-wide claim is made.
 
