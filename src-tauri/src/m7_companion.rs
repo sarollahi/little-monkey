@@ -1407,6 +1407,8 @@ fn save_validated_config(
     let previous_config = state.config()?;
     let previous = previous_config.overlay_shortcut.clone();
     if previous == config.overlay_shortcut {
+        // Another program may have had it at the start and given it back since.
+        crate::global_keys::reserve(app, "companion", &previous);
         return state.save_config(config);
     }
 
@@ -1418,7 +1420,7 @@ fn save_validated_config(
         let _ = app.global_shortcut().unregister(next.as_str());
         return Err(error);
     }
-    if let Err(error) = app.global_shortcut().unregister(previous.as_str()) {
+    if let Err(error) = crate::global_keys::release(app, &previous) {
         let _ = app.global_shortcut().unregister(next.as_str());
         let _ = state.save_config(previous_config);
         return Err(format!(

@@ -488,20 +488,14 @@ pub(crate) fn configure_child(command: &mut Command) {
     }
 }
 
+/// Ends a process that [`configure_child`] prepared, and everything it started.
+///
+/// Not with the program `kill`: before procps-ng 4.0.5, `kill -TERM -1234` does
+/// not reach group 1234. On Ubuntu 22.04 it signals the group it runs in, which is
+/// this app, and on Ubuntu 24.04 it reads only the first digit: -1 stands for
+/// every process of the user.
 pub(crate) fn terminate_tree(pid: u32) {
-    #[cfg(target_os = "windows")]
-    {
-        let _ = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .output();
-    }
-    #[cfg(unix)]
-    {
-        let group = format!("-{pid}");
-        let _ = Command::new("kill").args(["-TERM", &group]).output();
-        thread::sleep(Duration::from_millis(600));
-        let _ = Command::new("kill").args(["-KILL", &group]).output();
-    }
+    let _ = crate::os_signal::terminate_process_group(pid);
 }
 
 fn run_logged(mut command: Command, label: &str, log_path: &Path) -> Result<(), String> {
@@ -1058,6 +1052,52 @@ pub fn character_training_cancel() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_training_ends_with_everything_it_started_and_nothing_else() {
+        let folder = std::env::temp_dir().join(format!("lm-trainer-{}", Uuid::new_v4()));
+        fs::create_dir_all(&folder).unwrap();
+        let started = folder.join("helper");
+        // The helper ignores the polite request, as a busy GPU process may.
+        let mut trainer = Command::new("sh");
+        trainer
+            .arg("-c")
+            .arg("(trap '' TERM; echo > \"$1\"; while :; do sleep 0.1; done) & wait")
+            .arg("sh")
+            .arg(&started);
+        configure_child(&mut trainer);
+        let mut trainer = trainer.spawn().unwrap();
+        // Of the same user, and in a group of its own like any other program.
+        let mut other = Command::new("sleep");
+        other.arg("60");
+        configure_child(&mut other);
+        let mut other = other.spawn().unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !started.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the helper did not start"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        let group = trainer.id() as i32;
+        terminate_tree(trainer.id());
+        trainer.wait().unwrap();
+        while unsafe { libc::killpg(group, 0) } == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the helper still runs"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
+        let untouched = other.try_wait().unwrap().is_none();
+        let _ = other.kill();
+        let _ = other.wait();
+        let _ = fs::remove_dir_all(&folder);
+        assert!(untouched, "another program was ended too");
+    }
 
     #[test]
     fn safe_leaf_never_creates_a_path() {

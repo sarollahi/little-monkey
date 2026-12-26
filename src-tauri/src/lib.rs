@@ -221,6 +221,7 @@ pub mod conformance;
 // `PATH` isn't a meaningful operation).
 pub mod cli_install;
 mod git;
+mod global_keys;
 // `pub` so `monkey-cli`'s `embed_cli` module (RAG design doc slice 4 CLI parity)
 // can reuse `find_llama_server_binary`/`embed_server_args`/`EMBED_PORT`/
 // `LlamaState::for_embeddings` directly instead of re-implementing the
@@ -1024,30 +1025,16 @@ pub fn run() {
         .expect("failed to initialize the desktop companion");
     let realtime_voice_state = realtime_voice::RealtimeVoiceState::production(&app_data_dir)
         .expect("failed to initialize realtime voice metrics");
-    let configured_companion_shortcut = m7_state
-        .overlay_shortcut()
-        .expect("failed to load the configured companion shortcut");
     let dictate_anywhere_state =
         dictate_anywhere::DictateAnywhereState::production(&app_data_dir);
     let palette_state = command_palette::CommandPaletteState::production(&app_data_dir)
         .expect("failed to initialize the command palette");
-    let configured_palette_shortcut = palette_state
-        .shortcut()
-        .expect("failed to load the configured command palette shortcut");
     // Machine-wide lock at <app_data>/desktop_control.lock so the local app
     // and the resident daemon (which constructs its own DesktopControlState)
     // can never drive real OS input simultaneously.
     let desktop_control_state = desktop_control::DesktopControlState::production_with_lock(
         app_data_dir.join("desktop_control.lock"),
     );
-    // Fixed (not user-configurable, unlike the companion overlay shortcut
-    // above) global emergency-stop hotkey — see ROADMAP.md's Safe Desktop
-    // Control acceptance criteria ("Emergency stop hotkey") and the design
-    // doc's kill-switch requirement. Registered on the same shortcut manager
-    // as the companion overlay shortcut (one `tauri_plugin_global_shortcut`
-    // plugin instance per app), disambiguated in the shared handler below by
-    // comparing the fired `Shortcut` against this parsed constant.
-    const DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT: &str = "CommandOrControl+Shift+Escape";
     // The full-product acceptance process may run beside another Tauri app on
     // the hosted desktop. It still exercises the emergency-stop implementation
     // through the normal desktop-control state, but must not claim the user's
@@ -1056,21 +1043,15 @@ pub fn run() {
         tauri_plugin_global_shortcut::Builder::new().build()
     } else {
         let desktop_control_emergency_stop_shortcut: tauri_plugin_global_shortcut::Shortcut =
-            DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT
+            global_keys::EMERGENCY_STOP
                 .parse()
                 .expect("the desktop control emergency-stop hotkey must be valid");
         // All global OS-level shortcuts share one plugin registration and one
         // dispatching handler that tells them apart by comparing the fired
         // Shortcut against each feature's value. That is read each time, because
-        // Settings can change it while the app runs. Dictation's is registered
-        // later, see `dictate_anywhere::register`.
+        // Settings can change it while the app runs. None is named here: the
+        // plugin ends the app when the system refuses one, see `global_keys`.
         tauri_plugin_global_shortcut::Builder::new()
-            .with_shortcut(configured_companion_shortcut.as_str())
-            .expect("the configured companion shortcut must be valid")
-            .with_shortcut(configured_palette_shortcut.as_str())
-            .expect("the configured command palette shortcut must be valid")
-            .with_shortcut(DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT)
-            .expect("the desktop control emergency-stop hotkey must be valid")
             .with_handler(move |app, shortcut, event| {
                 let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
                 if app
@@ -1374,6 +1355,9 @@ pub fn run() {
             keep_awake::start(app.handle().clone());
             background_shell::follow_runner_shells(app.handle().clone());
             agent_browser::serve(app.handle().clone());
+            if !full_product_e2e {
+                global_keys::reserve_at_startup(app.handle());
+            }
             dictate_anywhere::register(app.handle());
             if let Some(main) = app.get_webview("main") {
                 linux_microphone::allow(&main);
