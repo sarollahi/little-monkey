@@ -22,6 +22,7 @@ import {
   type MemoryEntry,
 } from "../../lib/memoryStudio";
 import { errorMessage } from "../../lib/errors";
+import { MemoryHistory } from "./MemoryHistory";
 import { useModelStore } from "../../store/modelStore";
 import {readSemanticReviewQuality,recordSemanticReviewQuality,humanAgreementFraction} from "../../lib/semanticMemoryQuality";
 import {
@@ -708,6 +709,7 @@ export function MemoryStudioPanel() {
       </div>
 
       {statusBanner(error, success)}
+      <MemoryHistory changedBy={entries} onRestored={refresh} />
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <label htmlFor="semantic-independent-verifier">{t("MemoryStudioPanel.independentVerifierModel")}</label>
         <select id="semantic-independent-verifier" value={verifierKey}

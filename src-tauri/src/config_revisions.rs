@@ -173,6 +173,10 @@ impl From<&Revision> for RevisionMeta {
 pub struct ChangeEntry {
     pub kind: String,
     pub entity_id: String,
+    /// The entity's own name at that moment, where its content has one: an id
+    /// says nothing to the person reading the list.
+    #[serde(default)]
+    pub title: Option<String>,
     pub revision: RevisionMeta,
 }
 
@@ -267,7 +271,9 @@ fn validate_ids(kind: &str, entity_id: &str) -> Result<(), RevisionError> {
             "revision kind and entity id cannot be empty".to_string(),
         ));
     }
-    if kind.len() > 64 || entity_id.len() > 256 {
+    // Ids carry the path of a project, which may be long; the file name does not
+    // grow with them ([`slug`]).
+    if kind.len() > 64 || entity_id.len() > 4096 {
         return Err(RevisionError::Invalid(
             "revision kind or entity id is too long".to_string(),
         ));
@@ -591,6 +597,21 @@ pub fn get(
         .ok_or_else(|| RevisionError::NotFound(format!("revision {revision_id}")))
 }
 
+/// Deletes an entity's whole history, every branch of it. Nothing recorded is
+/// no error: what the caller wants already holds.
+pub fn forget(root: &Path, kind: &str, entity_id: &str) -> Result<(), RevisionError> {
+    let _record_guard = REVISION_RECORD_LOCK
+        .lock()
+        .map_err(|_| RevisionError::Io("revision record lock poisoned".to_string()))?;
+    validate_ids(kind, entity_id)?;
+    match std::fs::remove_file(entity_path(root, kind, entity_id)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(RevisionError::Io(format!(
+            "failed to delete revisions: {e}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// The current head of `branch`, or `None` when nothing has been recorded.
 pub fn head(
     root: &Path,
@@ -728,6 +749,19 @@ fn kind_from_dir(dir_name: &str) -> String {
     }
 }
 
+/// The name a stored definition gives itself: `label` for an MCP server, `name`
+/// for a workflow or a prompt. Everything else has none.
+fn title_in(content: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Named {
+        #[serde(alias = "label")]
+        name: Option<String>,
+    }
+    let name = serde_json::from_str::<Named>(content).ok()?.name?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.chars().take(120).collect())
+}
+
 /// What one change touched, across every entity *and every kind* — the read
 /// `history`/`entities` cannot do, since both are scoped to a single entity or
 /// a single kind.
@@ -783,6 +817,7 @@ pub fn changes(
                 let entry = ChangeEntry {
                     kind: kind.clone(),
                     entity_id: revision.entity_id.clone(),
+                    title: title_in(&revision.content),
                     revision: RevisionMeta::from(&revision),
                 };
                 match revision.change_id.clone() {
@@ -838,11 +873,12 @@ pub fn revision_root(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("config-revisions")
 }
 
-fn root_for(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    use tauri::Manager;
+/// The active profile's history, where every writer puts it. Reading the first
+/// profile's from another one would offer to restore someone else's MCP servers.
+fn root_for<R: tauri::Runtime>(app: &impl tauri::Manager<R>) -> Result<PathBuf, String> {
+    use crate::profiles::ProfileScopedPaths;
     let dir = app
-        .path()
-        .app_data_dir()
+        .profile_data_dir()
         .map_err(|e| format!("Failed to resolve app data dir: {e}"))?;
     Ok(revision_root(&dir))
 }
@@ -1550,5 +1586,59 @@ mod tests {
         assert!(leftovers.is_empty(), "orphaned temp files: {leftovers:?}");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_change_names_what_it_touched_where_the_content_has_a_name() {
+        let root = temp_root();
+        for (kind, content, title) in [
+            ("workflow", r#"{"name":"Nightly report","nodes":[]}"#, Some("Nightly report")),
+            ("mcp-server", r#"{"id":"s1","label":" Files "}"#, Some("Files")),
+            ("rules", "# name: not a definition", None),
+            ("memory", r#"{"facts":[{"name":"inner"}]}"#, None),
+        ] {
+            let request = RecordRequest {
+                content: content.to_string(),
+                change_id: Some(kind.to_string()),
+                ..Default::default()
+            };
+            record(&root, kind, "entity", request).unwrap();
+            let entry = &changes(&root, Some(kind), 1).unwrap()[0].entries[0];
+            assert_eq!(entry.title.as_deref(), title, "{kind}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn forgetting_one_history_leaves_the_others() {
+        let root = temp_root();
+        for entity in ["a", "b"] {
+            let request = RecordRequest {
+                content: entity.to_string(),
+                ..Default::default()
+            };
+            record(&root, "memory", entity, request).unwrap();
+        }
+        forget(&root, "memory", "a").unwrap();
+        forget(&root, "memory", "a").unwrap();
+        assert!(history(&root, "memory", "a", None).unwrap().is_empty());
+        assert_eq!(history(&root, "memory", "b", None).unwrap().len(), 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Every writer puts its history into the active profile's folder. Read from
+    /// the first profile's, the panel would show, and restore, its MCP servers.
+    #[test]
+    fn the_history_is_read_from_the_active_profile() {
+        use tauri::Manager;
+        let app = crate::test_support::mock_app();
+        let base = app.path().app_data_dir().unwrap();
+        assert_eq!(root_for(&app).unwrap(), revision_root(&base));
+        let work = crate::profiles::create_profile(&base, "Work").unwrap();
+        crate::profiles::switch_profile(&base, &work.id).unwrap();
+        assert_eq!(
+            root_for(&app).unwrap(),
+            revision_root(&crate::profiles::profile_root(&base, &work.id))
+        );
     }
 }

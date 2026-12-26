@@ -3,6 +3,7 @@ import { GitBranch, History, RotateCcw } from "lucide-react";
 import { Button } from "../ui";
 import { DiffViewer } from "../Workspace/DiffViewer";
 import { errorMessage } from "../../lib/errors";
+import { revisionLabel } from "../../lib/revisionLabels";
 import {
   DEFAULT_BRANCH,
   branchFromRevision,
@@ -32,7 +33,7 @@ export interface RevisionHistoryPanelProps {
    * "Restored" revision the owning store then rejected would be a lie. Omit
    * for a read-only history.
    */
-  onRestore?: (content: string) => void;
+  onRestore?: (content: string) => void | Promise<void>;
   onClose?: () => void;
 }
 
@@ -133,7 +134,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
     setError(null);
     try {
       const revision = await getRevision(kind, entityId, revisionId);
-      onRestore?.(revision.content);
+      await onRestore?.(revision.content);
       await reload();
     } catch (reason) {
       setError(errorMessage(reason));
@@ -228,7 +229,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
                       {revision.branch}
                     </span>
                   )}
-                  <span className="truncate text-foreground">{revision.label}</span>
+                  <span className="truncate text-foreground">{revisionLabel(t, revision.label)}</span>
                   <span className="ml-auto shrink-0 whitespace-nowrap text-faint">
                     {formatWhen(revision.createdAt)}
                   </span>
