@@ -469,7 +469,7 @@ fn append_log(path: &Path, line: &str) {
     }
 }
 
-fn configure_child(command: &mut Command) {
+pub(crate) fn configure_child(command: &mut Command) {
     command
         .env("PYTHONUNBUFFERED", "1")
         .env("PIP_DISABLE_PIP_VERSION_CHECK", "1")
@@ -488,7 +488,7 @@ fn configure_child(command: &mut Command) {
     }
 }
 
-fn terminate_tree(pid: u32) {
+pub(crate) fn terminate_tree(pid: u32) {
     #[cfg(target_os = "windows")]
     {
         let _ = Command::new("taskkill")
