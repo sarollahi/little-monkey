@@ -438,30 +438,33 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
               {t("SettingsModal.title")}
             </p>
 
-            {navGroups.map((group) => (
-              <div key={group.label} className="flex flex-col gap-0.5">
-                <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-faint">{group.label}</p>
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = item.id === tab;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setTab(item.id)}
-                      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
-                        isActive
-                          ? "bg-surface-2 font-medium text-foreground"
-                          : "text-muted hover:bg-surface-2 hover:text-foreground"
-                      }`}
-                    >
-                      <Icon size={16} className="shrink-0" />
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+            <nav aria-labelledby="settings-modal-title" className="flex flex-col gap-4">
+              {navGroups.map((group) => (
+                <div key={group.label} className="flex flex-col gap-0.5">
+                  <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-faint">{group.label}</p>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = item.id === tab;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setTab(item.id)}
+                        aria-current={isActive ? "page" : undefined}
+                        className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
+                          isActive
+                            ? "bg-surface-2 font-medium text-foreground"
+                            : "text-muted hover:bg-surface-2 hover:text-foreground"
+                        }`}
+                      >
+                        <Icon size={16} className="shrink-0" />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
           </div>
         </div>
 

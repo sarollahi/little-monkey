@@ -178,9 +178,19 @@ jobs:
       - name: Accessibility audit
         # Runs after the production build above, so the built shell is what is
         # audited rather than a dev-server page. A named rule set over jsdom
-        # (see `src/lib/a11yAudit.ts`) — not a full WCAG audit, and documented
-        # there as not being one.
+        # (see `src/lib/a11yAudit.ts`), the names of all fields in the source and
+        # the contrast of all color definitions. The next step has the rest.
         run: pnpm a11y
+
+      - name: Accessibility audit, in a real browser
+        # What jsdom cannot see: contrast on the screen, focus order and its
+        # indicator, reading order and the timing of messages, over every screen
+        # of the build above. Not a WCAG audit; docs/accessibility.md says what
+        # nobody has checked. REQUIRE_BROWSER=1: see the controller policy below.
+        env:
+          REQUIRE_BROWSER: "1"
+        timeout-minutes: 8
+        run: pnpm a11y:browser
 
       - name: First-run acceptance fixture and honest evidence contracts
         # Runs the deliberately failing baseline as an EXPECTED baseline, plus

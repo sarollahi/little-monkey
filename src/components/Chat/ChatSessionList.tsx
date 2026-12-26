@@ -536,6 +536,7 @@ export default function ChatSessionList() {
         >
           {isRenaming ? (
             <input
+              aria-label={t("SessionMenu.rename")}
               autoFocus
               value={renameValue}
               onChange={(event) => setRenameValue(event.target.value)}
@@ -685,6 +686,7 @@ export default function ChatSessionList() {
       >
         {isRenaming ? (
           <input
+            aria-label={t("SessionMenu.rename")}
             autoFocus
             value={renameValue}
             onChange={(event) => setRenameValue(event.target.value)}

@@ -218,7 +218,7 @@ function SnapshotDiff({ snapshots }: { snapshots: SavedSnapshot[] }) {
     <div className="space-y-3">
       <div className="grid gap-2 sm:grid-cols-2">
         {[leftId, rightId].map((value, index) => (
-          <select key={index} value={value} onChange={(event) => (index === 0 ? setLeftId(event.target.value) : setRightId(event.target.value))} className="rounded-md border border-border bg-background px-2 py-2 text-xs text-foreground">
+          <select aria-label={t(index === 0 ? "BrowserWorkbench.baselineBrowserSnapshot" : "BrowserWorkbench.comparisonBrowserSnapshot")} key={index} value={value} onChange={(event) => (index === 0 ? setLeftId(event.target.value) : setRightId(event.target.value))} className="rounded-md border border-border bg-background px-2 py-2 text-xs text-foreground">
             {snapshots.map((snapshot) => <option key={snapshot.id} value={snapshot.id}>{new Date(snapshot.createdAt).toLocaleTimeString()} · {snapshot.viewport.width}x{snapshot.viewport.height}</option>)}
           </select>
         ))}

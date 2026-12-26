@@ -104,6 +104,7 @@ function ConnectorSourceRow({
   return (
     <div className="flex items-center gap-2">
       <select
+        aria-label={t("TriagePanel.selectConnectorPlaceholder")}
         value={accountId}
         onChange={(event) => setAccountId(event.target.value)}
         className={`${SOURCE_FIELD_CLASS} px-2`}

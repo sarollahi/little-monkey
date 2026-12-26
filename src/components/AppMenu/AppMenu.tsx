@@ -135,7 +135,6 @@ function MenuFlyout({ icon, label, open, onOpenChange, children }: MenuFlyoutPro
       <button
         type="button"
         onClick={() => onOpenChange(!open)}
-        aria-haspopup="menu"
         aria-expanded={open}
         className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm text-foreground hover:bg-surface-2 ${
           open ? "bg-surface-2" : ""
@@ -147,7 +146,11 @@ function MenuFlyout({ icon, label, open, onOpenChange, children }: MenuFlyoutPro
       </button>
 
       {open && (
-        <div className="absolute left-full bottom-0 ml-1 max-h-[70vh] min-w-[220px] overflow-y-auto whitespace-nowrap rounded-lg border border-border bg-background py-1 shadow-lg z-30">
+        <div
+          role="group"
+          aria-label={label}
+          className="absolute left-full bottom-0 ml-1 max-h-[70vh] min-w-[220px] overflow-y-auto whitespace-nowrap rounded-lg border border-border bg-background py-1 shadow-lg z-30"
+        >
           {children}
         </div>
       )}
@@ -213,6 +216,7 @@ export function AppMenu({
   const [open, setOpen] = useState(false);
   const [openFlyout, setOpenFlyout] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -222,8 +226,19 @@ export function AppMenu({
         setOpenFlyout(null);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setOpen(false);
+      setOpenFlyout(null);
+      triggerRef.current?.focus();
+    }
     document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [open]);
 
   const closeAll = () => {
@@ -329,9 +344,10 @@ export function AppMenu({
     <div className="relative border-t border-border p-2" ref={containerRef}>
       <button
         type="button"
+        ref={triggerRef}
         onClick={() => setOpen((prev) => !prev)}
-        aria-haspopup="menu"
         aria-expanded={open}
+        aria-controls="app-menu"
         className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-2"
       >
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md">
@@ -342,7 +358,12 @@ export function AppMenu({
       </button>
 
       {open && (
-        <div className="absolute bottom-full left-2 mb-1 min-w-[220px] whitespace-nowrap rounded-lg border border-border bg-background py-1 shadow-lg z-30">
+        <div
+          id="app-menu"
+          role="group"
+          aria-label={t("AppMenu.littleMonkey")}
+          className="absolute bottom-full left-2 mb-1 min-w-[220px] whitespace-nowrap rounded-lg border border-border bg-background py-1 shadow-lg z-30"
+        >
           {topItems.map((item) => (
             <MenuRow
               key={item.key}

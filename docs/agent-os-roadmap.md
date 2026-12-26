@@ -5336,16 +5336,18 @@ SBOM, attached to each release as an asset.
 
 **Shipped since — the three CI-shaped gaps.**
 
-- **An accessibility audit in CI** (`src/lib/a11yAudit.ts`), over the built
-  shell and over rendered screens, in the existing frontend job. It is a
-  **named rule set, not a WCAG audit, and says so**: eleven rules, each
-  decidable from the DOM alone and each a defect this codebase can actually
-  introduce — an icon-only button one `aria-label` away from being unusable is
-  the one it exists for. Contrast, focus order, live-region timing and reading
-  order are *not* covered and are stated as not covered. axe-core is the better
-  tool; it needs a browser in CI, which is a larger change than the check
-  itself, and the upgrade path is to swap `auditDom`'s body for `axe.run` with
-  the call sites and the job unchanged.
+- **An accessibility audit in CI**, in two halves, and neither is a WCAG audit.
+  `src/lib/a11yAudit.ts` has eleven rules that need only the document.
+  `scripts/lib/browserAccessibility.mjs` opens every screen of the built app in a
+  real browser and checks what the first half cannot see: the contrast of each
+  text in twelve looks, the names that the browser gives to a screen reader,
+  reading order, focus order and its indicator, and whether a message is
+  announced. It needs no new package: it drives the Chrome of the machine, as the
+  controller's policy check already did. Its first run found colors that were too
+  light in four of the app's own tokens and in the code of every answer, 53
+  fields without a name, and modal windows that let the keyboard go on behind
+  them, the approval among them. [accessibility.md](accessibility.md) says what
+  is not checked.
 - **A clean-machine install/upgrade smoke test** in release CI, between the
   build matrix and publish, so a release that cannot be installed is never
   published. It unpacks the real `.deb`/`.dmg`/NSIS payload into a scratch

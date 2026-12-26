@@ -560,7 +560,7 @@ export function EcosystemWorkflowDesigner() {
             {workflows.length === 0 && <p className="p-4 text-center text-xs text-muted">{t("EcosystemWorkflow.noSaved")}</p>}
           </div>
           <Button size="sm" variant="ghost" className="w-full" onClick={() => setShowLegacy((value) => !value)}><Import size={14} />{t("EcosystemWorkflow.importLegacy")}</Button>
-          {showLegacy && <div className="space-y-2"><textarea rows={12} className={AREA} value={legacyText} onChange={(event) => setLegacyText(event.target.value)} spellCheck={false} /><Button size="sm" variant="primary" className="w-full" onClick={() => void importLegacy()}>{t("EcosystemWorkflow.import")}</Button></div>}
+          {showLegacy && <div className="space-y-2"><textarea aria-label={t("EcosystemWorkflow.importLegacy")} rows={12} className={AREA} value={legacyText} onChange={(event) => setLegacyText(event.target.value)} spellCheck={false} /><Button size="sm" variant="primary" className="w-full" onClick={() => void importLegacy()}>{t("EcosystemWorkflow.import")}</Button></div>}
         </aside>
 
         <div className="min-w-0 space-y-4">
@@ -572,7 +572,7 @@ export function EcosystemWorkflowDesigner() {
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2">
-                <select value={addKind} onChange={(event) => setAddKind(event.target.value as AddableNodeKind)} className={FIELD + " !w-auto"}>{NODE_KINDS.map((kind) => <option key={kind} value={kind}>{wordFor(kind)}</option>)}</select>
+                <select aria-label={t("EcosystemWorkflow.addNode")} value={addKind} onChange={(event) => setAddKind(event.target.value as AddableNodeKind)} className={FIELD + " !w-auto"}>{NODE_KINDS.map((kind) => <option key={kind} value={kind}>{wordFor(kind)}</option>)}</select>
                 <Button size="sm" onClick={addNode}><Plus size={14} />{t("EcosystemWorkflow.addNode")}</Button>
               </div>
               <div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy["workflow-validate"]} onClick={() => void validate()}><Check size={14} />{t("EcosystemWorkflow.validate")}</Button><Button size="sm" variant="primary" disabled={busy["workflow-save"]} onClick={() => void save()}><Save size={14} />{exists ? t("EcosystemWorkflow.saveNewVersion") : t("EcosystemWorkflow.create")}</Button>{exists && <Button size="sm" onClick={() => setShowHistory((value) => !value)}><History size={14} />{t("EcosystemWorkflows.history")}</Button>}{exists && (confirmDelete ? <span className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger-soft p-1"><Button size="sm" variant="danger" onClick={() => void deleteWorkflow(definition.workflow_id).then(() => loadDefinition(newWorkflowDefinition()))}>{t("EcosystemWorkflow.confirmDelete")}</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>{t("EcosystemWorkflow.cancel")}</Button></span> : <Button size="sm" variant="danger" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />{t("EcosystemWorkflow.delete")}</Button>)}</div>
@@ -651,15 +651,15 @@ export function EcosystemWorkflowDesigner() {
               <div className="rounded-xl border border-border bg-surface p-4">
                 <h3 className="text-sm font-semibold text-foreground">{t("EcosystemWorkflow.edges")}</h3>
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <select className={FIELD} value={edge.sourceNode} onChange={(event) => setEdge((current) => ({ ...current, sourceNode: event.target.value }))}><option value="">{t("EcosystemWorkflow.sourceNode")}</option>{definition.nodes.map((node) => <option key={node.node_id} value={node.node_id}>{node.node_id}</option>)}</select>
+                  <select aria-label={t("EcosystemWorkflow.sourceNode")} className={FIELD} value={edge.sourceNode} onChange={(event) => setEdge((current) => ({ ...current, sourceNode: event.target.value }))}><option value="">{t("EcosystemWorkflow.sourceNode")}</option>{definition.nodes.map((node) => <option key={node.node_id} value={node.node_id}>{node.node_id}</option>)}</select>
                   <input className={FIELD} value={edge.sourcePort} aria-label={t("EcosystemWorkflow.sourcePort")} onChange={(event) => setEdge((current) => ({ ...current, sourcePort: event.target.value }))} />
-                  <select className={FIELD} value={edge.targetNode} onChange={(event) => setEdge((current) => ({ ...current, targetNode: event.target.value }))}><option value="">{t("EcosystemWorkflow.targetNode")}</option>{definition.nodes.map((node) => <option key={node.node_id} value={node.node_id}>{node.node_id}</option>)}</select>
+                  <select aria-label={t("EcosystemWorkflow.targetNode")} className={FIELD} value={edge.targetNode} onChange={(event) => setEdge((current) => ({ ...current, targetNode: event.target.value }))}><option value="">{t("EcosystemWorkflow.targetNode")}</option>{definition.nodes.map((node) => <option key={node.node_id} value={node.node_id}>{node.node_id}</option>)}</select>
                   <input className={FIELD} value={edge.targetPort} aria-label={t("EcosystemWorkflow.targetPort")} onChange={(event) => setEdge((current) => ({ ...current, targetPort: event.target.value }))} />
                 </div>
                 <Button size="sm" className="mt-2" onClick={addEdge}><GitBranch size={14} />{t("EcosystemWorkflow.connect")}</Button>
                 <div className="mt-3 space-y-1.5">{edges.map((item) => <div key={`${item.target}:${item.targetPort}`} className="flex items-center gap-1.5 rounded bg-surface-2 px-2 py-1.5 text-[11px] text-muted"><span className="truncate">{item.source}.{item.sourcePort}</span><ChevronRight size={11} className="shrink-0" /><span className="truncate">{item.target}.{item.targetPort}</span><button type="button" className="ml-auto text-danger hover:underline" onClick={() => removeEdge(item.target, item.targetPort)}>{t("EcosystemWorkflow.remove")}</button></div>)}</div>
               </div>
-              <div className="rounded-xl border border-border bg-surface p-4"><h3 className="text-sm font-semibold text-foreground">{t("EcosystemWorkflow.definitionConfiguration")}</h3><p className="mt-1 text-xs text-muted">{t("EcosystemWorkflow.definitionDescription")}</p><textarea rows={18} className={`${AREA} mt-3`} value={definitionText} onChange={(event) => setDefinitionText(event.target.value)} spellCheck={false} /><Button size="sm" className="mt-2" onClick={applyDraft}>{t("EcosystemWorkflow.applyDefinition")}</Button></div>
+              <div className="rounded-xl border border-border bg-surface p-4"><h3 className="text-sm font-semibold text-foreground">{t("EcosystemWorkflow.definitionConfiguration")}</h3><p className="mt-1 text-xs text-muted">{t("EcosystemWorkflow.definitionDescription")}</p><textarea aria-label={t("EcosystemWorkflow.definitionConfiguration")} rows={18} className={`${AREA} mt-3`} value={definitionText} onChange={(event) => setDefinitionText(event.target.value)} spellCheck={false} /><Button size="sm" className="mt-2" onClick={applyDraft}>{t("EcosystemWorkflow.applyDefinition")}</Button></div>
             </div>
           </section>
 
