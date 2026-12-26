@@ -45,7 +45,7 @@ async function receive(message) {
     return;
   }
   // The app brought a newer version of this extension along.
-  if (message.type === "reload") return chrome.runtime.reload();
+  if (message.type === "reload") return reload(message.version);
   let answer;
   try {
     answer = { id: message.id, ok: await carryOut(message.action) };
@@ -53,6 +53,14 @@ async function receive(message) {
     answer = { id: message.id, error: error?.message ?? String(error) };
   }
   port?.postMessage(answer);
+}
+
+/** Once per version: a copy from another folder never becomes the app's one. */
+async function reload(version) {
+  const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+  if (reloadedFor === version) return;
+  await chrome.storage.local.set({ reloadedFor: version });
+  chrome.runtime.reload();
 }
 
 // ------------------------------------------------------------- what is allowed
@@ -180,7 +188,11 @@ async function page(tab, from = 0) {
 
 async function step(tab, func, args) {
   const opened = [];
-  const note = (created) => created.openerTabId === tab && opened.push(created.id);
+  // For a link that is cut off from its page, as target="_blank" is, Chrome
+  // names the tab in front instead.
+  const { windowId } = await chrome.tabs.get(tab);
+  const [front] = await chrome.tabs.query({ active: true, windowId });
+  const note = ({ id, openerTabId }) => [tab, front?.id].includes(openerTabId) && opened.push(id);
   chrome.tabs.onCreated.addListener(note);
   try {
     const wrong = await run(tab, func, args);
