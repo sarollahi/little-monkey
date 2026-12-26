@@ -35,6 +35,19 @@ fn data_dir() -> PathBuf {
     app_paths::data_dir().expect("an isolated data directory")
 }
 
+/// Commands outlive whoever started them, so a test that fails has to stop its own.
+struct StopsAll(PathBuf);
+
+impl Drop for StopsAll {
+    fn drop(&mut self) {
+        for task in runner_shell::list(&self.0).unwrap_or_default() {
+            if task.is_running() {
+                let _ = runner_shell::stop(&self.0, &task.id);
+            }
+        }
+    }
+}
+
 fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done() {
@@ -62,6 +75,7 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
     std::env::set_var(app_paths::AGENT_HOME_ENV, home.join("agent-home"));
     let data = data_dir();
     assert!(data.starts_with(&home));
+    let _stops_all = StopsAll(data.clone());
 
     let turn = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", NAME, "--nocapture"])

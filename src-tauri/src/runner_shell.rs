@@ -51,6 +51,10 @@ pub const SUPERVISOR_COMMAND: &str = "background-shell";
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 /// Usage is written, and the process table's signals are read, once a second.
 const LEDGER_TICKS: u32 = 10;
+/// Measuring reads the whole process table. That is too much for every tick of a
+/// server that runs all day, so it happens as often as for any other command: see
+/// [`crate::resource_control::SAMPLE_INTERVAL`].
+const SAMPLE_TICKS: u32 = 5;
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the output pipes may stay open after the command's tree is gone.
@@ -437,6 +441,7 @@ fn run(data_dir: &Path, directory: &Path, task: &mut RunnerShell) -> Result<(), 
     let mut ticks: u32 = 0;
     let exit = loop {
         let on_ledger_tick = ticks % LEDGER_TICKS == 0;
+        let on_sample_tick = ticks % SAMPLE_TICKS == 0;
         ticks = ticks.wrapping_add(1);
         let intent = on_ledger_tick
             .then(|| signals.signal_intent(kind, &task.id))
@@ -490,19 +495,21 @@ fn run(data_dir: &Path, directory: &Path, task: &mut RunnerShell) -> Result<(), 
                 break ProcessExit::failed(error.to_string());
             }
         }
-        match controller.check(crate::resource_control::now_ms_for_breach()) {
-            Ok(ResourceCheck::Breached { breach, sample }) => {
+        let measured =
+            on_sample_tick.then(|| controller.check(crate::resource_control::now_ms_for_breach()));
+        match measured {
+            Some(Ok(ResourceCheck::Breached { breach, sample })) => {
                 last_sample = sample.or(last_sample);
                 task.finish(BackgroundShellStatus::Error, Some(breach.describe()));
                 break ProcessExit::limit_exceeded(breach);
             }
-            Ok(ResourceCheck::Running(sample)) => {
+            Some(Ok(ResourceCheck::Running(sample))) => {
                 last_sample = Some(sample);
                 if on_ledger_tick && !suspended {
                     execution.sampled(&sample);
                 }
             }
-            Ok(ResourceCheck::Gone) | Err(_) => {}
+            Some(Ok(ResourceCheck::Gone) | Err(_)) | None => {}
         }
         std::thread::sleep(POLL_INTERVAL);
     };
