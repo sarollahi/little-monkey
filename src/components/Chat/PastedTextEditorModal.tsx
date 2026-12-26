@@ -72,6 +72,7 @@ export default function PastedTextEditorModal({ name, content, onClose, onSave }
 
         <div className="min-h-0 flex-1 p-4">
           <textarea
+            aria-label={t("PastedTextEditorModal.edit", { name })}
             ref={textareaRef}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}

@@ -173,6 +173,7 @@ export function McpGeneratorPanel({ onClose }: McpGeneratorPanelProps) {
                           onChange={(event) => store.updateParam(toolIndex, paramIndex, { name: event.target.value })}
                         />
                         <select
+                          aria-label={t("FieldName.kind")}
                           className="rounded-md border border-border bg-surface px-1 py-1 text-[11px] text-foreground outline-none focus:border-accent"
                           value={param.type}
                           onChange={(event) =>
