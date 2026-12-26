@@ -52,7 +52,18 @@ pub(crate) fn mock_app() -> tauri::App<MockRuntime> {
 /// own managed state. Take this rather than `tauri::test::mock_context`,
 /// which is what hands out the shared directory.
 pub(crate) fn build(builder: tauri::Builder<MockRuntime>) -> tauri::App<MockRuntime> {
+    build_with(builder, |_| {})
+}
+
+/// The same, for a test that needs settings of its own: a plugin reads its part of
+/// `tauri.conf.json` from there. The version is not among them: what the app says
+/// about itself is `package_info_mut`.
+pub(crate) fn build_with(
+    builder: tauri::Builder<MockRuntime>,
+    configure: impl FnOnce(&mut tauri::Context<MockRuntime>),
+) -> tauri::App<MockRuntime> {
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    configure(&mut context);
     context.config_mut().identifier = unique_app_data_dir().to_string_lossy().into_owned();
     builder.build(context).expect("a mock app builds")
 }

@@ -120,8 +120,20 @@ app-signed updater artifact.
   as verified from the failed prior candidate's real `.deb` file manifest;
   the smoke tests now execute that binary instead of assuming a `monkey`
   filename. A canary validates basic file retention, **not** app-database
-  migration. This does not exercise the signed in-app updater's rollback
-  script or a graphical first run, and it does not publish to GitHub Releases.
+  migration. Before that, `scripts/system-install.mjs` installs, upgrades and
+  uninstalls the same packages and starts the app from its start menu entry on a
+  virtual display. It sees that a window appears, not what is in it. This does
+  not exercise the signed in-app updater's rollback script, and it does not
+  publish to GitHub Releases.
+- [Install, upgrade and uninstall](../.github/workflows/system-install.yml) does
+  the same on Windows with a setup built from the change, and on macOS with the two
+  newest published releases, whenever the test or the start of the app changes. Its
+  first run on Windows showed that 1.12.0 and 1.13.0 did not start there. It
+  also starts the background service before the upgrade, because Windows cannot
+  replace a program that runs. The setup and the `.msi` end the service first
+  (`src-tauri/windows/`); this job proves it for the setup only.
+  `release.yml` does it on all three systems with the release that is about to be
+  published.
 - [Real-model first-run](../.github/workflows/first-run-live-e2e.yml) is
   **manual-only** on a provisioned self-hosted runner; it invokes the installed
   daemon and configured target, stores actual events and checks the terminal
@@ -141,8 +153,8 @@ app-signed updater artifact.
 | Onboarding | Actual hardware/driver availability or actionable unsupported warning; model configured, permissions visible | Assumption based on browser user agent alone |
 | Coding task | Model/daemon completed fixture, exact raw transcript, real commands, correct limited diff, independent rerun | Agent self-report, mocked model, or missing trace |
 | Cancellation | Cancel a running model/tool task, inspect process tree and resource ledger, verify no runaway children or lingering port | Only unit-test cancellation state |
-| Security | Unauthorized API exposure, TLS/pairing scope, shell/workspace grants and release signing verified on host | Green CI without negative tests |
-| Platform/accessibility | Installer launch, updater, clipboard and accessibility/screen-grant behavior by host OS | Only jsdom lint / headless policy |
+| Security | Unauthorized API exposure, TLS/pairing scope, shell/workspace grants and release signing verified on host. The release job `attack` does this for the CLI from each installer ([what it covers](security.md#attacks-before-every-release)); the desktop app's window is still checked by hand | Green CI without negative tests; an `attack` job with a skipped attack |
+| Platform/accessibility | Installer launch (the release job `install smoke` does it for the `.deb`, the Windows setup and the disk image; the MSI, the RPM and the AppImage stay manual), updater, clipboard and accessibility/screen-grant behavior by host OS | Only jsdom lint / headless policy |
 | Performance | Actual app startup, idle memory, first-token latency, agent task runtime and cancellation cleanup, with samples and provenance | Estimated, fabricated, or reused numbers |
 
 **Scope:** Linux x86_64/aarch64, macOS Apple Silicon, Windows x64/arm64

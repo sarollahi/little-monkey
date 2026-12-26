@@ -19,8 +19,9 @@ test("preflight accepts only main and binds automatic releases to their CI revis
   assert.match(guard, /github\.event\.workflow_run\.head_sha == github\.sha/);
 });
 test("publication is downstream of installer smoke and guarded preflight", () => {
-  assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, ide-extensions\]/);
+  assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, attack, ide-extensions\]/);
   assert.match(workflow, /install-smoke:[\s\S]*?--require-clean/);
+  assert.match(workflow, /install-smoke:[\s\S]*?scripts\/system-install\.mjs --confirm-disposable/);
   assert.match(workflow, /Refuse overwriting an already published release/);
   assert.match(workflow, /Refuse incomplete or unsigned draft release asset inventory/);
   assert.match(workflow, /release-manifest-gate.mjs/);
@@ -40,6 +41,19 @@ test("publication is downstream of installer smoke and guarded preflight", () =>
   assert.doesNotMatch(workflow, /skipping installer signatures/i);
 });
 
+test("every release is attacked on every system before it is published", () => {
+  const attack = workflow.split("\n  attack:\n")[1]?.split(/\n  \w[\w-]*:\n/)[0];
+  assert.ok(attack, "release.yml has no attack job");
+  for (const platform of ["macos-latest", "ubuntu-22.04", "windows-latest"]) assert.ok(attack.includes(`platform: ${platform}`), platform);
+  // The program out of the installers, and an attack that could not run is a failure.
+  assert.match(attack, /attack-release\.mjs --artifacts artifacts --strict/);
+  assert.doesNotMatch(attack, /continue-on-error|\|\| true/);
+
+  // On every change too, where the program was built from the same commit.
+  const tests = readFileSync(new URL("../.github/actions/rust-tests/action.yml", import.meta.url), "utf8");
+  assert.equal(tests.match(/node scripts\/attack-release\.mjs --cli/g)?.length, 2, "Linux, and the two others");
+});
+
 test("fast release gate actually executes source-commit and signing-key tests", () => {
   const fast = readFileSync(new URL("../.github/workflows/release-contract-fast.yml", import.meta.url), "utf8");
   const execution = fast.split("      - name: Real Node tests of all offline acceptance and publication contracts")[1]
@@ -48,6 +62,7 @@ test("fast release gate actually executes source-commit and signing-key tests", 
   assert.match(execution, /scripts\/release-ci-source-gate\.test\.mjs/);
   assert.match(execution, /scripts\/release-trust-pins\.test\.mjs/);
   assert.match(execution, /scripts\/release-manifest-gate\.test\.mjs/);
+  assert.match(execution, /scripts\/lib\/attack\/attacks\.test\.mjs/);
 });
 
 test("no workflow builds for Intel Macs", () => {

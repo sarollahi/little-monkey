@@ -170,14 +170,25 @@ mismatch refuses to launch rather than warning. CI runs dependency review, a
 Rust and npm advisory audit, and publishes a CycloneDX SBOM, which is also
 attached to every release. What is missing: signing beyond macOS (Windows needs
 a code-signing certificate; Linux has no OS-level signature to produce), and a
-release penetration test. A clean install and an upgrade run in the release
-workflow before anything is published. Accessibility is audited in CI over every
-screen in a real browser, and [docs/accessibility.md](docs/accessibility.md) says
-what that does not cover. All ten non-English languages have their own text for every
+release penetration test. Accessibility is audited in CI over every screen in a
+real browser, and [docs/accessibility.md](docs/accessibility.md) says what that
+does not cover. All ten non-English languages have their own text for every
 key, and a build with one missing fails, as does one with a text written straight
 into a component. Still open there: error details, the notes a run keeps in its
 record, and everything the native core and the command line report are in English
 everywhere; and no native speaker has read the translations through yet.
+
+Every release is also installed the way a user does it before it is published, with
+apt, the Windows setup and the macOS disk image: over the previous release, started
+from the start menu, and uninstalled again, with the user's data still there. The
+MSI, the RPM and the AppImage are not part of that.
+
+Every release is [attacked from outside](docs/security.md#attacks-before-every-release)
+before it is published, with the program from its installers. Before the fixes, 5
+of the 37 attacks got through, among them: a stranger could end the background
+service by holding connections open and crash a connection with half a character,
+and a web page could use the API server when no token was required. That is a repeated test and
+not the penetration test that is still missing.
 
 **Acceptance:** signed, verifiable in-app updates with rollback on every
 supported platform; signed/notarized installers per platform; clean-machine
