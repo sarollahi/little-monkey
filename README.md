@@ -150,10 +150,10 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 | | |
 | :-- | :-- |
 | **Chat &amp; collaboration** | Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, set up models from the searchable picker itself, and paste big blobs as editable Markdown cards |
-| **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary |
-| **Workspace** | Code review over real git porcelain, acceptance-criteria mapping whose citations are checked against the diff, a real PTY terminal, a tabbed browser pane |
-| **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools — every one behind the permission gate, with checkpoints you can rewind |
-| **Knowledge 2.0** | Ingest files, sites, chats and WebDAV; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
+| **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary. Dictate into any other app with one key, if you turn it on |
+| **Workspace** | Code review over real git porcelain, acceptance-criteria mapping whose citations are checked against the diff, a real PTY terminal, a tabbed browser pane, pull requests created and merged from the chat, and an iOS Simulator panel on a Mac with Xcode |
+| **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools, Word, Excel, PowerPoint and PDF files, connected work accounts, the browser pane, and your own Chrome through an extension — every one behind the permission gate, with checkpoints you can rewind |
+| **Knowledge 2.0** | Ingest files, sites, chats, WebDAV and connected accounts; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
 | **Runtime hub** | Offload planning from a live hardware snapshot, versioned runtime components, a Driver Doctor that says what *executes*, MLX chat with safetensors repositories installed straight from a Hugging Face URL, and image reading on models whose own files prove a vision tower |
 | **Studio** | Native MFLUX image generation on Apple Silicon, managed `sd-server` image/video, MLX video, gallery export and local speech, from weights on your own disk |
 | **Skills &amp; workflows** | Digest-approved skills, signed packages, MCP Apps, and typed workflow DAGs with triggers, replay and human-approval nodes |
