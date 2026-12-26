@@ -275,6 +275,11 @@ mail-builder = { version = "0.5.0", default-features = false }
 # formulas, scripts, or external relationships.
 flate2 = "1.1.9"
 quick-xml = "0.41.0"
+# document_writer: reads the fonts of this computer to put the letters a PDF
+# needs into it, and reads PNG pictures. Both are the versions this workspace
+# already locks through other crates, so nothing new resolves.
+ttf-parser = "0.25.1"
+png = "0.18.1"
 crc32fast = "1.5.0"
 # stacks.rs (RAG design doc, slice 4): pure-Rust PDF text extraction for
 # Knowledge Stacks sources. `optional = true` + the `pdf-extraction` feature

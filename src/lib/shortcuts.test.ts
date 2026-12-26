@@ -23,7 +23,7 @@ import {
   validateShortcutBinding,
   type ShortcutOverrides,
 } from "./shortcuts";
-import { en } from "./i18n/locales/en";
+import { en } from "./i18n/locales/enAll";
 
 type ShortcutEvent = Parameters<typeof shortcutIdForEvent>[0];
 

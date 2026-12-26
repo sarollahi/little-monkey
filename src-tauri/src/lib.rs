@@ -71,6 +71,8 @@ pub mod managed_runtime;
 pub mod self_integrity;
 // Shared bounded lexical declaration hints for coding-agent grep.
 pub mod file_tools;
+// Turns the text of a `write_file` call into a Word, Excel, PowerPoint or PDF file.
+pub mod document_writer;
 pub mod structural_grep;
 pub mod update_rollback;
 // Settings → Storage: what the app keeps on disk.
@@ -251,6 +253,7 @@ pub mod hosted_oauth;
 // AppHandle-free core (bar the `AppState` config lock), same *_impl split as
 // `mcp`/`providers` above.
 pub mod connector_oauth;
+pub mod connector_reader;
 pub mod connectors;
 // Inbox Triage Agents (ROADMAP.md, Phase 3): read-only ranking/summarization
 // of GitHub/Slack/Jira work queues built on the Connector Catalog above, plus
@@ -783,9 +786,9 @@ pub struct AppState {
     /// clobbers the earlier one's change.
     pub api_server_config_lock: std::sync::Mutex<()>,
     /// Published tier-2 (interactive HTML) artifacts, keyed by a
-    /// server-generated uuid — served by the `artifact://` custom protocol
-    /// registered below. See `artifacts.rs`'s module doc for the full
-    /// security model; content lives only here in memory, never on disk.
+    /// server-generated uuid — served to the preview's frame from a local address
+    /// of their own. See `artifacts.rs`'s module doc for the full security model;
+    /// content lives only here in memory, never on disk.
     pub artifacts:
         std::sync::Mutex<std::collections::HashMap<String, artifacts::PublishedArtifact>>,
     /// Lazily opened app-private content-addressed store. The handle itself is
@@ -1118,16 +1121,6 @@ pub fn run() {
         .manage(palette_state)
         .manage(desktop_control_state)
         .manage(keep_awake::KeepAwakeState::default())
-        // Tier-2 interactive-artifact protocol — serves a previously
-        // `artifact_publish`-ed document by id with a strict per-document
-        // CSP (`connect-src 'none'`, no capability granted to this scheme —
-        // see `artifacts.rs`'s module doc for the full security argument).
-        // The frontend's consuming iframe uses `sandbox="allow-scripts"`
-        // WITHOUT `allow-same-origin`, so this protocol is never reachable
-        // with IPC/cookies/storage regardless of what it serves.
-        .register_uri_scheme_protocol("artifact", |ctx, request| {
-            artifacts::handle_request(ctx.app_handle().state::<AppState>().inner(), &request)
-        })
         .setup(move |app| {
             if full_product_e2e {
                 app.add_capability(FULL_PRODUCT_E2E_CAPABILITY)
@@ -1456,6 +1449,10 @@ pub fn run() {
             connectors::connectors_remove,
             connectors::connectors_reverify,
             connectors::connectors_export_audit,
+            connector_reader::connectors_readable,
+            connector_reader::account_tools,
+            connector_reader::tool_search_accounts,
+            connector_reader::tool_read_account_item,
             connector_oauth::connectors_oauth_redirect_uri,
             connector_oauth::connectors_oauth_connect,
             connector_oauth::connectors_oauth_cancel,
@@ -1639,6 +1636,7 @@ pub fn run() {
             checkpoints::checkpoint_simulate_restore,
             artifacts::artifact_publish,
             artifacts::artifact_remove,
+            document_writer::document_from_text,
             artifact_commands::artifact_blob_read_base64,
             workspace::set_primary_workspace_root,
             workspace::add_secondary_workspace_root,
@@ -1657,6 +1655,9 @@ pub fn run() {
             pull_request::pull_request_status,
             pull_request::pull_request_state,
             pull_request::pull_request_merge,
+            pull_request::pull_request_merge_when_ready,
+            pull_request::pull_request_draft,
+            pull_request::pull_request_create,
             agent_worktrees::worktree_create,
             agent_worktrees::worktree_status,
             agent_worktrees::worktree_remove,

@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { STUDIO_MODES } from "./StudioNav";
-import { en } from "../../lib/i18n/locales/en";
+import { en } from "../../lib/i18n/locales/enAll";
 
 describe("STUDIO_MODES", () => {
   it("names a label key that English actually defines", () => {

@@ -40,6 +40,7 @@ import {
 } from './skillLearning';
 import { cachedLearningMode, skillLearningClient } from './skillLearningClient';
 import { mcpToolDefs } from './mcpTools';
+import { accountToolDefs } from './accountTools';
 import { executableExtensionToolDefs } from './executableExtensionTools';
 import { isVisionCapableLocalModel, isVisionCapableOllamaModel, isVisionCapableProviderModel } from './visionModels';
 import {
@@ -2523,7 +2524,7 @@ export function observeRecoveredDesktopTurn(
 }
 
 /** When `artifactAutoPreview` (see `settingsStore.ts`) is on, opens the
- * newest previewable artifact (html/svg/mermaid fence, see `artifacts.ts`)
+ * newest artifact with a preview (see `artifacts.ts`)
  * produced by the turn that just finished — filtered to `ref.messageIndex >=
  * anchorIndex` so an artifact already sitting earlier in the transcript from
  * a previous turn is never re-opened just because this turn happened to run.
@@ -2551,7 +2552,10 @@ export function maybeAutoPreviewNewestArtifact(sessionId: string, anchorIndex: n
   if (!useSettingsStore.getState().artifactAutoPreview) return;
   const active = useArtifactStore.getState().active;
   if (active && active.sessionId !== sessionId) return;
-  const artifacts = extractArtifacts(sessionMessages(sessionId)).filter((a) => a.ref.messageIndex >= anchorIndex);
+  const artifacts = extractArtifacts(sessionMessages(sessionId)).filter(
+    // Long code is readable where it stands.
+    (a) => a.ref.messageIndex >= anchorIndex && a.kind !== 'code',
+  );
   if (artifacts.length === 0) return;
   useArtifactStore.getState().open(sessionId, artifacts[artifacts.length - 1].ref);
 }
@@ -3163,7 +3167,10 @@ async function runAgentTurnBody(
   // this turn's model was already offered, so it's threaded through to
   // `executeToolCall` explicitly rather than read back out of shared state.
   const { defs: mcpDefs, registry: mcpRegistry } = mcpToolDefs();
-  const { defs: extensionDefs, registry: extensionRegistry } = await executableExtensionToolDefs();
+  const [{ defs: extensionDefs, registry: extensionRegistry }, accountDefs] = await Promise.all([
+    executableExtensionToolDefs(),
+    accountToolDefs(),
+  ]);
 
   // This session's attached knowledge stacks (see `ChatSession.attachedStackIds`,
   // `StackPicker.tsx`), resolved against the current stack registry once per
@@ -3283,6 +3290,7 @@ async function runAgentTurnBody(
           GENERATE_IMAGE_TOOL,
           ...mcpDefs,
           ...extensionDefs,
+          ...accountDefs,
           ...(programmaticCapabilities.healthy ? [PROGRAMMATIC_TOOL] : []),
         ],
         mode,

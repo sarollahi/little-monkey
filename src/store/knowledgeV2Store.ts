@@ -52,7 +52,8 @@ export type KnowledgeConnector =
   | { kind: "watched_folder"; path: string; debounce_ms: number }
   | { kind: "notion_pages"; connector_account_id: string; root_id: string }
   | { kind: "slack_channels"; connector_account_id: string; channel_ids: string[] }
-  | { kind: "jira_project"; connector_account_id: string; project_key: string };
+  | { kind: "jira_project"; connector_account_id: string; project_key: string }
+  | { kind: "connected_account"; connector_account_id: string; query: string | null };
 
 /**
  * True for every connector kind whose credential is a Connector Catalog
@@ -63,13 +64,14 @@ export type KnowledgeConnector =
  */
 export function connectorUsesAccountReference(
   kind: KnowledgeConnector["kind"],
-): kind is "git_hub_repo" | "s3_bucket" | "notion_pages" | "slack_channels" | "jira_project" {
+): kind is Extract<KnowledgeConnector, { connector_account_id: string }>["kind"] {
   return (
     kind === "git_hub_repo" ||
     kind === "s3_bucket" ||
     kind === "notion_pages" ||
     kind === "slack_channels" ||
-    kind === "jira_project"
+    kind === "jira_project" ||
+    kind === "connected_account"
   );
 }
 

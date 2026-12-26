@@ -230,6 +230,29 @@ so it is the same string for every account of that provider and never changes:
 | Discord | required | — |
 | GitLab | optional | instance host, defaults to `gitlab.com` |
 
+Chats and Knowledge can read these accounts, so the app you register needs the
+permission to read. Where the provider has you choose permissions while
+registering, choose these; the consent fails, or reading is refused later, when
+one is missing.
+
+| Provider | What to switch on |
+| --- | --- |
+| Google Drive | the Google Drive API, and the scope `https://www.googleapis.com/auth/drive.readonly`. Google counts it as restricted: keep the app in testing and add yourself as a test user |
+| Microsoft Graph | the delegated permissions `User.Read`, `Files.Read.All`, `Sites.Read.All` and `offline_access`. Some organizations let only an administrator agree to them |
+| Linear | nothing; the app asks for `read` |
+| Asana | `users:read`, `workspaces:read`, `workspaces.typeahead:read`, `tasks:read` and `stories:read` |
+| Dropbox | `account_info.read`, `files.metadata.read` and `files.content.read`, and access to the full Dropbox rather than an app folder |
+| Box | "Read all files and folders stored in Box" |
+| Airtable | `user.email:read`, `schema.bases:read` and `data.records:read` |
+| Zendesk | nothing; the app asks for `read` |
+| HubSpot | `oauth`, `crm.objects.contacts.read`, `crm.objects.companies.read` and `crm.objects.deals.read` |
+| Discord | nothing; Discord accounts cannot be read |
+| GitLab | `read_user` and `read_api` |
+
+An account that was connected before reading existed was never asked for these.
+Settings → Connectors says so under its name: switch the permissions on, then
+remove the account and connect it again.
+
 Leave the secret blank for a public PKCE client — sending an empty secret is not
 the same request as sending none, and the app sends none. If a secret is already
 saved against the *same* client id, a blank field keeps it rather than erasing

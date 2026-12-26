@@ -25,6 +25,7 @@ function pullRequest(changes: Partial<PullRequest> = {}): PullRequest {
   return {
     number: 12, title: "Add totals", url: URL_12, state: "OPEN", is_draft: false, base: "main", head: "feat/totals",
     head_commit: "c1", has_conflicts: false, can_merge: true, review_decision: "", checks: checks(), unresolved_threads: 0,
+    merges_when_ready: false, can_merge_when_ready: false,
     ...changes,
   };
 }
@@ -66,6 +67,19 @@ afterEach(() => {
 });
 
 describe("the pull request of the open folder", () => {
+  it("is missing for work that has none yet, and only that is asked about", async () => {
+    const work = { branch: "feat/x", base: "main", commits: [], changed_files: ["a"], bases: [], template: null };
+    mocks.invoke.mockImplementation(async (command: string) => (command === "pull_request_draft" ? work : answer));
+    stop = watchPullRequests(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(usePullRequestStore.getState().unpublished).toBeNull();
+    expect(mocks.invoke).not.toHaveBeenCalledWith("pull_request_draft");
+    answer = null;
+    openFolder("/work/app");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(usePullRequestStore.getState().unpublished).toEqual(work);
+  });
+
   it("is read at the start, for another folder, and after a turn", async () => {
     stop = watchPullRequests(false);
     await vi.advanceTimersByTimeAsync(0);

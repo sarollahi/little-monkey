@@ -311,6 +311,7 @@ export function buildSystemPrompt(
     ? [
         '',
         'When producing a complete HTML page, SVG image, or Mermaid diagram, put it in a single fenced code block tagged html/svg/mermaid so it can be previewed.',
+        'An interactive component can be previewed too: one block tagged jsx or tsx with a default export, importing only from react, lucide-react or d3, styled with Tailwind classes. So can a table of data, in a block tagged csv.',
       ]
     : [];
 

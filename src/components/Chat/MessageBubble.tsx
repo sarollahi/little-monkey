@@ -1,6 +1,6 @@
 import { createContext, Fragment, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Components } from "react-markdown";
-import { Eye, FileText, Languages, LoaderCircle, Pencil, Split, X } from "lucide-react";
+import { Eye, FileText, Languages, LoaderCircle, PanelRight, Pencil, Split, X } from "lucide-react";
 
 import { textContent, type ChatContentPart, type ChatMessage } from "../../lib/llamaClient";
 import { parseQuestions, QUESTION_FENCE } from "../../lib/questions";
@@ -109,7 +109,7 @@ const AssistantImage: NonNullable<Exclude<Components["img"], string>> = ({ src, 
 };
 
 /**
- * A fenced code block, with a Preview button on html/svg/mermaid fences — see
+ * A fenced code block, with a button on those the side panel can show — see
  * the design doc's "UI SURFACE" section.
  *
  * The button's `ArtifactRef` MUST be numbered like `extractArtifacts`
@@ -141,7 +141,9 @@ const AssistantCodeBlock: NonNullable<Exclude<Components["pre"], string>> = ({ c
   const emitted = textToolCallFence(rawLang, rawBody);
   const lang = emitted?.lang ?? rawLang;
   const body = emitted?.body ?? rawBody;
-  const kind = detectFenceKind(lang, body);
+  // A file the model wrote as text is not in the transcript as its own block,
+  // so the panel could not find it.
+  const kind = emitted ? null : detectFenceKind(lang, body);
 
   if (!kind) {
     return (
@@ -168,8 +170,8 @@ const AssistantCodeBlock: NonNullable<Exclude<Components["pre"], string>> = ({ c
             onClick={() => useArtifactStore.getState().open(place.sessionId, ref)}
             className="flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted transition-colors hover:bg-foreground/10 hover:text-foreground"
           >
-            <Eye size={12} />
-            {t("MessageBubble.previewButton")}
+            {kind === "code" ? <PanelRight size={12} /> : <Eye size={12} />}
+            {t(kind === "code" ? "MessageBubble.openButton" : "MessageBubble.previewButton")}
           </button>
         }
       />

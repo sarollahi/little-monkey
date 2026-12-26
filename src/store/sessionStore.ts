@@ -51,7 +51,7 @@ const PERSIST_DEBOUNCE_MS = 400;
 
 /** Default title assigned to a freshly created session, before its first
  * user message (if any) derives a real one. */
-const DEFAULT_TITLE = "New session";
+export const DEFAULT_TITLE = "New session";
 
 /** Max length (in characters, before the ellipsis) a title derived from a
  * user message is truncated to. */

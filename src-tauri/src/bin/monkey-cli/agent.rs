@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 use little_monkey_lib::channels::mutation::{MutationOutcome, MUTATION_VERIFICATION_NAME};
 use little_monkey_lib::chat_search;
 use little_monkey_lib::checkpoints;
+use little_monkey_lib::connector_reader::ChatRequest;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::run_protocol::{
     CheckpointKind, ContextSnapshot, OutputChannel, RunEvent, ToolOutcome, UsageSnapshot,
@@ -123,6 +124,8 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "search_docs"
             | "search_chats"
             | "read_chat"
+            | "search_accounts"
+            | "read_account_item"
             | "task"
     ) || tool_name.starts_with("mcp__");
     if !untrusted {
@@ -1671,6 +1674,26 @@ async fn execute_tool_call(
                 Err(e) => Err(e),
             }
         }
+        // What the user keeps in the services they connected
+        // (`connector_reader.rs`): the request is checked before the prompt,
+        // so that the prompt can say which account and which document.
+        "search_accounts" | "read_account_item" => {
+            if !perms.allow_network() {
+                return serde_json::json!({ "error": "Network tools are disabled by this run's immutable permission snapshot." }).to_string();
+            }
+            let request = if name == "search_accounts" {
+                ChatRequest::search(&args)
+            } else {
+                ChatRequest::read(&args)
+            };
+            match request {
+                Ok(request) => match perms.request(name, &request.summary()).await {
+                    Ok(()) => request.run().await,
+                    Err(e) => Err(e),
+                },
+                Err(e) => Err(e),
+            }
+        }
         // A physical action on someone's phone always prompts — it is the one
         // tool whose effect happens on a different machine, in a room the
         // operator may not be in. Same `perms.request` choke point as every
@@ -2264,6 +2287,11 @@ async fn run_tool_loop(
     if options.subagents {
         tools_vec.push(tools_def::task_tool_def());
         tools_vec.push(tools_def::workflow_tool_def());
+    }
+    // Offered only when a connected account can be read, and naming the ones
+    // that can.
+    if perms.allow_network() {
+        tools_vec.extend(little_monkey_lib::connector_reader::tool_defs());
     }
     // `device_action` is offered only when this machine actually has a paired
     // device with at least one effective physical capability — the same
