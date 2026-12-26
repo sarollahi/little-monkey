@@ -168,7 +168,7 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+    CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
     InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
     WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
     EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
@@ -1275,6 +1275,15 @@ pub struct ConfinedOutput {
     pub timed_out: bool,
 }
 
+/// What stands between a confined process and the user's files.
+#[derive(Clone, Copy)]
+enum Boundary<'a> {
+    /// It reaches nothing but what it was given.
+    Container(&'a AppContainer),
+    /// It reads and connects like the user, and writes only where it was let.
+    WriteLimit(&'a WriteLimit),
+}
+
 struct SpawnedConfined {
     process: OwnedHandle,
     pid: u32,
@@ -1294,6 +1303,8 @@ pub struct ConfinedChild {
     pub stderr: Option<std::fs::File>,
     _grants: Vec<AppContainerTreeGrant>,
     _container: Option<AppContainer>,
+    /// Its desktop has to stay as long as the process is on it.
+    _limit: Option<WriteLimit>,
     pid: u32,
 }
 
@@ -1341,6 +1352,7 @@ impl ConfinedChild {
         drop(self.job.take());
         self._grants.clear();
         drop(self._container.take());
+        drop(self._limit.take());
     }
 }
 
@@ -1573,13 +1585,18 @@ fn environment_block(env: &[(String, String)], extra: &[&str]) -> Vec<u16> {
 /// frames away from the cause — so they are confined to a scope that ends before
 /// the first `await`, and only `OwnedHandle`/`File`/`usize` cross it.
 fn spawn_confined(
-    container: Option<&AppContainer>,
+    boundary: Option<Boundary<'_>>,
     job: &JobConfinement,
     shell_command: &str,
     workspace_dir: &Path,
     env: &[(String, String)],
     allow_network: bool,
 ) -> io::Result<SpawnedConfined> {
+    let (container, limit) = match boundary {
+        Some(Boundary::Container(container)) => (Some(container), None),
+        Some(Boundary::WriteLimit(limit)) => (None, Some(limit)),
+        None => (None, None),
+    };
     let (stdout_read, stdout_write) = piped()?;
     let (stderr_read, stderr_write) = piped()?;
     let stdin = null_device()?;
@@ -1680,6 +1697,7 @@ fn spawn_confined(
     let startup = STARTUPINFOEXW {
         StartupInfo: STARTUPINFOW {
             cb: size_of::<STARTUPINFOEXW>() as u32,
+            lpDesktop: limit.map_or(std::ptr::null_mut(), WriteLimit::desktop),
             dwFlags: STARTF_USESTDHANDLES,
             hStdInput: stdin.as_raw_handle(),
             hStdOutput: stdout_write.as_raw_handle(),
@@ -1728,18 +1746,33 @@ fn spawn_confined(
     // owned by this scope, and `cb`/`flags` agree on which startup-info form this
     // is.
     let spawned = unsafe {
-        CreateProcessW(
-            application.as_ptr(),
-            command_line.as_mut_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-            flags,
-            block.as_mut_ptr().cast(),
-            directory.as_ptr(),
-            (&raw const startup).cast::<STARTUPINFOW>(),
-            &mut process,
-        )
+        match limit {
+            None => CreateProcessW(
+                application.as_ptr(),
+                command_line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+                flags,
+                block.as_mut_ptr().cast(),
+                directory.as_ptr(),
+                (&raw const startup).cast::<STARTUPINFOW>(),
+                &mut process,
+            ),
+            Some(limit) => CreateProcessAsUserW(
+                limit.token(),
+                application.as_ptr(),
+                command_line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+                flags,
+                block.as_mut_ptr().cast(),
+                directory.as_ptr(),
+                (&raw const startup).cast::<STARTUPINFOW>(),
+                &mut process,
+            ),
+        }
     };
     unsafe { DeleteProcThreadAttributeList(attribute_list) };
     if spawned == 0 {
@@ -1803,7 +1836,7 @@ pub fn spawn_confined_child(
     allow_network: bool,
 ) -> io::Result<ConfinedChild> {
     let spawned = spawn_confined(
-        Some(&container),
+        Some(Boundary::Container(&container)),
         &job,
         shell_command,
         workspace_dir,
@@ -1817,6 +1850,43 @@ pub fn spawn_confined_child(
         stderr: Some(spawned.stderr),
         _grants: grants,
         _container: Some(container),
+        _limit: None,
+        pid: spawned.pid,
+    })
+}
+
+/// Spawn a long-lived process that reads and connects like the user, and changes
+/// files only in `writable`. See [`crate::windows_write_limit`].
+///
+/// The ACE on each of `writable` stays, like the one of
+/// [`AppContainer::ensure_tree_access_persistent`] and for the same reason.
+pub fn spawn_write_limited_child(
+    limit: WriteLimit,
+    job: JobConfinement,
+    writable: &[&Path],
+    shell_command: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+) -> io::Result<ConfinedChild> {
+    for tree in writable {
+        ensure_tree_access(&tree.canonicalize()?, limit.sid(), WORKSPACE_TREE_ACCESS)?;
+    }
+    let spawned = spawn_confined(
+        Some(Boundary::WriteLimit(&limit)),
+        &job,
+        shell_command,
+        cwd,
+        env,
+        true,
+    )?;
+    Ok(ConfinedChild {
+        job: Some(job),
+        process: spawned.process,
+        stdout: Some(spawned.stdout),
+        stderr: Some(spawned.stderr),
+        _grants: Vec::new(),
+        _container: None,
+        _limit: Some(limit),
         pid: spawned.pid,
     })
 }
@@ -1855,7 +1925,7 @@ pub async fn run_confined_supervised(
     ),
 ) -> io::Result<ConfinedOutput> {
     let spawned = spawn_confined(
-        container,
+        container.map(Boundary::Container),
         job,
         shell_command,
         workspace_dir,
@@ -1974,7 +2044,7 @@ pub async fn run_confined(
     timeout: Duration,
 ) -> io::Result<ConfinedOutput> {
     let spawned = spawn_confined(
-        container,
+        container.map(Boundary::Container),
         job,
         shell_command,
         workspace_dir,

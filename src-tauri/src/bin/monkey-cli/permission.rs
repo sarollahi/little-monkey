@@ -67,7 +67,7 @@ fn kind_of_step(tool: &str, kind: &str) -> String {
 }
 
 /// A page can call its button anything, at any length.
-pub const MAX_QUESTION_CHARS: usize = 600;
+pub const MAX_QUESTION_CHARS: usize = 800;
 
 /// Mode-based short-circuit decision, mirroring the GUI's
 /// `permissions::mode_short_circuit` exactly — including `run_shell`'s
@@ -136,6 +136,8 @@ pub struct TerminalPermissions {
     /// autonomous node. It is checked both when tools are offered and at the
     /// dispatch boundary so a hallucinated tool cannot widen a node's grant.
     tool_allowlist: Option<HashSet<String>>,
+    /// Set while [`TerminalPermissions::request_every_time`] asks.
+    every_time: bool,
 }
 
 #[derive(Clone)]
@@ -158,6 +160,7 @@ impl TerminalPermissions {
             allow_external_mutations: false,
             channel_send: None,
             tool_allowlist: None,
+            every_time: false,
         }
     }
 
@@ -177,6 +180,7 @@ impl TerminalPermissions {
             allow_external_mutations: self.allow_external_mutations,
             channel_send: self.channel_send.clone(),
             tool_allowlist: self.tool_allowlist.clone(),
+            every_time: false,
         }
     }
 
@@ -201,6 +205,7 @@ impl TerminalPermissions {
             allow_external_mutations: false,
             channel_send: None,
             tool_allowlist: None,
+            every_time: false,
         }
     }
 
@@ -324,6 +329,23 @@ impl TerminalPermissions {
             .await
     }
 
+    /// Same as [`request_openly`](TerminalPermissions::request_openly), for a step
+    /// that no mode and no earlier answer may allow on its own. **Plan** still
+    /// refuses it.
+    pub async fn request_every_time(
+        &mut self,
+        tool: &str,
+        detail: &str,
+        question: &str,
+    ) -> Result<(), String> {
+        self.every_time = true;
+        let answer = self
+            .request_inner(tool, tool, detail, None, Some(question))
+            .await;
+        self.every_time = false;
+        answer
+    }
+
     /// Same as [`request`](TerminalPermissions::request), but additionally
     /// supplies the resolved filesystem path (and canonical workspace root)
     /// so `"smart"` mode can consult [`path_risk_floor`] before deciding
@@ -354,6 +376,19 @@ impl TerminalPermissions {
         }
     }
 
+    /// The answer where nobody has to be asked: from the mode, or from an earlier
+    /// yes for the whole run.
+    fn decided_already(
+        &self,
+        tool: &str,
+        remembered: &str,
+        floored: bool,
+    ) -> Option<Result<(), String>> {
+        let decided = mode_short_circuit(self.mode, tool, floored)
+            .or_else(|| self.is_allowed_for_run(tool, remembered).then_some(Ok(())));
+        decided.filter(|decision| decision.is_err() || !self.every_time)
+    }
+
     /// `remembered` is the name under which "allow for this run" is kept.
     async fn request_inner(
         &mut self,
@@ -366,12 +401,8 @@ impl TerminalPermissions {
         let floor_reason = path.and_then(|(candidate, root)| path_risk_floor(candidate, root));
         let floored = floor_reason.is_some();
 
-        if let Some(decision) = mode_short_circuit(self.mode, tool, floored) {
+        if let Some(decision) = self.decided_already(tool, remembered, floored) {
             return decision;
-        }
-
-        if self.is_allowed_for_run(tool, remembered) {
-            return Ok(());
         }
 
         // Fail closed instead of blocking forever when nothing can answer
@@ -405,7 +436,13 @@ impl TerminalPermissions {
             if let Some(request) = self.emit_permission_request(tool, question, floor_reason)? {
                 self.emit_permission_decision(&request, PermissionDecision::Deny)?;
             }
-            return Err(non_interactive_denial(tool));
+            return Err(if self.every_time {
+                format!(
+                    "Permission denied: {tool} needs a yes each time, and nobody can answer here."
+                )
+            } else {
+                non_interactive_denial(tool)
+            });
         }
 
         let observed_request = self.emit_permission_request(tool, question, floor_reason)?;
@@ -891,6 +928,35 @@ mod tests {
 
         permissions.allow_for_run("run_shell", "run_shell");
         assert!(!permissions.is_allowed_for_run("run_shell", "run_shell"));
+    }
+
+    #[test]
+    fn what_is_asked_every_time_is_asked_in_every_mode() {
+        for mode in [
+            PermissionMode::Manual,
+            PermissionMode::Smart,
+            PermissionMode::AcceptEdits,
+            PermissionMode::Auto,
+            PermissionMode::Bypass,
+        ] {
+            let mut permissions = TerminalPermissions::new(mode);
+            permissions.allow_for_run("edit_file", "edit_file");
+            permissions.every_time = true;
+            for tool in ["run_shell", "edit_file"] {
+                assert_eq!(permissions.decided_already(tool, tool, false), None);
+            }
+        }
+        let mut planning = TerminalPermissions::new(PermissionMode::Plan);
+        planning.every_time = true;
+        assert!(planning
+            .decided_already("run_shell", "run_shell", false)
+            .unwrap()
+            .is_err());
+        let working = TerminalPermissions::new(PermissionMode::Bypass);
+        assert_eq!(
+            working.decided_already("run_shell", "run_shell", false),
+            Some(Ok(()))
+        );
     }
 
     #[test]

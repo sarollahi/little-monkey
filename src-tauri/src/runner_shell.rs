@@ -71,7 +71,8 @@ pub struct RunnerShell {
     pub command: String,
     pub cwd: PathBuf,
     pub workspace_root: PathBuf,
-    /// It may accept network connections, but not make any.
+    /// It may accept network connections, but not make any. On Windows see
+    /// [`crate::workspace_shell::spawn_listening`].
     #[serde(default)]
     pub listens: bool,
     pub status: BackgroundShellStatus,
