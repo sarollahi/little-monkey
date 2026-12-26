@@ -22,6 +22,7 @@ import {
   type GenerationTask,
   type ModelComponent,
 } from "../../lib/studioClient";
+import "../../lib/i18n/settingsTexts";
 
 /** Engine flags that name a *directory* of extra weights rather than one file.
  *  The engine rescans these per run, so pointing at a folder is enough — the
@@ -396,7 +397,7 @@ export function AddModelForm({ onSaved, initialSpec, editing = false }: AddModel
               onChange={(event) => patch({ quantizationBits: Number(event.target.value) })}
             >
               {[8, 6, 5, 4, 3].map((bits) => (
-                <option key={bits} value={bits}>{bits}-bit</option>
+                <option key={bits} value={bits}>{t("AddModelForm.bit", { bits })}</option>
               ))}
             </select>
           </label>
@@ -406,25 +407,22 @@ export function AddModelForm({ onSaved, initialSpec, editing = false }: AddModel
       {spec.engine === "stable_diffusion_cpp" &&
         spec.tasks.some((task) => task === "text_to_video" || task === "image_to_video") && (
         <label className="grid gap-1 text-[11px] text-muted">
-          Native video memory profile
+          {t("AddModelForm.nativeVideoMemoryProfile")}
           <select
-            aria-label="Native video memory profile"
+            aria-label={t("AddModelForm.nativeVideoMemoryProfile")}
             className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground"
             value={spec.videoMemoryProfile ?? "default"}
             onChange={(event) =>
               patch({ videoMemoryProfile: event.target.value as VideoMemoryProfile })
             }
           >
-            <option value="default">Existing behavior (no extra flags)</option>
-            <option value="maximum_speed">Maximum speed / sufficient VRAM</option>
-            <option value="adaptive_vram">Adaptive GPU budget + CPU weight streaming</option>
-            <option value="minimum_ram">Minimum RAM / disk-backed model weights</option>
+            <option value="default">{t("AddModelForm.existingBehaviorNoExtraFlags")}</option>
+            <option value="maximum_speed">{t("AddModelForm.maximumSpeedSufficientVram")}</option>
+            <option value="adaptive_vram">{t("AddModelForm.adaptiveGpuBudgetCpuWeight")}</option>
+            <option value="minimum_ram">{t("AddModelForm.minimumRamDiskBackedModel")}</option>
           </select>
           <span className="text-faint">
-            Applied when the managed native sd-server starts. Adaptive mode enables
-            its built-in automatic graph segmentation, asynchronous segment prefetch
-            and spatial/temporal VAE tiling; minimum-RAM mode uses a disk-backed
-            diffusion weight source and may be much slower.
+            {t("AddModelForm.appliedWhenManagedNativeSd")}
           </span>
         </label>
       )}

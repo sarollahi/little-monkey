@@ -30,6 +30,7 @@ import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { IssueToPrTimeline } from "./IssueToPrTimeline";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface IssueToPrPanelProps {
   onClose: () => void;
@@ -254,20 +255,20 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
           />
         </label>
         <label className="text-xs text-muted">
-          Max repairs
-          <select aria-label="Maximum CI repair attempts" className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={maxRepairAttempts} onChange={(event) => setMaxRepairAttempts(Number(event.target.value))}>
+          {t("IssueToPrPanel.maxRepairs")}
+          <select aria-label={t("IssueToPrPanel.maximumCiRepairAttempts")} className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={maxRepairAttempts} onChange={(event) => setMaxRepairAttempts(Number(event.target.value))}>
             {[0, 1, 2, 3, 4, 5].map((count) => <option key={count} value={count}>{count}</option>)}
           </select>
         </label>
         <label className="text-xs text-muted">
-          Agent time
-          <select aria-label="Agent time budget" className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={agentMinutes} onChange={(event) => setAgentMinutes(Number(event.target.value))}>
-            {[5, 15, 30, 60, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+          {t("IssueToPrPanel.agentTime")}
+          <select aria-label={t("IssueToPrPanel.agentTimeBudget")} className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={agentMinutes} onChange={(event) => setAgentMinutes(Number(event.target.value))}>
+            {[5, 15, 30, 60, 120].map((minutes) => <option key={minutes} value={minutes}>{t("IssueToPrPanel.min", { minutes })}</option>)}
           </select>
         </label>
         <label className="text-xs text-muted">
-          Token budget
-          <select aria-label="Total agent token budget" className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={totalTokenBudget} onChange={(event) => setTotalTokenBudget(Number(event.target.value))}>
+          {t("IssueToPrPanel.tokenBudget")}
+          <select aria-label={t("IssueToPrPanel.totalAgentTokenBudget")} className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={totalTokenBudget} onChange={(event) => setTotalTokenBudget(Number(event.target.value))}>
             {[50_000, 100_000, 250_000, 500_000, 1_000_000].map((tokens) => <option key={tokens} value={tokens}>{(tokens / 1_000).toFixed(0)}k</option>)}
           </select>
         </label>
@@ -286,7 +287,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
         <div className="min-h-0 overflow-y-auto rounded-lg border border-border bg-surface p-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-foreground">{t("IssueToPr.runsHeading")}</h3>
-            <IconButton size="sm" aria-label="Refresh" onClick={() => void store.refresh()}>
+            <IconButton size="sm" aria-label={t("IssueToPrPanel.refresh")} onClick={() => void store.refresh()}>
               <RefreshCw size={13} />
             </IconButton>
           </div>
@@ -403,7 +404,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
               )}
 
               <IssueToPrTimeline run={selected} />
-              <p className="text-xs text-muted">Frozen execution policy: {Math.round(selected.agentWallTimeMs / 60_000)} minutes per agent · {selected.tokensUsed.toLocaleString()} / {selected.totalTokenBudget.toLocaleString()} provider-reported tokens · {selected.repairAttempts} / {selected.maxRepairAttempts} repair attempts.</p>
+              <p className="text-xs text-muted">{t("IssueToPrPanel.frozenExecutionPolicyMinutesPer", { agentWallTimeMs: Math.round(selected.agentWallTimeMs / 60_000) })} · {t("IssueToPrPanel.providerReportedTokens", { tokensUsed: selected.tokensUsed.toLocaleString(), totalTokenBudget: selected.totalTokenBudget.toLocaleString() })} · {t("IssueToPrPanel.repairAttempts", { repairAttempts: selected.repairAttempts, maxRepairAttempts: selected.maxRepairAttempts })}</p>
 
               {selected.checks.length > 0 && (
                 <div>

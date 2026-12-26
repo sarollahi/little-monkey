@@ -5,6 +5,8 @@ import type { M3CompatibilityMatrixRow, M3CompatibilityStatus } from "../../../l
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { BusyButton, ErrorNotice, SectionHeading, labelize } from "./RuntimeHubShared";
 import { RuntimeHubConformance } from "./RuntimeHubConformance";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
 
 const STATUS_TONE: Record<M3CompatibilityStatus, PillTone> = {
   pass: "success",
@@ -29,6 +31,7 @@ export function groupByRuntime(rows: M3CompatibilityMatrixRow[]): Map<string, M3
 }
 
 export function RuntimeHubCompatibilityMatrix() {
+  const { t } = useT();
   const matrix = useRuntimeHubStore((state) => state.compatibilityMatrix);
   const refresh = useRuntimeHubStore((state) => state.refreshCompatibilityMatrix);
   const busy = useRuntimeHubStore((state) => state.busy["compatibility-matrix"]);
@@ -49,11 +52,11 @@ export function RuntimeHubCompatibilityMatrix() {
   return (
     <div role="tabpanel" id="runtime-hub-panel-compatibility" aria-labelledby="runtime-hub-tab-compatibility" className="flex flex-col gap-5">
       <SectionHeading
-        title="OpenAI / Ollama API compatibility matrix"
-        description="Per-route, per-backend, per-model compatibility derived from live runtime and model capability state. Regressions in the actual wire behavior are caught by the m3_compatibility_harness integration test suite; this table shows what is currently configured to work."
+        title={t("RuntimeHubCompatibilityMatrix.openaiOllamaApiCompatibilityMatrix")}
+        description={t("RuntimeHubCompatibilityMatrix.perRoutePerBackendPer")}
         action={
           <BusyButton type="button" busy={busy} onClick={() => void refresh()}>
-            <RefreshCw size={15} aria-hidden="true" /> Run compatibility check
+            <RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubCompatibilityMatrix.runCompatibilityCheck")}
           </BusyButton>
         }
       />
@@ -63,15 +66,15 @@ export function RuntimeHubCompatibilityMatrix() {
       {matrix && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
           <ShieldCheck size={14} aria-hidden="true" />
-          <span>Generated {new Date(matrix.generatedAtMs).toLocaleString()}</span>
-          <StatusPill tone="success">{counts.pass} pass</StatusPill>
-          <StatusPill tone="warning">{counts.unsupported} unsupported</StatusPill>
-          <StatusPill tone="danger">{counts.fail} fail</StatusPill>
+          <span>{t("RuntimeHubCompatibilityMatrix.generated", { value: new Date(matrix.generatedAtMs).toLocaleString() })}</span>
+          <StatusPill tone="success">{t("RuntimeHubCompatibilityMatrix.pass", { pass: counts.pass })}</StatusPill>
+          <StatusPill tone="warning">{t("RuntimeHubCompatibilityMatrix.unsupported", { unsupported: counts.unsupported })}</StatusPill>
+          <StatusPill tone="danger">{t("RuntimeHubCompatibilityMatrix.fail", { fail: counts.fail })}</StatusPill>
         </div>
       )}
 
       {!matrix && !busy && !error && (
-        <p className="text-sm text-muted">No compatibility data yet. Run the compatibility check above.</p>
+        <p className="text-sm text-muted">{t("RuntimeHubCompatibilityMatrix.noCompatibilityDataYetRun")}</p>
       )}
 
       {[...groups.entries()].map(([runtimeId, rows]) => (
@@ -83,11 +86,11 @@ export function RuntimeHubCompatibilityMatrix() {
             <table className="w-full min-w-[640px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-border text-muted">
-                  <th className="py-1.5 pr-3 font-medium">Method</th>
-                  <th className="py-1.5 pr-3 font-medium">Route</th>
-                  <th className="py-1.5 pr-3 font-medium">Model</th>
-                  <th className="py-1.5 pr-3 font-medium">Status</th>
-                  <th className="py-1.5 font-medium">Reason</th>
+                  <th className="py-1.5 pr-3 font-medium">{t("RuntimeHubCompatibilityMatrix.method")}</th>
+                  <th className="py-1.5 pr-3 font-medium">{t("RuntimeHubCompatibilityMatrix.route")}</th>
+                  <th className="py-1.5 pr-3 font-medium">{t("RuntimeHubCompatibilityMatrix.model")}</th>
+                  <th className="py-1.5 pr-3 font-medium">{t("RuntimeHubCompatibilityMatrix.status")}</th>
+                  <th className="py-1.5 font-medium">{t("RuntimeHubCompatibilityMatrix.reason")}</th>
                 </tr>
               </thead>
               <tbody>

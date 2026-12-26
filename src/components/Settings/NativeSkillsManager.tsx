@@ -19,6 +19,8 @@ import {
 } from "../../store/skillActivationPolicyStore";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 function descriptorScope(skill: NativeSkillDescriptor): NativeSkillScope | null {
   return skill.source.kind === "global" || skill.source.kind === "workspace" ? skill.source.kind : null;
@@ -42,6 +44,7 @@ const ACTIVATION_POLICIES: Array<{ value: SkillActivationPolicy; label: string }
 ];
 
 function SkillPolicySelect({ command, identity, defaultPolicy = "automatic" }: { command: string; identity: string; defaultPolicy?: SkillActivationPolicy }) {
+  const { t } = useT();
   const key = skillActivationPolicyKey("native", command, identity);
   const policy = useSkillActivationPolicyStore((state) => state.getPolicy(key, defaultPolicy));
   const pinned = useSkillActivationPolicyStore((state) => state.isPinned(key));
@@ -50,9 +53,9 @@ function SkillPolicySelect({ command, identity, defaultPolicy = "automatic" }: {
   return (
     <div className="flex items-center gap-1 text-[10px] text-faint">
       <label className="flex items-center gap-1">
-        Policy
+        {t("NativeSkillsManager.policy")}
         <select
-          aria-label={`/${command} activation policy`}
+          aria-label={t("NativeSkillsManager.activationPolicy", { command })}
           value={policy}
           onChange={(event) => {
             void setPolicy(key, event.target.value as SkillActivationPolicy);
@@ -62,8 +65,8 @@ function SkillPolicySelect({ command, identity, defaultPolicy = "automatic" }: {
           {ACTIVATION_POLICIES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       </label>
-      <label className="ml-1 inline-flex items-center gap-0.5" title="Pin this skill higher in ranked discovery">
-        <input aria-label={`Pin /${command}`} type="checkbox" checked={pinned} onChange={(event) => void setPinned(key, event.target.checked)} />
+      <label className="ml-1 inline-flex items-center gap-0.5" title={t("NativeSkillsManager.pinSkillHigherRankedDiscovery")}>
+        <input aria-label={t("NativeSkillsManager.pin", { command })} type="checkbox" checked={pinned} onChange={(event) => void setPinned(key, event.target.checked)} />
         <Pin size={10} />
       </label>
     </div>
@@ -102,6 +105,7 @@ function groupByRepository(skills: NativeSkillDescriptor[]): { groups: RepoGroup
 }
 
 export function NativeSkillsManager() {
+  const { t } = useT();
   const skills = useNativeSkillsStore((state) => state.descriptors);
   const registryError = useNativeSkillsStore((state) => state.error);
   const refreshNativeSkills = useNativeSkillsStore((state) => state.refresh);
@@ -219,13 +223,13 @@ export function NativeSkillsManager() {
     <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-medium text-foreground">Native SKILL.md runtime</h3>
+          <h3 className="text-sm font-medium text-foreground">{t("NativeSkillsManager.nativeSkillMdRuntime")}</h3>
           <p className="text-xs text-faint">
-            Data-only skills from global/workspace folders or a Git repository. Branches and tags resolve to a pinned commit at preview; installs verify that exact snapshot. Symlinks, executables, collisions, and unmet eligibility gates fail closed.
+            {t("NativeSkillsManager.dataOnlySkillsGlobalWorkspace")}
           </p>
         </div>
         <Button variant="ghost" size="sm" onClick={() => void refresh()} disabled={busy !== null}>
-          <RefreshCw size={12} /> Refresh
+          <RefreshCw size={12} /> {t("NativeSkillsManager.refresh")}
         </Button>
       </div>
 
@@ -237,14 +241,14 @@ export function NativeSkillsManager() {
           onChange={(event) => { setScope(event.target.value as NativeSkillScope); setPreview(null); }}
           className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
         >
-          <option value="global">Global scope</option>
-          <option value="workspace">Workspace scope</option>
+          <option value="global">{t("NativeSkillsManager.globalScope")}</option>
+          <option value="workspace">{t("NativeSkillsManager.workspaceScope")}</option>
         </select>
         <div className="flex min-w-0 gap-1.5">
           <input
             value={localPath}
             readOnly
-            placeholder="Choose a folder containing SKILL.md"
+            placeholder={t("NativeSkillsManager.chooseFolderContainingSkillMd")}
             className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground"
           />
           <Button
@@ -254,18 +258,18 @@ export function NativeSkillsManager() {
               if (typeof path === "string") { setLocalPath(path); setPreview(null); }
             })}
           >
-            <FolderOpen size={12} /> Choose
+            <FolderOpen size={12} /> {t("NativeSkillsManager.choose")}
           </Button>
         </div>
         <Button variant="secondary" size="sm" disabled={!localPath || busy !== null} onClick={() => void previewLocal()}>
-          Preview
+          {t("NativeSkillsManager.preview")}
         </Button>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-        <input value={gitUrl} onChange={(event) => setGitUrl(event.target.value)} placeholder="https://github.com/org/repo — skills are discovered automatically" className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground" />
+        <input value={gitUrl} onChange={(event) => setGitUrl(event.target.value)} placeholder={t("NativeSkillsManager.httpsGithubComOrgRepo")} className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground" />
         <Button variant="secondary" size="sm" disabled={!gitUrl.trim() || busy !== null} onClick={() => void previewGit()}>
-          <GitBranch size={12} /> Preview
+          <GitBranch size={12} /> {t("NativeSkillsManager.preview")}
         </Button>
       </div>
 
@@ -273,8 +277,8 @@ export function NativeSkillsManager() {
         <div className="rounded-md border border-border bg-background p-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-muted">
-              {gitCandidates.list.length} skill{gitCandidates.list.length === 1 ? "" : "s"} found at commit{" "}
-              <span className="font-mono">{gitCandidates.pinnedCommit.slice(0, 12)}…</span> — installs as one package.
+              {t(gitCandidates.list.length === 1 ? "NativeSkillsManager.skillFoundCommit" : "NativeSkillsManager.skillsFoundCommit", { count: gitCandidates.list.length })}
+              <span className="font-mono">{gitCandidates.pinnedCommit.slice(0, 12)}…</span> {t("NativeSkillsManager.installsOnePackage")}
             </p>
             <Button
               variant="secondary"
@@ -283,7 +287,7 @@ export function NativeSkillsManager() {
               disabled={busy !== null}
               onClick={() => void installCandidates(gitCandidates.list)}
             >
-              {busy === "install" && <Loader2 size={12} className="animate-spin" />} Install all ({gitCandidates.list.length})
+              {busy === "install" && <Loader2 size={12} className="animate-spin" />} {t("NativeSkillsManager.installAll", { count: gitCandidates.list.length })}
             </Button>
           </div>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -306,23 +310,23 @@ export function NativeSkillsManager() {
             <ShieldCheck size={14} className="text-warning" />
             <strong>/{preview.command}</strong>
             <span>{preview.name} · {preview.version}</span>
-            <span className="ml-auto">{preview.file_count} files · {preview.total_bytes.toLocaleString()} bytes</span>
+            <span className="ml-auto">{t("NativeSkillsManager.files", { fileCount: preview.file_count })} · {t("NativeSkillsManager.bytes", { totalBytes: preview.total_bytes.toLocaleString() })}</span>
           </div>
           <p className="mt-1 text-muted">{preview.description}</p>
-          <p className="mt-1 break-all font-mono text-[10px] text-faint">sha256:{preview.sha256}</p>
-          <p className="break-all font-mono text-[10px] text-faint">approval:{preview.approval_digest}</p>
+          <p className="mt-1 break-all font-mono text-[10px] text-faint">{t("NativeSkillsManager.sha256", { sha256: preview.sha256 })}</p>
+          <p className="break-all font-mono text-[10px] text-faint">{t("NativeSkillsManager.approval", { approvalDigest: preview.approval_digest })}</p>
           {!preview.eligibility.eligible && (
             <p className="mt-1 text-danger">
-              Not eligible: {[
+              {t("NativeSkillsManager.notEligible", { value: [
                 preview.eligibility.unsupported_os ? `unsupported on ${preview.eligibility.current_os}` : "",
                 preview.eligibility.missing_bins.length ? `missing bins ${preview.eligibility.missing_bins.join(", ")}` : "",
                 preview.eligibility.missing_env.length ? `missing env ${preview.eligibility.missing_env.join(", ")}` : "",
-              ].filter(Boolean).join("; ")}
+              ].filter(Boolean).join("; ") })}
             </p>
           )}
           <div className="mt-2 flex justify-end">
             <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void installPreview()}>
-              {busy === "install" && <Loader2 size={12} className="animate-spin" />} Approve digest & install
+              {busy === "install" && <Loader2 size={12} className="animate-spin" />} {t("NativeSkillsManager.approveDigestInstall")}
             </Button>
           </div>
         </div>
@@ -330,7 +334,7 @@ export function NativeSkillsManager() {
 
       <div className="flex flex-col gap-1.5">
         {groups.length === 0 && standalone.length === 0 ? (
-          <p className="text-xs text-faint">No native skills discovered.</p>
+          <p className="text-xs text-faint">{t("NativeSkillsManager.noNativeSkillsDiscovered")}</p>
         ) : (
           <>
             {groups.map((group) => {
@@ -346,7 +350,7 @@ export function NativeSkillsManager() {
                     <span className={`rounded px-1 py-0.5 text-[10px] ${anyEnabled && allEligible ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
                       {!anyEnabled ? "disabled" : allEligible ? group.scope : "ineligible"}
                     </span>
-                    <span className="text-faint">{group.skills.length} skill{group.skills.length === 1 ? "" : "s"}</span>
+                    <span className="text-faint">{t(group.skills.length === 1 ? "NativeSkillsManager.skill" : "NativeSkillsManager.skills", { count: group.skills.length })}</span>
                     <div className="ml-auto flex items-center gap-1">
                       <Button
                         variant="ghost"
@@ -354,7 +358,7 @@ export function NativeSkillsManager() {
                         disabled={busy !== null}
                         onClick={() => void run(`${busyKey}:toggle`, () => nativeSkillsClient.setEnabledMany(group.scope, commands, !anyEnabled))}
                       >
-                        {anyEnabled ? "Disable all" : "Enable all"}
+                        {anyEnabled ? t("NativeSkillsManager.disableAll") : t("NativeSkillsManager.enableAll")}
                       </Button>
                       <Button
                         variant="ghost"
@@ -362,7 +366,7 @@ export function NativeSkillsManager() {
                         disabled={busy !== null}
                         onClick={() => void run(`${busyKey}:rollback`, () => nativeSkillsClient.rollbackMany(group.scope, commands))}
                       >
-                        <RotateCcw size={12} /> Rollback all
+                        <RotateCcw size={12} /> {t("NativeSkillsManager.rollbackAll")}
                       </Button>
                       <Button
                         variant="ghost"
@@ -374,7 +378,7 @@ export function NativeSkillsManager() {
                           }
                         }}
                       >
-                        <Trash2 size={12} /> Uninstall all
+                        <Trash2 size={12} /> {t("NativeSkillsManager.uninstallAll")}
                       </Button>
                     </div>
                   </div>
@@ -405,11 +409,11 @@ export function NativeSkillsManager() {
                   <span className={`rounded px-1 py-0.5 text-[10px] ${skill.enabled && skill.eligibility.eligible ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
                     {!skill.enabled ? "disabled" : skill.eligibility.eligible ? managed ? skillScope : "external" : "ineligible"}
                   </span>
-                  {!managed && <span className="text-faint">Read-only `.agents/skills`</span>}
+                  {!managed && <span className="text-faint">{t("NativeSkillsManager.readOnlyAgentsSkills")}</span>}
                   {skill.learned && (
                     <span
                       className="rounded border border-border px-1 py-0.5 text-[10px] text-muted"
-                      title={`Learned from runs ${skill.learned.source_run_ids.join(", ")} (${skill.learned.source_kind}), promoted by ${skill.learned.promotion_policy}`}
+                      title={t("NativeSkillsManager.learnedRunsPromoted", { sourceRunIds: skill.learned.source_run_ids.join(", "), sourceKind: skill.learned.source_kind, promotionPolicy: skill.learned.promotion_policy })}
                     >
                       learned
                     </span>
@@ -423,10 +427,10 @@ export function NativeSkillsManager() {
                   {managed ? (
                     <>
                       <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void run(`toggle:${skill.command}`, () => nativeSkillsClient.setEnabled(skillScope, skill.command, !skill.enabled))}>
-                        {skill.enabled ? "Disable" : "Enable"}
+                        {skill.enabled ? t("NativeSkillsManager.disable") : t("NativeSkillsManager.enable")}
                       </Button>
                       <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => void run(`rollback:${skill.command}`, () => nativeSkillsClient.rollback(skillScope, skill.command))}>
-                        <RotateCcw size={12} /> Rollback
+                        <RotateCcw size={12} /> {t("NativeSkillsManager.rollback")}
                       </Button>
                       <Button
                         variant="ghost"
@@ -438,7 +442,7 @@ export function NativeSkillsManager() {
                           }
                         }}
                       >
-                        <Trash2 size={12} /> Uninstall
+                        <Trash2 size={12} /> {t("NativeSkillsManager.uninstall")}
                       </Button>
                     </>
                   ) : null}
@@ -451,7 +455,7 @@ export function NativeSkillsManager() {
 
       {packaged.length > 0 && (
         <p className="text-[11px] text-faint">
-          {packaged.length} signed package skill{packaged.length === 1 ? "" : "s"} also passed the merged collision/eligibility check; manage them in Settings → Ecosystem.
+          {t(packaged.length === 1 ? "NativeSkillsManager.signedPackageSkillAlsoPassed" : "NativeSkillsManager.signedPackageSkillsAlsoPassed", { count: packaged.length })}
         </p>
       )}
     </section>

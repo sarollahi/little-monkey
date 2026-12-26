@@ -30,6 +30,8 @@ import { StatusPill } from "../../ui";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, Field, SectionHeading } from "./RuntimeHubShared";
 import { errorMessage } from "../../../lib/errors";
 import { formatBytes } from "../../../lib/format";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
 
 /** Mirrors `benchmark::MIN_OUTPUT_TOKENS` and friends. The backend refuses
  * out-of-range input rather than clamping it, so these bounds exist only to
@@ -181,8 +183,9 @@ export function benchmarkDecodeChange(current: BenchmarkHistoryEntry, previous: 
 
 /** The only place a {@link Measured} becomes pixels. */
 function MeasuredText({ value }: { value: Measured }) {
+  const { t } = useT();
   if (!value.measured) {
-    return <span className="text-xs leading-snug text-warning">Unavailable: {value.reason}</span>;
+    return <span className="text-xs leading-snug text-warning">{t("RuntimeHubBenchmark.unavailable", { reason: value.reason })}</span>;
   }
   return <span className="font-mono text-xs text-foreground">{value.text}</span>;
 }
@@ -214,25 +217,25 @@ function Headline({ label, value, note }: { label: string; value: Measured; note
  * claim this surface makes.
  */
 function SavedMeasurements({ entries }: { entries: BenchmarkHistoryEntry[] }) {
+  const { t } = useT();
   if (!entries.length) return null;
   return (
     <section className="flex flex-col gap-3" aria-labelledby="runtime-hub-benchmark-history">
       <h3 id="runtime-hub-benchmark-history" className="text-sm font-semibold text-foreground">
-        Saved measurements
+        {t("RuntimeHubBenchmark.savedMeasurements")}
       </h3>
       <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
         <table className="w-full min-w-[40rem] text-left text-xs">
           <caption className="px-3 py-2 text-left text-[11px] text-faint">
-            Most recent first. Each completed run is retained (up to 128); compare only when model digest,
-            configured settings, workload and hardware match.
+            {t("RuntimeHubBenchmark.mostRecentFirstEachCompleted")}
           </caption>
           <thead className="bg-surface-2 text-faint">
             <tr>
-              <th scope="col" className="px-3 py-2 font-medium">Model</th>
-              <th scope="col" className="px-3 py-2 font-medium">Runtime</th>
-              <th scope="col" className="px-3 py-2 font-medium">Time to first token</th>
-              <th scope="col" className="px-3 py-2 font-medium">Decode rate</th>
-              <th scope="col" className="px-3 py-2 font-medium">Measurement evidence</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.model")}</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.runtime")}</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.timeFirstToken")}</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.decodeRate")}</th>
+              <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.measurementEvidence")}</th>
             </tr>
           </thead>
           <tbody>
@@ -243,18 +246,17 @@ function SavedMeasurements({ entries }: { entries: BenchmarkHistoryEntry[] }) {
               if (entry.freshness.state !== "thisMachine") {
                 return (
                   <tr key={key} className="border-t border-border align-top">
-                    <td className="px-3 py-2 text-foreground">{entry.report.model}<div className="text-[11px] text-muted">{entry.report.quantization ?? "Quantization unknown"}</div></td>
+                    <td className="px-3 py-2 text-foreground">{entry.report.model}<div className="text-[11px] text-muted">{entry.report.quantization ?? t("RuntimeHubBenchmark.quantizationUnknown")}</div></td>
                     <td className="px-3 py-2 text-muted">{entry.report.runtimeId}</td>
                     <td className="px-3 py-2 text-warning" colSpan={3}>
-                      Measured on different hardware, so its numbers are not shown:{" "}
-                      {entry.freshness.changed.join("; ")}. Re-run the benchmark to measure this machine.
+                      {t("RuntimeHubBenchmark.measuredDifferentHardwareSoNumbers", { changed: entry.freshness.changed.join("; ") })}
                     </td>
                   </tr>
                 );
               }
               return (
                 <tr key={key} className="border-t border-border align-top">
-                  <td className="px-3 py-2 text-foreground">{entry.report.model}<div className="text-[11px] text-muted">{entry.report.quantization ?? "Quantization unknown"}</div></td>
+                  <td className="px-3 py-2 text-foreground">{entry.report.model}<div className="text-[11px] text-muted">{entry.report.quantization ?? t("RuntimeHubBenchmark.quantizationUnknown")}</div></td>
                   <td className="px-3 py-2 text-muted">{entry.report.runtimeId}</td>
                   <td className="px-3 py-2">
                     <MeasuredText
@@ -279,20 +281,15 @@ function SavedMeasurements({ entries }: { entries: BenchmarkHistoryEntry[] }) {
                   <td className="px-3 py-2 text-muted">
                     {entry.evidence ? (
                       <span>
-                        {entry.evidence.completedMeasuredRepeats} completed measured repeats.
-                        {entry.evidence.modelDigest
-                          ? ` Runtime-reported digest: ${entry.evidence.modelDigest.slice(0, 16)}…`
-                          : " No model digest reported; exact identity remains unverified."}
-                        {" "}Workload: {entry.evidence.workloadSha256.slice(0, 12)}…
+                        {entry.evidence.modelDigest ? t("RuntimeHubBenchmark.completedMeasuredRepeatsRuntimeReported", { completedMeasuredRepeats: entry.evidence.completedMeasuredRepeats, modelDigest: entry.evidence.modelDigest.slice(0, 16), workloadSha256: entry.evidence.workloadSha256.slice(0, 12) }) : t("RuntimeHubBenchmark.completedMeasuredRepeatsNoModel", { completedMeasuredRepeats: entry.evidence.completedMeasuredRepeats, workloadSha256: entry.evidence.workloadSha256.slice(0, 12) })}
                         {decodeChange !== null && (
                           <span className="block mt-1 font-mono text-foreground">
-                            Indicative decode change vs. matching run: {decodeChange > 0 ? "+" : ""}
-                            {decodeChange.toFixed(1)}%
+                            {t(decodeChange > 0 ? "RuntimeHubBenchmark.indicativeDecodeChangeVsMatching" : "RuntimeHubBenchmark.indicativeDecodeChangeVsMatching2", { decodeChange: decodeChange.toFixed(1) })}
                           </span>
                         )}
                       </span>
                     ) : (
-                      <span className="text-warning">Legacy run; provenance unavailable.</span>
+                      <span className="text-warning">{t("RuntimeHubBenchmark.legacyRunProvenanceUnavailable")}</span>
                     )}
                   </td>
                 </tr>
@@ -306,6 +303,7 @@ function SavedMeasurements({ entries }: { entries: BenchmarkHistoryEntry[] }) {
 }
 
 export function RuntimeHubBenchmark() {
+  const { t } = useT();
   const runtimes = useRuntimeHubStore((state) => state.runtimes);
   const runtimeDetails = useRuntimeHubStore((state) => state.runtimeDetails);
   const installedModels = useRuntimeHubStore((state) => state.installedModels);
@@ -401,20 +399,20 @@ export function RuntimeHubBenchmark() {
       className="flex flex-col gap-5"
     >
       <SectionHeading
-        title="Measured benchmark"
-        description="Times real generations on this machine: time-to-first-token, decode tokens/sec, and peak memory. Nothing here is estimated or carried over from another machine — a field this run could not measure shows the reason instead of a number, and there is no chart because a zero-height bar cannot say “unknown”."
+        title={t("RuntimeHubBenchmark.measuredBenchmark")}
+        description={t("RuntimeHubBenchmark.timesRealGenerationsMachineTime")}
       />
 
       <form onSubmit={run} className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Runtime">
+          <Field label={t("RuntimeHubBenchmark.runtime")}>
             <select
               value={selectedRuntime}
               onChange={(event) => setRuntimeId(event.target.value)}
               className={CONTROL_CLASS}
               disabled={!inferRuntimes.length}
             >
-              {!inferRuntimes.length && <option value="">No inference runtime available</option>}
+              {!inferRuntimes.length && <option value="">{t("RuntimeHubBenchmark.noInferenceRuntimeAvailable")}</option>}
               {inferRuntimes.map((runtime) => (
                 <option key={runtime.descriptor.runtimeId} value={runtime.descriptor.runtimeId}>
                   {runtime.descriptor.label}
@@ -423,8 +421,8 @@ export function RuntimeHubBenchmark() {
             </select>
           </Field>
           <Field
-            label="Model"
-            hint={inventory.length ? "From this runtime's own inventory." : "From the installed model list."}
+            label={t("RuntimeHubBenchmark.model")}
+            hint={inventory.length ? t("RuntimeHubBenchmark.runtimesOwnInventory") : t("RuntimeHubBenchmark.installedModelList")}
           >
             <input
               list="runtime-hub-benchmark-models"
@@ -440,7 +438,7 @@ export function RuntimeHubBenchmark() {
               ))}
             </datalist>
           </Field>
-          <Field label="Max output tokens" hint={`${MIN_OUTPUT_TOKENS}–${MAX_OUTPUT_TOKENS} per repeat.`}>
+          <Field label={t("RuntimeHubBenchmark.maxOutputTokens")} hint={t("RuntimeHubBenchmark.perRepeat", { MINOUTPUTTOKENS: MIN_OUTPUT_TOKENS, MAXOUTPUTTOKENS: MAX_OUTPUT_TOKENS })}>
             <input
               type="number"
               inputMode="numeric"
@@ -452,8 +450,8 @@ export function RuntimeHubBenchmark() {
             />
           </Field>
           <Field
-            label="Repeats"
-            hint={`${MIN_REPEATS}–${MAX_REPEATS}. The first repeat is a warm-up and is excluded from every statistic.`}
+            label={t("RuntimeHubBenchmark.repeats")}
+            hint={t("RuntimeHubBenchmark.firstRepeatWarmUpExcluded", { MINREPEATS: MIN_REPEATS, MAXREPEATS: MAX_REPEATS })}
           >
             <input
               type="number"
@@ -472,7 +470,7 @@ export function RuntimeHubBenchmark() {
 
         <div className="flex justify-end">
           <BusyButton type="submit" variant="primary" busy={busy} disabled={Boolean(localError)}>
-            <Play size={15} aria-hidden="true" /> Run benchmark
+            <Play size={15} aria-hidden="true" /> {t("RuntimeHubBenchmark.runBenchmark")}
           </BusyButton>
         </div>
       </form>
@@ -484,34 +482,30 @@ export function RuntimeHubBenchmark() {
           <div className="flex flex-wrap items-center gap-2">
             <Gauge size={16} className="text-muted" aria-hidden="true" />
             <h3 id="runtime-hub-benchmark-results" className="text-sm font-semibold text-foreground">
-              {report.model} on {report.runtimeId}
+              {t("RuntimeHubBenchmark.on", { model: report.model, runtimeId: report.runtimeId })}
             </h3>
-            <StatusPill tone="neutral">{report.maxOutputTokens} tokens/repeat</StatusPill>
+            <StatusPill tone="neutral">{t("RuntimeHubBenchmark.tokensRepeat", { maxOutputTokens: report.maxOutputTokens })}</StatusPill>
             <StatusPill tone="warning">
-              {report.warmupDiscarded} of {report.repeatsRequested} repeats discarded as warm-up
+              {t("RuntimeHubBenchmark.repeatsDiscardedWarmUp", { warmupDiscarded: report.warmupDiscarded, repeatsRequested: report.repeatsRequested })}
             </StatusPill>
           </div>
 
           <p className="text-xs leading-5 text-muted">
-            Measured on this machine: {formatBytes(hardware.total_ram_bytes)} RAM,{" "}
-            {hardware.logical_cpu_count} logical CPUs, {hardware.platform.os}/{hardware.platform.arch}.
+            {t("RuntimeHubBenchmark.measuredMachineRamLogicalCpus", { totalRamBytes: formatBytes(hardware.total_ram_bytes), logicalCpuCount: hardware.logical_cpu_count, os: hardware.platform.os, arch: hardware.platform.arch })}
           </p>
 
           <p className="text-xs leading-5 text-warning">
-            The first {report.warmupDiscarded} repeat
-            {report.warmupDiscarded === 1 ? "" : "s"} below {report.warmupDiscarded === 1 ? "is" : "are"} marked
-            warm-up and excluded from the medians, min/max and standard deviations — a cold first request pays for
-            loading weights, and charging that to time-to-first-token would report load time as prefill.
+            {t(report.warmupDiscarded === 1 ? "RuntimeHubBenchmark.firstRepeatBelowMarkedWarm" : "RuntimeHubBenchmark.firstRepeatSBelowMarked", { warmupDiscarded: report.warmupDiscarded })}
           </p>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Headline
-              label="Time to first token (median)"
+              label={t("RuntimeHubBenchmark.timeFirstTokenMedian")}
               value={measuredSpread(report.timeToFirstTokenMs, report.unavailable, "timeToFirstTokenMs", "ms")}
               note={report.timeToFirstTokenMs ? measuredStddev(report.timeToFirstTokenMs) : undefined}
             />
             <Headline
-              label="Decode rate (median)"
+              label={t("RuntimeHubBenchmark.decodeRateMedian")}
               value={measuredSpread(
                 report.decodeTokensPerSecond,
                 report.unavailable,
@@ -520,21 +514,21 @@ export function RuntimeHubBenchmark() {
               )}
               note={report.decodeTokensPerSecond ? measuredStddev(report.decodeTokensPerSecond) : undefined}
             />
-            <Headline label="Peak memory" value={measuredPeakMemory(report.peakMemory)} />
+            <Headline label={t("RuntimeHubBenchmark.peakMemory")} value={measuredPeakMemory(report.peakMemory)} />
           </div>
 
           <div className="min-w-0 overflow-x-auto rounded-lg border border-border">
             <table className="w-full min-w-[44rem] text-left text-xs">
               <caption className="px-3 py-2 text-left text-[11px] text-faint">
-                Every repeat in execution order. Warm-up repeats are shown but never counted.
+                {t("RuntimeHubBenchmark.everyRepeatExecutionOrderWarm")}
               </caption>
               <thead className="bg-surface-2 text-faint">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">Repeat</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Time to first token</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Decode time</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Output tokens</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Decode rate</th>
+                  <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.repeat")}</th>
+                  <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.timeFirstToken")}</th>
+                  <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.decodeTime")}</th>
+                  <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.outputTokens")}</th>
+                  <th scope="col" className="px-3 py-2 font-medium">{t("RuntimeHubBenchmark.decodeRate")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -584,7 +578,7 @@ export function RuntimeHubBenchmark() {
 
           {report.unavailable.length > 0 && (
             <div>
-              <p className="mb-1.5 text-xs font-medium text-muted">Fields this run could not measure</p>
+              <p className="mb-1.5 text-xs font-medium text-muted">{t("RuntimeHubBenchmark.fieldsRunCouldNotMeasure")}</p>
               <ul className="space-y-0.5 text-xs leading-5 text-warning">
                 {report.unavailable.map((note, index) => (
                   <li key={`${note.field}-${index}`}>

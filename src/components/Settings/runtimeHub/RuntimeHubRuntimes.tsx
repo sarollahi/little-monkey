@@ -34,6 +34,7 @@ import {
   Toggle,
 } from "./RuntimeHubShared";
 import { errorMessage } from "../../../lib/errors";
+import "../../../lib/i18n/settingsTexts";
 
 const RuntimeHubLoadRecoveryHistory = lazy(() =>
   import("./RuntimeHubLoadRecoveryHistory").then((module) => ({ default: module.RuntimeHubLoadRecoveryHistory })),
@@ -163,30 +164,28 @@ function OffloadPlanPanel({
   busy: boolean | undefined;
   error: string | undefined;
 }) {
+  const { t } = useT();
   if (!plan && !busy && !error) return null;
   return (
     <div className="mt-3 rounded-md border border-border bg-surface-2 p-3" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-foreground">Offload plan</p>
-        {busy && <StatusPill tone="neutral">Computing…</StatusPill>}
+        <p className="text-xs font-semibold text-foreground">{t("RuntimeHubRuntimes.offloadPlan")}</p>
+        {busy && <StatusPill tone="neutral">{t("RuntimeHubRuntimes.computing")}</StatusPill>}
       </div>
       <ErrorNotice message={error} />
       {plan && (
         <>
           <div className="mt-2 grid gap-2 text-xs text-muted sm:grid-cols-3">
-            <span>Accelerator: {labelize(plan.accelerator)}</span>
+            <span>{t("RuntimeHubRuntimes.accelerator", { accelerator: labelize(plan.accelerator) })}</span>
             <span>
-              Context: {plan.context_tokens.toLocaleString()} tokens
-              {plan.context_tokens < plan.requested_context_tokens
-                ? ` (requested ${plan.requested_context_tokens.toLocaleString()})`
-                : ""}
+              {plan.context_tokens < plan.requested_context_tokens ? t("RuntimeHubRuntimes.contextTokensRequested", { contextTokens: plan.context_tokens.toLocaleString(), requestedContextTokens: plan.requested_context_tokens.toLocaleString() }) : t("RuntimeHubRuntimes.contextTokens", { contextTokens: plan.context_tokens.toLocaleString() })}
             </span>
-            <span>Batch size: {plan.batch_size}</span>
-            <span>GPU layers: {plan.gpu_layers} / {plan.estimated_total_layers}</span>
-            <span>CPU spill: {plan.cpu_spill_layers} layer{plan.cpu_spill_layers === 1 ? "" : "s"}</span>
-            <span>Parallel sequences: {plan.parallel_sequences}</span>
+            <span>{t("RuntimeHubRuntimes.batchSize", { batchSize: plan.batch_size })}</span>
+            <span>{t("RuntimeHubRuntimes.gpuLayers", { gpuLayers: plan.gpu_layers, estimatedTotalLayers: plan.estimated_total_layers })}</span>
+            <span>{t(plan.cpu_spill_layers === 1 ? "RuntimeHubRuntimes.cpuSpillLayer" : "RuntimeHubRuntimes.cpuSpillLayers", { cpuSpillLayers: plan.cpu_spill_layers })}</span>
+            <span>{t("RuntimeHubRuntimes.parallelSequences", { parallelSequences: plan.parallel_sequences })}</span>
             {plan.projector_placement !== "not_applicable" && (
-              <span>Projector: {PROJECTOR_PLACEMENT_LABEL[plan.projector_placement]}</span>
+              <span>{t("RuntimeHubRuntimes.projector", { PROJECTORPLACEMENTLABEL: PROJECTOR_PLACEMENT_LABEL[plan.projector_placement] })}</span>
             )}
           </div>
           {plan.rationale.length > 0 && (
@@ -196,7 +195,7 @@ function OffloadPlanPanel({
           )}
           {plan.improvement_suggestions.length > 0 && (
             <div className="mt-3 rounded-md border border-warning/30 bg-warning-soft p-2">
-              <p className="text-xs font-medium text-warning">How to improve this plan</p>
+              <p className="text-xs font-medium text-warning">{t("RuntimeHubRuntimes.howImprovePlan")}</p>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-xs leading-5 text-warning">
                 {plan.improvement_suggestions.map((suggestion) => <li key={suggestion}>{suggestion}</li>)}
               </ul>
@@ -226,24 +225,25 @@ export function contextCacheHeadline(view: ContextCacheView): string {
 }
 
 function ContextCachePanel({ view }: { view: ContextCacheView | undefined }) {
+  const { t } = useT();
   if (!view) return null;
   return (
     <div className="mt-3 rounded-md border border-border bg-surface-2 p-3">
-      <p className="text-xs font-semibold text-foreground">Context & cache</p>
+      <p className="text-xs font-semibold text-foreground">{t("RuntimeHubRuntimes.contextCache")}</p>
       <div className="mt-2 grid gap-2 text-xs text-muted sm:grid-cols-2">
-        <span>Context size: {contextCacheHeadline(view)}</span>
+        <span>{t("RuntimeHubRuntimes.contextSize", { view: contextCacheHeadline(view) })}</span>
         {view.contextTokensInUse != null && (
-          <span>Tokens in use: {view.contextTokensInUse.toLocaleString()}</span>
+          <span>{t("RuntimeHubRuntimes.tokensUse", { contextTokensInUse: view.contextTokensInUse.toLocaleString() })}</span>
         )}
         {view.contextHeadroomTokens != null && (
-          <span>Headroom: {view.contextHeadroomTokens.toLocaleString()} tokens</span>
+          <span>{t("RuntimeHubRuntimes.headroomTokens", { contextHeadroomTokens: view.contextHeadroomTokens.toLocaleString() })}</span>
         )}
         {view.contextShiftDetected != null && (
           <span>
-            Context shift: {view.contextShiftDetected ? "detected — earlier turns may have been dropped" : "not detected"}
+            {t(view.contextShiftDetected ? "RuntimeHubRuntimes.contextShiftDetectedEarlierTurns" : "RuntimeHubRuntimes.contextShiftNotDetected")}
           </span>
         )}
-        {view.totalSlots != null && <span>Server slots: {view.totalSlots}</span>}
+        {view.totalSlots != null && <span>{t("RuntimeHubRuntimes.serverSlots", { totalSlots: view.totalSlots })}</span>}
       </div>
       {/* Both arms render, because "this runtime cannot share a prefix" is as
           useful to know as that it can — and the union makes it impossible to
@@ -251,8 +251,8 @@ function ContextCachePanel({ view }: { view: ContextCacheView | undefined }) {
       <p className="mt-2 text-xs leading-5 text-muted">
         <span className="font-medium text-foreground">
           {view.prefixSharing.state === "supported"
-            ? "Prompt prefixes are shared between processes: "
-            : "Prompt prefixes are not shared between processes: "}
+            ? t("RuntimeHubRuntimes.promptPrefixesSharedBetweenProcesses")
+            : t("RuntimeHubRuntimes.promptPrefixesNotSharedBetween")}
         </span>
         {view.prefixSharing.state === "supported"
           ? view.prefixSharing.mechanism
@@ -264,7 +264,7 @@ function ContextCachePanel({ view }: { view: ContextCacheView | undefined }) {
           by setting one. */}
       {view.contextBudget.state === "unenforceable" && (
         <p className="mt-1 text-xs leading-5 text-warning">
-          A per-process context budget cannot be enforced on this runtime: {view.contextBudget.reason}
+          {t("RuntimeHubRuntimes.perProcessContextBudgetCannot", { reason: view.contextBudget.reason })}
         </p>
       )}
       {view.notes.length > 0 && (
@@ -285,6 +285,7 @@ function EffectiveContextPanel({
   runtime: M3RuntimeCapability;
   offloadPlan: OffloadPlan | undefined;
 }) {
+  const { t } = useT();
   const resolveEffectiveContext = useRuntimeHubStore((state) => state.resolveEffectiveContext);
   const contextSetting = runtime.settings.find((setting) => setting.key === "context_size" || setting.key === "num_ctx");
   const schemaBounds = contextSetting?.schema.type === "integer" ? contextSetting.schema : undefined;
@@ -316,13 +317,12 @@ function EffectiveContextPanel({
 
   return (
     <div className="mt-3 rounded-md border border-border bg-surface-2 p-3">
-      <p className="text-xs font-semibold text-foreground">Effective context size</p>
+      <p className="text-xs font-semibold text-foreground">{t("RuntimeHubRuntimes.effectiveContextSize")}</p>
       <p className="mt-1 text-xs text-muted">
-        Preview what a requested context size resolves to once bounded by the offload plan and this runtime&apos;s
-        configured limits, without loading anything.
+        {t("RuntimeHubRuntimes.previewWhatRequestedContextSize")}
       </p>
       <div className="mt-2 flex flex-wrap items-end gap-2">
-        <Field label="Requested tokens">
+        <Field label={t("RuntimeHubRuntimes.requestedTokens")}>
           <input
             type="number"
             min={schemaBounds?.min}
@@ -333,13 +333,13 @@ function EffectiveContextPanel({
           />
         </Field>
         <BusyButton type="button" busy={busy} onClick={() => void handleResolve()}>
-          Check
+          {t("RuntimeHubRuntimes.check")}
         </BusyButton>
       </div>
       <ErrorNotice message={error} />
       {resolution && (
         <div className="mt-2 text-xs text-muted">
-          <p className="font-medium text-foreground">Effective: {resolution.effectiveTokens.toLocaleString()} tokens</p>
+          <p className="font-medium text-foreground">{t("RuntimeHubRuntimes.effectiveTokens", { effectiveTokens: resolution.effectiveTokens.toLocaleString() })}</p>
           {resolution.rationale.length > 0 && (
             <ul className="mt-1 list-disc space-y-1 pl-5 leading-5">
               {resolution.rationale.map((entry) => (
@@ -374,12 +374,13 @@ function SettingControl({
   onChange: (value: SettingValue) => void;
   draftModelCandidates?: M3DraftModelCandidate[];
 }) {
+  const { t } = useT();
   const schema = capability.schema;
   const disabled = !capability.supported;
   const label = disabled ? (
     <span className="inline-flex items-center gap-1.5">
       {capability.label}
-      <StatusPill tone="neutral">Unavailable</StatusPill>
+      <StatusPill tone="neutral">{t("RuntimeHubRuntimes.unavailable")}</StatusPill>
     </span>
   ) : (
     capability.label
@@ -419,7 +420,7 @@ function SettingControl({
           className={CONTROL_CLASS}
           disabled={disabled || candidates.length === 0}
         >
-          <option value="">None (disabled)</option>
+          <option value="">{t("RuntimeHubRuntimes.noneDisabled")}</option>
           {candidates.map((candidate) => (
             <option key={candidate.modelId} value={candidate.modelId}>
               {candidate.displayName}
@@ -489,7 +490,7 @@ function SettingControl({
       </Field>
     );
   }
-  return <p className="text-xs text-danger">Unsupported setting schema for {capability.key}</p>;
+  return <p className="text-xs text-danger">{t("RuntimeHubRuntimes.unsupportedSettingSchema", { key: capability.key })}</p>;
 }
 
 function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
@@ -611,7 +612,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
           busy={busy[`runtime:${runtimeId}`]}
           onClick={() => void refreshRuntime(runtimeId).catch(() => {})}
         >
-          <RefreshCw size={15} aria-hidden="true" /> Refresh
+          <RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubRuntimes.refresh")}
         </BusyButton>
       </div>
       <ErrorNotice message={errors[`runtime:${runtimeId}`]} />
@@ -639,50 +640,50 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-md bg-surface-2 p-3">
-          <p className="text-xs text-muted">Inference</p>
-          <p className="mt-1 text-sm font-medium text-foreground">{runtime.canInfer ? "Supported" : "Unavailable"}</p>
+          <p className="text-xs text-muted">{t("RuntimeHubRuntimes.inference")}</p>
+          <p className="mt-1 text-sm font-medium text-foreground">{runtime.canInfer ? t("RuntimeHubRuntimes.supported") : t("RuntimeHubRuntimes.unavailable")}</p>
         </div>
         <div className="rounded-md bg-surface-2 p-3">
-          <p className="text-xs text-muted">Resident models</p>
+          <p className="text-xs text-muted">{t("RuntimeHubRuntimes.residentModels")}</p>
           <p className="mt-1 text-sm font-medium text-foreground">{resident.length}</p>
         </div>
         <div className="rounded-md bg-surface-2 p-3">
-          <p className="text-xs text-muted">Inventory</p>
-          <p className="mt-1 text-sm font-medium text-foreground">{inventory.length} models</p>
+          <p className="text-xs text-muted">{t("RuntimeHubRuntimes.inventory")}</p>
+          <p className="mt-1 text-sm font-medium text-foreground">{t("RuntimeHubRuntimes.models", { count: inventory.length })}</p>
         </div>
         <div className="rounded-md bg-surface-2 p-3">
-          <p className="text-xs text-muted">Last checked</p>
+          <p className="text-xs text-muted">{t("RuntimeHubRuntimes.lastChecked")}</p>
           <p className="mt-1 text-sm font-medium text-foreground">{formatDate(detail?.refreshedAt)}</p>
         </div>
       </div>
 
       {runtime.canLoad && (
-        <section className="mt-5 border-t border-border pt-4" aria-label={`Load a model in ${runtime.descriptor.label}`}>
-          <SectionHeading title="Load model" description="Only verified models compatible with this runtime are listed." />
+        <section className="mt-5 border-t border-border pt-4" aria-label={t("RuntimeHubRuntimes.loadModel", { label: runtime.descriptor.label })}>
+          <SectionHeading title={t("RuntimeHubRuntimes.loadModel2")} description={t("RuntimeHubRuntimes.onlyVerifiedModelsCompatibleRuntime")} />
           <div className="mt-3 flex flex-col gap-3">
             <CompatibilityWarningBanner report={compatibilityReport} />
             <ModelRetirementWarningBanner warning={selectedModel ? modelStalenessWarnings[selectedModel.assetId] : undefined} />
             <ErrorNotice message={selectedModel ? errors[`model-staleness:${selectedModel.assetId}`] : undefined} />
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="Installed model">
+            <Field label={t("RuntimeHubRuntimes.installedModel")}>
               <select value={assetId} onChange={(event) => setAssetId(event.target.value)} className={CONTROL_CLASS} disabled={!compatibleModels.length}>
-                {!compatibleModels.length && <option value="">No compatible models installed</option>}
+                {!compatibleModels.length && <option value="">{t("RuntimeHubRuntimes.noCompatibleModelsInstalled")}</option>}
                 {compatibleModels.map((model) => <option key={model.assetId} value={model.assetId}>{model.displayName} · {model.variantId}</option>)}
               </select>
             </Field>
-            {supportsKeepAlive && <Field label="Keep alive">
+            {supportsKeepAlive && <Field label={t("RuntimeHubRuntimes.keepAlive")}>
               <select value={keepAliveMode} onChange={(event) => setKeepAliveMode(event.target.value as "duration" | "forever")} className={CONTROL_CLASS}>
-                <option value="duration">Timed</option>
-                <option value="forever">Until manually unloaded</option>
+                <option value="duration">{t("RuntimeHubRuntimes.timed")}</option>
+                <option value="forever">{t("RuntimeHubRuntimes.untilManuallyUnloaded")}</option>
               </select>
             </Field>}
             {supportsKeepAlive && keepAliveMode === "duration" && (
-              <Field label="Keep-alive minutes">
+              <Field label={t("RuntimeHubRuntimes.keepAliveMinutes")}>
                 <input type="number" min={1} max={1440} value={keepAliveMinutes} onChange={(event) => setKeepAliveMinutes(Number(event.target.value))} className={CONTROL_CLASS} />
               </Field>
             )}
-            <Toggle checked={replaceExisting} onChange={setReplaceExisting} label="Replace currently loaded model" description="Unload app-managed residents before loading this model." />
+            <Toggle checked={replaceExisting} onChange={setReplaceExisting} label={t("RuntimeHubRuntimes.replaceCurrentlyLoadedModel")} description={t("RuntimeHubRuntimes.unloadAppManagedResidentsBefore")} />
           </div>
           {selectedModel && missingProjectorWarning(selectedModel) && (
             <div className="mt-3 rounded-md border border-warning/30 bg-warning-soft p-3" role="alert">
@@ -692,21 +693,21 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
           <OffloadPlanPanel plan={offloadPlan} busy={offloadBusy} error={offloadError} />
           <ErrorNotice message={errors[`load:${runtimeId}`]} />
           {runtime.descriptor.kind === "llama_cpp" && (
-            <Suspense fallback={<p className="mt-2 text-xs text-muted">Loading model-load history…</p>}>
+            <Suspense fallback={<p className="mt-2 text-xs text-muted">{t("RuntimeHubRuntimes.loadingModelLoadHistory")}</p>}>
               <RuntimeHubLoadRecoveryHistory runtimeId={runtimeId} loading={!!busy[`load:${runtimeId}`]} />
             </Suspense>
           )}
           <div className="mt-3 flex justify-end">
             <BusyButton type="button" variant="primary" busy={busy[`load:${runtimeId}`]} disabled={!assetId} onClick={handleLoad}>
-              <Play size={15} aria-hidden="true" /> Load model
+              <Play size={15} aria-hidden="true" /> {t("RuntimeHubRuntimes.loadModel2")}
             </BusyButton>
           </div>
         </section>
       )}
 
       {resident.length > 0 && runtime.canUnload && (
-        <section className="mt-5 border-t border-border pt-4" aria-label={`Resident models in ${runtime.descriptor.label}`}>
-          <SectionHeading title="Resident models" description="Pre-existing or externally owned processes are preserved unless you explicitly override ownership." />
+        <section className="mt-5 border-t border-border pt-4" aria-label={t("RuntimeHubRuntimes.residentModels2", { label: runtime.descriptor.label })}>
+          <SectionHeading title={t("RuntimeHubRuntimes.residentModels")} description={t("RuntimeHubRuntimes.preExistingExternallyOwnedProcesses")} />
           <div className="mt-3 flex flex-col gap-2">
             {resident.map((model) => {
               const key = `unload:${runtimeId}:${model.model_id}`;
@@ -715,7 +716,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="break-all font-mono text-sm text-foreground">{model.model_id}</p>
-                      <p className="mt-1 text-xs text-muted">{labelize(model.ownership)} · {formatBytes(model.memory_bytes)} RAM · {formatBytes(model.vram_bytes)} VRAM</p>
+                      <p className="mt-1 text-xs text-muted">{labelize(model.ownership)} · {t("RuntimeHubRuntimes.ram", { memoryBytes: formatBytes(model.memory_bytes) })} · {t("RuntimeHubRuntimes.vram", { vramBytes: formatBytes(model.vram_bytes) })}</p>
                     </div>
                     <BusyButton
                       type="button"
@@ -723,7 +724,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
                       busy={busy[key]}
                       onClick={() => void unloadModel({ runtimeId, modelId: model.model_id, forceExactOwner: forceByModel[model.model_id] ?? false }).catch(() => {})}
                     >
-                      <Square size={14} aria-hidden="true" /> Unload
+                      <Square size={14} aria-hidden="true" /> {t("RuntimeHubRuntimes.unload")}
                     </BusyButton>
                   </div>
                   {model.ownership !== "app_managed" && (
@@ -734,7 +735,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
                         onChange={(event) => setForceByModel((current) => ({ ...current, [model.model_id]: event.target.checked }))}
                         className="h-4 w-4 accent-[var(--color-accent)]"
                       />
-                      Force exact-owner unload for this {labelize(model.ownership)} model
+                      {t("RuntimeHubRuntimes.forceExactOwnerUnloadModel", { ownership: labelize(model.ownership) })}
                     </label>
                   )}
                   <ErrorNotice message={errors[key]} />
@@ -748,17 +749,17 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
       <div className="mt-5 flex flex-wrap gap-2 border-t border-border pt-4">
         {runtime.canLogs && (
           <Button type="button" className="min-h-11" aria-expanded={showLogs} onClick={() => setShowLogs((value) => !value)}>
-            <FileText size={15} aria-hidden="true" /> {showLogs ? "Hide logs" : "Show logs"}
+            <FileText size={15} aria-hidden="true" /> {showLogs ? t("RuntimeHubRuntimes.hideLogs") : t("RuntimeHubRuntimes.showLogs")}
           </Button>
         )}
         {runtime.canMetrics && (
           <Button type="button" className="min-h-11" aria-expanded={showMetrics} onClick={() => setShowMetrics((value) => !value)}>
-            <Activity size={15} aria-hidden="true" /> {showMetrics ? "Hide metrics" : "Show metrics"}
+            <Activity size={15} aria-hidden="true" /> {showMetrics ? t("RuntimeHubRuntimes.hideMetrics") : t("RuntimeHubRuntimes.showMetrics")}
           </Button>
         )}
         {runtime.settings.length > 0 && (
           <Button type="button" className="min-h-11" aria-expanded={showSettings} onClick={() => setShowSettings((value) => !value)}>
-            <Wrench size={15} aria-hidden="true" /> {showSettings ? "Hide advanced settings" : "Advanced settings"}
+            <Wrench size={15} aria-hidden="true" /> {showSettings ? t("RuntimeHubRuntimes.hideAdvancedSettings") : t("RuntimeHubRuntimes.advancedSettings")}
           </Button>
         )}
         {detail?.contextCache && (
@@ -768,18 +769,18 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
             aria-expanded={showContextCache}
             onClick={() => setShowContextCache((value) => !value)}
           >
-            <Gauge size={15} aria-hidden="true" /> {showContextCache ? "Hide context & cache" : "Context & cache"}
+            <Gauge size={15} aria-hidden="true" /> {showContextCache ? t("RuntimeHubRuntimes.hideContextCache") : t("RuntimeHubRuntimes.contextCache")}
           </Button>
         )}
       </div>
 
       {showLogs && detail?.logs && (
         <div className="mt-4">
-          <p className="mb-1.5 text-xs font-medium text-muted">Runtime log tail{detail.logs.truncated ? " · truncated" : ""}</p>
+          <p className="mb-1.5 text-xs font-medium text-muted">{t(detail.logs.truncated ? "RuntimeHubRuntimes.runtimeLogTailTruncated" : "RuntimeHubRuntimes.runtimeLogTail")}</p>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-5 text-foreground">{detail.logs.text || "No log output."}</pre>
         </div>
       )}
-      {showMetrics && detail?.metrics && <div className="mt-4"><JsonView label="Live runtime metrics" value={detail.metrics} /></div>}
+      {showMetrics && detail?.metrics && <div className="mt-4"><JsonView label={t("RuntimeHubRuntimes.liveRuntimeMetrics")} value={detail.metrics} /></div>}
       {showContextCache && detail?.contextCache && (
         <div className="mt-4">
           <ContextCachePanel view={detail.contextCache} />
@@ -788,7 +789,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
       )}
 
       {showSettings && runtime.settings.length > 0 && (
-        <section className="mt-4 rounded-lg border border-border bg-surface p-4" aria-label={`Advanced settings for ${runtime.descriptor.label}`}>
+        <section className="mt-4 rounded-lg border border-border bg-surface p-4" aria-label={t("RuntimeHubRuntimes.advancedSettings2", { label: runtime.descriptor.label })}>
           <div className="grid gap-4 sm:grid-cols-2">
             {gatedSettings.map((capability) => (
               <SettingControl
@@ -803,7 +804,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
           <ErrorNotice message={errors[`config:${runtimeId}`]} />
           <div className="mt-4 flex justify-end">
             <BusyButton type="button" variant="primary" busy={busy[`config:${runtimeId}`]} onClick={() => void saveConfig(runtimeId, settings).catch(() => {})}>
-              <Save size={15} aria-hidden="true" /> Save runtime settings
+              <Save size={15} aria-hidden="true" /> {t("RuntimeHubRuntimes.saveRuntimeSettings")}
             </BusyButton>
           </div>
         </section>
@@ -813,6 +814,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
 }
 
 export function RuntimeHubRuntimes() {
+  const { t } = useT();
   const runtimes = useRuntimeHubStore((state) => state.runtimes);
   const refreshRuntime = useRuntimeHubStore((state) => state.refreshRuntime);
   const runtimeDetails = useRuntimeHubStore((state) => state.runtimeDetails);
@@ -829,12 +831,12 @@ export function RuntimeHubRuntimes() {
   return (
     <div role="tabpanel" id="runtime-hub-panel-runtimes" aria-labelledby="runtime-hub-tab-runtimes" className="flex flex-col gap-4">
       <SectionHeading
-        title="Runtime drivers"
-        description="Inspect live status, inventory, logs and metrics; load verified models; and apply only capabilities advertised by each driver."
+        title={t("RuntimeHubRuntimes.runtimeDrivers")}
+        description={t("RuntimeHubRuntimes.inspectLiveStatusInventoryLogs")}
       />
       {runtimes.length ? runtimes.map((runtime) => <RuntimeCard key={runtime.descriptor.runtimeId} runtime={runtime} />) : (
         <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted">
-          No compatible runtime drivers are configured on this system.
+          {t("RuntimeHubRuntimes.noCompatibleRuntimeDriversConfigured")}
         </div>
       )}
     </div>

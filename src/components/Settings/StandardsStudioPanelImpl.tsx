@@ -5,6 +5,8 @@ import { useStandardsStore } from "../../store/standardsStore";
 import { useVerifyStore } from "../../store/verifyStore";
 import type { EngineeringStandard, StandardStatus } from "../../lib/standards";
 import { Button, StatusPill, type PillTone } from "../ui";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 const STATUS_TONE: Record<StandardStatus, PillTone> = {
   candidate: "warning",
@@ -16,6 +18,7 @@ const STATUS_TONE: Record<StandardStatus, PillTone> = {
 };
 
 function StandardCard({ standard }: { standard: EngineeringStandard }) {
+  const { t } = useT();
   const approve = useStandardsStore((state) => state.approve);
   const reject = useStandardsStore((state) => state.reject);
   const rejectRevision = useStandardsStore((state) => state.rejectRevision);
@@ -70,25 +73,25 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
             <StatusPill tone={standard.drift === "healthy" ? "success" : standard.drift === "weakened" ? "warning" : standard.drift === "contradicted" ? "danger" : "neutral"}>
               {standard.drift}
             </StatusPill>
-            {standard.pending_revision && <StatusPill tone="warning">revision v{standard.pending_revision.version} pending</StatusPill>}
+            {standard.pending_revision && <StatusPill tone="warning">{t("StandardsStudioPanelImpl.revisionVPending", { version: standard.pending_revision.version })}</StatusPill>}
           </div>
-          <p className="mt-1 font-mono text-[11px] text-faint">{standard.standard_id}@v{standard.version} · confidence {Math.round(standard.confidence * 100)}%</p>
+          <p className="mt-1 font-mono text-[11px] text-faint">{standard.standard_id}@v{standard.version} · {t("StandardsStudioPanelImpl.confidence", { confidence: Math.round(standard.confidence * 100) })}</p>
           <p className="mt-2 text-xs leading-5 text-muted">{standard.body}</p>
         </div>
         <div className="flex shrink-0 gap-1.5">
           {(standard.status !== "approved" || standard.pending_revision) && standard.status !== "deprecated" && (
             <Button size="sm" variant="primary" disabled={busy} onClick={() => void run(() => approve(standard.standard_id))}>
-              <Check size={13} /> {standard.pending_revision ? `Approve v${standard.pending_revision.version}` : "Approve"}
+              <Check size={13} /> {standard.pending_revision ? t("StandardsStudioPanelImpl.approveV", { version: standard.pending_revision.version }) : t("StandardsStudioPanelImpl.approve")}
             </Button>
           )}
           {standard.status === "candidate" && (
             <Button size="sm" disabled={busy} onClick={() => void run(() => reject(standard.standard_id))}>
-              <X size={13} /> Reject
+              <X size={13} /> {t("StandardsStudioPanelImpl.reject")}
             </Button>
           )}
           {standard.status === "approved" && !standard.pending_revision && (
             <Button size="sm" disabled={busy} onClick={() => void run(() => deprecate(standard.standard_id))}>
-              Deprecate
+              {t("StandardsStudioPanelImpl.deprecate")}
             </Button>
           )}
         </div>
@@ -97,15 +100,15 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
       {standard.pending_revision && (
         <section className="mt-3 rounded-md border border-warning/40 bg-warning-soft p-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-foreground">Proposed revision v{standard.pending_revision.version}</span>
+            <span className="font-semibold text-foreground">{t("StandardsStudioPanelImpl.proposedRevisionV", { version: standard.pending_revision.version })}</span>
             <StatusPill tone="warning">{standard.pending_revision.source}</StatusPill>
           </div>
           <p className="mt-1 font-medium text-foreground">{standard.pending_revision.title}</p>
           <p className="mt-1 whitespace-pre-wrap text-muted">{standard.pending_revision.body}</p>
-          <p className="mt-1 font-mono text-[10px] text-faint">sha256:{standard.pending_revision.content_sha256}</p>
+          <p className="mt-1 font-mono text-[10px] text-faint">{t("StandardsStudioPanelImpl.sha256", { contentSha256: standard.pending_revision.content_sha256 })}</p>
           <div className="mt-2">
             <Button size="sm" disabled={busy} onClick={() => void run(() => rejectRevision(standard.standard_id))}>
-              <X size={13} /> Reject revision
+              <X size={13} /> {t("StandardsStudioPanelImpl.rejectRevision")}
             </Button>
           </div>
         </section>
@@ -113,7 +116,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
 
       <details className="mt-3 text-xs">
         <summary className="cursor-pointer font-medium text-foreground">
-          Evidence ({supporting.length} supporting{counterexamples.length ? `, ${counterexamples.length} counterexample${counterexamples.length === 1 ? "" : "s"}` : ""})
+          {counterexamples.length ? counterexamples.length === 1 ? t("StandardsStudioPanelImpl.evidenceSupportingCounterexample", { count: supporting.length, count2: counterexamples.length }) : t("StandardsStudioPanelImpl.evidenceSupportingCounterexamples", { count: supporting.length, count2: counterexamples.length }) : counterexamples.length === 1 ? t("StandardsStudioPanelImpl.evidenceSupporting", { count: supporting.length }) : t("StandardsStudioPanelImpl.evidenceSupporting", { count: supporting.length })}
         </summary>
         <div className="mt-2 space-y-2">
           {standard.evidence.map((entry, index) => (
@@ -124,31 +127,31 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
                 <span className="text-faint">{entry.kind}</span>
               </div>
               {entry.excerpt && <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">{entry.excerpt}</pre>}
-              <p className="mt-1 truncate font-mono text-[10px] text-faint">sha256:{entry.sha256}</p>
+              <p className="mt-1 truncate font-mono text-[10px] text-faint">{t("StandardsStudioPanelImpl.sha2562", { sha256: entry.sha256 })}</p>
             </div>
           ))}
         </div>
       </details>
 
       <details className="mt-3 text-xs">
-        <summary className="cursor-pointer font-medium text-foreground">Revision history ({standard.revision_history.length})</summary>
+        <summary className="cursor-pointer font-medium text-foreground">{t("StandardsStudioPanelImpl.revisionHistory", { count: standard.revision_history.length })}</summary>
         <div className="mt-2 space-y-2">
-          {standard.revision_history.length === 0 ? <p className="text-muted">No superseded revisions.</p> : standard.revision_history.slice().reverse().map((revision) => (
+          {standard.revision_history.length === 0 ? <p className="text-muted">{t("StandardsStudioPanelImpl.noSupersededRevisions")}</p> : standard.revision_history.slice().reverse().map((revision) => (
             <div key={`${revision.version}:${revision.content_sha256}`} className="rounded-md border border-border bg-surface p-2">
               <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-foreground">v{revision.version}</span><StatusPill>{revision.reason}</StatusPill></div>
               <p className="mt-1 font-medium text-foreground">{revision.title}</p>
               <p className="mt-1 whitespace-pre-wrap text-muted">{revision.body}</p>
-              <p className="mt-1 font-mono text-[10px] text-faint">sha256:{revision.content_sha256}</p>
+              <p className="mt-1 font-mono text-[10px] text-faint">{t("StandardsStudioPanelImpl.sha256", { contentSha256: revision.content_sha256 })}</p>
             </div>
           ))}
         </div>
       </details>
 
       <details className="mt-3 text-xs">
-        <summary className="cursor-pointer font-medium text-foreground">Mechanical checks ({standard.checker_command_ids.length})</summary>
+        <summary className="cursor-pointer font-medium text-foreground">{t("StandardsStudioPanelImpl.mechanicalChecks", { count: standard.checker_command_ids.length })}</summary>
         <div className="mt-2 space-y-2 rounded-md border border-border bg-surface p-2">
-          <p className="text-muted">Bind only app-owned Verification command IDs. Command text is never copied into repository policy, so a cloned repository cannot create executable authority.</p>
-          {verifyCommands.length === 0 ? <p className="text-faint">No enabled Verification commands are configured for this workspace.</p> : verifyCommands.map((command) => (
+          <p className="text-muted">{t("StandardsStudioPanelImpl.bindOnlyAppOwnedVerification")}</p>
+          {verifyCommands.length === 0 ? <p className="text-faint">{t("StandardsStudioPanelImpl.noEnabledVerificationCommandsConfigured")}</p> : verifyCommands.map((command) => (
             <label key={command.id} className="flex items-start gap-2 rounded border border-border bg-background p-2">
               <input
                 type="checkbox"
@@ -159,14 +162,14 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
               <span><span className="font-medium text-foreground">{command.label || command.id}</span><span className="ml-2 text-faint">{command.kind}</span></span>
             </label>
           ))}
-          <Button size="sm" disabled={busy || standard.checker_command_ids.length === 0} onClick={() => void executeCheckers()}><Play size={13} /> Run bound checks</Button>
+          <Button size="sm" disabled={busy || standard.checker_command_ids.length === 0} onClick={() => void executeCheckers()}><Play size={13} /> {t("StandardsStudioPanelImpl.runBoundChecks")}</Button>
           {checkerError && <p role="alert" className="text-danger">{checkerError}</p>}
           {checkerResults.map((result) => (
             <div key={result.commandId} className="rounded border border-border bg-background p-2">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusPill tone={result.code === 0 && !result.timedOut ? "success" : "danger"}>{result.code === 0 && !result.timedOut ? "passed" : result.timedOut ? "timed out" : "failed"}</StatusPill>
+                <StatusPill tone={result.code === 0 && !result.timedOut ? "success" : "danger"}>{result.code === 0 && !result.timedOut ? "passed" : result.timedOut ? t("StandardsStudioPanelImpl.timedOut") : "failed"}</StatusPill>
                 <span className="font-medium text-foreground">{result.label}</span>
-                <span className="text-faint">{result.durationMs} ms</span>
+                <span className="text-faint">{t("StandardsStudioPanelImpl.ms", { durationMs: result.durationMs })}</span>
               </div>
               {(result.stdout || result.stderr) && <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10px] text-muted">{[result.stdout, result.stderr].filter(Boolean).join("\n")}</pre>}
             </div>
@@ -180,6 +183,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
 type StudioTab = "candidates" | "approved" | "drift" | "conflicts" | "deprecated";
 
 export function StandardsStudioPanelImpl() {
+  const { t } = useT();
   const document = useStandardsStore((state) => state.document);
   const workspacePath = useStandardsStore((state) => state.workspacePath);
   const loading = useStandardsStore((state) => state.loading);
@@ -222,21 +226,21 @@ export function StandardsStudioPanelImpl() {
       <section className="rounded-lg border border-border bg-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-2xl">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground"><ShieldCheck size={16} /> Standards Studio</h3>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground"><ShieldCheck size={16} /> {t("StandardsStudioPanelImpl.standardsStudio")}</h3>
             <p className="mt-1 text-xs leading-5 text-muted">
-              Discover repository conventions from bounded evidence, preserve immutable approved revisions, review changes before they become authoritative, bind safe mechanical verification, and detect drift as the repository changes.
+              {t("StandardsStudioPanelImpl.discoverRepositoryConventionsBoundedEvid")}
             </p>
-            <p className="mt-1 break-all font-mono text-[11px] text-faint">{workspacePath ? `${workspacePath}/.little-monkey/standards/index.json` : "Open a workspace to use Standards Studio."}</p>
-            {lastExportPath && <p className="mt-1 break-all text-[11px] text-faint">Last export: {lastExportPath}</p>}
+            <p className="mt-1 break-all font-mono text-[11px] text-faint">{workspacePath ? t("StandardsStudioPanelImpl.littleMonkeyStandardsIndexJson", { workspacePath }) : t("StandardsStudioPanelImpl.openWorkspaceUseStandardsStudio")}</p>
+            {lastExportPath && <p className="mt-1 break-all text-[11px] text-faint">{t("StandardsStudioPanelImpl.lastExport", { lastExportPath })}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={loading || !workspacePath} onClick={() => void refresh()}><RefreshCw size={13} /> Refresh</Button>
-            <Button size="sm" variant="primary" disabled={loading || !workspacePath} onClick={() => void discover()}><Search size={13} /> Discover</Button>
-            <Button size="sm" disabled={loading || !workspacePath || !document} onClick={() => void drift()}>Check drift</Button>
-            <Button size="sm" disabled={!workspacePath} onClick={() => void importFile()}><Upload size={13} /> Import JSON</Button>
-            <Button size="sm" disabled={!document} onClick={() => void exportFile()}><Download size={13} /> Export JSON</Button>
-            <Button size="sm" disabled={loading || !workspacePath} onClick={() => void importAgentOs()}><Upload size={13} /> Import Agent OS</Button>
-            <Button size="sm" disabled={loading || !document} onClick={() => void exportAgentOs()}><Download size={13} /> Export Agent OS</Button>
+            <Button size="sm" disabled={loading || !workspacePath} onClick={() => void refresh()}><RefreshCw size={13} /> {t("StandardsStudioPanelImpl.refresh")}</Button>
+            <Button size="sm" variant="primary" disabled={loading || !workspacePath} onClick={() => void discover()}><Search size={13} /> {t("StandardsStudioPanelImpl.discover")}</Button>
+            <Button size="sm" disabled={loading || !workspacePath || !document} onClick={() => void drift()}>{t("StandardsStudioPanelImpl.checkDrift")}</Button>
+            <Button size="sm" disabled={!workspacePath} onClick={() => void importFile()}><Upload size={13} /> {t("StandardsStudioPanelImpl.importJson")}</Button>
+            <Button size="sm" disabled={!document} onClick={() => void exportFile()}><Download size={13} /> {t("StandardsStudioPanelImpl.exportJson")}</Button>
+            <Button size="sm" disabled={loading || !workspacePath} onClick={() => void importAgentOs()}><Upload size={13} /> {t("StandardsStudioPanelImpl.importAgentOs")}</Button>
+            <Button size="sm" disabled={loading || !document} onClick={() => void exportAgentOs()}><Download size={13} /> {t("StandardsStudioPanelImpl.exportAgentOs")}</Button>
           </div>
         </div>
         {error && <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger-soft p-2 text-xs text-danger">{error}</p>}
@@ -251,20 +255,20 @@ export function StandardsStudioPanelImpl() {
           ))}
         </div>
         <div className="mt-3 space-y-2">
-          {visible.length === 0 ? <p className="py-6 text-center text-xs text-muted">No standards in this view.</p> : visible.map((standard) => <StandardCard key={standard.standard_id} standard={standard} />)}
+          {visible.length === 0 ? <p className="py-6 text-center text-xs text-muted">{t("StandardsStudioPanelImpl.noStandardsView")}</p> : visible.map((standard) => <StandardCard key={standard.standard_id} standard={standard} />)}
         </div>
       </section>
 
       <section className="rounded-lg border border-border bg-surface p-4">
-        <h4 className="text-xs font-semibold text-foreground">Injection preview</h4>
-        <p className="mt-1 text-xs text-muted">Preview exactly which approved standards the normal task selector would inject for a request. Required standards rank first; task/language/framework/file relevance then decides the bounded remainder.</p>
-        <textarea value={previewText} onChange={(event) => setPreviewText(event.target.value)} placeholder="e.g. Add a React component and Vitest coverage" className="mt-3 min-h-20 w-full rounded-md border border-border bg-background p-2 text-xs text-foreground" />
+        <h4 className="text-xs font-semibold text-foreground">{t("StandardsStudioPanelImpl.injectionPreview")}</h4>
+        <p className="mt-1 text-xs text-muted">{t("StandardsStudioPanelImpl.previewExactlyWhichApprovedStandards")}</p>
+        <textarea value={previewText} onChange={(event) => setPreviewText(event.target.value)} placeholder={t("StandardsStudioPanelImpl.eGAddReactComponent")} className="mt-3 min-h-20 w-full rounded-md border border-border bg-background p-2 text-xs text-foreground" />
         {selection && (
           <div className="mt-3 space-y-2">
-            <p className="text-[11px] text-faint">{selection.selected.length} selected · {selection.omitted} omitted · {selection.total_chars}/{selection.budget_chars} chars</p>
+            <p className="text-[11px] text-faint">{t("StandardsStudioPanelImpl.selected", { count: selection.selected.length })} · {t("StandardsStudioPanelImpl.omitted", { omitted: selection.omitted })} · {t("StandardsStudioPanelImpl.chars", { totalChars: selection.total_chars, budgetChars: selection.budget_chars })}</p>
             {selection.selected.map(({ standard, score, reasons }) => (
               <div key={standard.standard_id} className="rounded-md border border-border bg-background p-2 text-xs">
-                <div className="flex items-center justify-between gap-2"><span className="font-medium text-foreground">{standard.title}</span><span className="font-mono text-faint">score {score}</span></div>
+                <div className="flex items-center justify-between gap-2"><span className="font-medium text-foreground">{standard.title}</span><span className="font-mono text-faint">{t("StandardsStudioPanelImpl.score", { score })}</span></div>
                 <p className="mt-1 text-muted">{reasons.join(" · ")}</p>
               </div>
             ))}

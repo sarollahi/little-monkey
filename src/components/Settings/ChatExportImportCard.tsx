@@ -5,8 +5,11 @@ import { chooseAndParseChatExport, writeChatImport } from "../../lib/chatExportI
 import { useKnowledgeV2Store } from "../../store/knowledgeV2Store";
 import { errorMessage } from "../../lib/errors";
 import { chooseAndContinueHarnessSession } from "../../lib/harnessSessionContinue";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 export function ChatExportImportCard({ stackId }: { stackId: string }) {
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,22 +44,20 @@ export function ChatExportImportCard({ stackId }: { stackId: string }) {
   return <div className="mt-3 rounded-md border border-border bg-surface p-3">
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 gap-2"><Upload size={15} className="mt-0.5 shrink-0 text-accent"/><div>
-        <p className="text-xs font-medium text-foreground">Import AI conversation history</p>
-        <p className="mt-1 text-[11px] leading-4 text-muted">Import official ChatGPT, Claude, or Gemini JSON/ZIP exports. Conversations become ordinary local Knowledge 2.0 documents and use the existing hybrid index.</p>
+        <p className="text-xs font-medium text-foreground">{t("ChatExportImportCard.importAiConversationHistory")}</p>
+        <p className="mt-1 text-[11px] leading-4 text-muted">{t("ChatExportImportCard.importOfficialChatgptClaudeGemini")}</p>
       </div></div>
-      <Button size="sm" variant="secondary" disabled={!stackId || busy} onClick={() => void run()}>{busy ? "Importing…" : "Import export"}</Button>
+      <Button size="sm" variant="secondary" disabled={!stackId || busy} onClick={() => void run()}>{busy ? t("ChatExportImportCard.importing") : t("ChatExportImportCard.importExport")}</Button>
     </div>
     {status && <p className="mt-2 text-[11px] text-success">{status}</p>}
     {error && <p role="alert" className="mt-2 text-[11px] text-danger">{error}</p>}
     <div className="mt-3 border-t border-border pt-3">
-      <p className="text-xs font-medium text-foreground">Continue from a coding-agent session</p>
+      <p className="text-xs font-medium text-foreground">{t("ChatExportImportCard.continueCodingAgentSession")}</p>
       <p className="mt-1 text-[11px] leading-4 text-muted">
-        Import a single Claude Code, Codex CLI, Pi, or OpenCode JSON/JSONL transcript into a new Little Monkey chat.
-        Historical tool calls and outputs are inert context; no prior shell commands or permissions are resumed.
-        The selected workspace and model remain under Little Monkey control.
+        {t("ChatExportImportCard.importSingleClaudeCodeCodex")}
       </p>
       <Button size="sm" variant="secondary" disabled={continuing}
-        onClick={() => void continueHarness()}>{continuing?'Importing…':'Import coding session'}</Button>
+        onClick={() => void continueHarness()}>{continuing?t("ChatExportImportCard.importing"):t("ChatExportImportCard.importCodingSession")}</Button>
       {continueStatus && <p className="mt-2 text-[11px] text-success">{continueStatus}</p>}
       {continueError && <p role="alert" className="mt-2 text-[11px] text-danger">{continueError}</p>}
     </div>

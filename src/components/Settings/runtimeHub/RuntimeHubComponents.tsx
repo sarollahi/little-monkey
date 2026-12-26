@@ -9,6 +9,8 @@ import type {
 } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { BusyButton, ErrorNotice, formatBytes, formatDate, labelize, SectionHeading } from "./RuntimeHubShared";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
 
 /** What a registry entry's "Install"/"Update" button should say and do,
  * given what (if anything) is already installed for that component id. */
@@ -54,6 +56,7 @@ function InstalledComponentCard({
   component: M3InstalledComponent;
   updateCheck?: M3ComponentUpdateCheck;
 }) {
+  const { t } = useT();
   const activateVersion = useRuntimeHubStore((state) => state.activateComponentVersion);
   const installComponent = useRuntimeHubStore((state) => state.installComponent);
   const busy = useRuntimeHubStore((state) => state.busy);
@@ -79,14 +82,14 @@ function InstalledComponentCard({
             {component.componentId} · {labelize(component.kind)}
           </p>
         </div>
-        <StatusPill tone="success">Verified</StatusPill>
+        <StatusPill tone="success">{t("RuntimeHubComponents.verified")}</StatusPill>
       </div>
 
       <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-2">
-        <span>{component.versions.length} installed version{component.versions.length === 1 ? "" : "s"}</span>
-        <span>Version {active?.version ?? "unknown"}</span>
+        <span>{t(component.versions.length === 1 ? "RuntimeHubComponents.installedVersion" : "RuntimeHubComponents.installedVersions", { count: component.versions.length })}</span>
+        <span>{t("RuntimeHubComponents.version", { version: active?.version ?? t("RuntimeHubComponents.unknown") })}</span>
         <span>{formatBytes(active?.sizeBytes)}</span>
-        <span>Installed {formatDate(active?.installedAtMs)}</span>
+        <span>{t("RuntimeHubComponents.installed", { installedAtMs: formatDate(active?.installedAtMs) })}</span>
       </div>
 
       <CompatibilityNote note={active?.compatibilityNote ?? null} />
@@ -94,7 +97,7 @@ function InstalledComponentCard({
       {updateCheck?.updateAvailable && updateCheck.latestAvailable && (
         <div className="mt-3 rounded-md border border-warning/30 bg-warning-soft p-3">
           <p className="text-xs leading-5 text-warning">
-            Version {updateCheck.latestAvailable.version} is available on the {labelize(updateCheck.channel)} channel.
+            {t("RuntimeHubComponents.versionAvailableChannel", { version: updateCheck.latestAvailable.version, channel: labelize(updateCheck.channel) })}
           </p>
           <div className="mt-2 flex justify-end">
             <BusyButton
@@ -103,16 +106,16 @@ function InstalledComponentCard({
               busy={busy[installKey]}
               onClick={() => void installComponent(updateCheck.latestAvailable!).catch(() => {})}
             >
-              <Download size={15} aria-hidden="true" /> Install update
+              <Download size={15} aria-hidden="true" /> {t("RuntimeHubComponents.installUpdate")}
             </BusyButton>
           </div>
         </div>
       )}
       {component.channel === "pinned" && (
-        <p className="mt-3 text-xs text-muted">Pinned components never auto-upgrade. Install a different version to change it.</p>
+        <p className="mt-3 text-xs text-muted">{t("RuntimeHubComponents.pinnedComponentsNeverAutoUpgrade")}</p>
       )}
 
-      <div className="mt-4 flex flex-col gap-2" aria-label={`Installed versions of ${component.displayName}`}>
+      <div className="mt-4 flex flex-col gap-2" aria-label={t("RuntimeHubComponents.installedVersions2", { displayName: component.displayName })}>
         {component.versions
           .slice()
           .sort((left, right) => right.installedAtMs - left.installedAtMs)
@@ -120,8 +123,8 @@ function InstalledComponentCard({
             <div key={version.versionKey} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface-2 p-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-medium text-foreground">Version {version.version}</p>
-                  {version.active && <StatusPill tone="success">Active</StatusPill>}
+                  <p className="text-xs font-medium text-foreground">{t("RuntimeHubComponents.version", { version: version.version })}</p>
+                  {version.active && <StatusPill tone="success">{t("RuntimeHubComponents.active")}</StatusPill>}
                 </div>
                 <p className="mt-1 break-all font-mono text-[11px] text-muted">
                   {version.versionKey.slice(0, 16)}… · {formatBytes(version.sizeBytes)} · {formatDate(version.installedAtMs)}
@@ -133,7 +136,7 @@ function InstalledComponentCard({
                   busy={busy[activateKey]}
                   onClick={() => void activateVersion(component.componentId, version.versionKey).catch(() => {})}
                 >
-                  <ArchiveRestore size={15} aria-hidden="true" /> Roll back to this version
+                  <ArchiveRestore size={15} aria-hidden="true" /> {t("RuntimeHubComponents.rollBackVersion")}
                 </BusyButton>
               )}
             </div>
@@ -169,6 +172,7 @@ export function groupRegistryByComponent(
 }
 
 function RegistryComponentCard({ entries }: { entries: M3ComponentCatalogEntry[] }) {
+  const { t } = useT();
   const installedComponents = useRuntimeHubStore((state) => state.installedComponents);
   const installComponent = useRuntimeHubStore((state) => state.installComponent);
   const busy = useRuntimeHubStore((state) => state.busy);
@@ -210,7 +214,7 @@ function RegistryComponentCard({ entries }: { entries: M3ComponentCatalogEntry[]
       </div>
 
       <label className="mt-3 block text-xs text-muted" htmlFor={selectId}>
-        {entries.length > 1 ? `Version (${entries.length} known)` : "Version"}
+        {entries.length > 1 ? t("RuntimeHubComponents.versionKnown", { count: entries.length }) : t("RuntimeHubComponents.version2")}
       </label>
       <select
         id={selectId}
@@ -221,7 +225,7 @@ function RegistryComponentCard({ entries }: { entries: M3ComponentCatalogEntry[]
         {entries.map((candidate) => (
           <option key={entryKey(candidate)} value={entryKey(candidate)}>
             {candidate.version}
-            {candidate.version === installedVersion ? " · installed" : ""}
+            {candidate.version === installedVersion ? t("RuntimeHubComponents.installed2") : ""}
           </option>
         ))}
       </select>
@@ -231,7 +235,7 @@ function RegistryComponentCard({ entries }: { entries: M3ComponentCatalogEntry[]
       <div className="mt-4 flex justify-end">
         {action === "current" ? (
           <Button type="button" className="min-h-11" disabled>
-            <ShieldCheck size={15} aria-hidden="true" /> Installed
+            <ShieldCheck size={15} aria-hidden="true" /> {t("RuntimeHubComponents.installed3")}
           </Button>
         ) : (
           <BusyButton
@@ -242,12 +246,12 @@ function RegistryComponentCard({ entries }: { entries: M3ComponentCatalogEntry[]
           >
             {older ? (
               <>
-                <ArchiveRestore size={15} aria-hidden="true" /> Go back to this version
+                <ArchiveRestore size={15} aria-hidden="true" /> {t("RuntimeHubComponents.goBackVersion")}
               </>
             ) : (
               <>
                 <PackagePlus size={15} aria-hidden="true" />{" "}
-                {action === "update" ? "Install this version" : "Install"}
+                {action === "update" ? t("RuntimeHubComponents.installVersion") : t("RuntimeHubComponents.install")}
               </>
             )}
           </BusyButton>
@@ -359,6 +363,7 @@ export async function withDeadline<T>(
 }
 
 export function RuntimeHubComponents() {
+  const { t } = useT();
   const installedComponents = useRuntimeHubStore((state) => state.installedComponents);
   const componentRegistry = useRuntimeHubStore((state) => state.componentRegistry);
   const componentUpdateChecks = useRuntimeHubStore((state) => state.componentUpdateChecks);
@@ -453,11 +458,11 @@ export function RuntimeHubComponents() {
     <div role="tabpanel" id="runtime-hub-panel-components" aria-labelledby="runtime-hub-tab-components" className="flex flex-col gap-6">
       <section className="flex flex-col gap-3" aria-labelledby="installed-components-heading">
         <SectionHeading
-          title="Runtime components"
-          description="Versioned llama.cpp, MLX, tokenizer, converter, projector, and accelerator-support components the app itself depends on — distinct from installed models. Installs are digest-verified before activation, and at least one prior version is always kept on disk for rollback."
+          title={t("RuntimeHubComponents.runtimeComponents")}
+          description={t("RuntimeHubComponents.versionedLlamaCppMlxTokenizer")}
           action={
             <BusyButton type="button" busy={refreshing} onClick={() => void refreshComponents().catch(() => {})}>
-              <RefreshCw size={15} aria-hidden="true" /> Refresh
+              <RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubComponents.refresh")}
             </BusyButton>
           }
         />
@@ -473,7 +478,7 @@ export function RuntimeHubComponents() {
             ))
           ) : (
             <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted lg:col-span-2">
-              No runtime components are installed yet. Install one from the known versions below.
+              {t("RuntimeHubComponents.noRuntimeComponentsInstalledYet")}
             </div>
           )}
         </div>
@@ -481,8 +486,8 @@ export function RuntimeHubComponents() {
 
       <section className="flex flex-col gap-3" aria-labelledby="component-registry-heading">
         <SectionHeading
-          title="Known component versions"
-          description="Versions this app knows how to install. Refreshed from the catalog this project publishes whenever this panel opens, and editable locally — add source URLs and sha256 digests you have verified yourself, or import a catalog file published alongside a component."
+          title={t("RuntimeHubComponents.knownComponentVersions")}
+          description={t("RuntimeHubComponents.versionsAppKnowsHowInstall")}
           action={
             <>
               <BusyButton
@@ -490,10 +495,10 @@ export function RuntimeHubComponents() {
                 busy={syncing}
                 onClick={() => void syncPublishedCatalog()}
               >
-                <CloudDownload size={15} aria-hidden="true" /> Check for new versions
+                <CloudDownload size={15} aria-hidden="true" /> {t("RuntimeHubComponents.checkNewVersions")}
               </BusyButton>
               <BusyButton type="button" busy={importing} onClick={() => setImportOpen((open) => !open)}>
-                <PackagePlus size={15} aria-hidden="true" /> Import catalog
+                <PackagePlus size={15} aria-hidden="true" /> {t("RuntimeHubComponents.importCatalog")}
               </BusyButton>
             </>
           }
@@ -503,7 +508,7 @@ export function RuntimeHubComponents() {
           <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-3">
             <div>
               <label className="text-xs text-muted" htmlFor="component-catalog-url">
-                Catalog URL
+                {t("RuntimeHubComponents.catalogUrl")}
               </label>
               <div className="mt-1 flex flex-wrap gap-2">
                 <input
@@ -521,18 +526,18 @@ export function RuntimeHubComponents() {
                   disabled={!importUrl.trim()}
                   onClick={() => void importCatalog({ url: importUrl })}
                 >
-                  <CloudDownload size={15} aria-hidden="true" /> Fetch and add
+                  <CloudDownload size={15} aria-hidden="true" /> {t("RuntimeHubComponents.fetchAdd")}
                 </BusyButton>
               </div>
             </div>
             <div>
               <label className="text-xs text-muted" htmlFor="component-catalog-json">
-                …or paste the catalog JSON
+                {t("RuntimeHubComponents.pasteCatalogJson")}
               </label>
               <textarea
                 id="component-catalog-json"
                 rows={4}
-                placeholder='[{"schemaVersion":1,"componentId":"…"}]'
+                placeholder={t("RuntimeHubComponents.schemaversion1Componentid")}
                 value={importText}
                 onChange={(event) => setImportText(event.target.value)}
                 className="mt-1 w-full rounded-md border border-border bg-background p-2 font-mono text-[11px] text-foreground"
@@ -544,7 +549,7 @@ export function RuntimeHubComponents() {
                   disabled={!importText.trim()}
                   onClick={() => void importCatalog({ text: importText })}
                 >
-                  <PackagePlus size={15} aria-hidden="true" /> Add these versions
+                  <PackagePlus size={15} aria-hidden="true" /> {t("RuntimeHubComponents.addTheseVersions")}
                 </BusyButton>
               </div>
             </div>
@@ -552,14 +557,11 @@ export function RuntimeHubComponents() {
         ) : null}
         {catalogNotice ? (
           <p className="text-xs text-muted" role="status">
-            Showing the versions already known to this machine — the published catalog could not be
-            reached ({catalogNotice}).
+            {t("RuntimeHubComponents.showingVersionsAlreadyKnownMachine", { catalogNotice })}
           </p>
         ) : null}
         <p className="text-xs text-muted">
-          Adding a catalog&apos;s versions to this registry downloads and installs nothing. Every
-          entry is still digest-verified at install time, and a signed component is still checked
-          against its pinned publisher key.
+          {t("RuntimeHubComponents.addingCatalogsVersionsRegistryDownloads")}
         </p>
         <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-xs text-muted">
           <input
@@ -568,7 +570,7 @@ export function RuntimeHubComponents() {
             onChange={(event) => setShowInstalledOnly(event.target.checked)}
             className="h-4 w-4 rounded border-border accent-[var(--color-accent)]"
           />
-          Show only versions not yet installed
+          {t("RuntimeHubComponents.showOnlyVersionsNotYet")}
         </label>
         <div id="component-registry-heading" className="grid gap-3 lg:grid-cols-2" aria-live="polite">
           {(showInstalledOnly ? notYetInstalled : componentRegistry).length ? (
@@ -578,8 +580,8 @@ export function RuntimeHubComponents() {
           ) : (
             <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted lg:col-span-2">
               {componentRegistry.length
-                ? "Every known version is already installed."
-                : "No component versions are registered yet. Add entries to the local component registry to make them installable."}
+                ? t("RuntimeHubComponents.everyKnownVersionAlreadyInstalled")
+                : t("RuntimeHubComponents.noComponentVersionsRegisteredYet")}
             </div>
           )}
         </div>

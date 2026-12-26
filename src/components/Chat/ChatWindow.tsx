@@ -122,6 +122,7 @@ import { visibleProviderModelsForProvider } from "../../lib/providerModelSelecti
 import { errorMessage } from "../../lib/errors";
 import { daemonEnsure } from "../../lib/daemonClient";
 import { isExecutionServiceUnavailable } from "../../lib/daemonDesktopTurn";
+import "../../lib/i18n/settingsTexts";
 
 const MAX_TEXTAREA_HEIGHT_PX = 160;
 
@@ -1848,9 +1849,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       {recoveryOnly && (
         <div className="mx-4 mb-2" role="status">
           <div className="mx-auto max-w-3xl rounded-lg border border-warning bg-warning-soft px-3 py-2 text-sm text-warning">
-            Recovered read-only session. The original unsaved instructions and
-            security context are unavailable. You can inspect the existing
-            durable run, but new requests must start in a new session.
+            {t("ChatWindow.recoveredReadOnlySessionOriginal")}
           </div>
         </div>
       )}

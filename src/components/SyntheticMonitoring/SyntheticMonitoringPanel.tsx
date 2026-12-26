@@ -22,6 +22,7 @@ import type {
 import { useSyntheticMonitoringStore, type CreateMonitorInput } from "../../store/syntheticMonitoringStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 interface SyntheticMonitoringPanelProps {
   onClose: () => void;
@@ -402,7 +403,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-foreground">{t("SyntheticMonitoring.runHistoryHeading")}</h3>
-                  <IconButton size="sm" aria-label="Refresh" onClick={() => void runMonitorNow(selectedMonitor.id)}>
+                  <IconButton size="sm" aria-label={t("SyntheticMonitoringPanel.refresh")} onClick={() => void runMonitorNow(selectedMonitor.id)}>
                     <RefreshCw size={13} />
                   </IconButton>
                 </div>

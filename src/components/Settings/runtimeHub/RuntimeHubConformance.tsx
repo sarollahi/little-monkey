@@ -8,6 +8,8 @@ import type {
 } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, Field, SectionHeading } from "./RuntimeHubShared";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
 
 /** Mirrors `http_policy::DEFAULT_HTTP_PORT`. */
 const DEFAULT_TARGET = "http://127.0.0.1:1234";
@@ -40,6 +42,7 @@ const CHECK_TONE: Record<ConformanceCheckStatus, PillTone> = {
 };
 
 export function RuntimeHubConformance() {
+  const { t } = useT();
   const report = useRuntimeHubStore((state) => state.conformanceReport);
   const run = useRuntimeHubStore((state) => state.runConformanceSuite);
   const busy = useRuntimeHubStore((state) => state.busy["conformance-suite"]);
@@ -57,12 +60,12 @@ export function RuntimeHubConformance() {
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4">
       <SectionHeading
-        title="Conformance suite (K21)"
-        description="The published, runnable suite — the same one `monkey-cli conformance` runs. It talks to a live node over HTTP rather than reading this process's own state, so a passing run is evidence about the listener, not about this window. Required section: contract. Optional: isolation, limits, ledger — a section a node does not claim is reported as skipped, never as a silent pass."
+        title={t("RuntimeHubConformance.conformanceSuiteK21")}
+        description={t("RuntimeHubConformance.publishedRunnableSuiteSameOne")}
       />
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Node base URL" hint="Any live listener, including one this app did not start.">
+        <Field label={t("RuntimeHubConformance.nodeBaseUrl")} hint={t("RuntimeHubConformance.anyLiveListenerIncludingOne")}>
           <input
             value={baseUrl}
             onChange={(event) => setBaseUrl(event.target.value)}
@@ -70,20 +73,20 @@ export function RuntimeHubConformance() {
             placeholder={DEFAULT_TARGET}
           />
         </Field>
-        <Field label="API token" hint="Never stored. Mint one in Settings → API server.">
+        <Field label={t("RuntimeHubConformance.apiToken")} hint={t("RuntimeHubConformance.neverStoredMintOneSettings")}>
           <input
             type="password"
             value={token}
             onChange={(event) => setToken(event.target.value)}
             className={`${CONTROL_CLASS} font-mono`}
-            placeholder="Leave empty if the node needs no token"
+            placeholder={t("RuntimeHubConformance.leaveEmptyIfNodeNeeds")}
           />
         </Field>
       </div>
 
       <fieldset className="flex flex-wrap items-center gap-3">
-        <legend className="sr-only">Sections to run</legend>
-        <span className="text-xs text-muted">Sections (none selected runs all):</span>
+        <legend className="sr-only">{t("RuntimeHubConformance.sectionsRun")}</legend>
+        <span className="text-xs text-muted">{t("RuntimeHubConformance.sectionsNoneSelectedRunsAll")}</span>
         {SECTIONS.map((section) => (
           <label key={section.id} className="flex items-center gap-1.5 text-xs text-foreground">
             <input
@@ -106,7 +109,7 @@ export function RuntimeHubConformance() {
           disabled={!baseUrl.trim()}
           onClick={() => void run(baseUrl.trim(), token.trim() || null, selected)}
         >
-          <BadgeCheck size={15} aria-hidden="true" /> Run conformance suite
+          <BadgeCheck size={15} aria-hidden="true" /> {t("RuntimeHubConformance.runConformanceSuite")}
         </BusyButton>
       </div>
 
@@ -114,15 +117,15 @@ export function RuntimeHubConformance() {
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             {report.verdict.state === "compatible" ? (
-              <StatusPill tone="success">Compatible — {report.verdict.suiteRevision}</StatusPill>
+              <StatusPill tone="success">{t("RuntimeHubConformance.compatible", { suiteRevision: report.verdict.suiteRevision })}</StatusPill>
             ) : (
-              <StatusPill tone="danger">Not compatible</StatusPill>
+              <StatusPill tone="danger">{t("RuntimeHubConformance.notCompatible")}</StatusPill>
             )}
             <span className="font-mono">{report.target}</span>
             {report.nodeSuiteRevision && report.nodeSuiteRevision !== report.suiteRevision && (
               <span className="flex items-center gap-1">
                 <ShieldAlert size={13} aria-hidden="true" />
-                node built against {report.nodeSuiteRevision}
+                {t("RuntimeHubConformance.nodeBuiltAgainst", { nodeSuiteRevision: report.nodeSuiteRevision })}
               </span>
             )}
           </div>
@@ -137,7 +140,7 @@ export function RuntimeHubConformance() {
 
           {report.skippedOptionalSections.length > 0 && (
             <p className="text-xs text-muted">
-              Optional sections not run: {report.skippedOptionalSections.join(", ")}
+              {t("RuntimeHubConformance.optionalSectionsNotRun", { skippedOptionalSections: report.skippedOptionalSections.join(", ") })}
             </p>
           )}
 

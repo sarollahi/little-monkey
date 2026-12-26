@@ -44,6 +44,7 @@ import monkeyAvatar from "../../assets/monkey-avatar.png";
 import { loadLocaleTranslations, useT, LOCALES } from "../../lib/i18n";
 import { useLocaleStore } from "../../store/localeStore";
 import packageMetadata from "../../../package.json";
+import "../../lib/i18n/settingsTexts";
 
 const APP_VERSION = packageMetadata.version;
 const HELP_URL = "https://github.com/sarollahi/little-monkey#readme";
@@ -337,7 +338,7 @@ export function AppMenu({
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md">
           <img src={monkeyAvatar} alt="" className="h-6 w-6 object-contain" />
         </span>
-        <span className="flex-1 truncate text-sm font-medium text-foreground">Little Monkey</span>
+        <span className="flex-1 truncate text-sm font-medium text-foreground">{t("AppMenu.littleMonkey")}</span>
         <ChevronsUpDown size={14} className="shrink-0 text-faint" />
       </button>
 

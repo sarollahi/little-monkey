@@ -14,6 +14,8 @@ import {
 } from '../../lib/daemonClient';
 import { errorMessage } from '../../lib/errors';
 import { IconButton } from '../ui';
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 const localId = (direction: 'input' | 'output', id: string | null | undefined) =>
   `local:${direction}:${id || 'default'}`;
@@ -189,6 +191,7 @@ export function VoiceRouteSelector({
   disabled?: boolean;
   onRoute?: (route: VoiceRouteRecord) => void;
 }) {
+  const { t } = useT();
   const [endpoints, setEndpoints] = useState<AudioEndpointDescriptor[]>([]);
   const [route, setRoute] = useState<VoiceRouteRecord | null>(null);
   const [fallback, setFallback] = useState<Pick<VoiceRouteRecord, 'input_endpoint' | 'output_endpoint'> | null>(null);
@@ -304,7 +307,7 @@ export function VoiceRouteSelector({
   return (
     <div className="flex flex-wrap items-end gap-2 rounded-md border border-border bg-background p-2">
       <label className="min-w-48 flex-1 text-[11px] text-muted">
-        Microphone
+        {t("VoiceRouteSelector.microphone")}
         <select
           className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
           value={input}
@@ -319,7 +322,7 @@ export function VoiceRouteSelector({
         </select>
       </label>
       <label className="min-w-48 flex-1 text-[11px] text-muted">
-        Speaker
+        {t("VoiceRouteSelector.speaker")}
         <select
           className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
           value={output}
@@ -333,7 +336,7 @@ export function VoiceRouteSelector({
           ))}
         </select>
       </label>
-      <IconButton size="sm" aria-label="Refresh audio endpoints" disabled={busy} onClick={() => void refresh()}>
+      <IconButton size="sm" aria-label={t("VoiceRouteSelector.refreshAudioEndpoints")} disabled={busy} onClick={() => void refresh()}>
         {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
       </IconButton>
       {error && <p role="alert" className="w-full text-[11px] text-danger">{error}</p>}

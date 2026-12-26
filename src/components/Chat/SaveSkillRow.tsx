@@ -9,6 +9,8 @@ import { errorMessage } from "../../lib/errors";
 import type { NativeSkillScope } from "../../lib/nativeSkillsClient";
 import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore";
 import type { SettingsTab } from "../Settings/SettingsModal";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 export function SaveSkillRow({
   notice,
@@ -17,6 +19,7 @@ export function SaveSkillRow({
   notice: SaveSkillNotice;
   onOpenSettingsTab?: (tab: SettingsTab) => void;
 }) {
+  const { t } = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [alreadyInstalled, setAlreadyInstalled] = useState<{
@@ -57,7 +60,7 @@ export function SaveSkillRow({
         {alreadyInstalled !== null ? (
           <>
             <span className="truncate font-medium text-foreground">
-              Already saved{alreadyInstalled.command && ` as /${alreadyInstalled.command}`}
+              {alreadyInstalled.command ? t("SaveSkillRow.alreadySaved", { command: alreadyInstalled.command }) : t("SaveSkillRow.alreadySaved2")}
             </span>
             {onOpenSettingsTab && (
               <button
@@ -70,13 +73,13 @@ export function SaveSkillRow({
                   onOpenSettingsTab("prompts");
                 }}
               >
-                View skill
+                {t("SaveSkillRow.viewSkill")}
               </button>
             )}
           </>
         ) : (
           <>
-            <span className="truncate font-medium text-foreground">Save this run as a reusable skill?</span>
+            <span className="truncate font-medium text-foreground">{t("SaveSkillRow.saveRunReusableSkill")}</span>
             <button
               type="button"
               disabled={busy}
@@ -84,7 +87,7 @@ export function SaveSkillRow({
               onClick={() => void save()}
             >
               {busy && <LoaderCircle size={12} className="animate-spin" />}
-              {busy ? "Generating draft…" : "Save as skill"}
+              {busy ? t("SaveSkillRow.generatingDraft") : t("SaveSkillRow.saveSkill")}
             </button>
           </>
         )}

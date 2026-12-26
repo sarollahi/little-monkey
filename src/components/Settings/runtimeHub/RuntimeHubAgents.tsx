@@ -12,6 +12,8 @@ import {
   SectionHeading,
   SuccessNotice,
 } from "./RuntimeHubShared";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
 
 export const AGENT_TOOLS: Array<{ value: AgentTool; label: string; filename: string }> = [
   { value: "continue_dev", label: "Continue.dev", filename: ".continue/config.yaml" },
@@ -58,6 +60,7 @@ function WarningList({ warnings }: { warnings: AgentConfigWarning[] }) {
 }
 
 function GeneratePanel() {
+  const { t } = useT();
   const installedModels = useRuntimeHubStore((state) => state.installedModels);
   const pairedToken = useRuntimeHubStore((state) => state.pairedToken);
   const generated = useRuntimeHubStore((state) => state.agentGeneratedConfig);
@@ -112,32 +115,32 @@ function GeneratePanel() {
   return (
     <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="agent-launcher-generate-heading">
       <SectionHeading
-        title="Generate a config"
-        description="Points a real external tool at this app's own local endpoint: a currently installed model, the server's real bind address/port, and — if paired — a real bearer token. Never a placeholder host or fake key."
+        title={t("RuntimeHubAgents.generateConfig")}
+        description={t("RuntimeHubAgents.pointsRealExternalToolApps")}
       />
       <form onSubmit={submit} className="mt-4 flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Target tool">
+          <Field label={t("RuntimeHubAgents.targetTool")}>
             <select value={tool} onChange={(event) => changeTool(event.target.value as AgentTool)} className={CONTROL_CLASS}>
               {AGENT_TOOLS.map((entry) => (
                 <option key={entry.value} value={entry.value}>{entry.label}</option>
               ))}
             </select>
           </Field>
-          <Field label="Model" hint="Must be a currently installed model.">
+          <Field label={t("RuntimeHubAgents.model")} hint={t("RuntimeHubAgents.mustCurrentlyInstalledModel")}>
             <select
               value={modelId}
               onChange={(event) => setModelId(event.target.value)}
               className={CONTROL_CLASS}
               disabled={!installedModels.length}
             >
-              {!installedModels.length && <option value="">No installed models</option>}
+              {!installedModels.length && <option value="">{t("RuntimeHubAgents.noInstalledModels")}</option>}
               {installedModels.map((model) => (
                 <option key={model.assetId} value={model.modelId}>{model.displayName}</option>
               ))}
             </select>
           </Field>
-          <Field label="Bearer token" hint="Paste a token paired in the LAN tab. Leave blank if the server does not require authentication.">
+          <Field label={t("RuntimeHubAgents.bearerToken")} hint={t("RuntimeHubAgents.pasteTokenPairedLanTab")}>
             <input
               type="password"
               value={authToken}
@@ -149,7 +152,7 @@ function GeneratePanel() {
           {pairedToken && (
             <div className="flex items-end">
               <Button type="button" className="min-h-11" onClick={() => setAuthToken(pairedToken.token)}>
-                Use just-paired token
+                {t("RuntimeHubAgents.useJustPairedToken")}
               </Button>
             </div>
           )}
@@ -157,7 +160,7 @@ function GeneratePanel() {
         <ErrorNotice message={error} />
         <div className="flex justify-end">
           <BusyButton type="submit" variant="primary" busy={busy} disabled={!modelId}>
-            <Sparkles size={15} aria-hidden="true" /> Generate config
+            <Sparkles size={15} aria-hidden="true" /> {t("RuntimeHubAgents.generateConfig2")}
           </BusyButton>
         </div>
       </form>
@@ -168,10 +171,10 @@ function GeneratePanel() {
             <code className="font-mono text-sm text-foreground">{generated.filename}</code>
             <div className="flex gap-2">
               <Button type="button" className="min-h-11" onClick={() => void copyContent()}>
-                <Copy size={14} aria-hidden="true" /> {copied ? "Copied" : "Copy"}
+                <Copy size={14} aria-hidden="true" /> {copied ? t("RuntimeHubAgents.copied") : t("RuntimeHubAgents.copy")}
               </Button>
               <Button type="button" className="min-h-11" onClick={downloadContent}>
-                <Download size={14} aria-hidden="true" /> Download
+                <Download size={14} aria-hidden="true" /> {t("RuntimeHubAgents.download")}
               </Button>
             </div>
           </div>
@@ -186,6 +189,7 @@ function GeneratePanel() {
 }
 
 function DriftPanel() {
+  const { t } = useT();
   const checkDrift = useRuntimeHubStore((state) => state.checkAgentConfigDrift);
   const report = useRuntimeHubStore((state) => state.agentDriftReport);
   const clearReport = useRuntimeHubStore((state) => state.clearAgentDriftReport);
@@ -209,31 +213,31 @@ function DriftPanel() {
   return (
     <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="agent-launcher-drift-heading">
       <SectionHeading
-        title="Check an existing config for drift"
-        description="Paste a previously-generated (or hand-edited) config to see if it references a model that's no longer installed, an endpoint that has moved, a missing auth header, an oversized context length, or a telemetry default worth revisiting."
+        title={t("RuntimeHubAgents.checkExistingConfigDrift")}
+        description={t("RuntimeHubAgents.pastePreviouslyGeneratedHandEdited")}
       />
       <form onSubmit={submit} className="mt-4 flex flex-col gap-4">
-        <Field label="Config format">
+        <Field label={t("RuntimeHubAgents.configFormat")}>
           <select value={tool} onChange={(event) => changeTool(event.target.value as AgentTool)} className={CONTROL_CLASS}>
             {AGENT_TOOLS.map((entry) => (
               <option key={entry.value} value={entry.value}>{entry.label}</option>
             ))}
           </select>
         </Field>
-        <Field label="Pasted config">
+        <Field label={t("RuntimeHubAgents.pastedConfig")}>
           <textarea
             value={pasted}
             onChange={(event) => setPasted(event.target.value)}
             rows={10}
             spellCheck={false}
             className={`${CONTROL_CLASS} resize-y font-mono text-xs`}
-            placeholder="Paste the file contents here"
+            placeholder={t("RuntimeHubAgents.pasteFileContentsHere")}
           />
         </Field>
         <ErrorNotice message={error} />
         <div className="flex justify-end">
           <BusyButton type="submit" variant="primary" busy={busy} disabled={!pasted.trim()}>
-            <Search size={15} aria-hidden="true" /> Check for drift
+            <Search size={15} aria-hidden="true" /> {t("RuntimeHubAgents.checkDrift")}
           </BusyButton>
         </div>
       </form>
@@ -242,15 +246,15 @@ function DriftPanel() {
         <div className="mt-4 rounded-md border border-border bg-surface-2 p-3">
           <dl className="grid gap-2 text-xs sm:grid-cols-3">
             <div>
-              <dt className="font-medium text-foreground">Model</dt>
+              <dt className="font-medium text-foreground">{t("RuntimeHubAgents.model")}</dt>
               <dd className="mt-1 break-all text-muted">{report.parsedModelId ?? "—"}</dd>
             </div>
             <div>
-              <dt className="font-medium text-foreground">Endpoint</dt>
+              <dt className="font-medium text-foreground">{t("RuntimeHubAgents.endpoint")}</dt>
               <dd className="mt-1 break-all text-muted">{report.parsedBaseUrl ?? "—"}</dd>
             </div>
             <div>
-              <dt className="font-medium text-foreground">Declared context length</dt>
+              <dt className="font-medium text-foreground">{t("RuntimeHubAgents.declaredContextLength")}</dt>
               <dd className="mt-1 text-muted">{report.parsedContextTokens ?? "—"}</dd>
             </div>
           </dl>
@@ -258,7 +262,7 @@ function DriftPanel() {
             <WarningList warnings={report.findings} />
           ) : (
             <div className="mt-3">
-              <SuccessNotice>No drift detected — this config matches the current server state.</SuccessNotice>
+              <SuccessNotice>{t("RuntimeHubAgents.noDriftDetectedConfigMatches")}</SuccessNotice>
             </div>
           )}
         </div>
@@ -268,11 +272,12 @@ function DriftPanel() {
 }
 
 export function RuntimeHubAgents() {
+  const { t } = useT();
   return (
     <div role="tabpanel" id="runtime-hub-panel-agents" aria-labelledby="runtime-hub-tab-agents" className="flex flex-col gap-5">
       <SectionHeading
-        title="Local Agent Integration Launcher"
-        description="Connect external agent tools and editors — Continue.dev, aider, or any generic OpenAI-SDK-compatible CLI — to this app's own local API endpoint, without hand-editing their config files."
+        title={t("RuntimeHubAgents.localAgentIntegrationLauncher")}
+        description={t("RuntimeHubAgents.connectExternalAgentToolsEditors")}
       />
       <GeneratePanel />
       <DriftPanel />

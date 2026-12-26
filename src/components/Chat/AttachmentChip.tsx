@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { FileText, Folder, FolderOpen, X } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { ContextMenu } from "../ui";
+import "../../lib/i18n/settingsTexts";
 
 export interface AttachmentChipProps {
   /** Display name for the attachment (typically the final path segment). */
@@ -116,7 +117,7 @@ export function AttachmentChip({
         <button
           type="button"
           onClick={onOpen}
-          aria-label={`Open ${name}`}
+          aria-label={t("AttachmentChip.open", { name })}
           className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 text-left hover:bg-surface"
         >
           {body}

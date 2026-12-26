@@ -1,4 +1,6 @@
 import type { IssueToPrRun } from "../../lib/issueToPr";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 type StageStatus = "complete" | "active" | "failed" | "pending";
 interface Stage { name: string; status: StageStatus; evidence: string; }
@@ -27,9 +29,10 @@ export function issueToPrStages(run: IssueToPrRun): Stage[] {
 }
 
 export function IssueToPrTimeline({ run }: { run: IssueToPrRun }) {
+  const { t } = useT();
   return (
-    <section aria-label="Issue-to-PR workflow timeline">
-      <h4 className="text-xs font-semibold text-foreground">Issue → Planning → Coding → Testing → Review → Draft PR → CI → Repair → Ready</h4>
+    <section aria-label={t("IssueToPrTimeline.issuePrWorkflowTimeline")}>
+      <h4 className="text-xs font-semibold text-foreground">{t("IssueToPrTimeline.issuePlanningCodingTestingReview")}</h4>
       <ol className="mt-2 grid gap-1.5 sm:grid-cols-3">
         {issueToPrStages(run).map((stage) => (
           <li key={stage.name} className="rounded-md border border-border bg-background p-2 text-[11px]">
@@ -43,12 +46,12 @@ export function IssueToPrTimeline({ run }: { run: IssueToPrRun }) {
       </ol>
       {(run.ciHistory?.length ?? 0) > 0 && (
         <details className="mt-2 text-xs text-muted">
-          <summary>GitHub CI evidence ({run.ciHistory.length} observations)</summary>
+          <summary>{t("IssueToPrTimeline.githubCiEvidenceObservations", { count: run.ciHistory.length })}</summary>
           {run.ciHistory.slice(-12).map((observation, index) => (
             <div key={observation.headOid + "-" + observation.observedAtMs + "-" + index} className="mt-1 rounded-md border border-border p-2">
               <p>{observation.verdict} · {observation.headOid} · {new Date(observation.observedAtMs).toLocaleString()}</p>
               {observation.checks.map((check, checkIndex) => (
-                <p key={check.name + "-" + checkIndex}>{check.name}: {check.state} / {check.conclusion}{check.url ? <> · <a href={check.url} target="_blank" rel="noopener noreferrer">Check details</a></> : null}</p>
+                <p key={check.name + "-" + checkIndex}>{check.name}: {check.state} / {check.conclusion}{check.url ? <> · <a href={check.url} target="_blank" rel="noopener noreferrer">{t("IssueToPrTimeline.checkDetails")}</a></> : null}</p>
               ))}
             </div>
           ))}

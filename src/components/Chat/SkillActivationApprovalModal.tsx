@@ -3,8 +3,11 @@ import { APPROVAL_LAYER } from "../../lib/overlayLayers";
 import { ShieldCheck, X } from "lucide-react";
 import { useSkillActivationApprovalStore } from "../../store/skillActivationApprovalStore";
 import { Button } from "../ui";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 export function SkillActivationApprovalModal() {
+  const { t } = useT();
   const pending = useSkillActivationApprovalStore((state) => state.pending);
   const allowOnce = useSkillActivationApprovalStore((state) => state.allowOnce);
   const deny = useSkillActivationApprovalStore((state) => state.deny);
@@ -28,14 +31,14 @@ export function SkillActivationApprovalModal() {
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning"><ShieldCheck size={18} /></div>
           <div>
-            <h2 id="skill-activation-approval-title" className="text-sm font-semibold text-foreground">Allow skill once?</h2>
-            <p className="mt-1 text-xs text-muted">The model requested <span className="font-mono">/{pending.command}</span> ({pending.name}).</p>
+            <h2 id="skill-activation-approval-title" className="text-sm font-semibold text-foreground">{t("SkillActivationApprovalModal.allowSkillOnce")}</h2>
+            <p className="mt-1 text-xs text-muted">{t("SkillActivationApprovalModal.modelRequested")} <span className="font-mono">/{pending.command}</span> ({pending.name}).</p>
             {pending.description && <p className="mt-2 text-xs text-muted">{pending.description}</p>}
           </div>
         </div>
         <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={deny}><X size={14} />Deny</Button>
-          <Button type="button" variant="primary" onClick={allowOnce} autoFocus>Allow once</Button>
+          <Button type="button" variant="secondary" onClick={deny}><X size={14} />{t("SkillActivationApprovalModal.deny")}</Button>
+          <Button type="button" variant="primary" onClick={allowOnce} autoFocus>{t("SkillActivationApprovalModal.allowOnce")}</Button>
         </div>
       </div>
     </div>

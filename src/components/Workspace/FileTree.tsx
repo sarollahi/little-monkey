@@ -11,6 +11,7 @@ import { useSessionStore } from "../../store/sessionStore";
 import { draftKey, isChanged, lineEnd, useFileDraftStore } from "../../store/fileDraftStore";
 import { buildSelectedFilesSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /** Shape returned per-entry by the Rust `tool_list_dir` command. */
 interface DirEntry {
@@ -388,8 +389,8 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
                 variant="ghost"
                 onClick={startSideTaskFromSelection}
                 disabled={previewContent === null || previewLoading || Boolean(previewError)}
-                aria-label="Start side task from selected file"
-                title="Start side task from selected file"
+                aria-label={t("FileTree.startSideTaskSelectedFile")}
+                title={t("FileTree.startSideTaskSelectedFile")}
               >
                 <ListTodo size={13} />
               </IconButton>

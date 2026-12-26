@@ -36,6 +36,7 @@ import {
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
+import "../../lib/i18n/settingsTexts";
 
 const HEALTH_TONE: Record<HealthState, PillTone> = {
   not_validated: "neutral",
@@ -820,7 +821,7 @@ export function ExecutableExtensionsPanel() {
                         <span className="mb-1 block text-foreground">{field.label}{field.required ? " *" : ""}</span>
                         {field.kind === "boolean" ? (
                           <select value={configDraft[field.key] ?? "false"} onChange={(event) => setConfigDraft((current) => ({ ...current, [field.key]: event.target.value }))} className="h-9 w-full rounded-md border border-border bg-surface px-2 text-foreground">
-                            <option value="false">False</option><option value="true">True</option>
+                            <option value="false">{t("ExecutableExtensionsPanel.false")}</option><option value="true">{t("ExecutableExtensionsPanel.true")}</option>
                           </select>
                         ) : field.kind === "select" ? (
                           <select value={configDraft[field.key] ?? ""} onChange={(event) => setConfigDraft((current) => ({ ...current, [field.key]: event.target.value }))} className="h-9 w-full rounded-md border border-border bg-surface px-2 text-foreground">
@@ -921,7 +922,7 @@ export function ExecutableExtensionsPanel() {
                       <div key={webhook.trigger_id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface p-2.5 text-xs">
                         <div className="min-w-0">
                           <p className="font-medium text-foreground">{webhook.trigger_id} · {webhook.handler_id}</p>
-                          <p className="mt-1 break-all font-mono text-faint">POST /v1/triggers/{webhook.trigger_id} · v{webhook.version}</p>
+                          <p className="mt-1 break-all font-mono text-faint">{t("ExecutableExtensionsPanel.postV1Triggers", { triggerId: webhook.trigger_id })} · v{webhook.version}</p>
                         </div>
                         <div className="flex items-center gap-2">
                           <StatusPill tone={webhook.enabled ? "success" : "neutral"}>
@@ -969,8 +970,8 @@ export function ExecutableExtensionsPanel() {
                 <dl className="mt-3 grid gap-x-3 gap-y-2 sm:grid-cols-[8rem_1fr]">
                   <dt className="text-faint">{t("ExecutableExtensions.source")}</dt><dd className="break-all text-muted">{sourceLabel(selected.installed_source)}</dd>
                   <dt className="text-faint">{t("ExecutableExtensions.declaredProvenance")}</dt><dd className="break-all text-muted">{sourceLabel(selected.manifest.provenance.source)}</dd>
-                  <dt className="text-faint">Manifest SHA-256</dt><dd className="break-all font-mono text-muted">{selected.trust.manifest_sha256}</dd>
-                  <dt className="text-faint">Component SHA-256</dt><dd className="break-all font-mono text-muted">{selected.trust.component_sha256}</dd>
+                  <dt className="text-faint">{t("ExecutableExtensionsPanel.manifestSha256")}</dt><dd className="break-all font-mono text-muted">{selected.trust.manifest_sha256}</dd>
+                  <dt className="text-faint">{t("ExecutableExtensionsPanel.componentSha256")}</dt><dd className="break-all font-mono text-muted">{selected.trust.component_sha256}</dd>
                   <dt className="text-faint">{t("ExecutableExtensions.signature")}</dt><dd className="text-muted">{selected.manifest.signature ? `${selected.manifest.signature.algorithm} · ${selected.manifest.signature.trust_root_id}/${selected.manifest.signature.key_id}` : t("ExecutableExtensions.none")}</dd>
                   <dt className="text-faint">{t("ExecutableExtensions.rollbackVersion")}</dt><dd className="text-muted">{selected.previous_version ?? t("ExecutableExtensions.none")}</dd>
                 </dl>

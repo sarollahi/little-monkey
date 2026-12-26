@@ -35,6 +35,7 @@ import {
   type WebDavBackupStatus,
 } from "../../lib/portability";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 const BUNDLE_FILTER = [{ name: "Little Monkey bundle", extensions: ["lmbundle"] }];
 
@@ -255,7 +256,7 @@ export function PortabilityPanel() {
             <Save size={16} /> {t("Portability.localSnapshots")}
           </h4>
           <div className="flex gap-1">
-            <button type="button" className={actionClass} disabled={busy !== null} onClick={() => void refresh()} aria-label="Refresh snapshots">
+            <button type="button" className={actionClass} disabled={busy !== null} onClick={() => void refresh()} aria-label={t("PortabilityPanel.refreshSnapshots")}>
               <RefreshCw size={14} />
             </button>
             <button type="button" className={primaryClass} disabled={busy !== null} onClick={() => void createSnapshot()}>
@@ -269,7 +270,7 @@ export function PortabilityPanel() {
             <div key={snapshot.path} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2">
               <div className="min-w-0">
                 <p className="truncate text-sm text-foreground">{new Date(snapshot.createdAtMs).toLocaleString()}</p>
-                <p className="truncate text-xs text-faint">{(snapshot.byteSize / 1024 / 1024).toFixed(2)} MB · {snapshot.sha256.slice(0, 12)}</p>
+                <p className="truncate text-xs text-faint">{t("PortabilityPanel.mb", { byteSize: (snapshot.byteSize / 1024 / 1024).toFixed(2) })} · {snapshot.sha256.slice(0, 12)}</p>
               </div>
               <button type="button" className={actionClass} disabled={busy !== null} onClick={() => void inspectSnapshot(snapshot)}>
                 <ArchiveRestore size={14} /> {t("Portability.restore")}

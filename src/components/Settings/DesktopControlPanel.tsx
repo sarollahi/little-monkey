@@ -241,7 +241,7 @@ export function DesktopControlPanel() {
         </div>
         {activeSessions.length > 0 && (
           <div className="mt-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs text-foreground">
-            Little Monkey is controlling: {activeSessions.map((session) => session.allowedApplications.join(", ")).join("; ")}
+            {t("DesktopControlPanel.littleMonkeyControlling")} {activeSessions.map((session) => session.allowedApplications.join(", ")).join("; ")}
           </div>
         )}
       </section>
@@ -261,12 +261,12 @@ export function DesktopControlPanel() {
               />
             </label>
             <label className="mt-2 block text-xs text-muted">
-              Allowed window ids (optional, comma-separated)
+              {t("DesktopControlPanel.allowedWindowIdsOptionalComma")}
               <input
                 className={`${INPUT} mt-1`}
                 value={allowedWindowsInput}
                 onChange={(event) => setAllowedWindowsInput(event.target.value)}
-                placeholder="e.g. Notes::window-0"
+                placeholder={t("DesktopControlPanel.eGNotesWindow0")}
               />
             </label>
             <div className="mt-2 grid grid-cols-2 gap-2">
@@ -288,14 +288,14 @@ export function DesktopControlPanel() {
               <Toggle
                 checked={allowScreenshots}
                 onChange={setAllowScreenshots}
-                label="Allow screenshots"
-                description="Required for visual verification; regions remain bounded to the target."
+                label={t("DesktopControlPanel.allowScreenshots")}
+                description={t("DesktopControlPanel.requiredVisualVerificationRegionsRemain")}
               />
               <Toggle
                 checked={allowKeyboardInput}
                 onChange={setAllowKeyboardInput}
-                label="Allow keyboard input"
-                description="Needed for typing, keys, hotkeys, and semantic value changes."
+                label={t("DesktopControlPanel.allowKeyboardInput")}
+                description={t("DesktopControlPanel.neededTypingKeysHotkeysSemantic")}
               />
             </div>
             <Button
@@ -331,7 +331,7 @@ export function DesktopControlPanel() {
                         )}
                       </p>
                       <p className="text-muted">
-                        {session.active ? (session.paused ? "Paused" : t("DesktopControlPanel.statusActive")) : t("DesktopControlPanel.statusInactive")}
+                        {session.active ? (session.paused ? t("DesktopControlPanel.paused") : t("DesktopControlPanel.statusActive")) : t("DesktopControlPanel.statusInactive")}
                       </p>
                     </div>
                     {session.active && (

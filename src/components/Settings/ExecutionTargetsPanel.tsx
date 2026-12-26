@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Button } from "../ui";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 interface TargetIdentity {
   stableId: string;
@@ -23,6 +25,7 @@ function capabilityLabels(capabilities: Record<string, unknown>): string[] {
 }
 
 export function ExecutionTargetsPanel() {
+  const { t } = useT();
   const [targets, setTargets] = useState<Record<string, TargetConfig>>({});
   const [diagnostics, setDiagnostics] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -85,23 +88,23 @@ export function ExecutionTargetsPanel() {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-foreground">Execution targets</h3>
-        <p className="mt-1 text-xs leading-5 text-muted">Each run freezes the selected target identity, capabilities, workspace policy, and protocol version before submission.</p>
+        <h3 className="text-sm font-semibold text-foreground">{t("ExecutionTargetsPanel.executionTargets")}</h3>
+        <p className="mt-1 text-xs leading-5 text-muted">{t("ExecutionTargetsPanel.eachRunFreezesSelectedTarget")}</p>
       </div>
       <form className="grid gap-2 rounded-lg border border-border bg-background p-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <div className="md:col-span-2 flex items-center justify-between"><h4 className="text-xs font-semibold text-foreground">{editingId ? `Edit ${editingId}` : "Add target"}</h4>{editingId && <Button size="sm" variant="ghost" type="button" onClick={() => { setEditingId(null); setForm({ id: "", kind: "docker", name: "", image: "", host: "", user: "", knownHosts: "" }); }}>Cancel</Button>}</div>
-        <input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder="Stable target ID" value={form.id} disabled={Boolean(editingId)} onChange={(event) => setForm({ ...form, id: event.target.value })} />
-        <select className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}><option value="docker">Docker</option><option value="ssh_runner">SSH runner</option></select>
-        <input className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder="Display name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-        {form.kind === "docker" ? <input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder="Docker image" value={form.image} onChange={(event) => setForm({ ...form, image: event.target.value })} /> : <><input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder="SSH host" value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} /><input className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder="SSH user" value={form.user} onChange={(event) => setForm({ ...form, user: event.target.value })} /><input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground md:col-span-2" placeholder="Absolute known_hosts path" value={form.knownHosts} onChange={(event) => setForm({ ...form, knownHosts: event.target.value })} /></>}
-        <Button type="submit" variant="primary" disabled={busy === "form"}>{editingId ? "Save changes" : "Add target"}</Button>
+        <div className="md:col-span-2 flex items-center justify-between"><h4 className="text-xs font-semibold text-foreground">{editingId ? t("ExecutionTargetsPanel.edit", { editingId }) : t("ExecutionTargetsPanel.addTarget")}</h4>{editingId && <Button size="sm" variant="ghost" type="button" onClick={() => { setEditingId(null); setForm({ id: "", kind: "docker", name: "", image: "", host: "", user: "", knownHosts: "" }); }}>{t("ExecutionTargetsPanel.cancel")}</Button>}</div>
+        <input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder={t("ExecutionTargetsPanel.stableTargetId")} value={form.id} disabled={Boolean(editingId)} onChange={(event) => setForm({ ...form, id: event.target.value })} />
+        <select className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}><option value="docker">{t("ExecutionTargetsPanel.docker")}</option><option value="ssh_runner">{t("ExecutionTargetsPanel.sshRunner")}</option></select>
+        <input className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder={t("ExecutionTargetsPanel.displayName")} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+        {form.kind === "docker" ? <input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder={t("ExecutionTargetsPanel.dockerImage")} value={form.image} onChange={(event) => setForm({ ...form, image: event.target.value })} /> : <><input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder={t("ExecutionTargetsPanel.sshHost")} value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} /><input className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" placeholder={t("ExecutionTargetsPanel.sshUser")} value={form.user} onChange={(event) => setForm({ ...form, user: event.target.value })} /><input required className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground md:col-span-2" placeholder={t("ExecutionTargetsPanel.absoluteKnownHostsPath")} value={form.knownHosts} onChange={(event) => setForm({ ...form, knownHosts: event.target.value })} /></>}
+        <Button type="submit" variant="primary" disabled={busy === "form"}>{editingId ? t("ExecutionTargetsPanel.saveChanges") : t("ExecutionTargetsPanel.addTarget")}</Button>
       </form>
       <div className="grid gap-2 rounded-lg border border-border bg-background p-3 md:grid-cols-2">
-        <label className="grid gap-1 text-[11px] text-muted"><span>Global default</span><select className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" value={globalDefault} onChange={(event) => { setGlobalDefault(event.target.value); localStorage.setItem("little-monkey.execution-target.global", event.target.value); }}><option value="">Automatic</option>{Object.entries(targets).map(([id, target]) => <option key={id} value={id}>{target.identity.displayName}</option>)}</select></label>
-        <label className="grid gap-1 text-[11px] text-muted"><span>Workspace default</span><select className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" value={workspaceDefault} onChange={(event) => { setWorkspaceDefault(event.target.value); localStorage.setItem("little-monkey.execution-target.workspace", event.target.value); }}><option value="">Use global</option>{Object.entries(targets).map(([id, target]) => <option key={id} value={id}>{target.identity.displayName}</option>)}</select></label>
+        <label className="grid gap-1 text-[11px] text-muted"><span>{t("ExecutionTargetsPanel.globalDefault")}</span><select className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" value={globalDefault} onChange={(event) => { setGlobalDefault(event.target.value); localStorage.setItem("little-monkey.execution-target.global", event.target.value); }}><option value="">{t("ExecutionTargetsPanel.automatic")}</option>{Object.entries(targets).map(([id, target]) => <option key={id} value={id}>{target.identity.displayName}</option>)}</select></label>
+        <label className="grid gap-1 text-[11px] text-muted"><span>{t("ExecutionTargetsPanel.workspaceDefault")}</span><select className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" value={workspaceDefault} onChange={(event) => { setWorkspaceDefault(event.target.value); localStorage.setItem("little-monkey.execution-target.workspace", event.target.value); }}><option value="">{t("ExecutionTargetsPanel.useGlobal")}</option>{Object.entries(targets).map(([id, target]) => <option key={id} value={id}>{target.identity.displayName}</option>)}</select></label>
       </div>
       {error && <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
-      {Object.keys(targets).length === 0 && <p className="rounded-md border border-border p-3 text-xs text-muted">No configured targets. Use <code>monkey targets add docker</code> or <code>monkey targets add ssh</code>.</p>}
+      {Object.keys(targets).length === 0 && <p className="rounded-md border border-border p-3 text-xs text-muted">{t("ExecutionTargetsPanel.noConfiguredTargetsUse")} <code>monkey targets add docker</code> or <code>monkey targets add ssh</code>.</p>}
       <div className="space-y-2">
         {Object.entries(targets).map(([id, target]) => {
           const identity = target.identity;
@@ -112,8 +115,8 @@ export function ExecutionTargetsPanel() {
                 <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted">{identity.trustState}</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1">{capabilityLabels(identity.capabilities).map((capability) => <span key={capability} className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">{capability}</span>)}</div>
-              <p className="mt-2 text-[11px] text-faint">Runner {identity.runnerVersion} · last checked {identity.lastSuccessfulProbeMs ? new Date(identity.lastSuccessfulProbeMs).toLocaleString() : "never"}</p>
-              <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => void probe(id)} disabled={busy === id}>{busy === id ? "Checking…" : "Test"}</Button><Button size="sm" variant="ghost" onClick={() => { setEditingId(id); setForm({ id, kind: target.kind === "sshRunner" ? "ssh_runner" : "docker", name: identity.displayName, image: target.image ?? "", host: String(target.config?.host ?? ""), user: String(target.config?.user ?? ""), knownHosts: String(target.config?.knownHosts ?? "") }); }}>Edit</Button><Button size="sm" variant="ghost" onClick={() => setDiagnostics({ [id]: target })}>View diagnostics</Button><Button size="sm" variant="ghost" onClick={() => void remove(id)} disabled={busy === id}>Remove</Button></div>
+              <p className="mt-2 text-[11px] text-faint">{t("ExecutionTargetsPanel.runner", { runnerVersion: identity.runnerVersion })} · {identity.lastSuccessfulProbeMs ? t("ExecutionTargetsPanel.lastChecked", { value: new Date(identity.lastSuccessfulProbeMs).toLocaleString() }) : t("ExecutionTargetsPanel.lastCheckedNever")}</p>
+              <div className="mt-3 flex gap-2"><Button size="sm" onClick={() => void probe(id)} disabled={busy === id}>{busy === id ? t("ExecutionTargetsPanel.checking") : t("ExecutionTargetsPanel.test")}</Button><Button size="sm" variant="ghost" onClick={() => { setEditingId(id); setForm({ id, kind: target.kind === "sshRunner" ? "ssh_runner" : "docker", name: identity.displayName, image: target.image ?? "", host: String(target.config?.host ?? ""), user: String(target.config?.user ?? ""), knownHosts: String(target.config?.knownHosts ?? "") }); }}>{t("ExecutionTargetsPanel.edit2")}</Button><Button size="sm" variant="ghost" onClick={() => setDiagnostics({ [id]: target })}>{t("ExecutionTargetsPanel.viewDiagnostics")}</Button><Button size="sm" variant="ghost" onClick={() => void remove(id)} disabled={busy === id}>{t("ExecutionTargetsPanel.remove")}</Button></div>
             </article>
           );
         })}

@@ -29,6 +29,8 @@ import {
   labelize,
   SectionHeading,
 } from "./RuntimeHubShared";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
 
 function assetIdFor(match: M3CatalogMatch): string {
   return `${match.model.runtime}:${match.model.modelId}:${match.model.variantId}`;
@@ -71,6 +73,7 @@ function useChatTemplateLabReport(template: string | null) {
  * compatibility lab" section for the full fixture detail.
  */
 function CapabilityList({ capabilities, template }: { capabilities: M3ModelCapabilities; template: string | null }) {
+  const { t } = useT();
   const report = useChatTemplateLabReport(template);
   const gated = gateCapabilities(capabilities, report);
   const ready = Object.entries(gated).filter(([, enabled]) => enabled);
@@ -79,7 +82,7 @@ function CapabilityList({ capabilities, template }: { capabilities: M3ModelCapab
     : [];
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap gap-1.5" aria-label="Model capabilities">
+      <div className="flex flex-wrap gap-1.5" aria-label={t("RuntimeHubModels.modelCapabilities")}>
         {ready.map(([capability]) => (
           <span key={capability} className="rounded-md bg-surface-2 px-2 py-1 text-xs text-muted">
             {labelize(capability)}
@@ -88,8 +91,7 @@ function CapabilityList({ capabilities, template }: { capabilities: M3ModelCapab
       </div>
       {flagged.length > 0 && (
         <p className="text-[11px] leading-4 text-muted">
-          Not yet renderer-verified: {flagged.map(([capability]) => labelize(capability)).join(", ")} — see the
-          chat template compatibility lab below.
+          {t("RuntimeHubModels.notYetRendererVerified")} {flagged.map(([capability]) => labelize(capability)).join(", ")} {t("RuntimeHubModels.seeChatTemplateCompatibilityLab")}
         </p>
       )}
     </div>
@@ -97,6 +99,7 @@ function CapabilityList({ capabilities, template }: { capabilities: M3ModelCapab
 }
 
 function CatalogCard({ match }: { match: M3CatalogMatch }) {
+  const { t } = useT();
   const installedModels = useRuntimeHubStore((state) => state.installedModels);
   const busy = useRuntimeHubStore((state) => state.busy);
   const errors = useRuntimeHubStore((state) => state.errors);
@@ -134,25 +137,25 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
       </div>
 
       <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-3">
-        <span>{formatBytes(match.model.sizeBytes)} download</span>
-        <span>{formatBytes(match.model.estimatedRamBytes)} estimated RAM</span>
-        <span>{match.model.quantization ?? "Unquantized"}</span>
+        <span>{t("RuntimeHubModels.download", { sizeBytes: formatBytes(match.model.sizeBytes) })}</span>
+        <span>{t("RuntimeHubModels.estimatedRam", { estimatedRamBytes: formatBytes(match.model.estimatedRamBytes) })}</span>
+        <span>{match.model.quantization ?? t("RuntimeHubModels.unquantized")}</span>
       </div>
       {(match.model.template || match.model.projector) && (
         <div className="mt-2 flex flex-wrap gap-1.5 text-xs text-muted">
           {match.model.template && (
-            <span className="rounded-md bg-surface-2 px-2 py-1">Template {match.model.template}</span>
+            <span className="rounded-md bg-surface-2 px-2 py-1">{t("RuntimeHubModels.template", { template: match.model.template })}</span>
           )}
           {match.model.projector && (
             <span className="rounded-md bg-surface-2 px-2 py-1">
-              Projector {match.model.projector.kind} ({formatBytes(match.model.projector.sizeBytes)})
+              {t("RuntimeHubModels.projector", { kind: match.model.projector.kind, sizeBytes: formatBytes(match.model.projector.sizeBytes) })}
             </span>
           )}
         </div>
       )}
       <div className="mt-3 grid gap-2 rounded-md border border-border bg-surface-2 p-3 text-xs text-muted sm:grid-cols-2">
-        <span>RAM: {formatBytes(match.fit.requiredRamBytes)} required / {formatBytes(match.fit.availableRamBytes)} schedulable</span>
-        <span>VRAM: {formatBytes(match.fit.requiredVramBytes)} required / {formatBytes(match.fit.availableVramBytes)} available</span>
+        <span>{t("RuntimeHubModels.ramRequiredSchedulable", { requiredRamBytes: formatBytes(match.fit.requiredRamBytes), availableRamBytes: formatBytes(match.fit.availableRamBytes) })}</span>
+        <span>{t("RuntimeHubModels.vramRequiredAvailable", { requiredVramBytes: formatBytes(match.fit.requiredVramBytes), availableVramBytes: formatBytes(match.fit.availableVramBytes) })}</span>
       </div>
       <div className="mt-3"><CapabilityList capabilities={match.model.capabilities} template={match.model.template} /></div>
 
@@ -167,7 +170,7 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
           <div>
             <p className="text-xs font-medium text-foreground">{match.model.license.name}</p>
             <p className="mt-0.5 text-xs text-muted">
-              {match.model.license.spdxId ?? "No SPDX id"} · declaration revision {match.model.license.revision}
+              {match.model.license.spdxId ?? t("RuntimeHubModels.noSpdxId")} · {t("RuntimeHubModels.declarationRevision", { revision: match.model.license.revision })}
             </p>
           </div>
           <a
@@ -176,7 +179,7 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
             rel="noreferrer"
             className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            License source <ExternalLink size={13} aria-hidden="true" />
+            {t("RuntimeHubModels.licenseSource")} <ExternalLink size={13} aria-hidden="true" />
           </a>
         </div>
         {!alreadyCurrent && (
@@ -187,7 +190,7 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
               onChange={(event) => setAccepted(event.target.checked)}
               className="h-4 w-4 rounded border-border accent-[var(--color-accent)] focus-visible:ring-2 focus-visible:ring-accent"
             />
-            I accept this exact license declaration and revision.
+            {t("RuntimeHubModels.iAcceptExactLicenseDeclaration")}
           </label>
         )}
       </div>
@@ -200,7 +203,7 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
           </div>
           <div
             role="progressbar"
-            aria-label={`Download ${match.model.displayName}`}
+            aria-label={t("RuntimeHubModels.download2", { displayName: match.model.displayName })}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(percent)}
@@ -224,11 +227,11 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
             onClick={() => void cancelOperation(operationKey).catch(() => {})}
             disabled={currentProgress.phase === "cancelling"}
           >
-            <X size={15} aria-hidden="true" /> Cancel
+            <X size={15} aria-hidden="true" /> {t("RuntimeHubModels.cancel")}
           </Button>
         ) : alreadyCurrent ? (
           <Button type="button" className="min-h-11" disabled>
-            <ShieldCheck size={15} aria-hidden="true" /> Installed
+            <ShieldCheck size={15} aria-hidden="true" /> {t("RuntimeHubModels.installed")}
           </Button>
         ) : installed ? (
           <BusyButton
@@ -238,7 +241,7 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
             disabled={!accepted || match.fit.rating === "incompatible"}
             onClick={() => void updateModel(assetId, match).catch(() => {})}
           >
-            <RefreshCw size={15} aria-hidden="true" /> Update
+            <RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubModels.update")}
           </BusyButton>
         ) : (
           <BusyButton
@@ -248,7 +251,7 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
             disabled={!accepted || match.fit.rating === "incompatible"}
             onClick={() => void downloadModel(match).catch(() => {})}
           >
-            <Download size={15} aria-hidden="true" /> Download
+            <Download size={15} aria-hidden="true" /> {t("RuntimeHubModels.download3")}
           </BusyButton>
         )}
       </div>
@@ -352,6 +355,7 @@ const PROJECTOR_VERIFICATION_LABEL: Record<M3InstalledVersion["projectorVerifica
  * deliberately no download button here: `M3ProjectorRef` carries no fetch
  * URL yet, so a user (or a future PR) supplies the bytes. */
 function ProjectorEvidence({ assetId, version }: { assetId: string; version: M3InstalledVersion }) {
+  const { t } = useT();
   const verifyProjector = useRuntimeHubStore((state) => state.verifyProjector);
   const busy = useRuntimeHubStore((state) => state.busy[`verify-projector:${assetId}`]);
   const error = useRuntimeHubStore((state) => state.errors[`verify-projector:${assetId}`]);
@@ -369,17 +373,16 @@ function ProjectorEvidence({ assetId, version }: { assetId: string; version: M3I
             {PROJECTOR_VERIFICATION_LABEL[version.projectorVerification]}
           </StatusPill>
         )}
-        {version.visionReady && <StatusPill tone="success">Vision ready</StatusPill>}
+        {version.visionReady && <StatusPill tone="success">{t("RuntimeHubModels.visionReady")}</StatusPill>}
         {version.projector && (
           <span className="font-mono text-[11px] text-muted">
-            {version.projector.kind} · sha256 {version.projector.sha256.slice(0, 12)}… ·{" "}
-            {formatBytes(version.estimatedProjectorMemoryBytes ?? version.projector.sizeBytes)} estimated memory
+            {version.projector.kind} · {t("RuntimeHubModels.sha256", { sha256: version.projector.sha256.slice(0, 12) })} ·{t("RuntimeHubModels.estimatedMemory", { estimatedProjectorMemoryBytes: formatBytes(version.estimatedProjectorMemoryBytes ?? version.projector.sizeBytes) })}
           </span>
         )}
       </div>
       {version.projectorVerification === "missing_reference" && (
         <p className="mt-1.5 text-[11px] leading-5 text-danger">
-          This version declares vision capability but its manifest has no associated projector reference at all.
+          {t("RuntimeHubModels.versionDeclaresVisionCapabilityBut")}
         </p>
       )}
       {version.projector && version.projectorVerification === "unverified" && (
@@ -395,11 +398,11 @@ function ProjectorEvidence({ assetId, version }: { assetId: string; version: M3I
             value={candidatePath}
             onChange={(changeEvent) => setCandidatePath(changeEvent.target.value)}
             placeholder="/path/to/projector-file"
-            aria-label={`Local projector file path to verify for ${version.revision}`}
+            aria-label={t("RuntimeHubModels.localProjectorFilePathVerify", { revision: version.revision })}
             className={`${CONTROL_CLASS} min-w-[16rem] flex-1 font-mono text-xs`}
           />
           <BusyButton type="submit" busy={busy} disabled={!candidatePath.trim()}>
-            <ShieldCheck size={14} aria-hidden="true" /> Verify projector
+            <ShieldCheck size={14} aria-hidden="true" /> {t("RuntimeHubModels.verifyProjector")}
           </BusyButton>
         </form>
       )}
@@ -409,6 +412,7 @@ function ProjectorEvidence({ assetId, version }: { assetId: string; version: M3I
 }
 
 function InstalledCard({ model }: { model: M3InstalledModel }) {
+  const { t } = useT();
   const setCatalogQuery = useRuntimeHubStore((state) => state.setCatalogQuery);
   const searchCatalog = useRuntimeHubStore((state) => state.searchCatalog);
   const activateVersion = useRuntimeHubStore((state) => state.activateModelVersion);
@@ -436,18 +440,18 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
           <h4 className="break-words text-sm font-semibold text-foreground">{model.displayName}</h4>
           <p className="mt-1 break-all font-mono text-xs text-muted">{model.assetId}</p>
         </div>
-        <StatusPill tone="success">Verified</StatusPill>
+        <StatusPill tone="success">{t("RuntimeHubModels.verified")}</StatusPill>
       </div>
       <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-2">
-        <span>{model.versions.length} installed version{model.versions.length === 1 ? "" : "s"}</span>
-        <span>{formatBytes(active?.sizeBytes)} active</span>
-        <span>Revision {active?.revision ?? "unknown"}</span>
-        <span>{active?.license.name ?? "License unavailable"}</span>
+        <span>{t(model.versions.length === 1 ? "RuntimeHubModels.installedVersion" : "RuntimeHubModels.installedVersions", { count: model.versions.length })}</span>
+        <span>{t("RuntimeHubModels.active", { sizeBytes: formatBytes(active?.sizeBytes) })}</span>
+        <span>{t("RuntimeHubModels.revision", { revision: active?.revision ?? t("RuntimeHubModels.unknown") })}</span>
+        <span>{active?.license.name ?? t("RuntimeHubModels.licenseUnavailable")}</span>
       </div>
       <div className="mt-3">
         <CapabilityList capabilities={model.capabilities} template={active?.template ?? null} />
       </div>
-      <div className="mt-4 flex flex-col gap-2" aria-label={`Installed versions of ${model.displayName}`}>
+      <div className="mt-4 flex flex-col gap-2" aria-label={t("RuntimeHubModels.installedVersions2", { displayName: model.displayName })}>
         {model.versions
           .slice()
           .sort((left, right) => right.installedAtMs - left.installedAtMs)
@@ -456,8 +460,8 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-medium text-foreground">Revision {version.revision}</p>
-                    {version.active && <StatusPill tone="success">Active</StatusPill>}
+                    <p className="text-xs font-medium text-foreground">{t("RuntimeHubModels.revision", { revision: version.revision })}</p>
+                    {version.active && <StatusPill tone="success">{t("RuntimeHubModels.active2")}</StatusPill>}
                   </div>
                   <p className="mt-1 break-all font-mono text-[11px] text-muted">
                     {version.versionKey.slice(0, 16)}… · {formatBytes(version.sizeBytes)} · {formatDate(version.installedAtMs)}
@@ -478,7 +482,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
                     busy={busyState[`activate-version:${model.assetId}`]}
                     onClick={() => void activateVersion(model.assetId, version.versionKey).catch(() => {})}
                   >
-                    <ArchiveRestore size={15} aria-hidden="true" /> Roll back to this version
+                    <ArchiveRestore size={15} aria-hidden="true" /> {t("RuntimeHubModels.rollBackVersion")}
                   </BusyButton>
                 )}
               </div>
@@ -493,18 +497,18 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
       {confirmingPrune && (
         <div className="mt-4 rounded-md border border-warning/30 bg-warning-soft p-3">
           <p className="text-xs leading-5 text-warning">
-            This keeps the active version and permanently removes {Math.max(0, model.versions.length - 1)} inactive version{model.versions.length === 2 ? "" : "s"}. Type <code className="font-mono font-semibold">{expectedPrune}</code> to continue.
+            {t(model.versions.length === 2 ? "RuntimeHubModels.keepsActiveVersionPermanentlyRemoves" : "RuntimeHubModels.keepsActiveVersionPermanentlyRemoves2", { value: Math.max(0, model.versions.length - 1) })} <code className="font-mono font-semibold">{expectedPrune}</code> {t("RuntimeHubModels.continue")}
           </p>
           <input
             value={pruneConfirmation}
             onChange={(event) => setPruneConfirmation(event.target.value)}
-            aria-label={`Confirmation to prune versions of ${model.displayName}`}
+            aria-label={t("RuntimeHubModels.confirmationPruneVersions", { displayName: model.displayName })}
             className={`${CONTROL_CLASS} mt-3 font-mono`}
             autoComplete="off"
           />
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button type="button" className="min-h-11" onClick={() => { setConfirmingPrune(false); setPruneConfirmation(""); }}>
-              Keep versions
+              {t("RuntimeHubModels.keepVersions")}
             </Button>
             <BusyButton
               type="button"
@@ -513,7 +517,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
               disabled={pruneConfirmation !== expectedPrune}
               onClick={() => void pruneVersions(model.assetId).then(() => { setConfirmingPrune(false); setPruneConfirmation(""); }).catch(() => {})}
             >
-              <Eraser size={15} aria-hidden="true" /> Remove inactive versions
+              <Eraser size={15} aria-hidden="true" /> {t("RuntimeHubModels.removeInactiveVersions")}
             </BusyButton>
           </div>
         </div>
@@ -522,18 +526,18 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
       {confirming ? (
         <div className="mt-4 rounded-md border border-danger/30 bg-danger-soft p-3">
           <p className="text-xs leading-5 text-danger">
-            This removes every locally stored version. Type <code className="font-mono font-semibold">{expected}</code> to continue.
+            {t("RuntimeHubModels.removesEveryLocallyStoredVersion")} <code className="font-mono font-semibold">{expected}</code> {t("RuntimeHubModels.continue")}
           </p>
           <input
             value={confirmation}
             onChange={(event) => setConfirmation(event.target.value)}
-            aria-label={`Confirmation to delete ${model.displayName}`}
+            aria-label={t("RuntimeHubModels.confirmationDelete", { displayName: model.displayName })}
             className={`${CONTROL_CLASS} mt-3 font-mono`}
             autoComplete="off"
           />
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button type="button" className="min-h-11" onClick={() => { setConfirming(false); setConfirmation(""); }}>
-              Keep model
+              {t("RuntimeHubModels.keepModel")}
             </Button>
             <BusyButton
               type="button"
@@ -542,22 +546,22 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
               disabled={confirmation !== expected}
               onClick={() => void deleteModel(model.assetId).then(() => setConfirming(false)).catch(() => {})}
             >
-              <Trash2 size={15} aria-hidden="true" /> Delete permanently
+              <Trash2 size={15} aria-hidden="true" /> {t("RuntimeHubModels.deletePermanently")}
             </BusyButton>
           </div>
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Button type="button" className="min-h-11" onClick={findUpdates}>
-            <RefreshCw size={15} aria-hidden="true" /> Find updates
+            <RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubModels.findUpdates")}
           </Button>
           {model.versions.length > 1 && (
             <Button type="button" className="min-h-11" onClick={() => setConfirmingPrune(true)}>
-              <Eraser size={15} aria-hidden="true" /> Clean old versions
+              <Eraser size={15} aria-hidden="true" /> {t("RuntimeHubModels.cleanOldVersions")}
             </Button>
           )}
           <Button type="button" variant="danger" className="min-h-11" onClick={() => setConfirming(true)}>
-            <Trash2 size={15} aria-hidden="true" /> Delete
+            <Trash2 size={15} aria-hidden="true" /> {t("RuntimeHubModels.delete")}
           </Button>
         </div>
       )}
@@ -566,6 +570,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
 }
 
 function CapacityPlanner() {
+  const { t } = useT();
   const hardware = useRuntimeHubStore((state) => state.hardware);
   const profile = useRuntimeHubStore((state) => state.profile);
   const runtimes = useRuntimeHubStore((state) => state.runtimes);
@@ -596,8 +601,8 @@ function CapacityPlanner() {
   return (
     <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="capacity-planner-heading">
       <SectionHeading
-        title="Local capacity planner"
-        description="Preview memory-aware execution waves using current RAM/VRAM, live residents, runtime slots, and each installed model’s catalog estimates."
+        title={t("RuntimeHubModels.localCapacityPlanner")}
+        description={t("RuntimeHubModels.previewMemoryAwareExecutionWaves")}
       />
       <div id="capacity-planner-heading" className="mt-3 grid gap-2 sm:grid-cols-2">
         {schedulable.map((model) => (
@@ -610,16 +615,16 @@ function CapacityPlanner() {
             />
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium text-foreground">{model.displayName}</span>
-              <span className="block text-xs text-muted">{labelize(model.runtime)} · {formatBytes(model.estimatedRamBytes)} RAM · {formatBytes(model.estimatedVramBytes)} VRAM</span>
+              <span className="block text-xs text-muted">{labelize(model.runtime)} · {t("RuntimeHubModels.ram", { estimatedRamBytes: formatBytes(model.estimatedRamBytes) })} · {t("RuntimeHubModels.vram", { estimatedVramBytes: formatBytes(model.estimatedVramBytes) })}</span>
             </span>
           </label>
         ))}
       </div>
-      {!schedulable.length && <p className="mt-3 text-sm text-muted">Install an Ollama or llama.cpp model to create a plan. MLX uses its own single-service lifecycle.</p>}
+      {!schedulable.length && <p className="mt-3 text-sm text-muted">{t("RuntimeHubModels.installOllamaLlamaCppModel")}</p>}
       <ErrorNotice message={error} />
       <div className="mt-3 flex justify-end">
         <BusyButton type="button" variant="primary" busy={busy} disabled={!hardware || !profile || !selected.length} onClick={() => void preview().catch(() => {})}>
-          <GitCompareArrows size={15} aria-hidden="true" /> Preview execution waves
+          <GitCompareArrows size={15} aria-hidden="true" /> {t("RuntimeHubModels.previewExecutionWaves")}
         </BusyButton>
       </div>
       {plan && (
@@ -627,19 +632,19 @@ function CapacityPlanner() {
           {plan.waves.map((wave) => (
             <div key={wave.wave_index} className="rounded-md border border-border bg-surface-2 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-foreground">Wave {wave.wave_index + 1}</p>
-                <span className="text-xs text-muted">{formatBytes(wave.ram_bytes)} RAM · {formatBytes(wave.vram_bytes)} VRAM</span>
+                <p className="text-xs font-semibold text-foreground">{t("RuntimeHubModels.wave", { waveIndex: wave.wave_index + 1 })}</p>
+                <span className="text-xs text-muted">{t("RuntimeHubModels.ram2", { ramBytes: formatBytes(wave.ram_bytes) })} · {t("RuntimeHubModels.vram2", { vramBytes: formatBytes(wave.vram_bytes) })}</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {wave.targets.map((target) => (
                   <StatusPill key={target.target_id} tone={target.queued ? "warning" : "success"}>
-                    {target.model_id} · {labelize(target.residency)}{target.queued ? " · queued" : ""}
+                    {target.model_id} · {labelize(target.residency)}{target.queued ? t("RuntimeHubModels.queued") : ""}
                   </StatusPill>
                 ))}
               </div>
             </div>
           ))}
-          {!plan.waves.length && <p className="text-sm text-muted">No targets were selected for the schedule.</p>}
+          {!plan.waves.length && <p className="text-sm text-muted">{t("RuntimeHubModels.noTargetsWereSelectedSchedule")}</p>}
         </div>
       )}
     </section>
@@ -647,6 +652,7 @@ function CapacityPlanner() {
 }
 
 function InterruptedStorageCleanup() {
+  const { t } = useT();
   const cleanup = useRuntimeHubStore((state) => state.cleanupOrphans);
   const report = useRuntimeHubStore((state) => state.cleanupReport);
   const busy = useRuntimeHubStore((state) => state.busy["cleanup-orphans"]);
@@ -655,16 +661,16 @@ function InterruptedStorageCleanup() {
   return (
     <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="runtime-cleanup-heading">
       <SectionHeading
-        title="Interrupted storage cleanup"
-        description="Remove only app-owned partial downloads, staging directories, and isolated trash. Unknown files and verified active versions are preserved."
+        title={t("RuntimeHubModels.interruptedStorageCleanup")}
+        description={t("RuntimeHubModels.removeOnlyAppOwnedPartial")}
       />
-      <Field label="Confirmation" hint="Type CLEAN ORPHANS to authorize this bounded cleanup.">
+      <Field label={t("RuntimeHubModels.confirmation")} hint={t("RuntimeHubModels.typeCleanOrphansAuthorizeBounded")}>
         <input id="runtime-cleanup-heading" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className={`${CONTROL_CLASS} mt-3 font-mono`} />
       </Field>
       <ErrorNotice message={error} />
       {report && (
         <p role="status" className="mt-3 text-xs text-muted">
-          Last cleanup removed {report.removedPaths} owned path{report.removedPaths === 1 ? "" : "s"} and reclaimed {formatBytes(report.reclaimedBytes)}.
+          {t(report.removedPaths === 1 ? "RuntimeHubModels.lastCleanupRemovedOwnedPath" : "RuntimeHubModels.lastCleanupRemovedOwnedPaths", { removedPaths: report.removedPaths, reclaimedBytes: formatBytes(report.reclaimedBytes) })}
         </p>
       )}
       <div className="mt-3 flex justify-end">
@@ -675,7 +681,7 @@ function InterruptedStorageCleanup() {
           disabled={confirmation !== "CLEAN ORPHANS"}
           onClick={() => void cleanup().then(() => setConfirmation("")).catch(() => {})}
         >
-          <Eraser size={15} aria-hidden="true" /> Clean owned orphans
+          <Eraser size={15} aria-hidden="true" /> {t("RuntimeHubModels.cleanOwnedOrphans")}
         </BusyButton>
       </div>
     </section>
@@ -708,6 +714,7 @@ const CAPABILITY_AREA_HINT: Record<CapabilityArea, string> = {
  * chat/tool/vision-ready on each model card.
  */
 function ChatTemplateLabSection() {
+  const { t } = useT();
   const [selected, setSelected] = useState("chatml");
   const template = selected === "generic" ? null : selected;
   const cacheKey = template ?? "";
@@ -725,11 +732,11 @@ function ChatTemplateLabSection() {
   return (
     <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="chat-template-lab-heading">
       <SectionHeading
-        title="Chat template compatibility lab"
-        description="Runs tool-call, system-prompt, stop-token, structured-output, image-block, and reasoning fixtures against Little Monkey's own renderer/parser code (not a live model) for a coarse template family. A model's capability badges above are only ever shown as ready once its fixture actually passes for that model's template family."
+        title={t("RuntimeHubModels.chatTemplateCompatibilityLab")}
+        description={t("RuntimeHubModels.runsToolCallSystemPrompt")}
       />
       <label className="mt-3 flex min-h-11 w-fit items-center gap-2 text-sm text-foreground">
-        <span className="text-xs font-medium text-muted">Template family</span>
+        <span className="text-xs font-medium text-muted">{t("RuntimeHubModels.templateFamily")}</span>
         <select
           id="chat-template-lab-heading"
           value={selected}
@@ -742,7 +749,7 @@ function ChatTemplateLabSection() {
         </select>
       </label>
       <ErrorNotice message={error} />
-      {busy && !report && <p className="mt-3 text-xs text-muted">Running fixtures…</p>}
+      {busy && !report && <p className="mt-3 text-xs text-muted">{t("RuntimeHubModels.runningFixtures")}</p>}
       {report && (
         <ul className="mt-3 flex flex-col gap-2" aria-live="polite">
           {report.results.map((result) => (
@@ -754,7 +761,7 @@ function ChatTemplateLabSection() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-foreground">{labelize(result.area)}</span>
-                <StatusPill tone={result.passed ? "success" : "warning"}>{result.passed ? "Pass" : "Not verified"}</StatusPill>
+                <StatusPill tone={result.passed ? "success" : "warning"}>{result.passed ? t("RuntimeHubModels.pass") : t("RuntimeHubModels.notVerified")}</StatusPill>
               </div>
               <p className="mt-1 text-muted">{result.detail}</p>
               <p className="mt-1 text-[11px] italic text-faint">{CAPABILITY_AREA_HINT[result.area]}</p>
@@ -767,6 +774,7 @@ function ChatTemplateLabSection() {
 }
 
 export function RuntimeHubModels() {
+  const { t } = useT();
   const query = useRuntimeHubStore((state) => state.catalogQuery);
   const setQuery = useRuntimeHubStore((state) => state.setCatalogQuery);
   const results = useRuntimeHubStore((state) => state.catalogResults);
@@ -785,13 +793,13 @@ export function RuntimeHubModels() {
     <div role="tabpanel" id="runtime-hub-panel-models" aria-labelledby="runtime-hub-tab-models" className="flex flex-col gap-6">
       <section className="flex flex-col gap-3" aria-labelledby="installed-models-heading">
         <SectionHeading
-          title="Installed models"
-          description="Verified artifacts are versioned, integrity checked, and kept inside app-private storage."
+          title={t("RuntimeHubModels.installedModels")}
+          description={t("RuntimeHubModels.verifiedArtifactsVersionedIntegrityCheck")}
         />
         <div id="installed-models-heading" className="grid gap-3 lg:grid-cols-2">
           {installedModels.length ? installedModels.map((model) => <InstalledCard key={model.assetId} model={model} />) : (
             <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted lg:col-span-2">
-              No Runtime Hub models are installed yet. Search the catalog below to begin.
+              {t("RuntimeHubModels.noRuntimeHubModelsInstalled")}
             </div>
           )}
         </div>
@@ -805,24 +813,24 @@ export function RuntimeHubModels() {
 
       <section className="flex flex-col gap-3" aria-labelledby="model-catalog-heading">
         <SectionHeading
-          title="Model catalog"
-          description="Results include exact revision, license provenance, and a live fit rating for this computer."
+          title={t("RuntimeHubModels.modelCatalog")}
+          description={t("RuntimeHubModels.resultsIncludeExactRevisionLicense")}
         />
         <CompatibilityWarningBanner report={compatibilityReport} />
         <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row">
           <label className="relative min-w-0 flex-1">
-            <span className="sr-only">Search model catalog</span>
+            <span className="sr-only">{t("RuntimeHubModels.searchModelCatalog")}</span>
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" aria-hidden="true" />
             <input
               id="model-catalog-heading"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by model, family, or quantization"
+              placeholder={t("RuntimeHubModels.searchModelFamilyQuantization")}
               className={`${CONTROL_CLASS} pl-9`}
             />
           </label>
           <BusyButton type="submit" variant="primary" busy={searching}>
-            <Search size={15} aria-hidden="true" /> Search
+            <Search size={15} aria-hidden="true" /> {t("RuntimeHubModels.search")}
           </BusyButton>
         </form>
         <ErrorNotice message={error} />
@@ -833,7 +841,7 @@ export function RuntimeHubModels() {
           </div>
         ) : (
           <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted">
-            {searching ? "Searching configured catalog sources…" : "Search configured sources to compare variants and hardware fit."}
+            {searching ? t("RuntimeHubModels.searchingConfiguredCatalogSources") : t("RuntimeHubModels.searchConfiguredSourcesCompareVariants")}
           </div>
         )}
       </section>

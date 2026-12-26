@@ -9,6 +9,7 @@ import { EcosystemPackages } from "./EcosystemPackages";
 import { EcosystemPlugins } from "./EcosystemPlugins";
 import { EcosystemMcpApps, EcosystemOAuth } from "./EcosystemConnections";
 import { EcosystemWorkflowDesigner, EcosystemWorkflowRuns } from "./EcosystemWorkflows";
+import "../../lib/i18n/settingsTexts";
 
 const UnifiedEcosystemDiscover = lazy(async () => {
   const module = await import("./UnifiedEcosystemDiscover");
@@ -75,7 +76,7 @@ export function EcosystemPanel() {
       )}
 
       {tab === "discover" && (
-        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">Loading ecosystem catalog…</div>}>
+        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">{t("EcosystemPanel.loadingEcosystemCatalog")}</div>}>
           <UnifiedEcosystemDiscover
             onOpenPackages={() => setTab("packages")}
             onOpenExtensions={() => setTab("extensions")}
@@ -85,7 +86,7 @@ export function EcosystemPanel() {
       )}
       {tab === "packages" && <EcosystemDiscover />}
       {tab === "extensions" && (
-        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">Loading executable extensions…</div>}>
+        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">{t("EcosystemPanel.loadingExecutableExtensions")}</div>}>
           <ExtensionMarketplacePanel />
         </Suspense>
       )}

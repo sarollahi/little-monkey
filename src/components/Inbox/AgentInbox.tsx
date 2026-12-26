@@ -67,6 +67,7 @@ import { Button, IconButton, StatusPill, Tabs, type PillTone } from "../ui";
 import { SideTaskDetail } from "../SideTasks";
 import { errorMessage } from "../../lib/errors";
 import { formatTimestamp } from "../../lib/format";
+import "../../lib/i18n/settingsTexts";
 
 interface AgentInboxProps {
   onClose: () => void;
@@ -173,13 +174,13 @@ function ToolCallRow({
           <p className="mt-0.5 text-[11px] text-faint">
             {call.connectorId ? `${call.connectorId} · ` : ""}
             {call.mutation ? "mutates" : "read-only"}
-            {call.durationMs != null ? ` · ${call.durationMs}ms` : ""}
+            {call.durationMs != null ? t("AgentInbox.ms", { durationMs: call.durationMs }) : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {onStartSideTask && (
-            <Button size="sm" variant="ghost" onClick={onStartSideTask} title="Review this MCP result in a side task">
-              <ListTodo size={12} /> Side task
+            <Button size="sm" variant="ghost" onClick={onStartSideTask} title={t("AgentInbox.reviewMcpResultSideTask")}>
+              <ListTodo size={12} /> {t("AgentInbox.sideTask")}
             </Button>
           )}
           <StatusPill tone={tone}>{call.outcome ? t(`AgentInbox.detail.outcome.${call.outcome}`) : t("AgentInbox.detail.pending")}</StatusPill>
@@ -300,13 +301,13 @@ function DetailPane(props: DetailPaneProps) {
   if (item.sourceKind === "side_task") {
     const task = props.sideTasks.find((candidate) => candidate.id === item.sideTaskId) ?? null;
     if (!task) {
-      return <p className="p-6 text-sm text-faint">This side task is no longer available.</p>;
+      return <p className="p-6 text-sm text-faint">{t("AgentInbox.sideTaskNoLongerAvailable")}</p>;
     }
     return (
       <div className="mx-auto max-w-4xl p-5">
         <div className="mb-2 flex justify-end">
           <Button size="sm" variant="primary" onClick={props.onRevealSideTask}>
-            <ExternalLink size={12} /> Open in Side Tasks
+            <ExternalLink size={12} /> {t("AgentInbox.openSideTasks")}
           </Button>
         </div>
         <SideTaskDetail task={task} />
@@ -504,7 +505,7 @@ function DetailPane(props: DetailPaneProps) {
               {enrichment.artifacts.map((artifact) => (
                 <li key={artifact.artifactId} className="rounded-md border border-border bg-surface px-3 py-2 text-xs">
                   <p className="truncate font-medium text-foreground">{artifact.name}</p>
-                  <p className="mt-0.5 text-[11px] text-faint">{artifact.kind} · {artifact.mediaType} · {artifact.sizeBytes.toLocaleString()} bytes</p>
+                  <p className="mt-0.5 text-[11px] text-faint">{artifact.kind} · {artifact.mediaType} · {t("AgentInbox.bytes", { sizeBytes: artifact.sizeBytes.toLocaleString() })}</p>
                 </li>
               ))}
             </ul>

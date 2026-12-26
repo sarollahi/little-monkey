@@ -58,6 +58,8 @@ import { useSessionStore } from '../../store/sessionStore';
 import { useMcpStore } from '../../store/mcpStore';
 import { selectWorkflowRunList, useWorkflowStore } from '../../store/workflowStore';
 import { Button } from '../ui';
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * Operator-facing bounded native swarm setup and monitoring. A draft is
@@ -65,6 +67,7 @@ import { Button } from '../ui';
  * own privileges; Send in the chat is the execution approval boundary.
  */
 export function SwarmPanel() {
+  const { t } = useT();
   const [goal, setGoal] = useState('');
   const [capabilityPack, setCapabilityPack] = useState<SwarmPresetName>('frontend-audit');
   const [reviewedPacks, setReviewedPacks] = useState(() => listReviewedSwarmPacks());
@@ -727,41 +730,41 @@ export function SwarmPanel() {
   return (
     <div className="space-y-4">
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Native agent swarm</h4>
-        <p className="mt-1 text-xs leading-5 text-muted">Compose an evidence-led, permission-bounded workflow. No model runs until you review and submit its draft in chat. Read-only peers always use the recipient installation's own task recipe and permissions.</p>
-        <label className="mt-3 block text-xs text-muted">Goal
-          <textarea aria-label="Swarm goal" rows={3} maxLength={1200} value={goal} onChange={event => setGoal(event.target.value)}
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.nativeAgentSwarm")}</h4>
+        <p className="mt-1 text-xs leading-5 text-muted">{t("SwarmPanel.composeEvidenceLedPermissionBounded")}</p>
+        <label className="mt-3 block text-xs text-muted">{t("SwarmPanel.goal")}
+          <textarea aria-label={t("SwarmPanel.swarmGoal")} rows={3} maxLength={1200} value={goal} onChange={event => setGoal(event.target.value)}
             className="mt-1 w-full rounded-md border border-border bg-background p-2 text-foreground"
-            placeholder="Analyze API authorization correctness and provide source evidence" />
+            placeholder={t("SwarmPanel.analyzeApiAuthorizationCorrectnessProvid")} />
         </label>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs text-muted">Execution mode
-            <select aria-label="Swarm execution mode" className="mt-1 w-full rounded-md border border-border bg-background p-2 text-foreground"
+          <label className="text-xs text-muted">{t("SwarmPanel.executionMode")}
+            <select aria-label={t("SwarmPanel.swarmExecutionMode")} className="mt-1 w-full rounded-md border border-border bg-background p-2 text-foreground"
               value={mode} onChange={event => { setMode(event.target.value as 'analyze' | 'implement'); setPeerPool([]); }}>
-              <option value="analyze">Read-only analysis</option>
-              <option value="implement">Permission-gated implementation</option>
+              <option value="analyze">{t("SwarmPanel.readOnlyAnalysis")}</option>
+              <option value="implement">{t("SwarmPanel.permissionGatedImplementation")}</option>
             </select>
           </label>
-          <label className="text-xs text-muted">Optional scope
-            <input aria-label="Swarm scope" maxLength={300} className="mt-1 w-full rounded-md border border-border bg-background p-2 text-foreground"
-              value={scope} onChange={event => setScope(event.target.value)} placeholder="Selected repository or module" />
+          <label className="text-xs text-muted">{t("SwarmPanel.optionalScope")}
+            <input aria-label={t("SwarmPanel.swarmScope")} maxLength={300} className="mt-1 w-full rounded-md border border-border bg-background p-2 text-foreground"
+              value={scope} onChange={event => setScope(event.target.value)} placeholder={t("SwarmPanel.selectedRepositoryModule")} />
           </label>
         </div>
         <label className="mt-3 flex gap-2 text-xs text-foreground">
           <input type="checkbox" checked={notebook} onChange={event => setNotebook(event.target.checked)} />
-          Use approved versioned project notebook claims (local-only; no remote peer forwarding)
+          {t("SwarmPanel.useApprovedVersionedProjectNotebook")}
         </label>
         {mode === 'analyze' && <label className="mt-3 block text-xs text-foreground">
-          Independent source-claim vote policy (non-authoritative; dissent always disputed)
-          <select aria-label="Swarm review vote policy" className="ml-2 rounded border border-border bg-background p-1"
+          {t("SwarmPanel.independentSourceClaimVotePolicy")}
+          <select aria-label={t("SwarmPanel.swarmReviewVotePolicy")} className="ml-2 rounded border border-border bg-background p-1"
             value={consensusPolicy} onChange={e=>setConsensusPolicy(e.target.value as SwarmVotePolicy|'none')}>
-            <option value="none">No structured votes</option>
+            <option value="none">{t("SwarmPanel.noStructuredVotes")}</option>
             {SWARM_VOTE_POLICIES.map(value=><option key={value} value={value}>{value}</option>)}
           </select>
         </label>}
         {mode === 'analyze' && <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-foreground">
-          <label className="flex items-center gap-2">Team topology
-            <select aria-label="Swarm team topology" value={topology}
+          <label className="flex items-center gap-2">{t("SwarmPanel.teamTopology")}
+            <select aria-label={t("SwarmPanel.swarmTeamTopology")} value={topology}
               onChange={event => setTopology(event.target.value as SwarmTopology)}
               className="rounded border border-border bg-background px-2 py-1">
               {SWARM_TOPOLOGIES.map(value=><option key={value} value={value}>{value}</option>)}
@@ -769,16 +772,16 @@ export function SwarmPanel() {
           </label>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={learningHints} onChange={e=>setLearningHints(e.target.checked)}/>
-            Retrieve operator-approved historical learning (local only)
+            {t("SwarmPanel.retrieveOperatorApprovedHistoricalLearni")}
           </label>
         </div>}
         {mode === 'analyze' && <div className="mt-3 rounded-md border border-border p-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Approved peer pool (optional, maximum 3)</span>
-            <Button size="sm" onClick={() => void refreshPeers()}><RefreshCw size={13}/> Refresh</Button>
+            <span className="text-xs font-semibold text-foreground">{t("SwarmPanel.approvedPeerPoolOptionalMaximum")}</span>
+            <Button size="sm" onClick={() => void refreshPeers()}><RefreshCw size={13}/> {t("SwarmPanel.refresh")}</Button>
           </div>
-          <p className="mt-1 text-xs text-muted">Only task-granted peers can receive a read-only discovery job. Actual permissions remain under each receiver's task recipe.</p>
-          {peers.length === 0 && <p className="mt-2 text-xs text-faint">No paired peers available. The swarm will run locally.</p>}
+          <p className="mt-1 text-xs text-muted">{t("SwarmPanel.onlyTaskGrantedPeersCan")}</p>
+          {peers.length === 0 && <p className="mt-2 text-xs text-faint">{t("SwarmPanel.noPairedPeersAvailableSwarm")}</p>}
           {peers.map(peer => {
             const allowed = peer.grants.includes('task');
             const selected = peerPool.includes(peer.alias);
@@ -788,42 +791,42 @@ export function SwarmPanel() {
                 checked={selected} onChange={event => setPeerPool(old =>
                   event.target.checked ? [...old, peer.alias] : old.filter(alias => alias !== peer.alias))} />
               <span className="font-medium">{peer.alias}</span>
-              <span className="text-faint">{peer.presence} · {allowed ? 'Task grant' : 'No task grant'} · {metric ? `${metric.successes} completed / ${metric.failures} failed` : 'No observations'}</span>
+              <span className="text-faint">{peer.presence} · {allowed ? t("SwarmPanel.taskGrant") : t("SwarmPanel.noTaskGrant")} · {metric ? t("SwarmPanel.completedFailed", { successes: metric.successes, failures: metric.failures }) : t("SwarmPanel.noObservations")}</span>
             </label>;
           })}
         </div>}
         {config.problem && goal.trim() && <p className="mt-3 text-xs text-warning" role="alert">{config.problem}</p>}
         {config.spec && <p className="mt-3 text-xs text-muted">
-          <ShieldCheck className="mr-1 inline" size={14}/> {config.spec.phases.length} ordered phases · {config.spec.phases.reduce((count, phase) => count + phase.agents.length, 0)} agents · {mode === 'analyze' ? 'No code writes permitted by local agent profiles' : 'Code tools require existing approvals'}
+          <ShieldCheck className="mr-1 inline" size={14}/> {t("SwarmPanel.orderedPhases", { count: config.spec.phases.length })} · {t("SwarmPanel.agents", { value: config.spec.phases.reduce((count, phase) => count + phase.agents.length, 0) })} · {mode === 'analyze' ? t("SwarmPanel.noCodeWritesPermittedLocal") : t("SwarmPanel.codeToolsRequireExistingApprovals")}
         </p>}
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button variant="primary" disabled={!config.spec} onClick={prepare}><Activity size={14}/> Prepare in chat</Button>
-          <Button disabled={!config.spec} onClick={() => void copyConfig()}><Copy size={14}/> Copy tool arguments</Button>
+          <Button variant="primary" disabled={!config.spec} onClick={prepare}><Activity size={14}/> {t("SwarmPanel.prepareChat")}</Button>
+          <Button disabled={!config.spec} onClick={() => void copyConfig()}><Copy size={14}/> {t("SwarmPanel.copyToolArguments")}</Button>
         </div>
         {notice && <p role="status" className="mt-2 text-xs text-muted">{notice}</p>}
         {error && <p role="alert" className="mt-2 text-xs text-warning">{error}</p>}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Verified-fixture model accuracy</h4>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.verifiedFixtureModelAccuracy")}</h4>
         <label className="mt-2 flex gap-2 text-xs text-foreground">
           <input type="checkbox" checked={continuousQuality}
             onChange={event=>{void toggleContinuousQuality(event.target.checked)}} />
-          Enable unattended independent quality monitoring. Read a fresh local runner receipt every minute and fail closed after 36 hours, test failure or regression; never trust success asserted by a model.
+          {t("SwarmPanel.enableUnattendedIndependentQualityMonito")}
         </label>
-        <p className="mt-1 text-xs text-muted">Import measurements produced by <code>pnpm test:swarm-models:live</code> on real configured models. Results are operator-provided and not cryptographic proof. Little Monkey independently validates fixture completeness and scores. Opt-in routing affects subagents only, after eligibility and routing-policy restrictions; explicit preferred models always win.</p>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.importMeasurementsProduced")} <code>pnpm test:swarm-models:live</code> {t("SwarmPanel.realConfiguredModelsResultsOperator")}</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" disabled={benchmarkBusy} onClick={() => void importLiveBenchmark()}>Import real-model benchmark JSON</Button>
-          {benchmark && <Button size="sm" disabled={benchmarkBusy} onClick={deleteBenchmark}>Clear measurements</Button>}
+          <Button size="sm" disabled={benchmarkBusy} onClick={() => void importLiveBenchmark()}>{t("SwarmPanel.importRealModelBenchmarkJson")}</Button>
+          {benchmark && <Button size="sm" disabled={benchmarkBusy} onClick={deleteBenchmark}>{t("SwarmPanel.clearMeasurements")}</Button>}
         </div>
         {benchmark && <>
-          <p className="mt-2 text-xs text-muted">Generated {benchmark.generatedAt} · {benchmark.ranking.length} measured targets</p>
+          <p className="mt-2 text-xs text-muted">{t("SwarmPanel.generated", { generatedAt: benchmark.generatedAt })} · {t("SwarmPanel.measuredTargets", { count: benchmark.ranking.length })}</p>
           {benchmark.ranking.map(row => <p key={row.target} className="mt-1 break-all text-xs text-foreground">
-            {row.target} — {row.passes}/{row.attempts} verified fixtures ({Math.round(100*row.accuracy)}%) · {row.averageVerifiedMs === null ? 'no verified latency' : row.averageVerifiedMs + ' ms average'}
+            {t("SwarmPanel.verifiedFixtures", { target: row.target, passes: row.passes, attempts: row.attempts, value: Math.round(100*row.accuracy) })} · {row.averageVerifiedMs === null ? t("SwarmPanel.noVerifiedLatency") : t("SwarmPanel.msAverage", { averageVerifiedMs: row.averageVerifiedMs })}
           </p>)}
           <label className="mt-3 flex items-start gap-2 text-xs text-foreground">
             <input type="checkbox" checked={benchmarkRouting}
               onChange={event => changeBenchmarkRouting(event.target.checked)} />
-            Opt in to quality-ranked candidate order for subagents when a routing policy has no explicit preferred models.
+            {t("SwarmPanel.optQualityRankedCandidateOrder")}
           </label>
           <label className="mt-2 flex items-start gap-2 text-xs text-foreground">
             <input type="checkbox" checked={costRouting}
@@ -831,7 +834,7 @@ export function SwarmPanel() {
                 setSwarmCostOptimization(event.target.checked);
                 setCostRouting(swarmCostOptimizationEnabled());
               }}/>
-            Additionally optimize price among independently graded, quality-equivalent, already eligible subagent targets. Requires six fixture observations per model, configured input/output rates, and at least three historical usage samples. Minimum 10% estimated rate savings; never overrides model pins, policy restrictions or privacy. After six real baseline completions, an eligible cheaper candidate starts at 10% canary, ramps to 30% with six recorded candidate outcomes, then to 100% with 12, unless the real-run failure/latency circuit breaker trips. Model completion is not answer correctness. This estimates token rates, not bills.
+            {t("SwarmPanel.additionallyOptimizePriceAmongIndependen")}
           </label>
           <label className="mt-3 flex items-start gap-2 text-xs text-foreground">
             <input type="checkbox" checked={billingGuard} onChange={async event=>{
@@ -840,65 +843,60 @@ export function SwarmPanel() {
               setBillingGuardEnabled(enabled);setBillingGuard(enabled);
               if(enabled)void synchronizeOfficialBilling();
             }}/>
-            Require real provider-admin cost reconciliation before cost-based model routing. Absent, mismatched, or stale billing evidence blocks optimization, never normal model execution.
+            {t("SwarmPanel.requireRealProviderAdminCost")}
           </label>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            <label className="text-xs text-foreground">OpenAI API key ID (not the secret)
+            <label className="text-xs text-foreground">{t("SwarmPanel.openaiApiKeyIdNot")}
               <input className="mt-1 w-full rounded border border-border bg-background p-1"
                 value={openaiBillingScope} onChange={event=>setOpenaiBillingScope(event.target.value)}
                 onBlur={()=>{try{setBillingScope('openai',openaiBillingScope.trim())}
-                  catch(error){setError(String(error))}}} placeholder="key ID from organization billing" />
+                  catch(error){setError(String(error))}}} placeholder={t("SwarmPanel.keyIdOrganizationBilling")} />
             </label>
-            <label className="text-xs text-foreground">Anthropic workspace ID (not the secret)
+            <label className="text-xs text-foreground">{t("SwarmPanel.anthropicWorkspaceIdNotSecret")}
               <input className="mt-1 w-full rounded border border-border bg-background p-1"
                 value={anthropicBillingScope} onChange={event=>setAnthropicBillingScope(event.target.value)}
                 onBlur={()=>{try{setBillingScope('anthropic',anthropicBillingScope.trim())}
-                  catch(error){setError(String(error))}}} placeholder="workspace ID for reported costs" />
+                  catch(error){setError(String(error))}}} placeholder={t("SwarmPanel.workspaceIdReportedCosts")} />
             </label>
           </div>
-          <p className="mt-1 text-xs text-muted">The installed operator-owned runner fetches official costs using admin credentials from its environment. These are provider-reported costs, not settled invoices. Scopes are operator-asserted: only select an API key/workspace exclusively used by this installation. Scope IDs and validated receipts are held in memory, not browser storage; re-enter scope IDs after every app restart. The billing guard fails closed until fresh evidence is imported. Cost guard: {billingGuard?billingGuardAllowsKeys(benchmark.ranking.map(row=>row.target))?'current scoped reports verified':'blocked until complete scoped reports arrive':'off'}.</p>
-          <p className="mt-2 text-xs text-muted">Operational feedback (local and durable): {recentOperationalOutcomes.length} terminal model runs in the last 14 days. Continuous cost-routing safety decisions are made on each subagent dispatch; only an actual run can feed this count. This is not a verified answer-quality score.</p>
+          <p className="mt-1 text-xs text-muted">{t("SwarmPanel.installedOperatorOwnedRunnerFetches")} {billingGuard?billingGuardAllowsKeys(benchmark.ranking.map(row=>row.target))?'current scoped reports verified':'blocked until complete scoped reports arrive':'off'}.</p>
+          <p className="mt-2 text-xs text-muted">{t("SwarmPanel.operationalFeedbackLocalDurableTerminal", { count: recentOperationalOutcomes.length })}</p>
           <p className="mt-1 text-xs text-muted">
-            Real usage attached to {recentOperationalOutcomes.filter(row=>row.usage).length}/{recentOperationalOutcomes.length} terminal runs ·
-            observed tokens {recentOperationalOutcomes.reduce((n,row)=>n+(row.usage?.promptTokens??0)+(row.usage?.completionTokens??0),0).toLocaleString()} ·
-            configured-rate estimate {recentOperationalOutcomes.some(row=>row.meteredCostUsd!==undefined)?
-              'USD '+recentOperationalOutcomes.reduce((n,row)=>n+(row.meteredCostUsd??0),0).toFixed(6)+' (partial when rates unknown)':
-              'unavailable'} · NOT audited provider billing.
+            {t("SwarmPanel.realUsageAttachedTerminalRuns", { count: recentOperationalOutcomes.filter(row=>row.usage).length, count2: recentOperationalOutcomes.length })} ·
+            {t("SwarmPanel.observedTokens", { value: recentOperationalOutcomes.reduce((n,row)=>n+(row.usage?.promptTokens??0)+(row.usage?.completionTokens??0),0).toLocaleString() })} ·
+            {(recentOperationalOutcomes.some(row=>row.meteredCostUsd!==undefined)) ? t("SwarmPanel.configuredRateEstimateUsdPartial", { value: recentOperationalOutcomes.reduce((n,row)=>n+(row.meteredCostUsd??0),0).toFixed(6) }) : t("SwarmPanel.configuredRateEstimateUnavailable")} · {t("SwarmPanel.notAuditedProviderBilling")}
           </p>
           {benchmark.ranking.map(row=>{
             const recent=recentOperationalOutcomes.filter(item=>item.target===row.target);
-            return <p key={row.target} className="mt-1 text-xs text-muted">{row.target}: {recent.length} observed · {recent.filter(item=>item.status==='error').length} failed · {recent.filter(item=>item.status==='done').length} finished</p>;
+            return <p key={row.target} className="mt-1 text-xs text-muted">{t("SwarmPanel.observed", { target: row.target, count: recent.length })} · {t("SwarmPanel.failed", { count: recent.filter(item=>item.status==='error').length })} · {t("SwarmPanel.finished", { count: recent.filter(item=>item.status==='done').length })}</p>;
           })}
         </>}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Swarm missions · measured execution</h4>
-        <p className="mt-1 text-xs text-muted">Read-only aggregation of persisted run journals. No invented token costs or estimated model invoices; missing measurements remain unknown. Review the separate process resource ledger for CPU/GPU and scheduler decisions.</p>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.swarmMissions")} · {t("SwarmPanel.measuredExecution")}</h4>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.readOnlyAggregationPersistedRun")}</p>
         <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-foreground sm:grid-cols-4">
-          <span>Runs: {mission.runs} ({mission.running} active)</span>
-          <span>Success: {mission.successful} · failed: {mission.failed}</span>
-          <span>Agents: {mission.agentRuns} · measured: {mission.measuredAgentRuns}</span>
-          <span>Tokens: {mission.measuredTokens === null ? 'Unavailable' : mission.measuredTokens.toLocaleString()} (partial if not all measured)</span>
-          <span>Provider-billed cost: unavailable</span>
-          <span>Configured per-model rate estimate: {ratedSpend.estimatedUsd === null ? 'Unavailable' : 'USD '+ratedSpend.estimatedUsd.toFixed(6)}{ratedSpend.incomplete ? ' (partial)' : ''}</span>
-          <span>Model-rate coverage: {ratedSpend.coveredAgents}/{ratedSpend.dispatchedAgents} new agents · {ratedSpend.measuredUnpricedAgents} measured without a price · {ratedSpend.unmeasuredAgents} without usage</span>
-          <span>Observed token spend estimate: {observedCost?.observedUsd == null
-            ? 'Unavailable' : '$'+observedCost.observedUsd.toFixed(6)}
-            {observedCost?.incomplete ? ' (partial)' : ''}</span>
-          <span>Usage coverage: {observedCost?.coverage == null
-            ? 'Unavailable' : Math.round(observedCost.coverage*100)+'% of dispatched'}</span>
-          <span>Failed agents: {mission.failedAgentRuns} · cancelled: {mission.cancelledAgentRuns}</span>
-          <span>Checkpoint replays: {mission.reusedAgentRuns} (no fresh inference)</span>
-          <span>Mean completed duration: {mission.meanDurationMs === null ? 'Unavailable' : Math.round(mission.meanDurationMs/1000)+' s'}</span>
-          <span>Resident running: {mission.resident.running}</span>
-          <span>Resident failed: {mission.resident.failed}</span>
+          <span>{t("SwarmPanel.runsActive", { runs: mission.runs, running: mission.running })}</span>
+          <span>{t("SwarmPanel.success", { successful: mission.successful })} · {t("SwarmPanel.failed2", { failed: mission.failed })}</span>
+          <span>{t("SwarmPanel.agents2", { agentRuns: mission.agentRuns })} · {t("SwarmPanel.measured", { measuredAgentRuns: mission.measuredAgentRuns })}</span>
+          <span>{mission.measuredTokens === null ? t("SwarmPanel.tokensUnavailablePartialIfNot") : t("SwarmPanel.tokensPartialIfNotAll", { measuredTokens: mission.measuredTokens.toLocaleString() })}</span>
+          <span>{t("SwarmPanel.providerBilledCostUnavailable")}</span>
+          <span>{ratedSpend.estimatedUsd === null ? ratedSpend.incomplete ? t("SwarmPanel.configuredPerModelRateEstimate") : t("SwarmPanel.configuredPerModelRateEstimate2") : ratedSpend.incomplete ? t("SwarmPanel.configuredPerModelRateEstimate3", { estimatedUsd: ratedSpend.estimatedUsd.toFixed(6) }) : t("SwarmPanel.configuredPerModelRateEstimate4", { estimatedUsd: ratedSpend.estimatedUsd.toFixed(6) })}</span>
+          <span>{t("SwarmPanel.modelRateCoverageNewAgents", { coveredAgents: ratedSpend.coveredAgents, dispatchedAgents: ratedSpend.dispatchedAgents })} · {t("SwarmPanel.measuredWithoutPrice", { measuredUnpricedAgents: ratedSpend.measuredUnpricedAgents })} · {t("SwarmPanel.withoutUsage", { unmeasuredAgents: ratedSpend.unmeasuredAgents })}</span>
+          <span>{(observedCost?.observedUsd == null) ? (observedCost?.incomplete) ? t("SwarmPanel.observedTokenSpendEstimateUnavailable") : t("SwarmPanel.observedTokenSpendEstimateUnavailable2") : (observedCost?.incomplete) ? t("SwarmPanel.observedTokenSpendEstimatePartial", { observedUsd: observedCost.observedUsd.toFixed(6) }) : t("SwarmPanel.observedTokenSpendEstimate", { observedUsd: observedCost.observedUsd.toFixed(6) })}</span>
+          <span>{(observedCost?.coverage == null) ? t("SwarmPanel.usageCoverageUnavailable") : t("SwarmPanel.usageCoverageDispatched", { coverage: Math.round(observedCost.coverage*100) })}</span>
+          <span>{t("SwarmPanel.failedAgents", { failedAgentRuns: mission.failedAgentRuns })} · {t("SwarmPanel.cancelled", { cancelledAgentRuns: mission.cancelledAgentRuns })}</span>
+          <span>{t("SwarmPanel.checkpointReplaysNoFreshInference", { reusedAgentRuns: mission.reusedAgentRuns })}</span>
+          <span>{mission.meanDurationMs === null ? t("SwarmPanel.meanCompletedDurationUnavailable") : t("SwarmPanel.meanCompletedDurationS", { meanDurationMs: Math.round(mission.meanDurationMs/1000) })}</span>
+          <span>{t("SwarmPanel.residentRunning", { running: mission.resident.running })}</span>
+          <span>{t("SwarmPanel.residentFailed", { failed: mission.resident.failed })}</span>
         </div>
         <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
-          <label className="text-muted">Advisory token budget
+          <label className="text-muted">{t("SwarmPanel.advisoryTokenBudget")}
             <input type="number" min={1} value={tokenBudget} onChange={e=>setTokenBudget(e.target.value)}
               className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground"/>
           </label>
-          <label className="text-muted">Estimated USD per million tokens (not billed cost)
+          <label className="text-muted">{t("SwarmPanel.estimatedUsdPerMillionTokens")}
             <input type="number" min={0} step="0.01" value={estimatedUsdPerMillion}
               onChange={e=>setEstimatedUsdPerMillion(e.target.value)}
               className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground"/>
@@ -910,38 +908,38 @@ export function SwarmPanel() {
             ' '+forecast.projectedTokens.toLocaleString()+' tokens'}
           {forecast?.projectedUsd != null ? ' · estimated $'+forecast.projectedUsd.toFixed(4) : ''}
           {forecast?.overTokenBudget ? ' · Above advisory token budget' : ''}
-          {' '}· Observations: {forecast?.sampleAgents ?? 0}. Forecast only; not an enforced hard limit.
+          {' '}· {t("SwarmPanel.observationsForecastOnlyNotEnforced", { sampleAgents: forecast?.sampleAgents ?? 0 })}
         </p>
         {mission.missions.slice(0,8).map(row=><details key={row.id} className="mt-2 rounded border border-border p-2 text-xs text-muted">
-          <summary className="cursor-pointer">{row.name} · {row.status} · {row.topology} · {row.done}/{row.agents} succeeded · {row.failed} failed · {row.cancelled} cancelled · {Math.round(row.elapsedMs/1000)}s · {row.measuredAgents}/{row.agents-row.reused} dispatched usage samples · {row.tokens === null ? 'tokens unavailable' : row.tokens.toLocaleString()+' measured tokens'} · reused {row.reused}</summary>
-          <p className="mt-1 text-xs text-faint">Initial model dispatch routing (not a provider invoice or verified completion)</p>
+          <summary className="cursor-pointer">{row.name} · {row.status} · {row.topology} · {t("SwarmPanel.succeeded", { done: row.done, agents: row.agents })} · {t("SwarmPanel.failed3", { failed: row.failed })} · {t("SwarmPanel.cancelled2", { cancelled: row.cancelled })} · {Math.round(row.elapsedMs/1000)}s · {t("SwarmPanel.dispatchedUsageSamples", { measuredAgents: row.measuredAgents, agents: row.agents-row.reused })} · {row.tokens === null ? t("SwarmPanel.tokensUnavailable") : t("SwarmPanel.measuredTokens", { tokens: row.tokens.toLocaleString() })} · {t("SwarmPanel.reused", { reused: row.reused })}</summary>
+          <p className="mt-1 text-xs text-faint">{t("SwarmPanel.initialModelDispatchRoutingNot")}</p>
           {(() => {
             const cost = ratedSpend.missions.find(m => m.id === row.id);
             return <p>{cost === undefined || cost.estimatedUsd === null
-              ? 'Per-model cost unavailable' : 'Configured-rate estimate USD '+cost.estimatedUsd.toFixed(6)}
-              {' '}· priced {cost?.covered ?? 0}/{cost?.dispatched ?? 0} newly dispatched agents</p>;
+              ? t("SwarmPanel.perModelCostUnavailable") : t("SwarmPanel.configuredRateEstimateUsd", { estimatedUsd: cost.estimatedUsd.toFixed(6) })}
+              {' '}· {t("SwarmPanel.pricedNewlyDispatchedAgents", { covered: cost?.covered ?? 0, dispatched: cost?.dispatched ?? 0 })}</p>;
           })()}
-          {row.routing.length===0 ? <p>Model routing unavailable for this mission (older record, peer placement or checkpoint reuse).</p> :
-            row.routing.map((entry,index)=><p key={index} className="mt-1 break-words">{entry.agent} → {entry.targetLabel} · {entry.policyName ?? 'default / pinned'} · {entry.reason}</p>)}
+          {row.routing.length===0 ? <p>{t("SwarmPanel.modelRoutingUnavailableMissionOlder")}</p> :
+            row.routing.map((entry,index)=><p key={index} className="mt-1 break-words">{entry.agent} → {entry.targetLabel} · {entry.policyName ?? t("SwarmPanel.defaultPinned")} · {entry.reason}</p>)}
         </details>)}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Learning cycle · retrieve / judge / distill / consolidate</h4>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.learningCycle")} · {t("SwarmPanel.retrieveJudgeDistillConsolidate")}</h4>
         <div className="mt-2 rounded-md border border-border p-2">
-          <p className="text-xs font-medium text-foreground">Local MLX LoRA / QLoRA model import</p>
-          <p className="mt-1 text-xs text-muted">After locally training, evaluating, and fusing a new adapter using the documented Apple Silicon runner, select its training-receipt.json. The configuration hash and held-out/regression quality gates are checked before native model registration. Registration does not switch or execute the model.</p>
+          <p className="text-xs font-medium text-foreground">{t("SwarmPanel.localMlxLoraQloraModel")}</p>
+          <p className="mt-1 text-xs text-muted">{t("SwarmPanel.afterLocallyTrainingEvaluatingFusing")}</p>
           <Button size="sm" className="mt-2" disabled={fusionImportBusy} onClick={()=>void importValidatedMlxFusion()}>
-            {fusionImportBusy?'Checking fused model…':'Review and import evaluated MLX fusion…'}
+            {fusionImportBusy?t("SwarmPanel.checkingFusedModel"):t("SwarmPanel.reviewImportEvaluatedMlxFusion")}
           </Button>
           {importedFusion&&<div className="mt-2">
-            <p className="mb-1 text-xs text-muted">Verified candidate: {importedFusion.name}</p>
+            <p className="mb-1 text-xs text-muted">{t("SwarmPanel.verifiedCandidate", { name: importedFusion.name })}</p>
             <Button size="sm" disabled={fusionImportBusy||fusionActivationBusy}
               onClick={()=>void activateImportedMlxFusion()}>
-              {fusionActivationBusy?'Running real model canary and rollback protection…':'Activate verified fusion · real inference + rollback'}
+              {fusionActivationBusy?t("SwarmPanel.runningRealModelCanaryRollback"):t("SwarmPanel.activateVerifiedFusionRealInference")}
             </Button>
           </div>}
         </div>
-        <p className="mt-1 text-xs text-muted">Only real benchmark outcomes with repeated independently graded source fixtures can stage a learning candidate. A candidate is not reusable until manually approved. Approved guidance enters future LOCAL read-only swarms only if you select historical learning. Nothing self-modifies model weights or bypasses permissions.</p>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.onlyRealBenchmarkOutcomesRepeated")}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button size="sm" disabled={!selectedSpecialistQuality}
             onClick={()=>{
@@ -952,32 +950,32 @@ export function SwarmPanel() {
                 setNotice(candidate ? 'New candidate staged as pending: '+candidate.id : 'At least six independently correct, source-checked observations and >=80% accuracy are needed.');
               }catch(e){setError('Learning distillation refused: '+String(e));}
             }}>
-            Distill candidate from selected verified domain
+            {t("SwarmPanel.distillCandidateSelectedVerifiedDomain")}
           </Button>
         </div>
         {learningCandidates.slice(-12).reverse().map(candidate=><div key={candidate.id+':'+candidate.revision} className="mt-2 border-t border-border pt-2 text-xs">
           <p className="text-foreground">{candidate.domain} / {candidate.specialist} · {candidate.status} v{candidate.revision}</p>
-          <p className="text-faint">{candidate.observations} graded fixtures · {Math.round(candidate.accuracy*100)}% · {candidate.target}</p>
+          <p className="text-faint">{t("SwarmPanel.gradedFixtures", { observations: candidate.observations })} · {Math.round(candidate.accuracy*100)}% · {candidate.target}</p>
           {candidate.status==='pending' && <div className="mt-1 flex flex-wrap gap-2">
             <Button size="sm" onClick={async ()=>{
               if(!(await confirmAction('Consolidate this previously independently graded reviewer choice into approved historical guidance? Source correctness still needs checking on each new repository.')))return;
               try{decideLearningCandidate(candidate.id,candidate.revision,'approved');setLearningRevision(n=>n+1);}catch(e){setError(String(e));}
-            }}>Approve learning</Button>
+            }}>{t("SwarmPanel.approveLearning")}</Button>
             <Button size="sm" onClick={()=>{
               try{decideLearningCandidate(candidate.id,candidate.revision,'rejected');setLearningRevision(n=>n+1);}catch(e){setError(String(e));}
-            }}>Reject</Button>
+            }}>{t("SwarmPanel.reject")}</Button>
           </div>}
           <Button size="sm" className="mt-1" onClick={async ()=>{
             if(!(await confirmAction('Forget all locally retained revisions of this learning?')))return;
             try{forgetLearningPattern(candidate.id);setLearningRevision(n=>n+1);}catch(e){setError(String(e));}
-          }}>Forget pattern</Button>
+          }}>{t("SwarmPanel.forgetPattern")}</Button>
         </div>)}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Verified specialist quality · all five domains</h4>
-        <p className="mt-1 text-xs text-muted">Independent real-model source tests cover security, frontend, backend, performance and general reviewers. Each domain uses two defective executable source fixtures and a correct control, tests unchanged Git source, checks real run receipts and recomputes scores. Ordinary task completion is NOT an accuracy measure. Import a domain-specific result from <code>pnpm test:swarm-specialists:live -- --domain DOMAIN --target ollama:MODEL</code>, review it, and opt in separately.</p>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.verifiedSpecialistQuality")} · {t("SwarmPanel.allFiveDomains")}</h4>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.independentRealModelSourceTests")} <code>pnpm test:swarm-specialists:live -- --domain DOMAIN --target ollama:MODEL</code>{t("SwarmPanel.reviewOptSeparately")}</p>
         <label className="mt-3 flex items-center gap-2 text-xs text-foreground">
-          Domain
+          {t("SwarmPanel.domain")}
           <select className="rounded border border-border bg-surface px-2 py-1" value={specialistQualityDomain}
             onChange={event => {
               const domain = event.target.value as VerifiedSpecialistDomain;
@@ -988,199 +986,199 @@ export function SwarmPanel() {
           </select>
         </label>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" disabled={benchmarkBusy} onClick={() => void importSpecialistQuality()}>Import independent fixture results…</Button>
-          {selectedSpecialistQuality && <Button size="sm" disabled={benchmarkBusy} onClick={removeSpecialistQuality}>Clear this domain</Button>}
+          <Button size="sm" disabled={benchmarkBusy} onClick={() => void importSpecialistQuality()}>{t("SwarmPanel.importIndependentFixtureResults")}</Button>
+          {selectedSpecialistQuality && <Button size="sm" disabled={benchmarkBusy} onClick={removeSpecialistQuality}>{t("SwarmPanel.clearDomain")}</Button>}
         </div>
-        <p className="mt-2 text-xs text-muted">Imported: {specialistQuality.length ? specialistQuality.map(row => row.domain).join(', ') : 'none'} · Each imported domain expires after 90 days.</p>
+        <p className="mt-2 text-xs text-muted">{t("SwarmPanel.imported")} {specialistQuality.length ? specialistQuality.map(row => row.domain).join(', ') : 'none'} · {t("SwarmPanel.eachImportedDomainExpiresAfter")}</p>
         {selectedSpecialistQuality ? <>
           <p className="mt-2 text-xs text-muted">
-            {selectedSpecialistQuality.domain} · {selectedSpecialistQuality.target} · Generated {selectedSpecialistQuality.generatedAt}
+            {selectedSpecialistQuality.domain} · {selectedSpecialistQuality.target} · {t("SwarmPanel.generated", { generatedAt: selectedSpecialistQuality.generatedAt })}
           </p>
           {selectedSpecialistQuality.ranking.map(row => <p key={row.specialist} className="mt-1 text-xs text-foreground">
-            {row.specialist}: {row.passes}/{row.attempts} independently checked fixtures ({Math.round(100*row.accuracy)}%)
+            {t("SwarmPanel.independentlyCheckedFixtures", { specialist: row.specialist, passes: row.passes, attempts: row.attempts, value: Math.round(100*row.accuracy) })}
           </p>)}
           <label className="mt-3 flex items-start gap-2 text-xs text-foreground">
             <input type="checkbox" checked={specialistQualityRouting}
               onChange={event => toggleSpecialistQuality(event.target.checked)} />
-            Opt in to accuracy-based supplemental reviewer selection for {specialistQualityDomain} only. Existing specialist pools and all tool permissions remain unchanged.
+            {t("SwarmPanel.optAccuracyBasedSupplementalReviewer", { specialistQualityDomain })}
           </label>
-        </> : <p className="mt-2 text-xs text-faint">No measured accuracy for {specialistQualityDomain}. Execution reliability remains separate.</p>}
+        </> : <p className="mt-2 text-xs text-faint">{t("SwarmPanel.noMeasuredAccuracyExecutionReliability", { specialistQualityDomain })}</p>}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Versioned notebook · {notes.length} claims</h4>
-        <p className="mt-1 text-xs text-muted">Only explicitly approved revisions enter future local swarm prompts. Model suggestions remain pending. Their source paths still need verification against the current repository. To publish one, select a Knowledge embedding stack and monotonic vector revision in the Replicated vector memory section, then explicitly approve its export.</p>
-        {notes.length === 0 && <p className="mt-2 text-xs text-faint">No approved or pending notebook claims in this project.</p>}
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.versionedNotebook")} · {t("SwarmPanel.claims", { count: notes.length })}</h4>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.onlyExplicitlyApprovedRevisionsEnter")}</p>
+        {notes.length === 0 && <p className="mt-2 text-xs text-faint">{t("SwarmPanel.noApprovedPendingNotebookClaims")}</p>}
         {notes.slice(0, 30).map(note => {
           const pending = note.revisions.filter(revision => revision.status === 'pending');
           return <div key={note.id} className="mt-3 border-t border-border pt-2 text-xs text-foreground">
             <div className="font-medium break-all">{note.id}</div>
-            <p className="text-faint">Active version: {note.activeVersion ?? 'none'} · {note.revisions.length} retained revisions</p>
+            <p className="text-faint">{t("SwarmPanel.activeVersion", { activeVersion: note.activeVersion ?? t("SwarmPanel.none") })} · {t("SwarmPanel.retainedRevisions", { count: note.revisions.length })}</p>
             {note.activeVersion !== null && <Button size="sm" className="mt-2" disabled={memoryBusy}
               onClick={() => void publishApprovedVector(note.id)}>
-              Embed approved revision into shared vector namespace…
+              {t("SwarmPanel.embedApprovedRevisionIntoShared")}
             </Button>}
 
             {pending.map(revision => <div key={revision.version} className="mt-1 rounded-md border border-border p-2">
-              <p>Pending revision {revision.version} · {revision.reviewers.length} independent reviewers</p>
+              <p>{t("SwarmPanel.pendingRevision", { version: revision.version })} · {t("SwarmPanel.independentReviewers", { count: revision.reviewers.length })}</p>
               <p className="mt-1 break-all text-faint">{revision.evidence.join(' · ')}</p>
               <div className="mt-2 flex gap-2">
-                <Button size="sm" onClick={() => decide(note.id, revision.version, 'approved')}>Approve</Button>
-                <Button size="sm" onClick={() => decide(note.id, revision.version, 'rejected')}>Reject</Button>
+                <Button size="sm" onClick={() => decide(note.id, revision.version, 'approved')}>{t("SwarmPanel.approve")}</Button>
+                <Button size="sm" onClick={() => decide(note.id, revision.version, 'rejected')}>{t("SwarmPanel.reject")}</Button>
               </div>
             </div>)}
             {note.revisions.filter(revision => revision.status === 'approved' && revision.version !== note.activeVersion).map(revision =>
-              <Button key={revision.version} className="mt-2" size="sm" onClick={() => rollback(note.id, revision.version)}>Restore approved v{revision.version}</Button>)}
+              <Button key={revision.version} className="mt-2" size="sm" onClick={() => rollback(note.id, revision.version)}>{t("SwarmPanel.restoreApprovedV", { version: revision.version })}</Button>)}
           </div>;
         })}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Native capability packs</h4>
-        <p className="mt-1 text-xs text-muted">Versioned first-party workflow packs for security, frontend, API resilience, performance, knowledge evidence, integrations and release readiness. No external installation, shell script, MCP grant or hook is enabled by choosing a pack; review the draft in chat before sending.</p>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.nativeCapabilityPacks")}</h4>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.versionedFirstPartyWorkflowPacks")}</p>
         <label className="mt-2 flex items-center gap-2 text-xs text-foreground">
-          Pack
-          <select aria-label="Native swarm capability pack" value={capabilityPack}
+          {t("SwarmPanel.pack")}
+          <select aria-label={t("SwarmPanel.nativeSwarmCapabilityPack")} value={capabilityPack}
             className="rounded border border-border bg-background px-2 py-1"
             onChange={event=>setCapabilityPack(event.target.value as SwarmPresetName)}>
             {SWARM_PRESET_NAMES.map(name=><option key={name} value={name}>{name}</option>)}
           </select>
         </label>
-        <Button size="sm" className="mt-2" onClick={prepareCapabilityPack}>Prepare reviewed pack in chat</Button>
+        <Button size="sm" className="mt-2" onClick={prepareCapabilityPack}>{t("SwarmPanel.prepareReviewedPackChat")}</Button>
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Reviewed external read-only packs</h4>
-        <p className="mt-1 text-xs text-muted">Import versioned JSON-only swarm recipes (up to 8 packs, 12 agents each). Arbitrary code, remote peers, write agents, hooks and installers are not accepted. Imported prompts remain untrusted, and preparing a pack only drafts a normal permission-checked workflow.</p>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.reviewedExternalReadOnlyPacks")}</h4>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.importVersionedJsonOnlySwarm")}</p>
         <Button size="sm" className="mt-2" disabled={packBusy} onClick={() => void importReviewedPack()}>
-          {packBusy?'Validating pack…':'Review and import pack JSON'}
+          {packBusy?t("SwarmPanel.validatingPack"):t("SwarmPanel.reviewImportPackJson")}
         </Button>
         {reviewedPacks.map(pack=><div key={pack.id} className="mt-2 border-t border-border pt-2">
-          <p className="text-xs font-medium text-foreground">{pack.title} · {pack.phases.length} phases</p>
+          <p className="text-xs font-medium text-foreground">{pack.title} · {t("SwarmPanel.phases", { count: pack.phases.length })}</p>
           <p className="text-xs text-muted">{pack.description}</p>
           <div className="mt-1 flex gap-2">
-            <Button size="sm" onClick={()=>prepareReviewedPack(pack)}>Prepare in chat</Button>
+            <Button size="sm" onClick={()=>prepareReviewedPack(pack)}>{t("SwarmPanel.prepareChat")}</Button>
             <Button size="sm" onClick={async ()=>{
               if(!(await confirmAction('Remove this local read-only pack?')))return;
               try{removeReviewedSwarmPack(pack.id);setReviewedPacks(listReviewedSwarmPacks());}
               catch(e){setError(String(e));}
-            }}>Remove</Button>
+            }}>{t("SwarmPanel.remove")}</Button>
           </div>
         </div>)}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">MCP plugin interoperability</h4>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.mcpPluginInteroperability")}</h4>
         <div className="mt-3 rounded-md border border-border p-3">
-          <p className="text-xs font-medium text-foreground">External Ruflo MCP compatibility (operator reviewed)</p>
-          <p className="mt-1 text-xs text-muted">Registers a pinned npx Ruflo MCP stdio server but does NOT launch it, install host mods, or grant any tools. You must review its package, configure a narrow explicit tool allowlist, enable and connect from MCP Settings. Not a claim of native Ruflo mod/hook parity.</p>
+          <p className="text-xs font-medium text-foreground">{t("SwarmPanel.externalRufloMcpCompatibilityOperator")}</p>
+          <p className="mt-1 text-xs text-muted">{t("SwarmPanel.registersPinnedNpxRufloMcp")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <input aria-label="Pinned Ruflo version" value={rufloVersion} onChange={event=>setRufloVersion(event.target.value)}
-              placeholder="Exact release, e.g. 3.6.0"
+            <input aria-label={t("SwarmPanel.pinnedRufloVersion")} value={rufloVersion} onChange={event=>setRufloVersion(event.target.value)}
+              placeholder={t("SwarmPanel.exactReleaseEG3")}
               className="min-w-40 flex-1 rounded border border-border bg-background px-2 py-1 text-xs text-foreground" />
             <Button size="sm" disabled={pluginBusy!==null || mcpServers.some(server=>server.id==='ruflo-operator-mcp')}
               onClick={()=>void stageRufloMcp()}>
-              {mcpServers.some(server=>server.id==='ruflo-operator-mcp') ? 'Registered in MCP Settings' : 'Stage disabled Ruflo MCP'}
+              {mcpServers.some(server=>server.id==='ruflo-operator-mcp') ? t("SwarmPanel.registeredMcpSettings") : t("SwarmPanel.stageDisabledRufloMcp")}
             </Button>
           </div>
         </div>
-        <p className="mt-1 text-xs text-muted">Lifecycle controls for operator-configured MCP servers. External servers expose tools only through explicit approvals and do not expand agent permissions automatically. Review each server's allowlist under MCP settings; external stdio processes are outside the native sandbox.</p>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.lifecycleControlsOperatorConfiguredMcp")}</p>
         <div className="mt-2 flex flex-wrap justify-end gap-2">
-          <Button size="sm" onClick={() => void refreshPlugins()}><RefreshCw size={13}/> Refresh connections</Button>
+          <Button size="sm" onClick={() => void refreshPlugins()}><RefreshCw size={13}/> {t("SwarmPanel.refreshConnections")}</Button>
         </div>
         <div className="mt-3 border-t border-border pt-2">
-          <p className="text-xs text-muted">Import compatible command-hook manifests manually. Only four supported Little Monkey lifecycle events are mapped; unknown events and hook kinds are refused. A confirmation displays executable commands before enabling them.</p>
+          <p className="text-xs text-muted">{t("SwarmPanel.importCompatibleCommandHookManifests")}</p>
           <Button size="sm" className="mt-2" disabled={hookBusy} onClick={() => void importHooks()}>
-            {hookBusy ? 'Reading hook manifest…' : 'Review and import hooks.json…'}
+            {hookBusy ? t("SwarmPanel.readingHookManifest") : t("SwarmPanel.reviewImportHooksJson")}
           </Button>
         </div>
-        {mcpServers.length === 0 && <p className="mt-2 text-xs text-faint">No MCP servers are configured. Add one under Settings → Connectors → MCP.</p>}
+        {mcpServers.length === 0 && <p className="mt-2 text-xs text-faint">{t("SwarmPanel.noMcpServersConfiguredAdd")}</p>}
         {mcpServers.map(server => <div key={server.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
           <div className="text-xs">
             <p className="font-medium text-foreground">{server.label} <span className="text-faint">({server.status})</span></p>
-            <p className="text-faint">{server.tools.length} discovered tools · {server.toolAllowlist?.length ?? 'no'} allowlist entries · {server.transport.type}</p>
+            <p className="text-faint">{t("SwarmPanel.discoveredTools", { count: server.tools.length })} · {t("SwarmPanel.allowlistEntries", { count: server.toolAllowlist?.length ?? t("SwarmPanel.no") })} · {server.transport.type}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={pluginBusy !== null} onClick={() => void operatePlugin(server.id, server.enabled ? 'disable' : 'enable')}>{server.enabled ? 'Disable' : 'Enable'}</Button>
+            <Button size="sm" disabled={pluginBusy !== null} onClick={() => void operatePlugin(server.id, server.enabled ? 'disable' : 'enable')}>{server.enabled ? t("SwarmPanel.disable") : t("SwarmPanel.enable")}</Button>
             {server.status === 'connected'
-              ? <Button size="sm" disabled={pluginBusy !== null} onClick={() => void operatePlugin(server.id, 'disconnect')}>Disconnect</Button>
-              : <Button size="sm" disabled={pluginBusy !== null || !server.enabled} onClick={() => void operatePlugin(server.id, 'connect')}>Connect</Button>}
+              ? <Button size="sm" disabled={pluginBusy !== null} onClick={() => void operatePlugin(server.id, 'disconnect')}>{t("SwarmPanel.disconnect")}</Button>
+              : <Button size="sm" disabled={pluginBusy !== null || !server.enabled} onClick={() => void operatePlugin(server.id, 'connect')}>{t("SwarmPanel.connect")}</Button>}
           </div>
         </div>)}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Replicated vector memory</h4>
-        <p className="mt-1 text-xs leading-5 text-muted">Opt-in, signed cross-installation vector records with per-namespace access control, embedding-model pinning, independent author revisions and tombstones. The two installations must already be paired. Sync manually or opt in to daemon-owned 60-second replication; vectors must be produced by the same embedding model on each node.</p>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.replicatedVectorMemory")}</h4>
+        <p className="mt-1 text-xs leading-5 text-muted">{t("SwarmPanel.optSignedCrossInstallationVector")}</p>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          <label className="text-xs text-muted">Namespace<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryNamespace} onChange={e => setMemoryNamespace(e.target.value)} /></label>
-          <label className="text-xs text-muted">Knowledge 2.0 stack ID (for automatic embeddings)<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryStack} onChange={e => setMemoryStack(e.target.value)} placeholder="Existing configured indexed stack ID" /></label>
-          <label className="text-xs text-muted">Embedding model identity<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryModel} onChange={e => setMemoryModel(e.target.value)} /></label>
-          <label className="text-xs text-muted">Inbound peer device ID<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryDevice} onChange={e => setMemoryDevice(e.target.value)} /></label>
-          <label className="text-xs text-muted">Outbound paired alias<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryAlias} onChange={e => setMemoryAlias(e.target.value)} /></label>
+          <label className="text-xs text-muted">{t("SwarmPanel.namespace")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryNamespace} onChange={e => setMemoryNamespace(e.target.value)} /></label>
+          <label className="text-xs text-muted">{t("SwarmPanel.knowledge20StackId")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryStack} onChange={e => setMemoryStack(e.target.value)} placeholder={t("SwarmPanel.existingConfiguredIndexedStackId")} /></label>
+          <label className="text-xs text-muted">{t("SwarmPanel.embeddingModelIdentity")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryModel} onChange={e => setMemoryModel(e.target.value)} /></label>
+          <label className="text-xs text-muted">{t("SwarmPanel.inboundPeerDeviceId")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryDevice} onChange={e => setMemoryDevice(e.target.value)} /></label>
+          <label className="text-xs text-muted">{t("SwarmPanel.outboundPairedAlias")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryAlias} onChange={e => setMemoryAlias(e.target.value)} /></label>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted">
-          <label><input type="checkbox" checked={memoryRead} onChange={e => setMemoryRead(e.target.checked)} /> Allow peer read</label>
-          <label><input type="checkbox" checked={memoryWrite} onChange={e => setMemoryWrite(e.target.checked)} /> Allow peer write</label>
-          <Button size="sm" disabled={memoryBusy || !memoryDevice.trim()} onClick={() => void memoryAction('share')}>Apply namespace ACL</Button>
-          <Button size="sm" disabled={memoryBusy || !memoryAlias.trim()} onClick={() => void memoryAction('sync')}>Sync paired vectors</Button>
-          <Button size="sm" disabled={memoryBusy || !memoryAlias.trim()} onClick={() => void memoryAction('watch')}>Enable auto-sync</Button>
-          <Button size="sm" disabled={memoryBusy || !memoryAlias.trim()} onClick={() => void memoryAction('unwatch')}>Disable auto-sync</Button>
+          <label><input type="checkbox" checked={memoryRead} onChange={e => setMemoryRead(e.target.checked)} /> {t("SwarmPanel.allowPeerRead")}</label>
+          <label><input type="checkbox" checked={memoryWrite} onChange={e => setMemoryWrite(e.target.checked)} /> {t("SwarmPanel.allowPeerWrite")}</label>
+          <Button size="sm" disabled={memoryBusy || !memoryDevice.trim()} onClick={() => void memoryAction('share')}>{t("SwarmPanel.applyNamespaceAcl")}</Button>
+          <Button size="sm" disabled={memoryBusy || !memoryAlias.trim()} onClick={() => void memoryAction('sync')}>{t("SwarmPanel.syncPairedVectors")}</Button>
+          <Button size="sm" disabled={memoryBusy || !memoryAlias.trim()} onClick={() => void memoryAction('watch')}>{t("SwarmPanel.enableAutoSync")}</Button>
+          <Button size="sm" disabled={memoryBusy || !memoryAlias.trim()} onClick={() => void memoryAction('unwatch')}>{t("SwarmPanel.disableAutoSync")}</Button>
         </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <label className="text-xs text-muted">Document ID<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryRecord} onChange={e => setMemoryRecord(e.target.value)} /></label>
-          <label className="text-xs text-muted">Monotonic revision<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" type="number" min={1} value={memoryRevision} onChange={e => setMemoryRevision(e.target.value)} /></label>
-          <label className="text-xs text-muted sm:col-span-2">Embedding vector (comma-separated floats)<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryVector} onChange={e => setMemoryVector(e.target.value)} placeholder="0.25,0.5,0.75" /></label>
-          <label className="text-xs text-muted sm:col-span-2">Document text<textarea rows={2} maxLength={2048} className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryText} onChange={e => setMemoryText(e.target.value)} /></label>
+          <label className="text-xs text-muted">{t("SwarmPanel.documentId")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryRecord} onChange={e => setMemoryRecord(e.target.value)} /></label>
+          <label className="text-xs text-muted">{t("SwarmPanel.monotonicRevision")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" type="number" min={1} value={memoryRevision} onChange={e => setMemoryRevision(e.target.value)} /></label>
+          <label className="text-xs text-muted sm:col-span-2">{t("SwarmPanel.embeddingVectorCommaSeparatedFloats")}<input className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryVector} onChange={e => setMemoryVector(e.target.value)} placeholder="0.25,0.5,0.75" /></label>
+          <label className="text-xs text-muted sm:col-span-2">{t("SwarmPanel.documentText")}<textarea rows={2} maxLength={2048} className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground" value={memoryText} onChange={e => setMemoryText(e.target.value)} /></label>
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button size="sm" disabled={memoryBusy || !memoryStack.trim() || !memoryText.trim()} onClick={() => void memoryAction('embed-write')}>Embed & save text</Button>
-          <Button size="sm" disabled={memoryBusy || !memoryStack.trim() || !memoryText.trim()} onClick={() => void memoryAction('embed-search')}>Semantic search text</Button>
-          <Button size="sm" disabled={memoryBusy || !memoryText.trim()} onClick={() => void memoryAction('write')}>Save local vector revision</Button>
-          <Button size="sm" disabled={memoryBusy} onClick={() => void memoryAction('search')}>Search vectors</Button>
+          <Button size="sm" disabled={memoryBusy || !memoryStack.trim() || !memoryText.trim()} onClick={() => void memoryAction('embed-write')}>{t("SwarmPanel.embedSaveText")}</Button>
+          <Button size="sm" disabled={memoryBusy || !memoryStack.trim() || !memoryText.trim()} onClick={() => void memoryAction('embed-search')}>{t("SwarmPanel.semanticSearchText")}</Button>
+          <Button size="sm" disabled={memoryBusy || !memoryText.trim()} onClick={() => void memoryAction('write')}>{t("SwarmPanel.saveLocalVectorRevision")}</Button>
+          <Button size="sm" disabled={memoryBusy} onClick={() => void memoryAction('search')}>{t("SwarmPanel.searchVectors")}</Button>
         </div>
         {memoryMatches.map((result,index) => <p key={index} className="mt-1 break-words text-xs text-muted">
           {result.entry.author}/{result.entry.id}: {result.score.toFixed(3)} — {result.entry.text.slice(0,200)}
         </p>)}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Resident autonomous recipe graphs</h4>
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.residentAutonomousRecipeGraphs")}</h4>
         <div className="mt-3 rounded border border-border p-2">
-          <p className="text-xs font-medium text-foreground">Signed multi-node leader quorum</p>
-          <p className="mt-1 text-xs text-muted">Requires independently installed, TLS-pinned, task-granted peers. Enroll a reviewed roster on each machine. Only a current local signed strict-majority lease authorizes new clustered read-only DAG dispatch. Network failure and expired votes do not grant leadership.</p>
-          <label className="mt-2 block text-xs text-muted">Cluster group
-            <input aria-label="Signed cluster group" value={clusterGroup}
+          <p className="text-xs font-medium text-foreground">{t("SwarmPanel.signedMultiNodeLeaderQuorum")}</p>
+          <p className="mt-1 text-xs text-muted">{t("SwarmPanel.requiresIndependentlyInstalledTlsPinned")}</p>
+          <label className="mt-2 block text-xs text-muted">{t("SwarmPanel.clusterGroup")}
+            <input aria-label={t("SwarmPanel.signedClusterGroup")} value={clusterGroup}
               onChange={event=>{setClusterGroup(event.target.value);setClusterStatus(null);}}
               maxLength={80} placeholder="research-cluster"
               className="mt-1 w-full rounded border border-border bg-background p-2 text-foreground"/>
           </label>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button size="sm" disabled={clusterBusy} onClick={()=>void signedClusterAction('setup')}>Enroll reviewed roster JSON…</Button>
-            <Button size="sm" disabled={clusterBusy||!clusterGroup.trim()} onClick={()=>void signedClusterAction('status')}>Refresh native lease status</Button>
-            <Button size="sm" disabled={clusterBusy||!clusterGroup.trim()} onClick={()=>void signedClusterAction('elect')}>Request signed leader election…</Button>
+            <Button size="sm" disabled={clusterBusy} onClick={()=>void signedClusterAction('setup')}>{t("SwarmPanel.enrollReviewedRosterJson")}</Button>
+            <Button size="sm" disabled={clusterBusy||!clusterGroup.trim()} onClick={()=>void signedClusterAction('status')}>{t("SwarmPanel.refreshNativeLeaseStatus")}</Button>
+            <Button size="sm" disabled={clusterBusy||!clusterGroup.trim()} onClick={()=>void signedClusterAction('elect')}>{t("SwarmPanel.requestSignedLeaderElection")}</Button>
           </div>
           {clusterStatus&&<div className="mt-2 space-y-1 text-xs text-foreground">
-            <p>Group: {clusterStatus.group} · Members: {clusterStatus.configured_members}</p>
-            <p className="break-all">Roster digest: {clusterStatus.roster_sha256}</p>
-            <p>Local dispatch authorized by a CURRENT quorum: {clusterStatus.may_schedule?'yes':'no'}</p>
-            <p>Term: {clusterStatus.lease?.term??'none'} · Leader: {clusterStatus.lease?.leader?.slice(0,16)??'none'} · Expires: {clusterStatus.lease?new Date(clusterStatus.lease.expires_at_ms).toLocaleString():'no lease'}</p>
+            <p>{t("SwarmPanel.group", { group: clusterStatus.group })} · {t("SwarmPanel.members", { configuredMembers: clusterStatus.configured_members })}</p>
+            <p className="break-all">{t("SwarmPanel.rosterDigest", { rosterSha256: clusterStatus.roster_sha256 })}</p>
+            <p>{t(clusterStatus.may_schedule ? "SwarmPanel.localDispatchAuthorizedCurrentQuorum" : "SwarmPanel.localDispatchAuthorizedCurrentQuorum2")}</p>
+            <p>{t("SwarmPanel.term", { term: clusterStatus.lease?.term??t("SwarmPanel.none") })} · {t("SwarmPanel.leader", { leader: clusterStatus.lease?.leader?.slice(0,16)??t("SwarmPanel.none") })} · {clusterStatus.lease ? t("SwarmPanel.expires", { value: new Date(clusterStatus.lease.expires_at_ms).toLocaleString() }) : t("SwarmPanel.expiresNoLease")}</p>
           </div>}
         </div>
-        <p className="mt-1 text-xs leading-5 text-muted">Durable DAGs run under the installed OS daemon and survive app restarts. Each graph node uses a frozen, operator-selected local recipe with manual/plan tool permissions. This does not automatically resume write-capable chat agents.</p>
+        <p className="mt-1 text-xs leading-5 text-muted">{t("SwarmPanel.durableDagsRunUnderInstalled")}</p>
         {mode==='analyze' && <label className="mt-2 flex gap-2 text-xs text-foreground">
           <input type="checkbox" checked={residentFallbackEnabled} onChange={event=>setResidentFallbackEnabled(event.target.checked)}/>
-          Select a separate, locally installed PLAN-mode model recipe as durable read-only root-agent fallback. Only a failed job can trigger it once; cancellations and write-capable jobs do not retry.
+          {t("SwarmPanel.selectSeparateLocallyInstalledPlan")}
         </label>}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant="primary" disabled={residentBusy}
-            onClick={() => void submitResident()}>Import and register JSON graph…</Button>
+            onClick={() => void submitResident()}>{t("SwarmPanel.importRegisterJsonGraph")}</Button>
           <Button size="sm" disabled={residentBusy || !config.spec}
             onClick={() => void submitGoalToResident()}>
-            Run {mode === 'implement' ? 'manually approved implementation' : 'read-only goal'} in resident daemon…
+            {t(mode === 'implement' ? "SwarmPanel.runManuallyApprovedImplementationResiden" : "SwarmPanel.runReadOnlyGoalResident")}
           </Button>
-          <Button size="sm" disabled={residentBusy} onClick={() => void refreshResident()}><RefreshCw size={13}/> Refresh graphs</Button>
+          <Button size="sm" disabled={residentBusy} onClick={() => void refreshResident()}><RefreshCw size={13}/> {t("SwarmPanel.refreshGraphs")}</Button>
         </div>
-        {resident.length === 0 && <p className="mt-3 text-xs text-faint">No resident swarm graphs recorded.</p>}
+        {resident.length === 0 && <p className="mt-3 text-xs text-faint">{t("SwarmPanel.noResidentSwarmGraphsRecorded")}</p>}
         {resident.map(graph => <div key={graph.id} className="mt-3 border-t border-border pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="break-all text-xs font-medium">{graph.id} · {graph.state}</p>
             {(graph.state === 'running' || graph.state === 'failing') &&
-              <Button size="sm" disabled={residentBusy} onClick={() => void cancelResident(graph.id)}>Request cancellation</Button>}
+              <Button size="sm" disabled={residentBusy} onClick={() => void cancelResident(graph.id)}>{t("SwarmPanel.requestCancellation")}</Button>}
           </div>
           {!!clusterGroup.trim() && <Button size="sm" disabled={residentBusy || clusterBusy}
             onClick={() => void (async () => {
@@ -1189,36 +1187,36 @@ export function SwarmPanel() {
                 setReplicaView({graph:graph.id,records:result.replicas});
               } catch (failure) {setError('DAG peer replicas: '+String(failure));}
             })()}>
-            View authenticated peer checkpoints
+            {t("SwarmPanel.viewAuthenticatedPeerCheckpoints")}
           </Button>}
           {replicaView?.graph===graph.id && <div className="mt-2 text-xs text-muted">
-            <p>Received peer observations: {replicaView.records.length} · NOT authorized local jobs</p>
+            <p>{t("SwarmPanel.receivedPeerObservations", { count: replicaView.records.length })} · {t("SwarmPanel.notAuthorizedLocalJobs")}</p>
             {replicaView.records.map(peer => <p key={peer.source_fingerprint} className="break-all">
-              Peer certificate {peer.source_fingerprint.slice(0,16)}… · term {peer.term} · revision {peer.sequence} · {peer.graph_state} · {peer.nodes.length} nodes
+              {t("SwarmPanel.peerCertificate", { sourceFingerprint: peer.source_fingerprint.slice(0,16) })} · {t("SwarmPanel.term2", { term: peer.term })} · {t("SwarmPanel.revision", { sequence: peer.sequence })} · {peer.graph_state} · {t("SwarmPanel.nodes", { count: peer.nodes.length })}
             </p>)}
             {distributedTrace && <details className="mt-2">
-              <summary className="cursor-pointer">Combined local and peer trace · {distributedTrace.events.length} events</summary>
-              <p>Fresh peer checkpoints: {distributedTrace.freshPeers} · Stale: {distributedTrace.stalePeers} · Invalid: {distributedTrace.invalidPeerRecords} · Original remote journal events: {distributedTrace.historicalPeerEvents} · Legacy snapshot-only peers: {distributedTrace.legacySnapshotPeers}</p>
-              <p>Verified source-run metering: {distributedTrace.meteredPeerRuns} completed peer runs; token counts are from the original host's intact run ledger, and reported amounts are NOT provider invoices or independent answer-quality grades.</p>
+              <summary className="cursor-pointer">{t("SwarmPanel.combinedLocalPeerTrace")} · {t("SwarmPanel.events", { count: distributedTrace.events.length })}</summary>
+              <p>{t("SwarmPanel.freshPeerCheckpoints", { freshPeers: distributedTrace.freshPeers })} · {t("SwarmPanel.stale", { stalePeers: distributedTrace.stalePeers })} · {t("SwarmPanel.invalid", { invalidPeerRecords: distributedTrace.invalidPeerRecords })} · {t("SwarmPanel.originalRemoteJournalEvents", { historicalPeerEvents: distributedTrace.historicalPeerEvents })} · {t("SwarmPanel.legacySnapshotOnlyPeers", { legacySnapshotPeers: distributedTrace.legacySnapshotPeers })}</p>
+              <p>{t("SwarmPanel.verifiedSourceRunMeteringCompleted", { meteredPeerRuns: distributedTrace.meteredPeerRuns })}</p>
               {distributedTrace.meteredUsage.map(row=><p key={row.sourceFingerprint+':'+row.node} className="break-all">
-                Peer {row.sourceFingerprint.slice(0,12)}… · {row.node} · {row.status} · target {row.targetId} · input {row.inputTokens.toLocaleString()} · output {row.outputTokens.toLocaleString()} · cache {row.cachedInputTokens.toLocaleString()} · calls {row.modelCalls} · elapsed {row.elapsedMs} ms · {row.meteredCostMicros===null ? 'cost unavailable' : 'metered micro-USD '+row.meteredCostMicros.toLocaleString()}
+                {t("SwarmPanel.peer", { sourceFingerprint: row.sourceFingerprint.slice(0,12) })} · {row.node} · {row.status} · {t("SwarmPanel.target", { targetId: row.targetId })} · {t("SwarmPanel.input", { inputTokens: row.inputTokens.toLocaleString() })} · {t("SwarmPanel.output", { outputTokens: row.outputTokens.toLocaleString() })} · {t("SwarmPanel.cache", { cachedInputTokens: row.cachedInputTokens.toLocaleString() })} · {t("SwarmPanel.calls", { modelCalls: row.modelCalls })} · {t("SwarmPanel.elapsedMs", { elapsedMs: row.elapsedMs })} · {row.meteredCostMicros===null ? t("SwarmPanel.costUnavailable") : t("SwarmPanel.meteredMicroUsd", { meteredCostMicros: row.meteredCostMicros.toLocaleString() })}
               </p>)}
-              <div className="max-h-60 space-y-1 overflow-auto" aria-label="Authenticated distributed DAG observations">
+              <div className="max-h-60 space-y-1 overflow-auto" aria-label={t("SwarmPanel.authenticatedDistributedDagObservations")}>
                 {distributedTrace.events.slice(-40).map((entry,index)=><p key={entry.source+':'+entry.sequence+':'+entry.node+':'+index}>
-                  {entry.source==='local-ledger'?'Local journal':'Signed peer report'} · {entry.node} · {entry.kind} · {entry.state} · #{entry.sequence} · {new Date(entry.occurredAt).toLocaleString()}
-                  {entry.term!==null?' · term '+entry.term:''}
+                  {entry.source==='local-ledger'?t("SwarmPanel.localJournal"):t("SwarmPanel.signedPeerReport")} · {entry.node} · {entry.kind} · {entry.state} · #{entry.sequence} · {new Date(entry.occurredAt).toLocaleString()}
+                  {entry.term!==null?t("SwarmPanel.term3", { term: entry.term }):''}
                 </p>)}
               </div>
-              <p>Remote completion reports are observations, never independent model-output verification or execution authority.</p>
+              <p>{t("SwarmPanel.remoteCompletionReportsObservationsNever")}</p>
             </details>}
           </div>}
-          <p className="mt-1 text-xs text-faint">{graph.tasks.filter(t => t.state === 'succeeded').length}/{graph.tasks.length} nodes succeeded</p>
+          <p className="mt-1 text-xs text-faint">{t("SwarmPanel.nodesSucceeded", { count: graph.tasks.filter(t => t.state === 'succeeded').length, count2: graph.tasks.length })}</p>
           {graph.tasks.map(task => <p key={task.id} className="mt-1 text-xs text-muted">
             {task.id} · {task.state} {task.error ? '— ' + task.error.slice(0, 160) : ''}
           </p>)}
           {!!graph.events?.length && <details className="mt-2 text-xs text-muted">
-            <summary className="cursor-pointer">Durable transition trace · {graph.events.length} recent events</summary>
-            <div className="mt-1 max-h-56 space-y-1 overflow-auto" aria-label="Resident swarm transition trace">
+            <summary className="cursor-pointer">{t("SwarmPanel.durableTransitionTrace")} · {t("SwarmPanel.recentEvents", { count: graph.events.length })}</summary>
+            <div className="mt-1 max-h-56 space-y-1 overflow-auto" aria-label={t("SwarmPanel.residentSwarmTransitionTrace")}>
               {graph.events.slice(-30).map(event => <p key={event.sequence} className="break-all">
                 #{event.sequence} · {event.node_id ?? 'graph'} · {event.previous_state ?? 'new'} → {event.state}
                 {event.job_id ? ' · ' + event.job_id.slice(0, 48) : ''}
@@ -1228,36 +1226,36 @@ export function SwarmPanel() {
         </div>)}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
-        <h4 className="text-sm font-semibold text-foreground">Swarm runs</h4>
-        <p className="mt-1 text-xs text-muted">Live activity and durable session checkpoints. Interrupted runs require an explicit resume request in the same conversation.</p>
-        {running.length === 0 && restored.length === 0 && <p className="mt-2 text-xs text-faint">No swarm runs recorded.</p>}
+        <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.swarmRuns")}</h4>
+        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.liveActivityDurableSessionCheckpoints")}</p>
+        {running.length === 0 && restored.length === 0 && <p className="mt-2 text-xs text-faint">{t("SwarmPanel.noSwarmRunsRecorded")}</p>}
         {running.map(run => <p key={run.runId} className="mt-2 text-xs text-foreground">
-          <Activity className="mr-1 inline" size={13}/> {run.name} — running phase {run.activePhaseIndex + 1}/{run.phases.length}
+          <Activity className="mr-1 inline" size={13}/> {t("SwarmPanel.runningPhase", { name: run.name, activePhaseIndex: run.activePhaseIndex + 1, count: run.phases.length })}
         </p>)}
         {restored.map(run => <div key={run.sessionId + run.id} className="mt-2 border-t border-border pt-2 text-xs text-foreground">
-          <CheckCircle2 className="mr-1 inline" size={13}/> {run.name} — {run.status} · {run.completed}/{run.total} agents
+          <CheckCircle2 className="mr-1 inline" size={13}/> {run.name} — {run.status} · {t("SwarmPanel.agents3", { completed: run.completed, total: run.total })}
           {(run.status === 'error' || run.status === 'cancelled') && run.recoverable &&
             <Button size="sm" onClick={() => prepareResume(run.sessionId, run.id)}>
-              Prepare safe resume in chat
+              {t("SwarmPanel.prepareSafeResumeChat")}
             </Button>}
           {(run.status === 'error' || run.status === 'cancelled') && !run.recoverable &&
-            <p className="text-faint">This older run has no saved recovery specification; it cannot be automatically reconstructed.</p>}
+            <p className="text-faint">{t("SwarmPanel.olderRunHasNoSaved")}</p>}
           <details className="mt-2 rounded-md border border-border p-2">
             <summary className="cursor-pointer text-xs font-medium text-foreground">
-              Execution trace · {run.phases.length} phases · {Math.round(run.elapsedMs / 1000)} s recorded
+              {t("SwarmPanel.executionTrace")} · {t("SwarmPanel.phases", { count: run.phases.length })} · {t("SwarmPanel.sRecorded", { elapsedMs: Math.round(run.elapsedMs / 1000) })}
             </summary>
             <div className="mt-2 space-y-2">
               {run.phases.map((phase, phaseIndex) => <section key={phaseIndex}
-                  aria-label={'Phase ' + (phaseIndex + 1) + ': ' + phase.title}>
+                  aria-label={t("SwarmPanel.phase", { phaseIndex: phaseIndex + 1, title: phase.title })}>
                 <p className="text-xs font-medium text-foreground">{phaseIndex + 1}. {phase.title}</p>
                 {phase.agents.map(agent => {
                   const recorded = run.resultJournal[agent.taskId];
                   const agentState = recorded?.status ?? 'not completed';
                   return <div key={agent.taskId} className="mt-1 ml-3 text-xs text-muted">
                     <span className="font-medium">{agent.description}</span>
-                    {' — '}{agentState}{recorded?.reused ? ' (reused verified prompt journal)' : ''}
+                    {' — '}{agentState}{recorded?.reused ? t("SwarmPanel.reusedVerifiedPromptJournal") : ''}
                     {recorded?.report && <details className="mt-1">
-                      <summary className="cursor-pointer">Show saved report (untrusted)</summary>
+                      <summary className="cursor-pointer">{t("SwarmPanel.showSavedReportUntrusted")}</summary>
                       <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-xs">{recorded.report.slice(0, 1_200)}</pre>
                     </details>}
                   </div>;
@@ -1268,7 +1266,7 @@ export function SwarmPanel() {
           {run.status === 'done' && run.sourceRunId && <Button size="sm"
             disabled={learningBusy !== null}
             onClick={() => void proposeLearningCandidate(run.sourceRunId!, run.description)}>
-            {learningBusy === run.sourceRunId ? 'Checking verification…' : 'Check verified learning eligibility'}
+            {learningBusy === run.sourceRunId ? t("SwarmPanel.checkingVerification") : t("SwarmPanel.checkVerifiedLearningEligibility")}
           </Button>}
         </div>)}
       </div>

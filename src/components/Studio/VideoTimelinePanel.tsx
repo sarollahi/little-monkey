@@ -4,11 +4,14 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button, IconButton } from "../ui";
 import { studioClient, type GenerationEntry, type VideoJob, type VideoTimeline, type VideoTimelineSegment } from "../../lib/studioClient";
 import { useStudioRunStore } from "../../store/studioRunStore";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 type TimelineRow = VideoTimelineSegment & { key: string };
 const uuid = () => crypto.randomUUID();
 
 export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
+  const { t } = useT();
   const [title, setTitle] = useState("My video");
   const [parts, setParts] = useState<TimelineRow[]>([]);
   const [music, setMusic] = useState<string | null>(null);
@@ -113,22 +116,21 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
   };
 
   return (
-    <section className="mt-3 rounded-lg border border-border bg-surface p-3" aria-label="Video timeline editor">
-      <h3 className="text-xs font-semibold">Timeline and MP4 export</h3>
+    <section className="mt-3 rounded-lg border border-border bg-surface p-3" aria-label={t("VideoTimelinePanel.videoTimelineEditor")}>
+      <h3 className="text-xs font-semibold">{t("VideoTimelinePanel.timelineMp4Export")}</h3>
       <p className="mt-1 text-[11px] text-muted">
-        Arrange native or optional external workflows gallery clips, trim and optionally add a soundtrack.
-        Export waits for unfinished clips, preserves their audio (or replaces it with your soundtrack), and publishes one MP4 using FFmpeg.
+        {t("VideoTimelinePanel.arrangeNativeOptionalExternalWorkflows")}
       </p>
       <label className="mt-3 grid gap-1 text-[11px] text-muted">
-        Timeline name
+        {t("VideoTimelinePanel.timelineName")}
         <input value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)}
           className="h-8 rounded border border-border bg-background px-2 text-xs text-foreground" />
       </label>
       <div className="mt-2 flex items-center gap-2">
-        <select value="" aria-label="Add video clip to timeline"
+        <select value="" aria-label={t("VideoTimelinePanel.addVideoClipTimeline")}
           onChange={(event) => add(event.target.value)}
           className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs">
-          <option value="">Choose a clip to add…</option>
+          <option value="">{t("VideoTimelinePanel.chooseClipAdd")}</option>
           {candidates.filter((job) => !parts.some((p) => p.jobId === job.id)).map((job) =>
             <option key={job.id} value={job.id}>{job.name.slice(0, 65)} ({job.status})</option>
           )}
@@ -142,25 +144,25 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
             <div key={part.key} className="flex flex-wrap items-center gap-1 rounded border border-border p-2 text-xs">
               <span className="min-w-20 flex-1 truncate" title={job?.name}>{index + 1}. {job?.name ?? part.jobId}</span>
               <label className="flex items-center gap-1 text-[10px] text-muted">
-                Start ms
+                {t("VideoTimelinePanel.startMs")}
                 <input type="number" min={0} max={600000} value={part.trimStartMs}
                   onChange={(e) => trim(part.key, "trimStartMs", e.target.value)}
                   className="w-20 rounded border border-border bg-background px-1 py-1 text-xs"/>
               </label>
               <label className="flex items-center gap-1 text-[10px] text-muted">
-                End ms
-                <input type="number" min={0} max={600000} placeholder="Full"
+                {t("VideoTimelinePanel.endMs")}
+                <input type="number" min={0} max={600000} placeholder={t("VideoTimelinePanel.full")}
                   value={part.trimEndMs ?? ""}
                   onChange={(e) => trim(part.key, "trimEndMs", e.target.value)}
                   className="w-20 rounded border border-border bg-background px-1 py-1 text-xs"/>
               </label>
-              <IconButton size="sm" aria-label="Move clip earlier" disabled={index === 0} onClick={() => move(index, -1)}>
+              <IconButton size="sm" aria-label={t("VideoTimelinePanel.moveClipEarlier")} disabled={index === 0} onClick={() => move(index, -1)}>
                 <ArrowUp size={12}/>
               </IconButton>
-              <IconButton size="sm" aria-label="Move clip later" disabled={index === parts.length - 1} onClick={() => move(index, 1)}>
+              <IconButton size="sm" aria-label={t("VideoTimelinePanel.moveClipLater")} disabled={index === parts.length - 1} onClick={() => move(index, 1)}>
                 <ArrowDown size={12}/>
               </IconButton>
-              <IconButton size="sm" aria-label="Remove timeline clip"
+              <IconButton size="sm" aria-label={t("VideoTimelinePanel.removeTimelineClip")}
                 onClick={() => setParts((p) => p.filter((v) => v.key !== part.key))}>
                 <Trash2 size={12}/>
               </IconButton>
@@ -170,33 +172,33 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" onClick={() => void chooseMusic()}>
-          <Plus size={12}/> {music ? "Change soundtrack" : "Add soundtrack"}
+          <Plus size={12}/> {music ? t("VideoTimelinePanel.changeSoundtrack") : t("VideoTimelinePanel.addSoundtrack")}
         </Button>
         {music && <>
           <span className="max-w-40 truncate text-[11px] text-muted" title={music}>{music.split(/[/\\]/).pop()}</span>
-          <Button size="sm" variant="secondary" onClick={() => setMusic(null)}>Remove</Button>
+          <Button size="sm" variant="secondary" onClick={() => setMusic(null)}>{t("VideoTimelinePanel.remove")}</Button>
         </>}
         <Button size="sm" disabled={parts.length < 2 || busy} onClick={() => void submit()}>
-          {busy ? "Working…" : "Export MP4"}
+          {busy ? t("VideoTimelinePanel.working") : t("VideoTimelinePanel.exportMp4")}
         </Button>
       </div>
       {error && <p role="alert" className="mt-2 text-[11px] text-danger">{error}</p>}
       {timelines.length > 0 && <div className="mt-3 space-y-1 border-t border-border pt-2">
-        <p className="text-[11px] font-medium">Timeline exports</p>
+        <p className="text-[11px] font-medium">{t("VideoTimelinePanel.timelineExports")}</p>
         {timelines.slice(0, 12).map((timeline) =>
           <div key={timeline.id} className="flex flex-wrap items-center gap-2 text-[11px]">
             <span className="min-w-0 flex-1 truncate">{timeline.title}</span>
             <span className="text-muted">{timeline.status}</span>
-            {timeline.outputEntryId && <span className="text-success">Saved in gallery</span>}
+            {timeline.outputEntryId && <span className="text-success">{t("VideoTimelinePanel.savedGallery")}</span>}
             {timeline.error && <span className="max-w-48 truncate text-danger" title={timeline.error}>{timeline.error}</span>}
             {(timeline.status === "failed" || timeline.status === "interrupted") &&
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => void retry(timeline.id)}>
-                Retry
+                {t("VideoTimelinePanel.retry")}
               </Button>
             }
             {(timeline.status === "queued" || timeline.status === "rendering") &&
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => void cancel(timeline.id)}>
-                Cancel
+                {t("VideoTimelinePanel.cancel")}
               </Button>
             }
           </div>

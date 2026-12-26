@@ -122,7 +122,7 @@ export function DevServersSection({ rootsVersion }: { rootsVersion: number }) {
             <div key={server.name} className="flex items-center gap-2 border-t border-border pt-2.5">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-foreground">
-                  {server.name} <span className="font-normal text-muted">localhost:{server.port}</span>
+                  {server.name} <span className="font-normal text-muted">{t("DevServersSection.localhost", { port: server.port })}</span>
                 </p>
                 <p className="truncate font-mono text-xs text-muted" title={server.command}>
                   {server.folder ? `${server.folder}: ${server.command}` : server.command}

@@ -11,6 +11,8 @@ import {
 import { SideTaskComposer } from "./SideTaskComposer";
 import { SideTaskConversation } from "./SideTaskConversation";
 import { statusLabel, statusTone } from "./SideTaskDetail";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * The side-task pane: its own column beside the main chat, shaped like a
@@ -45,6 +47,7 @@ function TabChip({
   onSelect: () => void;
   onClose: () => void;
 }) {
+  const { t } = useT();
   const running = task.status === "running" || task.status === "queued";
   return (
     <div
@@ -62,7 +65,7 @@ function TabChip({
       </button>
       <button
         type="button"
-        aria-label={`Close "${task.title}" tab`}
+        aria-label={t("SideTaskPane.closeTab", { title: task.title })}
         onClick={onClose}
         className="ml-0.5 mr-1 rounded-sm p-0.5 text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover:opacity-100"
       >
@@ -88,6 +91,7 @@ export interface SideTaskPaneProps {
 }
 
 export function SideTaskPane({ sessionId, onClose, trailingInset = 0 }: SideTaskPaneProps) {
+  const { t } = useT();
   const openTabs = useSideTaskStore(useShallow((state) => state.openTabs));
   const activeTabId = useSideTaskStore((state) => state.activeTabId);
   const tasks = useSideTaskStore((state) => state.tasks);
@@ -139,7 +143,7 @@ export function SideTaskPane({ sessionId, onClose, trailingInset = 0 }: SideTask
         >
           {openTabs.length === 0 && !draftOpen && (
             <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-              Side tasks
+              {t("SideTaskPane.sideTasks")}
               {runningCount > 0 && <StatusPill tone="warning">{runningCount}</StatusPill>}
             </span>
           )}
@@ -159,11 +163,11 @@ export function SideTaskPane({ sessionId, onClose, trailingInset = 0 }: SideTask
           {draftOpen && (
             <div className="group inline-flex max-w-48 shrink-0 items-center rounded-lg bg-surface-2 text-sm text-foreground">
               <span className="inline-flex min-w-0 items-center gap-1.5 py-1.5 pl-2.5">
-                <span className="truncate italic text-muted">New side task</span>
+                <span className="truncate italic text-muted">{t("SideTaskPane.newSideTask")}</span>
               </span>
               <button
                 type="button"
-                aria-label="Discard the new side task"
+                aria-label={t("SideTaskPane.discardNewSideTask")}
                 onClick={() => useSideTaskStore.getState().closeComposer()}
                 className="ml-0.5 mr-1 rounded-sm p-0.5 text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover:opacity-100"
               >
@@ -171,10 +175,10 @@ export function SideTaskPane({ sessionId, onClose, trailingInset = 0 }: SideTask
               </button>
             </div>
           )}
-          <IconButton size="sm" variant="ghost" onClick={startNew} aria-label="Start a new side task">
+          <IconButton size="sm" variant="ghost" onClick={startNew} aria-label={t("SideTaskPane.startNewSideTask")}>
             <Plus size={15} />
           </IconButton>
-          <IconButton size="sm" variant="ghost" className="ml-auto" onClick={onClose} aria-label="Close side tasks pane">
+          <IconButton size="sm" variant="ghost" className="ml-auto" onClick={onClose} aria-label={t("SideTaskPane.closeSideTasksPane")}>
             <X size={15} />
           </IconButton>
         </div>
@@ -191,7 +195,7 @@ export function SideTaskPane({ sessionId, onClose, trailingInset = 0 }: SideTask
         <div className="flex min-h-0 flex-1 flex-col justify-end p-3">
           {reopenable.length > 0 && (
             <div className="w-full">
-              <div className="mb-1 text-[11px] font-medium uppercase tracking-wider text-faint">Recent</div>
+              <div className="mb-1 text-[11px] font-medium uppercase tracking-wider text-faint">{t("SideTaskPane.recent")}</div>
               <div className="flex flex-col gap-1">
                 {reopenable.slice(0, 8).map((task) => (
                   <button

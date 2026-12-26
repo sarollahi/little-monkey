@@ -22,6 +22,7 @@ import {
 import { useMcpGeneratorStore } from "../../store/mcpGeneratorStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 interface McpGeneratorPanelProps {
   onClose: () => void;
@@ -339,8 +340,7 @@ export function McpGeneratorPanel({ onClose }: McpGeneratorPanelProps) {
                 >
                   <div className="flex items-center gap-1.5 font-medium">
                     {selected.artifactProbe.clean ? <CheckCircle2 size={13} /> : <XCircle size={13} />}
-                    Generated artifact: {selected.artifactProbe.typechecked ? "typechecked" : "typecheck failed"}
-                    {selected.artifactProbe.executed ? ` · executed ${selected.artifactProbe.probedToolCount} tool(s)` : " · runtime probe failed"}
+                    {selected.artifactProbe.typechecked ? selected.artifactProbe.executed ? t("McpGeneratorPanel.generatedArtifactTypecheckedExecutedTool", { probedToolCount: selected.artifactProbe.probedToolCount }) : t("McpGeneratorPanel.generatedArtifactTypecheckedRuntimeProbe") : selected.artifactProbe.executed ? t("McpGeneratorPanel.generatedArtifactTypecheckFailedExecuted", { probedToolCount: selected.artifactProbe.probedToolCount }) : t("McpGeneratorPanel.generatedArtifactTypecheckFailedRuntime")}
                   </div>
                   <p className="mt-1 whitespace-pre-wrap opacity-90">{selected.artifactProbe.summary}</p>
                 </div>

@@ -22,6 +22,7 @@ import type { RealtimeVoiceState } from '../../lib/realtimeVoice';
 import { useT } from '../../lib/i18n';
 import { Button } from '../ui';
 import { useRealtimeVoiceSession } from '../Talk/useRealtimeVoiceSession';
+import "../../lib/i18n/settingsTexts";
 
 const STATE_KEY: Record<RealtimeVoiceState, string> = {
   idle: 'RealtimeTalk.stateIdle',
@@ -139,7 +140,7 @@ export function RealtimeTalkBar({
         <Button size="sm" variant="danger" disabled={session.state !== 'responding'} onClick={() => void session.interrupt()}>
           <Square size={12} />{t('RealtimeTalk.stopResponse')}
         </Button>
-        <span className="ml-auto text-faint">OpenAI · {voice.realtimeModel ?? 'gpt-realtime-2.1'} · {voice.realtimeVoice ?? 'marin'}</span>
+        <span className="ml-auto text-faint">{t("RealtimeTalkBar.openai")} · {voice.realtimeModel ?? 'gpt-realtime-2.1'} · {voice.realtimeVoice ?? 'marin'}</span>
       </div>
     </div>
   );

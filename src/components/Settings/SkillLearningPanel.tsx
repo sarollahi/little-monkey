@@ -31,6 +31,8 @@ import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
 import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 const POLICY_LABELS: Array<{ value: LearningPolicy; label: string; detail: string }> = [
   {
@@ -155,6 +157,7 @@ function candidateDraft(candidate: LearningCandidate): CandidateDraft {
  * behind a generic Install button — a candidate that widens tool access or
  * needs a new executable has to say so on the button's own card. */
 function PolicyNotes({ candidate }: { candidate: LearningCandidate }) {
+  const { t } = useT();
   const policy = candidate.policy;
   if (!policy) return null;
   return (
@@ -162,17 +165,18 @@ function PolicyNotes({ candidate }: { candidate: LearningCandidate }) {
       {policy.blocking.length > 0 && (
         <p className="mt-1 flex items-start gap-1 text-danger">
           <ShieldAlert size={12} className="mt-0.5 shrink-0" />
-          <span>Refused: {policy.blocking.join("; ")}</span>
+          <span>{t("SkillLearningPanel.refused", { blocking: policy.blocking.join("; ") })}</span>
         </p>
       )}
       {policy.approval_reasons.length > 0 && (
-        <p className="mt-1 text-warning">Needs your approval because {policy.approval_reasons.join("; ")}.</p>
+        <p className="mt-1 text-warning">{t("SkillLearningPanel.needsApprovalBecause", { approvalReasons: policy.approval_reasons.join("; ") })}</p>
       )}
     </>
   );
 }
 
 export function SkillLearningPanel() {
+  const { t } = useT();
   const [settings, setSettings] = useState<LearningSettings>({ policy: "ask", allow_global_scope: true });
   const [candidates, setCandidates] = useState<LearningCandidate[]>([]);
   const [learned, setLearned] = useState<LearnedSkillSummary[]>([]);
@@ -274,23 +278,21 @@ export function SkillLearningPanel() {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-            <Brain size={14} /> Learned skills
+            <Brain size={14} /> {t("SkillLearningPanel.learnedSkills")}
           </h3>
           <p className="text-xs text-faint">
-            Reusable procedures derived from this agent's own verified work. A candidate is only ever opened from a real
-            run's durable evidence, is staged and evaluated in a disposable copy of the workspace before it can be
-            installed, and becomes an ordinary versioned native skill with full rollback when you approve it.
+            {t("SkillLearningPanel.reusableProceduresDerivedAgentsOwn")}
           </p>
         </div>
         <Button variant="ghost" size="sm" onClick={() => void refresh()} disabled={busy !== null}>
-          <RefreshCw size={12} /> Refresh
+          <RefreshCw size={12} /> {t("SkillLearningPanel.refresh")}
         </Button>
       </div>
 
       {error && <p className="rounded border border-danger bg-danger-soft px-2 py-1 text-xs text-danger">{error}</p>}
 
       <label className="flex flex-col gap-1 text-xs">
-        <span className="text-muted">Learning policy</span>
+        <span className="text-muted">{t("SkillLearningPanel.learningPolicy")}</span>
         <select
           value={settings.policy}
           disabled={busy !== null}
@@ -323,18 +325,17 @@ export function SkillLearningPanel() {
           }
         />
         <span className="flex flex-col">
-          <span className="text-muted">Allow learning in global scope</span>
+          <span className="text-muted">{t("SkillLearningPanel.allowLearningGlobalScope")}</span>
           <span className="text-faint">
-            Off confines every candidate this loop opens to the workspace it was observed in. A workspace candidate is
-            never quietly moved into global scope in either case — that is a separate, explicitly approved change.
+            {t("SkillLearningPanel.offConfinesEveryCandidateLoop")}
           </span>
         </span>
       </label>
 
       <div className="flex flex-col gap-1.5">
-        <h4 className="text-xs font-medium text-muted">Candidates ({open.length})</h4>
+        <h4 className="text-xs font-medium text-muted">{t("SkillLearningPanel.candidates", { count: open.length })}</h4>
         {open.length === 0 ? (
-          <p className="text-xs text-faint">No candidates are waiting. One appears after a run with real, verified evidence.</p>
+          <p className="text-xs text-faint">{t("SkillLearningPanel.noCandidatesWaitingOneAppears")}</p>
         ) : (
           open.map((candidate) => {
             const isOpen = expanded === candidate.candidate_id;
@@ -344,7 +345,7 @@ export function SkillLearningPanel() {
               <div key={candidate.candidate_id} className="rounded-md border border-border bg-background px-2.5 py-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-foreground">
-                    /{candidate.proposed_command || "(not drafted)"}
+                    /{candidate.proposed_command || t("SkillLearningPanel.notDrafted")}
                   </span>
                   <span className="text-muted">{candidate.title || candidate.signal_summary}</span>
                   <span className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning">{candidate.status}</span>
@@ -356,16 +357,13 @@ export function SkillLearningPanel() {
                     className="ml-auto"
                     onClick={() => setExpanded(isOpen ? null : candidate.candidate_id)}
                   >
-                    {isOpen ? "Hide" : "Details"}
+                    {isOpen ? t("SkillLearningPanel.hide") : t("SkillLearningPanel.details")}
                   </Button>
                 </div>
                 <p className="mt-1 text-muted">{candidate.signal_summary}</p>
                 {candidate.correction && (
                   <p className="mt-1 text-faint">
-                    Updates version {shortHash(candidate.correction.previous_skill_sha256)} used in run{" "}
-                    {candidate.correction.previous_run_id}
-                    {candidate.correction.failure_signature && ` · repeated failure "${candidate.correction.failure_signature}"`}
-                    {candidate.correction.corrected_execution_succeeded && " · the corrected procedure ran and verified"}
+                    {candidate.correction.failure_signature ? candidate.correction.corrected_execution_succeeded ? t("SkillLearningPanel.updatesVersionUsedRunRepeated", { previousSkillSha256: shortHash(candidate.correction.previous_skill_sha256), previousRunId: candidate.correction.previous_run_id, failureSignature: candidate.correction.failure_signature }) : t("SkillLearningPanel.updatesVersionUsedRunRepeated2", { previousSkillSha256: shortHash(candidate.correction.previous_skill_sha256), previousRunId: candidate.correction.previous_run_id, failureSignature: candidate.correction.failure_signature }) : candidate.correction.corrected_execution_succeeded ? t("SkillLearningPanel.updatesVersionUsedRunCorrected", { previousSkillSha256: shortHash(candidate.correction.previous_skill_sha256), previousRunId: candidate.correction.previous_run_id }) : t("SkillLearningPanel.updatesVersionUsedRun", { previousSkillSha256: shortHash(candidate.correction.previous_skill_sha256), previousRunId: candidate.correction.previous_run_id })}
                   </p>
                 )}
                 {candidate.dedup_detail && <p className="mt-1 text-faint">{candidate.dedup_detail}</p>}
@@ -386,33 +384,28 @@ export function SkillLearningPanel() {
                 {isOpen && (
                   <div className="mt-2 flex flex-col gap-1.5 border-t border-border pt-2">
                     <p className="text-faint">
-                      Evidence: runs {candidate.source_run_ids.join(", ") || "—"} · {candidate.source_event_ids.length}{" "}
-                      events · digest {shortHash(candidate.candidate_sha256)}
-                      {candidate.parent_skill_sha256 && ` · replaces ${shortHash(candidate.parent_skill_sha256)}`}
+                      {t("SkillLearningPanel.evidenceRuns", { sourceRunIds: candidate.source_run_ids.join(", ") || "—" })} · {t("SkillLearningPanel.events", { count: candidate.source_event_ids.length })} · {candidate.parent_skill_sha256 ? t("SkillLearningPanel.digestReplaces", { candidateSha256: shortHash(candidate.candidate_sha256), parentSkillSha256: shortHash(candidate.parent_skill_sha256) }) : t("SkillLearningPanel.digest", { candidateSha256: shortHash(candidate.candidate_sha256) })}
                     </p>
                     {candidate.evidence && (
                       <p className="text-faint">
-                        Observed: {candidate.evidence.tool_calls.length} tool call(s),{" "}
-                        {candidate.evidence.verifications.length} verification round(s),{" "}
-                        {candidate.evidence.changed_files.length} file(s) changed
+                        {t("SkillLearningPanel.observedToolCallSVerification", { count: candidate.evidence.tool_calls.length, count2: candidate.evidence.verifications.length, count3: candidate.evidence.changed_files.length })}
                       </p>
                     )}
                     <p className="text-faint">
-                      Tools while active:{" "}
-                      {candidate.allowed_tools.length > 0 ? candidate.allowed_tools.join(", ") : "unrestricted"}
+                      {candidate.allowed_tools.length > 0 ? t("SkillLearningPanel.toolsWhileActive", { allowedTools: candidate.allowed_tools.join(", ") }) : t("SkillLearningPanel.toolsWhileActiveUnrestricted")}
                     </p>
                     {candidate.parent_skill_sha256 && (
                       <div className="flex flex-col gap-1">
-                        <span className="text-faint">Installed now ({shortHash(candidate.parent_skill_sha256)})</span>
+                        <span className="text-faint">{t("SkillLearningPanel.installedNow", { parentSkillSha256: shortHash(candidate.parent_skill_sha256) })}</span>
                         <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-border bg-surface p-2 font-mono text-[11px] text-muted">
                           {candidate.parent_skill_content ?? installedBody[candidate.proposed_command] ?? "(loading the installed version…)"}
                         </pre>
-                        <span className="text-faint">Proposed ({shortHash(candidate.candidate_sha256)})</span>
+                        <span className="text-faint">{t("SkillLearningPanel.proposed", { candidateSha256: shortHash(candidate.candidate_sha256) })}</span>
                       </div>
                     )}
                     {candidate.parent_skill_sha256 && candidate.proposed_skill_content && (
                       <div className="flex flex-col gap-1">
-                        <span className="text-faint">Instruction diff</span>
+                        <span className="text-faint">{t("SkillLearningPanel.instructionDiff")}</span>
                         <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded border border-border bg-surface p-2 font-mono text-[11px]">
                           {boundedDiff(
                             candidate.parent_skill_content ?? installedBody[candidate.proposed_command] ?? "",
@@ -429,35 +422,34 @@ export function SkillLearningPanel() {
                         </pre>
                         <div className="grid gap-1 text-faint sm:grid-cols-2">
                           <span>
-                            Allowed tools: {candidate.allowed_tools.join(", ") || "unrestricted"}
+                            {t("SkillLearningPanel.allowedTools", { allowedTools: candidate.allowed_tools.join(", ") || t("SkillLearningPanel.unrestricted") })}
                             {addedValues(candidate.parent_allowed_tools ?? [], candidate.allowed_tools).length > 0 && (
-                              <span className="text-warning"> · + {addedValues(candidate.parent_allowed_tools ?? [], candidate.allowed_tools).join(", ")} ⚠️ widened</span>
+                              <span className="text-warning"> · {t("SkillLearningPanel.widened", { parentAllowedTools: addedValues(candidate.parent_allowed_tools ?? [], candidate.allowed_tools).join(", ") })}</span>
                             )}
-                            {valuesChanged(candidate.parent_allowed_tools ?? [], candidate.allowed_tools) && addedValues(candidate.parent_allowed_tools ?? [], candidate.allowed_tools).length === 0 && " ⚠️ changed"}
+                            {valuesChanged(candidate.parent_allowed_tools ?? [], candidate.allowed_tools) && addedValues(candidate.parent_allowed_tools ?? [], candidate.allowed_tools).length === 0 && t("SkillLearningPanel.changed")}
                           </span>
                           <span>
-                            Required binaries: {(candidate.requirements.bins ?? []).join(", ") || "none"}
+                            {t("SkillLearningPanel.requiredBinaries", { bins: (candidate.requirements.bins ?? []).join(", ") || t("SkillLearningPanel.none") })}
                             {addedValues(candidate.parent_requirements?.bins ?? [], candidate.requirements.bins).length > 0 && (
-                              <span className="text-warning"> · + {addedValues(candidate.parent_requirements?.bins ?? [], candidate.requirements.bins).join(", ")} ⚠️ widened</span>
+                              <span className="text-warning"> · {t("SkillLearningPanel.widened2", { bins: addedValues(candidate.parent_requirements?.bins ?? [], candidate.requirements.bins).join(", ") })}</span>
                             )}
-                            {valuesChanged(candidate.parent_requirements?.bins ?? [], candidate.requirements.bins) && addedValues(candidate.parent_requirements?.bins ?? [], candidate.requirements.bins).length === 0 && " ⚠️ changed"}
+                            {valuesChanged(candidate.parent_requirements?.bins ?? [], candidate.requirements.bins) && addedValues(candidate.parent_requirements?.bins ?? [], candidate.requirements.bins).length === 0 && t("SkillLearningPanel.changed")}
                           </span>
                           <span>
-                            Required environment: {(candidate.requirements.env ?? []).join(", ") || "none"}
+                            {t("SkillLearningPanel.requiredEnvironment", { env: (candidate.requirements.env ?? []).join(", ") || t("SkillLearningPanel.none") })}
                             {addedValues(candidate.parent_requirements?.env ?? [], candidate.requirements.env).length > 0 && (
-                              <span className="text-warning"> · + {addedValues(candidate.parent_requirements?.env ?? [], candidate.requirements.env).join(", ")} ⚠️ widened</span>
+                              <span className="text-warning"> · {t("SkillLearningPanel.widened3", { env: addedValues(candidate.parent_requirements?.env ?? [], candidate.requirements.env).join(", ") })}</span>
                             )}
-                            {valuesChanged(candidate.parent_requirements?.env ?? [], candidate.requirements.env) && addedValues(candidate.parent_requirements?.env ?? [], candidate.requirements.env).length === 0 && " ⚠️ changed"}
+                            {valuesChanged(candidate.parent_requirements?.env ?? [], candidate.requirements.env) && addedValues(candidate.parent_requirements?.env ?? [], candidate.requirements.env).length === 0 && t("SkillLearningPanel.changed")}
                           </span>
                           <span>
-                            Scope: {candidate.parent_scope ? `${candidate.parent_scope} → ${candidate.scope}` : candidate.scope}
-                            {candidate.parent_scope && candidate.parent_scope !== candidate.scope && " ⚠️ widened from parent"}
+                            {candidate.parent_scope ? candidate.parent_scope && candidate.parent_scope !== candidate.scope ? t("SkillLearningPanel.scopeWidenedParent", { parentScope: candidate.parent_scope, scope: candidate.scope }) : t("SkillLearningPanel.scope", { parentScope: candidate.parent_scope, scope: candidate.scope }) : candidate.parent_scope && candidate.parent_scope !== candidate.scope ? t("SkillLearningPanel.scopeWidenedParent2", { scope: candidate.scope }) : t("SkillLearningPanel.scope2", { scope: candidate.scope })}
                           </span>
                         </div>
                         {(candidate.parent_skill_resource_files?.length ?? 0) > 0 || candidate.proposed_resource_files.length > 0 ? (
                           <div className="mt-1 text-faint">
                             <span>
-                              Bundled resources: {resourcePaths(candidate.parent_skill_resource_files).join(", ") || "none"} → {resourcePaths(candidate.proposed_resource_files).join(", ") || "none"}
+                              {t("SkillLearningPanel.bundledResources", { parentSkillResourceFiles: resourcePaths(candidate.parent_skill_resource_files).join(", ") || t("SkillLearningPanel.none"), proposedResourceFiles: resourcePaths(candidate.proposed_resource_files).join(", ") || t("SkillLearningPanel.none") })}
                             </span>
                             {addedValues(resourcePaths(candidate.parent_skill_resource_files), resourcePaths(candidate.proposed_resource_files)).length > 0 && (
                               <span className="text-success"> · + {addedValues(resourcePaths(candidate.parent_skill_resource_files), resourcePaths(candidate.proposed_resource_files)).join(", ")}</span>
@@ -473,7 +465,7 @@ export function SkillLearningPanel() {
                       <div className="flex flex-col gap-1.5">
                         <div className="grid gap-1.5 sm:grid-cols-2">
                           <label className="flex flex-col gap-1">
-                            <span className="text-faint">Display name</span>
+                            <span className="text-faint">{t("SkillLearningPanel.displayName")}</span>
                             <input
                               value={draft.title}
                               onChange={(event) => setDraft({ ...draft, title: event.target.value })}
@@ -481,7 +473,7 @@ export function SkillLearningPanel() {
                             />
                           </label>
                           <label className="flex flex-col gap-1">
-                            <span className="text-faint">Slash command</span>
+                            <span className="text-faint">{t("SkillLearningPanel.slashCommand")}</span>
                             <input
                               value={draft.command}
                               onChange={(event) => setDraft({ ...draft, command: event.target.value })}
@@ -491,7 +483,7 @@ export function SkillLearningPanel() {
                           </label>
                         </div>
                         <fieldset className="flex flex-col gap-1">
-                          <legend className="text-faint">Scope</legend>
+                          <legend className="text-faint">{t("SkillLearningPanel.scope3")}</legend>
                           <div className="flex flex-wrap gap-3 text-xs text-muted">
                             <label className="flex items-center gap-1.5">
                               <input
@@ -501,7 +493,7 @@ export function SkillLearningPanel() {
                                 disabled={!candidate.workspace_path}
                                 onChange={() => setDraft({ ...draft, scope: "workspace" })}
                               />
-                              This workspace
+                              {t("SkillLearningPanel.workspace")}
                             </label>
                             <label className="flex items-center gap-1.5">
                               <input
@@ -511,17 +503,17 @@ export function SkillLearningPanel() {
                                 disabled={!settings.allow_global_scope}
                                 onChange={() => setDraft({ ...draft, scope: "global" })}
                               />
-                              Global
+                              {t("SkillLearningPanel.global")}
                             </label>
                           </div>
                           <span className="text-faint">
                             {candidate.workspace_path
-                              ? "This workspace uses the folder recorded by the original run."
-                              : "This run has no recorded workspace, so only global scope is available."}
+                              ? t("SkillLearningPanel.workspaceUsesFolderRecordedOriginal")
+                              : t("SkillLearningPanel.runHasNoRecordedWorkspace")}
                           </span>
                         </fieldset>
                         <label className="flex flex-col gap-1">
-                          <span className="text-faint">Trigger description</span>
+                          <span className="text-faint">{t("SkillLearningPanel.triggerDescription")}</span>
                           <textarea
                             value={draft.description}
                             onChange={(event) => setDraft({ ...draft, description: event.target.value })}
@@ -531,16 +523,16 @@ export function SkillLearningPanel() {
                         </label>
                         <div className="grid gap-1.5 sm:grid-cols-3">
                           <label className="flex flex-col gap-1">
-                            <span className="text-faint">Allowed tools</span>
+                            <span className="text-faint">{t("SkillLearningPanel.allowedTools2")}</span>
                             <input
                               value={draft.allowedTools}
                               onChange={(event) => setDraft({ ...draft, allowedTools: event.target.value })}
-                              placeholder="read_file, edit_file"
+                              placeholder={t("SkillLearningPanel.readFileEditFile")}
                               className="h-8 rounded border border-border bg-surface px-2 text-xs text-foreground"
                             />
                           </label>
                           <label className="flex flex-col gap-1">
-                            <span className="text-faint">Required binaries</span>
+                            <span className="text-faint">{t("SkillLearningPanel.requiredBinaries2")}</span>
                             <input
                               value={draft.bins}
                               onChange={(event) => setDraft({ ...draft, bins: event.target.value })}
@@ -549,7 +541,7 @@ export function SkillLearningPanel() {
                             />
                           </label>
                           <label className="flex flex-col gap-1">
-                            <span className="text-faint">Required environment</span>
+                            <span className="text-faint">{t("SkillLearningPanel.requiredEnvironment2")}</span>
                             <input
                               value={draft.env}
                               onChange={(event) => setDraft({ ...draft, env: event.target.value })}
@@ -559,7 +551,7 @@ export function SkillLearningPanel() {
                           </label>
                         </div>
                         <label className="flex flex-col gap-1">
-                          <span className="text-faint">Instructions</span>
+                          <span className="text-faint">{t("SkillLearningPanel.instructions")}</span>
                           <textarea
                             value={draft.content}
                             onChange={(event) => setDraft({ ...draft, content: event.target.value })}
@@ -575,16 +567,16 @@ export function SkillLearningPanel() {
                     )}
                     {(evaluations[candidate.candidate_id] ?? []).map((record) => (
                       <div key={record.evaluation_id} className="rounded border border-border bg-surface p-2 text-[11px]">
-                        <div className="font-medium text-muted">Evaluation ({record.mode}) · {record.verdict}</div>
+                        <div className="font-medium text-muted">{t("SkillLearningPanel.evaluation", { mode: record.mode })} · {record.verdict}</div>
                         <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2">
-                          <span className="text-faint">Case</span><span className="text-faint">Current</span><span className="text-faint">Proposed</span>
+                          <span className="text-faint">{t("SkillLearningPanel.case")}</span><span className="text-faint">{t("SkillLearningPanel.current")}</span><span className="text-faint">{t("SkillLearningPanel.proposed2")}</span>
                           {record.cases.flatMap((testCase) => {
                             const baseline = record.reports.find((report) => report.case_id === testCase.case_id && report.arm === "baseline");
                             const proposed = record.reports.find((report) => report.case_id === testCase.case_id && report.arm === "candidate");
                             return [
                               <span key={`${testCase.case_id}:name`} className="text-faint">{testCase.name}</span>,
-                              <span key={`${testCase.case_id}:baseline`}>{baseline?.verification_passed === true ? "Passed" : baseline?.verification_passed === false ? "Failed" : "Unknown"}</span>,
-                              <span key={`${testCase.case_id}:candidate`}>{proposed?.verification_passed === true ? "Passed" : proposed?.verification_passed === false ? "Failed" : "Unknown"}</span>,
+                              <span key={`${testCase.case_id}:baseline`}>{baseline?.verification_passed === true ? t("SkillLearningPanel.passed") : baseline?.verification_passed === false ? t("SkillLearningPanel.failed") : t("SkillLearningPanel.unknown")}</span>,
+                              <span key={`${testCase.case_id}:candidate`}>{proposed?.verification_passed === true ? t("SkillLearningPanel.passed") : proposed?.verification_passed === false ? t("SkillLearningPanel.failed") : t("SkillLearningPanel.unknown")}</span>,
                             ];
                           })}
                         </div>
@@ -614,7 +606,7 @@ export function SkillLearningPanel() {
                       }
                     >
                       {busy === `draft:${candidate.candidate_id}` && <Loader2 size={12} className="animate-spin" />}
-                      <Wand2 size={12} /> Generate draft
+                      <Wand2 size={12} /> {t("SkillLearningPanel.generateDraft")}
                     </Button>
                   )}
                   <Button
@@ -624,7 +616,7 @@ export function SkillLearningPanel() {
                     onClick={() => void evaluate(candidate)}
                   >
                     {busy === `evaluate:${candidate.candidate_id}` && <Loader2 size={12} className="animate-spin" />}
-                    <FlaskConical size={12} /> Evaluate
+                    <FlaskConical size={12} /> {t("SkillLearningPanel.evaluate")}
                   </Button>
                   {editing ? (
                     <Button
@@ -647,7 +639,7 @@ export function SkillLearningPanel() {
                         })
                       }
                     >
-                      Save draft
+                      {t("SkillLearningPanel.saveDraft")}
                     </Button>
                   ) : (
                     <Button
@@ -659,7 +651,7 @@ export function SkillLearningPanel() {
                         setDraft(candidateDraft(candidate));
                       }}
                     >
-                      Edit before install
+                      {t("SkillLearningPanel.editBeforeInstall")}
                     </Button>
                   )}
                   {/* No confirmation dialog here: the approval is the app's own
@@ -682,7 +674,7 @@ export function SkillLearningPanel() {
                     }
                   >
                     {busy === `promote:${candidate.candidate_id}` && <Loader2 size={12} className="animate-spin" />}
-                    Approve &amp; install
+                    {t("SkillLearningPanel.approveInstall")}
                   </Button>
                   <Button
                     variant="ghost"
@@ -694,7 +686,7 @@ export function SkillLearningPanel() {
                       )
                     }
                   >
-                    <Trash2 size={12} /> Reject
+                    <Trash2 size={12} /> {t("SkillLearningPanel.reject")}
                   </Button>
                 </div>
               </div>
@@ -704,9 +696,9 @@ export function SkillLearningPanel() {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <h4 className="text-xs font-medium text-muted">Installed ({learned.length})</h4>
+        <h4 className="text-xs font-medium text-muted">{t("SkillLearningPanel.installed", { count: learned.length })}</h4>
         {learned.length === 0 ? (
-          <p className="text-xs text-faint">Nothing has been promoted yet.</p>
+          <p className="text-xs text-faint">{t("SkillLearningPanel.nothingHasBeenPromotedYet")}</p>
         ) : (
           learned.map((summary) => {
             const quality = summary.quality;
@@ -744,18 +736,14 @@ export function SkillLearningPanel() {
                 <span className="ml-auto font-mono text-[10px] text-faint">{shortHash(summary.active_sha256)}</span>
               </div>
               <p className="mt-1 text-faint">
-                From {summary.provenance.source_kind} · runs {summary.provenance.source_run_ids.join(", ") || "—"} ·{" "}
+                {t("SkillLearningPanel.from", { sourceKind: summary.provenance.source_kind })} · {t("SkillLearningPanel.runs", { sourceRunIds: summary.provenance.source_run_ids.join(", ") || "—" })} ·{" "}
                 {summary.provenance.promotion_policy}
-                {summary.provenance.approval_id && ` · approval ${summary.provenance.approval_id}`}
+                {summary.provenance.approval_id && t("SkillLearningPanel.approval", { approvalId: summary.provenance.approval_id })}
                 {summary.provenance.evaluation_ids.length > 0 &&
-                  ` · evaluations ${summary.provenance.evaluation_ids.join(", ")}`}
+                  t("SkillLearningPanel.evaluations", { evaluationIds: summary.provenance.evaluation_ids.join(", ") })}
               </p>
               <p className="text-faint">
-                {summary.uses} use{summary.uses === 1 ? "" : "s"} · {summary.failures} failure
-                {summary.failures === 1 ? "" : "s"} · {summary.corrections} correction
-                {summary.corrections === 1 ? "" : "s"}
-                {summary.last_used_at_unix_ms !== null &&
-                  ` · last used ${new Date(summary.last_used_at_unix_ms).toLocaleString()}`}
+                {t(summary.uses === 1 ? "SkillLearningPanel.use" : "SkillLearningPanel.uses", { uses: summary.uses })} · {t(summary.failures === 1 ? "SkillLearningPanel.failure" : "SkillLearningPanel.failureS", { failures: summary.failures })} · {summary.corrections === 1 ? summary.last_used_at_unix_ms !== null ? t("SkillLearningPanel.correctionLastUsed", { corrections: summary.corrections, value: new Date(summary.last_used_at_unix_ms).toLocaleString() }) : t("SkillLearningPanel.correction", { corrections: summary.corrections }) : summary.last_used_at_unix_ms !== null ? t("SkillLearningPanel.correctionSLastUsed", { corrections: summary.corrections, value: new Date(summary.last_used_at_unix_ms).toLocaleString() }) : t("SkillLearningPanel.correctionS", { corrections: summary.corrections })}
                 {summary.previous_sha256.length > 0 &&
                   ` · previous versions ${summary.previous_sha256.map(shortHash).join(", ")}`}
               </p>
@@ -769,23 +757,23 @@ export function SkillLearningPanel() {
                   {qualityLabel(quality.state)}
                 </button>
                 <span className="text-faint">
-                  Verified: {quality.verified_successes}/{quality.verified_successes + quality.verified_failures} · Failures: {quality.verified_failures} · Corrections: {quality.corrections}
+                  {t("SkillLearningPanel.verified", { verifiedSuccesses: quality.verified_successes, verifiedSuccesses2: quality.verified_successes + quality.verified_failures })} · {t("SkillLearningPanel.failures", { verifiedFailures: quality.verified_failures })} · {t("SkillLearningPanel.corrections", { corrections: quality.corrections })}
                 </span>
                 {quality.last_used_at_unix_ms !== null && (
-                  <span className="text-faint">Last used: {new Date(quality.last_used_at_unix_ms).toLocaleString()}</span>
+                  <span className="text-faint">{t("SkillLearningPanel.lastUsed", { value: new Date(quality.last_used_at_unix_ms).toLocaleString() })}</span>
                 )}
               </div>
               <div className="mt-1 rounded border border-border bg-surface px-2 py-1 text-[11px] text-faint">
-                <div>{quality.reasons[0] ?? "No quality evidence yet."}</div>
+                <div>{quality.reasons[0] ?? t("SkillLearningPanel.noQualityEvidenceYet")}</div>
                 {qualityDetailsOpen === improveKey && (
                   <div className="mt-2 flex flex-col gap-1 border-t border-border pt-1">
-                    <span className="font-medium text-muted">Quality details</span>
+                    <span className="font-medium text-muted">{t("SkillLearningPanel.qualityDetails")}</span>
                     {quality.reasons.map((reason) => <span key={reason}>• {reason}</span>)}
-                    <span>Verified: {quality.verified_successes} passed · {quality.verified_failures} failed</span>
-                    {quality.unknown_verification > 0 && <span>! {quality.unknown_verification} unverified run(s) — not counted as success</span>}
-                    {quality.cancelled_runs > 0 && <span>! {quality.cancelled_runs} cancelled run(s) — not counted as failure</span>}
-                    <span className="mt-1 font-medium text-muted">Recent evidence</span>
-                    {quality.recent_runs.length === 0 ? <span>No runs recorded for this version.</span> : quality.recent_runs.map((recentRun) => {
+                    <span>{t("SkillLearningPanel.verifiedPassed", { verifiedSuccesses: quality.verified_successes })} · {t("SkillLearningPanel.failed2", { verifiedFailures: quality.verified_failures })}</span>
+                    {quality.unknown_verification > 0 && <span>{t("SkillLearningPanel.unverifiedRunSNotCounted", { unknownVerification: quality.unknown_verification })}</span>}
+                    {quality.cancelled_runs > 0 && <span>{t("SkillLearningPanel.cancelledRunSNotCounted", { cancelledRuns: quality.cancelled_runs })}</span>}
+                    <span className="mt-1 font-medium text-muted">{t("SkillLearningPanel.recentEvidence")}</span>
+                    {quality.recent_runs.length === 0 ? <span>{t("SkillLearningPanel.noRunsRecordedVersion")}</span> : quality.recent_runs.map((recentRun) => {
                       const evidenceKey = `${improveKey}:${recentRun.run_id}`;
                       const loadedEvidence = runEvidence[evidenceKey];
                       return (
@@ -814,12 +802,12 @@ export function SkillLearningPanel() {
                                 });
                               }}
                             >
-                              {loadedEvidence ? "Hide evidence" : "View evidence"}
+                              {loadedEvidence ? t("SkillLearningPanel.hideEvidence") : t("SkillLearningPanel.viewEvidence")}
                             </button>
                           )}
                           {loadedEvidence && (
                             <div className="rounded border border-border bg-background px-1.5 py-1">
-                              <span>{loadedEvidence.tool_calls.length} bounded tool call(s) · {loadedEvidence.verifications.length} verification(s)</span>
+                              <span>{t("SkillLearningPanel.boundedToolCallS", { count: loadedEvidence.tool_calls.length })} · {t("SkillLearningPanel.verificationS", { count: loadedEvidence.verifications.length })}</span>
                               {loadedEvidence.tool_calls.map((call) => (
                                 <span key={call.tool_call_id} className="block">
                                   {call.succeeded ? "✓" : "✕"} {call.tool_name}{call.failure_excerpt ? ` · ${call.failure_excerpt}` : ""}
@@ -837,10 +825,10 @@ export function SkillLearningPanel() {
                     })}
                     {summary.history.length > 0 && (
                       <>
-                        <span className="mt-1 font-medium text-muted">History</span>
+                        <span className="mt-1 font-medium text-muted">{t("SkillLearningPanel.history")}</span>
                         {summary.history.map((version) => (
                           <span key={version.sha256}>
-                            {shortHash(version.sha256)} · {version.version} · {version.sha256 === summary.active_sha256 ? "current" : "previous"} · {version.uses} use{version.uses === 1 ? "" : "s"} · {version.failures} failure{version.failures === 1 ? "" : "s"} · {version.corrections} correction{version.corrections === 1 ? "" : "s"}
+                            {shortHash(version.sha256)} · {version.version} · {version.sha256 === summary.active_sha256 ? "current" : "previous"} · {t(version.uses === 1 ? "SkillLearningPanel.use" : "SkillLearningPanel.uses", { uses: version.uses })} · {t(version.failures === 1 ? "SkillLearningPanel.failure2" : "SkillLearningPanel.failures2", { failures: version.failures })} · {t(version.corrections === 1 ? "SkillLearningPanel.correction2" : "SkillLearningPanel.corrections2", { corrections: version.corrections })}
                           </span>
                         ))}
                       </>
@@ -850,11 +838,11 @@ export function SkillLearningPanel() {
                 {openImprovement && (
                   <div className="mt-2 flex flex-col gap-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-muted">Improvement evidence (max 5)</span>
-                      <span>{selected.length}/5 selected</span>
+                      <span className="font-medium text-muted">{t("SkillLearningPanel.improvementEvidenceMax5")}</span>
+                      <span>{t("SkillLearningPanel.n5Selected", { count: selected.length })}</span>
                     </div>
                     {evidence.length === 0 ? (
-                      <span>Use this skill in a completed run before improving it.</span>
+                      <span>{t("SkillLearningPanel.useSkillCompletedRunBefore")}</span>
                     ) : (
                       evidence.map((item) => {
                         const checked = selected.includes(item.run_id);
@@ -872,7 +860,7 @@ export function SkillLearningPanel() {
                               }}
                             />
                             <span>
-                              <span className="font-mono text-muted">{item.run_id.slice(0, 12)}</span> · {item.user_corrected ? "correction" : item.outcome === "cancelled" ? "cancelled" : item.verification_passed === false ? "verification failed" : item.verification_passed === true ? "verified success" : item.outcome}
+                              <span className="font-mono text-muted">{item.run_id.slice(0, 12)}</span> · {item.user_corrected ? "correction" : item.outcome === "cancelled" ? "cancelled" : item.verification_passed === false ? t("SkillLearningPanel.verificationFailed") : item.verification_passed === true ? t("SkillLearningPanel.verifiedSuccess") : item.outcome}
                               <span className="ml-1">· {new Date(item.recorded_at_unix_ms).toLocaleString()}</span>
                               {item.summary && <span className="block">{item.summary}</span>}
                             </span>
@@ -893,7 +881,7 @@ export function SkillLearningPanel() {
                           })
                         }
                       >
-                        Begin improvement
+                        {t("SkillLearningPanel.beginImprovement")}
                       </Button>
                     </div>
                   </div>
@@ -907,7 +895,7 @@ export function SkillLearningPanel() {
                   variant={hasOpenCandidate ? "secondary" : "ghost"}
                   size="sm"
                   disabled={busy !== null || quality.improvement_evidence_count === 0}
-                  title={quality.improvement_evidence_count === 0 ? "Use this skill in a completed run before improving it." : undefined}
+                  title={quality.improvement_evidence_count === 0 ? t("SkillLearningPanel.useSkillCompletedRunBefore") : undefined}
                   onClick={() => {
                     if (hasOpenCandidate) {
                       setExpanded(quality.open_improvement_candidate_id);
@@ -928,7 +916,7 @@ export function SkillLearningPanel() {
                     });
                   }}
                 >
-                  <Wand2 size={12} /> {hasOpenCandidate ? "Review improvement" : "Improve skill"}
+                  <Wand2 size={12} /> {hasOpenCandidate ? t("SkillLearningPanel.reviewImprovement") : t("SkillLearningPanel.improveSkill")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -936,8 +924,8 @@ export function SkillLearningPanel() {
                   disabled={busy !== null || summary.previous_sha256.length === 0}
                   title={
                     summary.previous_sha256.length === 0
-                      ? "This is the first installed version — there is nothing to roll back to."
-                      : `Roll back to ${shortHash(summary.previous_sha256[0])}`
+                      ? t("SkillLearningPanel.firstInstalledVersionThereNothing")
+                      : t("SkillLearningPanel.rollBack2", { previousSha256: shortHash(summary.previous_sha256[0]) })
                   }
                   onClick={() =>
                     void run(`rollback:${summary.command}`, () =>
@@ -946,7 +934,7 @@ export function SkillLearningPanel() {
                   }
                 >
                   {busy === `rollback:${summary.command}` && <Loader2 size={12} className="animate-spin" />}
-                  <RotateCcw size={12} /> Roll back
+                  <RotateCcw size={12} /> {t("SkillLearningPanel.rollBack")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -958,7 +946,7 @@ export function SkillLearningPanel() {
                     )
                   }
                 >
-                  {summary.enabled ? "Disable" : "Enable"}
+                  {summary.enabled ? t("SkillLearningPanel.disable") : t("SkillLearningPanel.enable")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -970,7 +958,7 @@ export function SkillLearningPanel() {
                     )
                   }
                 >
-                  Deprecate
+                  {t("SkillLearningPanel.deprecate")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -982,7 +970,7 @@ export function SkillLearningPanel() {
                     )
                   }
                 >
-                  <Trash2 size={12} /> Uninstall
+                  <Trash2 size={12} /> {t("SkillLearningPanel.uninstall")}
                 </Button>
               </div>
             </div>

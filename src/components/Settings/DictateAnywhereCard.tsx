@@ -62,7 +62,7 @@ export function DictateAnywhereCard() {
                   className="mt-1 w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent"
                   value={shortcut}
                   onChange={(event) => setShortcut(event.target.value)}
-                  placeholder="Alt+Shift+D"
+                  placeholder={t("DictateAnywhereCard.altShiftD")}
                 />
               </label>
               <Button size="sm" type="submit" disabled={!shortcut.trim() || shortcut.trim() === settings.shortcut}>

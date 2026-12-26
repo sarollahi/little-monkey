@@ -8,6 +8,7 @@ import { isVisionCapableProviderModel } from "../../lib/visionModels";
 import { cloudModelRetirementWarning } from "../../lib/modelRetirement";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /** Model lists past this size get a filter input above them (OpenRouter alone returns 400+). */
 const FILTER_THRESHOLD = 8;
@@ -204,11 +205,11 @@ export function ProviderCard({ provider }: ProviderCardProps) {
         <div className="flex flex-col gap-1">
           <Button variant="secondary" size="sm" disabled={oauthBusy}
             onClick={() => void handleOpenRouterLogin()}>
-            {oauthBusy ? "Complete login in your browser…" : provider.has_key ? "Sign in with another OpenRouter account" : "Sign in with OpenRouter"}
+            {oauthBusy ? t("ProviderCard.completeLoginBrowser") : provider.has_key ? t("ProviderCard.signAnotherOpenrouterAccount") : t("ProviderCard.signOpenrouter")}
           </Button>
-          <p className="text-xs text-muted">Official OpenRouter OAuth PKCE. Creates a user-controlled API key in your OS keychain. OpenRouter model usage is billed by OpenRouter; this does not use another provider subscription.</p>
+          <p className="text-xs text-muted">{t("ProviderCard.officialOpenrouterOauthPkceCreates")}</p>
           {oauthError && <p role="alert" className="text-xs text-danger">{oauthError}</p>}
-          {oauthConnected && <p role="status" className="text-xs text-success">OpenRouter connected.</p>}
+          {oauthConnected && <p role="status" className="text-xs text-success">{t("ProviderCard.openrouterConnected")}</p>}
         </div>
       )}
       {errorMessage && <p className="text-xs text-danger">{errorMessage}</p>}

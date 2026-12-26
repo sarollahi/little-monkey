@@ -22,6 +22,7 @@ import { useMcpStore } from "../../store/mcpStore";
 import { errorMessage } from "../../lib/errors";
 import { RevisionHistoryPanel } from "./RevisionHistoryPanel";
 import { WORKFLOW_KIND, isConflictError } from "../../store/configRevisionStore";
+import "../../lib/i18n/settingsTexts";
 
 const FIELD = "h-9 w-full rounded-lg border border-border bg-surface-2 px-3 text-sm text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
 const AREA = "w-full rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-xs text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
@@ -126,13 +127,14 @@ function layoutNodes(nodes: WorkflowNode[]): PositionedNode[] {
 }
 
 function WorkflowDag({ definition, selectedNodeId, onSelect }: { definition: WorkflowDefinition; selectedNodeId: string | null; onSelect: (nodeId: string) => void }) {
+  const { t } = useT();
   const positioned = layoutNodes(definition.nodes);
   const byId = new Map(positioned.map((item) => [item.node.node_id, item]));
   const width = Math.max(700, ...positioned.map((item) => item.x + 180));
   const height = Math.max(180, ...positioned.map((item) => item.y + 70));
   return (
     <div className="overflow-auto rounded-xl border border-border bg-surface [overscroll-behavior:contain]">
-      <svg role="img" aria-label="Workflow dependency graph" width={width} height={height} className="block">
+      <svg role="img" aria-label={t("EcosystemWorkflows.workflowDependencyGraph")} width={width} height={height} className="block">
         <defs><marker id="workflow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--c-faint)" /></marker></defs>
         {positioned.flatMap((target) => dependencyIds(target.node).map((dependency) => {
           const source = byId.get(dependency);
@@ -572,24 +574,21 @@ export function EcosystemWorkflowDesigner() {
                 <select value={addKind} onChange={(event) => setAddKind(event.target.value as AddableNodeKind)} className={FIELD + " !w-auto"}>{NODE_KINDS.map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
                 <Button size="sm" onClick={addNode}><Plus size={14} />{t("EcosystemWorkflow.addNode")}</Button>
               </div>
-              <div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy["workflow-validate"]} onClick={() => void validate()}><Check size={14} />{t("EcosystemWorkflow.validate")}</Button><Button size="sm" variant="primary" disabled={busy["workflow-save"]} onClick={() => void save()}><Save size={14} />{exists ? t("EcosystemWorkflow.saveNewVersion") : t("EcosystemWorkflow.create")}</Button>{exists && <Button size="sm" onClick={() => setShowHistory((value) => !value)}><History size={14} />History</Button>}{exists && (confirmDelete ? <span className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger-soft p-1"><Button size="sm" variant="danger" onClick={() => void deleteWorkflow(definition.workflow_id).then(() => loadDefinition(newWorkflowDefinition()))}>{t("EcosystemWorkflow.confirmDelete")}</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>{t("EcosystemWorkflow.cancel")}</Button></span> : <Button size="sm" variant="danger" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />{t("EcosystemWorkflow.delete")}</Button>)}</div>
+              <div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy["workflow-validate"]} onClick={() => void validate()}><Check size={14} />{t("EcosystemWorkflow.validate")}</Button><Button size="sm" variant="primary" disabled={busy["workflow-save"]} onClick={() => void save()}><Save size={14} />{exists ? t("EcosystemWorkflow.saveNewVersion") : t("EcosystemWorkflow.create")}</Button>{exists && <Button size="sm" onClick={() => setShowHistory((value) => !value)}><History size={14} />{t("EcosystemWorkflows.history")}</Button>}{exists && (confirmDelete ? <span className="inline-flex items-center gap-1 rounded-lg border border-danger/30 bg-danger-soft p-1"><Button size="sm" variant="danger" onClick={() => void deleteWorkflow(definition.workflow_id).then(() => loadDefinition(newWorkflowDefinition()))}>{t("EcosystemWorkflow.confirmDelete")}</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>{t("EcosystemWorkflow.cancel")}</Button></span> : <Button size="sm" variant="danger" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />{t("EcosystemWorkflow.delete")}</Button>)}</div>
             </div>
           </section>
 
           {saveConflict && (
             <section className="rounded-xl border border-warning/40 bg-warning-soft p-4">
               <p className="text-xs text-warning">
-                {definition.workflow_id} was changed somewhere else after you loaded it, so this
-                save was refused instead of overwriting it. Your edits are still in the editor.
-                Load the stored version, or save again to publish yours on top of it — both stay in
-                the history either way.
+                {t("EcosystemWorkflows.wasChangedSomewhereElseAfter", { workflowId: definition.workflow_id })}
               </p>
               <div className="mt-2 flex justify-end gap-2">
                 <Button size="sm" variant="ghost" onClick={() => void reloadStoredDefinition()}>
-                  Load the stored version
+                  {t("EcosystemWorkflows.loadStoredVersion")}
                 </Button>
                 <Button size="sm" onClick={() => setShowHistory(true)}>
-                  Compare in history
+                  {t("EcosystemWorkflows.compareHistory")}
                 </Button>
               </div>
             </section>
@@ -625,20 +624,20 @@ export function EcosystemWorkflowDesigner() {
               {selectedNode ? <div className="mt-3 space-y-3">
                 <label className="block text-xs text-muted"><span className="mb-1 block">{t("EcosystemWorkflow.nodeId")}</span><input className={FIELD} value={nodeIdText} onChange={(event) => setNodeIdText(event.target.value)} /></label>
                 {selectedAdapterActions && (selectedNode.kind.kind === "browser" || selectedNode.kind.kind === "git" || selectedNode.kind.kind === "pull_request") && <label className="block text-xs text-muted">
-                  <span className="mb-1 block">Adapter action</span>
+                  <span className="mb-1 block">{t("EcosystemWorkflows.adapterAction")}</span>
                   <select className={FIELD} value={selectedNode.kind.action} onChange={(event) => setAdapterAction(event.target.value)}>
                     {selectedAdapterActions.map(([action, effect]) => <option key={action} value={action}>{action} · {effect}</option>)}
                   </select>
-                  <span className="mt-1 block text-[10px] text-faint">Mutation actions automatically add and bind a human-approval node.</span>
+                  <span className="mt-1 block text-[10px] text-faint">{t("EcosystemWorkflows.mutationActionsAutomaticallyAddBind")}</span>
                 </label>}
                 {(selectedNode.kind.kind === "agent" || selectedNode.kind.kind === "subagent") && <label className="block text-xs text-muted">
-                  <span className="mb-1 block">Agent profile</span>
+                  <span className="mb-1 block">{t("EcosystemWorkflows.agentProfile")}</span>
                   <select className={FIELD} value={selectedNode.kind.agent_profile} onChange={(event) => setAgentProfile(event.target.value)}><option value="default">default</option><option value="explore">explore</option><option value="review">review</option></select>
                 </label>}
                 {selectedMcpKind && <div className="grid gap-2 sm:grid-cols-2">
-                  <label className="text-xs text-muted"><span className="mb-1 block">MCP server</span><select className={FIELD} value={selectedMcpKind.server_id} onChange={(event) => setMcpTarget(event.target.value)}><option value="server">Choose server</option>{mcpServers.filter((server) => server.enabled && (server.toolAllowlist?.length ?? 0) > 0).map((server) => <option key={server.id} value={server.id}>{server.label}</option>)}</select></label>
-                  <label className="text-xs text-muted"><span className="mb-1 block">Allowlisted tool</span><select className={FIELD} value={selectedMcpKind.tool_name} onChange={(event) => setMcpTarget(selectedMcpKind.server_id, event.target.value)}>{(mcpServers.find((server) => server.id === selectedMcpKind.server_id)?.toolAllowlist ?? [selectedMcpKind.tool_name]).map((tool) => <option key={tool} value={tool}>{tool}</option>)}</select></label>
-                  <p className="text-[10px] text-faint sm:col-span-2">MCP tools are conservatively treated as external mutations and require an approval node.</p>
+                  <label className="text-xs text-muted"><span className="mb-1 block">{t("EcosystemWorkflows.mcpServer")}</span><select className={FIELD} value={selectedMcpKind.server_id} onChange={(event) => setMcpTarget(event.target.value)}><option value="server">{t("EcosystemWorkflows.chooseServer")}</option>{mcpServers.filter((server) => server.enabled && (server.toolAllowlist?.length ?? 0) > 0).map((server) => <option key={server.id} value={server.id}>{server.label}</option>)}</select></label>
+                  <label className="text-xs text-muted"><span className="mb-1 block">{t("EcosystemWorkflows.allowlistedTool")}</span><select className={FIELD} value={selectedMcpKind.tool_name} onChange={(event) => setMcpTarget(selectedMcpKind.server_id, event.target.value)}>{(mcpServers.find((server) => server.id === selectedMcpKind.server_id)?.toolAllowlist ?? [selectedMcpKind.tool_name]).map((tool) => <option key={tool} value={tool}>{tool}</option>)}</select></label>
+                  <p className="text-[10px] text-faint sm:col-span-2">{t("EcosystemWorkflows.mcpToolsConservativelyTreatedExternal")}</p>
                 </div>}
                 <label className="block text-xs text-muted"><span className="mb-1 block">{t("EcosystemWorkflow.nodeKindJson")}</span><textarea rows={6} className={AREA} value={nodeKindText} onChange={(event) => setNodeKindText(event.target.value)} spellCheck={false} /></label>
                 <label className="block text-xs text-muted"><span className="mb-1 block">{t("EcosystemWorkflow.nodeInputsJson")}</span><textarea rows={8} className={AREA} value={nodeInputsText} onChange={(event) => setNodeInputsText(event.target.value)} spellCheck={false} /></label>
@@ -663,7 +662,7 @@ export function EcosystemWorkflowDesigner() {
             </div>
           </section>
 
-          {(localError || workflowIr) && <section className={`rounded-xl border p-4 ${localError ? "border-danger/30 bg-danger-soft" : "border-success/30 bg-success-soft"}`}>{localError ? <div className="flex items-start gap-2 text-xs text-danger"><AlertTriangle size={15} className="shrink-0" /><pre className="whitespace-pre-wrap font-sans">{localError}</pre></div> : workflowIr && <div><div className="flex items-center gap-2 text-sm font-semibold text-success"><Check size={15} />{t("EcosystemWorkflow.valid")}</div><p className="mt-1 break-all font-mono text-[11px] text-muted">sha256 {workflowIr.definition_sha256}</p><div className="mt-2 flex flex-wrap gap-1.5">{workflowIr.nodes.map((node) => <span key={node.node.node_id} className="rounded bg-background/60 px-2 py-1 text-[11px] text-muted">L{node.level} · {node.node.node_id}</span>)}</div></div>}</section>}
+          {(localError || workflowIr) && <section className={`rounded-xl border p-4 ${localError ? "border-danger/30 bg-danger-soft" : "border-success/30 bg-success-soft"}`}>{localError ? <div className="flex items-start gap-2 text-xs text-danger"><AlertTriangle size={15} className="shrink-0" /><pre className="whitespace-pre-wrap font-sans">{localError}</pre></div> : workflowIr && <div><div className="flex items-center gap-2 text-sm font-semibold text-success"><Check size={15} />{t("EcosystemWorkflow.valid")}</div><p className="mt-1 break-all font-mono text-[11px] text-muted">{t("EcosystemWorkflows.sha256", { definitionSha256: workflowIr.definition_sha256 })}</p><div className="mt-2 flex flex-wrap gap-1.5">{workflowIr.nodes.map((node) => <span key={node.node.node_id} className="rounded bg-background/60 px-2 py-1 text-[11px] text-muted">L{node.level} · {node.node.node_id}</span>)}</div></div>}</section>}
 
           <section className="rounded-xl border border-border bg-surface p-4">
             <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-sm font-semibold text-foreground">{t("EcosystemWorkflow.runTitle")}</h3><p className="mt-1 text-xs text-muted">{t("EcosystemWorkflow.runDescription")}</p></div>{activeRunId && <Button size="sm" variant="danger" onClick={() => void cancelWorkflow(activeRunId)}><CircleStop size={14} />{t("EcosystemWorkflow.cancelRun")}</Button>}</div>

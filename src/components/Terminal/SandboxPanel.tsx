@@ -6,6 +6,7 @@ import { sandboxEnforcement, type SandboxEnforcement } from "../../lib/sandbox";
 import { useSandboxStore } from "../../store/sandboxStore";
 import { Button, IconButton, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
+import "../../lib/i18n/settingsTexts";
 
 interface SandboxPanelProps {
   initialCommand?: string;
@@ -208,7 +209,7 @@ export function SandboxPanel({ initialCommand, onClose }: SandboxPanelProps) {
                   {t("SandboxPanel.exitCode")}: {activeSummary.exitCode ?? "—"}
                 </span>
                 <span className="text-[11px] text-faint">
-                  {t("SandboxPanel.duration")}: {activeSummary.durationMs}ms
+                  {t("SandboxPanel.ms", { value: t("SandboxPanel.duration"), durationMs: activeSummary.durationMs })}
                 </span>
                 <span className="text-[11px] text-faint">
                   {t("SandboxPanel.filesCopied", { count: activeSummary.filesCopied })}

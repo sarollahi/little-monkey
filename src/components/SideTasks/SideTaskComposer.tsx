@@ -20,6 +20,8 @@ import {
   deriveSideTaskTitle,
   type SideTaskAttachment,
 } from "./composerPrompt";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 const MANUAL_SOURCE: SideTaskSource = { kind: "manual", label: "Manual", excerpt: "" };
 
@@ -60,24 +62,26 @@ export interface SideTaskComposerProps {
 }
 
 function ProfileToggle({ profile, onChange }: { profile: SideTaskProfile; onChange: (next: SideTaskProfile) => void }) {
+  const { t } = useT();
   const canEdit = profile === "code";
   const Icon = canEdit ? Pencil : Eye;
   return (
     <button
       type="button"
       onClick={() => onChange(canEdit ? "explore" : "code")}
-      aria-label={`Tool access: ${canEdit ? "can edit files" : "read-only"} — click to switch`}
+      aria-label={t(canEdit ? "SideTaskComposer.toolAccessCanEditFiles" : "SideTaskComposer.toolAccessReadOnlyClick")}
       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
         canEdit ? "bg-warning-soft text-warning" : "bg-surface-2 text-muted hover:bg-surface hover:text-foreground"
       }`}
     >
       <Icon size={13} className="shrink-0" />
-      {canEdit ? "Can edit files" : "Read-only"}
+      {canEdit ? t("SideTaskComposer.canEditFiles") : t("SideTaskComposer.readOnly")}
     </button>
   );
 }
 
 export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
+  const { t } = useT();
   const seed = useSideTaskStore((state) => state.composerSeed);
   const composerOpen = useSideTaskStore((state) => state.composerOpen);
   const closeComposer = useSideTaskStore((state) => state.closeComposer);
@@ -228,7 +232,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
           <button
             type="button"
             onClick={() => setSource(MANUAL_SOURCE)}
-            aria-label="Drop the captured context"
+            aria-label={t("SideTaskComposer.dropCapturedContext")}
             className="shrink-0 cursor-pointer text-faint hover:text-danger"
           >
             <X size={11} />
@@ -273,7 +277,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
             type={showStop ? "button" : "submit"}
             onClick={showStop && task ? () => cancelSideTask(task.id) : undefined}
             disabled={!showStop && !canSend}
-            aria-label={showStop ? `Stop "${task?.title ?? "side task"}"` : newTask ? "Start side task" : "Send follow-up"}
+            aria-label={showStop ? t("SideTaskComposer.stop", { title: task?.title ?? t("SideTaskComposer.sideTask") }) : newTask ? t("SideTaskComposer.startSideTask") : t("SideTaskComposer.sendFollowUp")}
             className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-faint transition-colors duration-150 hover:bg-surface-2 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             {showStop ? <Square size={13} className="fill-current" /> : <CornerDownLeft size={16} />}
