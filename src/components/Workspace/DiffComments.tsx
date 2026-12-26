@@ -118,7 +118,7 @@ export interface DiffComments {
   moved: ReactNode;
 }
 
-const NUMBER_CLASSES = "w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint";
+const NUMBER_CLASSES = "w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-muted";
 
 /** `path` is null for a diff that cannot be commented on. */
 export function useDiffComments(path: string | null, lines: readonly DiffLine[]): DiffComments {

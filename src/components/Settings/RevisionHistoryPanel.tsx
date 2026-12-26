@@ -182,7 +182,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
           <button
             type="button"
             onClick={() => setBranchFilter(null)}
-            className={`rounded px-1.5 py-0.5 ${branchFilter === null ? "bg-accent-soft text-accent" : "text-muted hover:text-foreground"}`}
+            className={`rounded px-1.5 py-0.5 ${branchFilter === null ? "bg-accent-soft text-foreground" : "text-muted hover:text-foreground"}`}
           >
             {t("RevisionHistoryPanel.allBranches")}
           </button>
@@ -191,7 +191,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
               key={branch.name}
               type="button"
               onClick={() => setBranchFilter(branch.name)}
-              className={`rounded px-1.5 py-0.5 font-mono ${branchFilter === branch.name ? "bg-accent-soft text-accent" : "text-muted hover:text-foreground"}`}
+              className={`rounded px-1.5 py-0.5 font-mono ${branchFilter === branch.name ? "bg-accent-soft text-foreground" : "text-muted hover:text-foreground"}`}
               title={t("RevisionHistoryPanel.revisionS", { revisionCount: branch.revisionCount })}
             >
               {branch.name}
@@ -223,14 +223,14 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   title={t("RevisionHistoryPanel.selectUpTwoRevisionsCompare")}
                 >
-                  <span className="shrink-0 font-mono text-faint">r{revision.sequence}</span>
+                  <span className="shrink-0 font-mono text-muted">r{revision.sequence}</span>
                   {revision.branch !== DEFAULT_BRANCH && (
                     <span className="shrink-0 rounded bg-surface-2 px-1 font-mono text-[10px] text-muted">
                       {revision.branch}
                     </span>
                   )}
                   <span className="truncate text-foreground">{revisionLabel(t, revision.label)}</span>
-                  <span className="ml-auto shrink-0 whitespace-nowrap text-faint">
+                  <span className="ml-auto shrink-0 whitespace-nowrap text-muted">
                     {formatWhen(revision.createdAt)}
                   </span>
                 </button>
