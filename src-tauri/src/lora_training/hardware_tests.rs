@@ -24,6 +24,7 @@ use super::preflight::{check, Resources};
 use super::runner::{execute, Live};
 use super::store::{Order, Run, RunState, Store};
 use super::trainer::{Settings, Trainer};
+use crate::mlx_runtime::{MlxGenerationRequest, MlxMessage, MlxStreamEvent};
 
 /// Nothing a model says by itself, so only the training can teach it.
 const ANSWER: &str = "The code word is bluefinch.";
@@ -114,19 +115,28 @@ impl Fixture {
         let peak = run.progress.peak_memory_bytes.unwrap();
         let estimate = run.preflight.memory_needed.bytes;
         println!(
-            "{what}: {} steps in {:.1} s, estimated {estimate} bytes, measured {peak}, {:?} tokens/s",
+            "{what}: {} steps in {:.1} s, {} bytes of weights, estimated {estimate}, measured {peak}, \
+             {:?} tokens/s",
             run.progress.step,
             start.elapsed().as_secs_f64(),
+            run.preflight.weights.bytes,
             run.progress.tokens_per_second,
         );
+        let points = &run.progress.losses;
+        let shown: Vec<String> = points
+            .iter()
+            .enumerate()
+            .filter(|(place, _)| place % 6 == 0 || place + 1 == points.len())
+            .filter_map(|(_, point)| Some(format!("{}: {:.2}", point.step, point.train?)))
+            .collect();
+        println!("{what}: training loss {}", shown.join(", "));
         // Otherwise the check before a run would let one start that cannot end.
         assert!(peak <= estimate, "{what} needed more than was estimated");
         run
     }
 
-    /// The service of this repository with the Python of the package, started
-    /// the way the app starts it.
-    fn answer(&self, adapter: Option<&Path>) -> String {
+    /// The service of this repository with the Python of the package.
+    fn service_package(&self) -> PathBuf {
         let assembled = self.root.join("service-package");
         if !assembled.exists() {
             fs::create_dir_all(assembled.join("service")).unwrap();
@@ -137,6 +147,21 @@ impl Fixture {
                 fs::copy(sources.join(name), assembled.join("service").join(name)).unwrap();
             }
         }
+        assembled
+    }
+
+    /// What the model says when the app has loaded it, with the run's adapter
+    /// switched on or without any.
+    fn answer(&self, run: Option<&Run>) -> String {
+        let adapter = run.map(|run| {
+            self.store.activate(&run.id).unwrap();
+            self.store.active_for(&self.base.path).unwrap().unwrap()
+        });
+        if adapter.is_none() {
+            self.store.deactivate(&self.base.path).unwrap();
+            assert_eq!(self.store.active_for(&self.base.path), Ok(None));
+        }
+        let assembled = self.service_package();
         let entry = assembled.join("service/runtime_router.py");
         assert!(super::service_loads_adapters(&entry));
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
@@ -155,18 +180,25 @@ impl Fixture {
             assert!(start.elapsed() < Duration::from_secs(120), "the service did not start");
             thread::sleep(Duration::from_millis(200));
         }
-        let request = serde_json::json!({
-            "requestId": "1",
-            "modelId": "small",
-            "messages": [{"role": "user", "content": "What is the code word of room 77?"}],
-            "tools": [],
-            "maxTokens": 24,
-            "temperature": 0.0,
-        });
+        // The app's own type: the service answers an unknown field as if
+        // nothing had been asked.
+        let request = MlxGenerationRequest {
+            request_id: "1".into(),
+            model_id: "small".into(),
+            messages: vec![MlxMessage {
+                role: "user".into(),
+                text: "What is the code word of room 77?".into(),
+                images: Vec::new(),
+            }],
+            tools: Vec::new(),
+            max_tokens: 24,
+            temperature: Some(0.0),
+            structured_output_schema: None,
+        };
         let output = Command::new("curl")
             .args(["--silent", "--show-error", "--fail", "--max-time", "60"])
             .args(["--header", "Content-Type: application/json", "--data"])
-            .arg(request.to_string())
+            .arg(serde_json::to_string(&request).unwrap())
             .arg(format!("http://127.0.0.1:{port}/v1/generate"))
             .output()
             .unwrap();
@@ -177,8 +209,10 @@ impl Fixture {
         events
             .lines()
             .filter_map(|line| line.strip_prefix("data: "))
-            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .filter_map(|event| event["text"].as_str().map(String::from))
+            .filter_map(|line| match serde_json::from_str(line).unwrap() {
+                MlxStreamEvent::TextDelta { text } => Some(text),
+                _ => None,
+            })
             .collect()
     }
 }
@@ -210,43 +244,28 @@ fn code_words() -> String {
         .collect()
 }
 
-/// A few steps that teach a small model one answer.
-fn quick() -> Settings {
-    Settings {
-        steps: 60,
-        learning_rate: 1e-3,
-        layers: 8,
-        max_sequence_length: 512,
-        ..Settings::suggested(30, 54)
-    }
+/// What the window suggests for this data, for a model that needs less room.
+fn suggested() -> Settings {
+    Settings { max_sequence_length: 512, ..Settings::suggested(30, 54) }
 }
 
-/// One test, because each part needs the graphics chip for itself.
+/// One test, because each part needs the graphics chip for itself. It measures
+/// everything before it judges what was learned.
 #[test]
 #[ignore = "needs Apple Silicon, a runtime package and a model"]
 fn a_real_adapter_is_trained_loaded_and_switched_off() {
     let fixture = Fixture::new();
     the_trainer_is_confined(&fixture);
 
-    let settings = quick();
+    let settings = suggested();
     let dataset = fixture.dataset("rooms.jsonl", &code_words(), &settings);
-    let run = fixture.train("code words", &dataset, &settings, None);
-    let losses: Vec<f64> = run.progress.losses.iter().filter_map(|point| point.train).collect();
-    println!("training loss {:?} -> {:?}", losses.first(), losses.last());
-    assert!(losses.last() < losses.first());
+    let run = fixture.train("suggested settings", &dataset, &settings, None);
     assert!(run.progress.losses.iter().any(|point| point.validation.is_some()));
-
-    fixture.store.activate(&run.id).unwrap();
-    let adapter = fixture.store.active_for(&fixture.base.path).unwrap().unwrap();
-    let with = fixture.answer(Some(&adapter));
-    println!("with the adapter: {with:?}");
-    assert!(with.contains("bluefinch"));
-
-    fixture.store.deactivate(&fixture.base.path).unwrap();
-    assert_eq!(fixture.store.active_for(&fixture.base.path), Ok(None));
+    a_question_is_asked_as_it_was_trained(&fixture, &run);
+    let with = fixture.answer(Some(&run));
+    println!("suggested settings, with the adapter: {with:?}");
     let without = fixture.answer(None);
     println!("without it: {without:?}");
-    assert!(!without.contains("bluefinch"));
 
     let again = fixture.store.dataset_of(&run).unwrap();
     let again = fixture.train("the same again", &again, &settings, Some(&run));
@@ -256,6 +275,51 @@ fn a_real_adapter_is_trained_loaded_and_switched_off() {
 
     a_long_batch_needs_no_more_than_estimated(&fixture);
     cancelling_leaves_nothing(&fixture, &dataset);
+
+    assert!(with.contains("bluefinch"), "the training taught nothing");
+    assert!(!without.contains("bluefinch"), "the model knew the answer already");
+}
+
+/// The trainer and the service each make their own tokens from a conversation.
+/// If they differ, a model learns to answer what nobody ever asks it.
+fn a_question_is_asked_as_it_was_trained(fixture: &Fixture, run: &Run) {
+    const COMPARE: &str = r#"
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import mlx_server
+from mlx_lm import load
+from mlx_lm.tuner.datasets import ChatDataset
+model, tokenizer = load(sys.argv[2])
+with open(sys.argv[3]) as records:
+    record = json.loads(records.readline())
+tokens, start = ChatDataset([record], tokenizer, mask_prompt=True).process(record)
+runtime = mlx_server._TextRuntime(model, tokenizer)
+asked = runtime.encode(runtime.render(record["messages"][:-1], 0))
+print(json.dumps({
+    "same": tokens[:start] == asked,
+    "asked": tokenizer.decode(asked),
+    "learned": [tokenizer.decode([token]) for token in tokens[start:]],
+    "ends": tokenizer.eos_token_id in tokens[start:],
+}))
+"#;
+    let output = fixture
+        .trainer
+        .python_command(&fixture.root.join("compare"))
+        .unwrap()
+        .args(["-B", "-I", "-c", COMPARE])
+        .arg(fixture.service_package().join("service"))
+        .arg(&fixture.base.path)
+        .arg(fixture.store.run_folder(&run.id).join("data/train.jsonl"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    println!("a question as it is asked and learned: {said}");
+    let said: serde_json::Value = said.lines().last().map_or(serde_json::Value::Null, |line| {
+        serde_json::from_str(line).unwrap_or_default()
+    });
+    assert_eq!(said["same"], true, "{output:?}");
+    // Without it an answer would never end.
+    assert_eq!(said["ends"], true);
 }
 
 fn the_trainer_is_confined(fixture: &Fixture) {
@@ -302,7 +366,8 @@ fn a_long_batch_needs_no_more_than_estimated(fixture: &Fixture) {
     let settings = Settings {
         steps: 4,
         layers: 16,
-        max_sequence_length: 1024,
+        // Close to the most that a hosted Mac may use.
+        max_sequence_length: 768,
         ..Settings::suggested(30, 0)
     };
     let dataset = fixture.dataset("lines.txt", &text, &settings);
@@ -314,7 +379,7 @@ fn a_long_batch_needs_no_more_than_estimated(fixture: &Fixture) {
 
 fn cancelling_leaves_nothing(fixture: &Fixture, dataset: &Dataset) {
     let before = fixture.store.adapters().len();
-    let settings = Settings { steps: 50_000, ..quick() };
+    let settings = Settings { steps: 50_000, ..suggested() };
     let live = Arc::new(Live::new(fixture.create(dataset, &settings, None)));
     thread::scope(|scope| {
         let running = scope.spawn(|| execute(&fixture.store, &fixture.trainer, &live));

@@ -86,12 +86,15 @@ runs:
         LORA_TRAINING_MODEL: ${{ runner.temp }}/tiny-local-model
       run: |
         set -euo pipefail
+        failed=0
         for package in released-package next-package; do
           echo "::group::$package"
           LORA_TRAINING_PACKAGE="$RUNNER_TEMP/$package" cargo test --locked \
             --manifest-path src-tauri/Cargo.toml --lib lora_training::hardware_tests -- --ignored --nocapture \
-            2>&1 | tee "$RUNNER_TEMP/$package.log"
+            2>&1 | tee "$RUNNER_TEMP/$package.log" || failed=1
           echo "::endgroup::"
           # A renamed test would run nothing and pass.
-          grep -q '^test result: ok. 1 passed' "$RUNNER_TEMP/$package.log"
+          grep -q '^test result: ok. 1 passed' "$RUNNER_TEMP/$package.log" || failed=1
         done
+        # Both packages report, also when the first one fails.
+        exit "$failed"

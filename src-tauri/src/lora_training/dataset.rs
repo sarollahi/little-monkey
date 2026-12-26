@@ -760,7 +760,7 @@ mod tests {
     #[test]
     fn nothing_held_back_is_also_trained_on() {
         let folder = Folder::new();
-        let doubled = pairs(30) + &pairs(30);
+        let doubled = format!("{0}{0}", pairs(30));
         let dataset = build(&[folder.file("a.jsonl", &doubled)], OPTIONS, no_chat).unwrap();
         assert_eq!(dataset.summary.skipped[&SkipReason::Duplicate], 30);
         let train = read(&dataset.train);
@@ -808,7 +808,7 @@ mod tests {
             assert_eq!(parse_record(&record), Err(reason), "{record}");
         }
         let folder = Folder::new();
-        let text = pairs(20) + "not json\n\n" + &json!({"text": ""}).to_string();
+        let text = format!("{}not json\n\n{}", pairs(20), json!({"text": ""}));
         let summary = build(&[folder.file("a.jsonl", &text)], OPTIONS, no_chat)
             .unwrap()
             .summary;
@@ -943,7 +943,7 @@ mod tests {
             ProblemCode::FileUnreadable
         );
         assert_eq!(
-            code(&[folder.file("both.jsonl", &(pairs(20) + &json!({"text": "Once"}).to_string()))]),
+            code(&[folder.file("both.jsonl", &format!("{}{}", pairs(20), json!({"text": "Once"})))]),
             ProblemCode::DatasetMixed
         );
         let gone = build(&[SourceRequest::Chat { id: "gone".into() }], OPTIONS, |_| Ok(None));
