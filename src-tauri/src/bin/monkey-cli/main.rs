@@ -59,6 +59,7 @@ mod support_bundle_cli;
 mod task;
 mod telecom_audit;
 mod telecom_cli;
+mod tool_pictures;
 mod tools_cli;
 mod tools_def;
 mod turn_limits;
@@ -341,6 +342,8 @@ impl ChatFlags {
             quiet: false,
             chat_search: None,
             beside_the_app: false,
+            chat_id: String::new(),
+            pictures: false,
             remote_workspace: None,
         })
     }

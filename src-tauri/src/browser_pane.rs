@@ -121,6 +121,15 @@ fn find_pane_webview<R: Runtime>(app: &AppHandle<R>, label: &str) -> Result<Webv
         .ok_or_else(|| format!("browser tab {label} not found"))
 }
 
+/// The labels of all tabs, for [`crate::agent_browser`].
+pub(crate) fn tabs<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
+    app.state::<BrowserPaneState>()
+        .inner
+        .lock()
+        .map(|inner| inner.tabs.clone())
+        .unwrap_or_default()
+}
+
 /// The tab in front, for [`crate::agent_browser`].
 pub(crate) fn active_webview<R: Runtime>(app: &AppHandle<R>) -> Option<Webview<R>> {
     let label = app
@@ -236,7 +245,8 @@ pub async fn browser_pane_open_tab(
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed))
         .initialization_script(crate::agent_browser::COLLECT_PROBLEMS)
         .on_navigation(move |url| {
-            let allowed = matches!(url.scheme(), "http" | "https" | "about");
+            let allowed = matches!(url.scheme(), "http" | "https" | "about")
+                && !crate::agent_browser::refuses(url);
             if allowed {
                 emit_tab_event(
                     &nav_app,

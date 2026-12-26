@@ -39,6 +39,7 @@ use crate::durable_run::{
 use crate::mcp_cli;
 use crate::permission::{self, PermissionMode, TerminalPermissions};
 use crate::stacks_cli;
+use crate::tool_pictures;
 use crate::tools_cli;
 use crate::tools_def::{self, McpToolRegistry};
 use crate::turn_limits::{self, RepeatGuard, Repetition};
@@ -252,6 +253,9 @@ async fn next_reply(
             Err(error) => error,
         };
         if !compaction::is_context_overflow(&error) {
+            if tool_pictures::remove_refused(history, &error) {
+                continue;
+            }
             return Err(error);
         }
         match budget
@@ -1604,7 +1608,7 @@ async fn execute_tool_call(
             background_shell_tool::kill(state, &args).await
         }
         browser_panel_tool::NAME if options.beside_the_app => {
-            browser_panel_tool::run(perms, &args).await
+            browser_panel_tool::run(perms, &args, &options.chat_id, options.pictures).await
         }
         chrome_tool::NAME if options.beside_the_app => chrome_tool::run(perms, &args).await,
         simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
@@ -2284,7 +2288,7 @@ async fn run_tool_loop(
         if options.remote_workspace.is_none() {
             background_shell_tool::offer(&mut tools_vec, state, perms);
         }
-        tools_vec.extend(browser_panel_tool::definition());
+        tools_vec.extend(browser_panel_tool::definition(options.pictures));
         tools_vec.extend(chrome_tool::definition(perms));
         tools_vec.extend(simulator_tool::definition());
     }
@@ -2505,6 +2509,7 @@ async fn run_tool_loop(
             .collect::<Vec<_>>());
         history.push(assistant_message);
         let mut results: Vec<String> = Vec::with_capacity(result.tool_calls.len());
+        let mut picture = None;
 
         for (call_index, call) in result.tool_calls.iter().enumerate() {
             let observed_tool_call_id = tool_call_id_for(round_index, call_index);
@@ -2631,6 +2636,14 @@ async fn run_tool_loop(
                 serde_json::json!({ "role": "tool", "tool_call_id": call.id, "content": model_content })
             });
             results.push(content);
+            if call.name == browser_panel_tool::NAME {
+                picture = browser_panel_tool::take_picture().or(picture);
+                if native {
+                    if let Some(picture) = picture.take() {
+                        tool_pictures::attach(history, native, picture);
+                    }
+                }
+            }
         }
 
         let round: Vec<(&str, &str, &str)> = result
@@ -2665,6 +2678,9 @@ async fn run_tool_loop(
                 stop_notice = turn_limits::repeat_message();
                 break;
             }
+        }
+        if let Some(picture) = picture {
+            tool_pictures::attach(history, native, picture);
         }
     }
 

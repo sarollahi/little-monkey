@@ -1452,6 +1452,8 @@ fn desktop_chat_options(
         // Both set by the caller, which knows the chat and where it came from.
         chat_search: None,
         beside_the_app: false,
+        chat_id: String::new(),
+        pictures: tool_profile.pictures_enabled,
         remote_workspace: None,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
@@ -5447,6 +5449,7 @@ async fn run_inner(
             options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
             // Nobody here would see, or stop, what such a run leaves behind.
             options.beside_the_app = true;
+            options.chat_id = snapshot.session_id.clone();
         }
         if let Some(remote) = &snapshot.remote_workspace {
             let remote = crate::remote_tools::RemoteWorkspace::new(remote.clone());
@@ -6194,6 +6197,7 @@ mod tests {
             standards_checker_command_ids: Vec::new(),
             subagents_enabled: false,
             chat_search_enabled: false,
+            pictures_enabled: false,
         };
         let policy = recipes::DesktopContextPolicySnapshot {
             enabled: true,

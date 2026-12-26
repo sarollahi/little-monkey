@@ -2415,6 +2415,7 @@ async function runDaemonAgentTurn(
     subagentsEnabled: settings.subagentsEnabled,
     // Not for a turn that someone other than the user at this window may have started.
     chatSearchEnabled: settings.chatSearchEnabled && interactive,
+    picturesEnabled: resolvedTargetSupportsVision(resolvedTarget),
     effort: effortForTarget(resolvedTarget) ?? null,
     mcpServers: useMcpStore.getState().servers,
     attachedStackIds,

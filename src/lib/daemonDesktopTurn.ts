@@ -88,6 +88,8 @@ interface FrozenToolProfileWire {
   subagents_enabled: boolean;
   /** Only written when on: the runner takes a missing one as off. */
   chat_search_enabled?: true;
+  /** Likewise. */
+  pictures_enabled?: true;
 }
 
 /** The context settings the runner follows for this turn. */
@@ -180,6 +182,8 @@ export interface BuildDaemonDesktopRecipeOptions {
   standardsCheckerCommandIds?: readonly string[];
   subagentsEnabled: boolean;
   chatSearchEnabled: boolean;
+  /** Whether the target sees pictures, so that a tool may show it one. */
+  picturesEnabled?: boolean;
   effort: FrozenGenerationSettingsWire["effort"];
   generation?: Partial<Omit<FrozenGenerationSettingsWire, "effort">>;
   mcpServers: readonly McpServerInfo[];
@@ -415,6 +419,7 @@ export async function buildDaemonDesktopRecipe(
         standards_checker_command_ids: [...new Set(options.standardsCheckerCommandIds ?? [])].sort(),
         subagents_enabled: options.subagentsEnabled,
         ...(options.chatSearchEnabled ? { chat_search_enabled: true } : {}),
+        ...(options.picturesEnabled ? { pictures_enabled: true } : {}),
       },
       mcp_servers: await frozenMcpServers(options.mcpServers),
       attached_stack_ids: [...options.attachedStackIds],

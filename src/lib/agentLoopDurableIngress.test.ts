@@ -282,6 +282,18 @@ describe("long turns and long chats", () => {
     useSettingsStore.setState({ chatSearchEnabled: false });
   });
 
+  it("tells the runner whether the model can see a picture of a page", async () => {
+    const pictures = async () => {
+      mocks.submitDaemonDesktopTurn.mockClear();
+      await runAgentTurn("s-1", "how does the page look?");
+      return "pictures_enabled" in submittedRecipe().desktop_turn.tool_profile;
+    };
+    expect(await pictures()).toBe(false);
+    useSettingsStore.setState({ visionOverrides: { "ollama:qwen2.5:7b": true } });
+    expect(await pictures()).toBe(true);
+    useSettingsStore.setState({ visionOverrides: {} });
+  });
+
   it("shows a stopped turn's notice and progress report once, not as a run error", async () => {
     const notice = "Stopped after reaching the safety limit of 100 tool-calling iterations without a final answer.";
     const finished = {

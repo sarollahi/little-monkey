@@ -94,6 +94,10 @@ pub struct ChatOptions {
     /// a shell command go on after the turn, because somebody sees it and can stop
     /// it, and only there is a browser panel to use.
     pub beside_the_app: bool,
+    /// The desktop's id of that chat; empty for every other run.
+    pub chat_id: String,
+    /// Whether the model can see pictures, as far as the app knows.
+    pub pictures: bool,
     /// The folder on another computer that the file tools and the shell work in.
     pub remote_workspace: Option<std::sync::Arc<crate::remote_tools::RemoteWorkspace>>,
     /// `--max-rounds`; `None` means `turn_limits::DEFAULT_MAX_ROUNDS`.

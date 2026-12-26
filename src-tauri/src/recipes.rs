@@ -200,6 +200,10 @@ pub struct DesktopToolProfileSnapshot {
     /// it is off, so such a recipe is the one an older app would have written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub chat_search_enabled: bool,
+    /// Whether the turn's model can see pictures, so that a tool may take one.
+    /// Left out while it cannot, like the one above.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pictures_enabled: bool,
 }
 
 /// How the turn keeps its history inside the model's context window, frozen
@@ -2397,6 +2401,7 @@ mod tests {
                 standards_checker_command_ids: Vec::new(),
                 subagents_enabled: false,
                 chat_search_enabled: false,
+                pictures_enabled: false,
             },
             mcp_servers: Vec::new(),
             attached_stack_ids: vec!["stack-one".to_string()],
