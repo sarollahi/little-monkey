@@ -1449,10 +1449,11 @@ fn desktop_chat_options(
         verify_max_rounds: Some(tool_profile.verify_max_rounds),
         subagents: tool_profile.subagents_enabled,
         memory_enabled: Some(tool_profile.memory_enabled),
-        // Both set by the caller, which knows the chat and where it came from.
+        // Set by the caller, which knows the chat and where it came from.
         chat_search: None,
         beside_the_app: false,
         chat_id: String::new(),
+        checkpoint: None,
         pictures: tool_profile.pictures_enabled,
         page_check: tool_profile.page_check_enabled,
         remote_workspace: None,
@@ -5452,6 +5453,7 @@ async fn run_inner(
             // Nobody here would see, or stop, what such a run leaves behind.
             options.beside_the_app = true;
             options.chat_id = snapshot.session_id.clone();
+            options.checkpoint = snapshot.checkpoint.clone();
         }
         if let Some(remote) = &snapshot.remote_workspace {
             let remote = crate::remote_tools::RemoteWorkspace::new(remote.clone());

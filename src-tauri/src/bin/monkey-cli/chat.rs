@@ -96,6 +96,8 @@ pub struct ChatOptions {
     pub beside_the_app: bool,
     /// The desktop's id of that chat; empty for every other run.
     pub chat_id: String,
+    /// Where this turn stands in that chat, so that it can be reverted there.
+    pub checkpoint: Option<little_monkey_lib::recipes::DesktopCheckpointSnapshot>,
     /// Whether the model can see pictures, as far as the app knows.
     pub pictures: bool,
     /// Whether the project's page is loaded again after files were changed.

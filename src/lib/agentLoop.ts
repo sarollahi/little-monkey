@@ -306,6 +306,10 @@ export const CHECKPOINT_NOTE_PREFIX = '[Checkpoint]';
  * `checkpointAnchorValid`). Mirrors the manifest's `label` field cap. */
 export const CHECKPOINT_LABEL_MAX_CHARS = 120;
 
+/** Whole characters only: the runner cannot read half of an emoji. */
+const checkpointLabel = (userText: string): string =>
+  [...userText.slice(0, CHECKPOINT_LABEL_MAX_CHARS * 2)].slice(0, CHECKPOINT_LABEL_MAX_CHARS).join('');
+
 /** Payload embedded in a checkpoint notice message. */
 export interface CheckpointNotice {
   id: string;
@@ -2048,6 +2052,24 @@ function daemonProjectionContent(
   return projection.output ? `${projection.output}\n\n[Background run error: ${error}]` : `[Background run error: ${error}]`;
 }
 
+/**
+ * Puts what an ended turn changed below its answer, with the way to take it back.
+ * The background service recorded it; a turn is watched more than once, by this
+ * window and again after a restart, so a notice that is there stays as it is.
+ */
+async function showTurnChanges(sessionId: string, assistantIndex: number, checkpoints: readonly string[]): Promise<void> {
+  for (const id of checkpoints) {
+    const changes = await invoke<CheckpointNotice | null>('checkpoint_finished', { id }).catch(() => null);
+    if (!changes || changes.files.length === 0) continue;
+    const messages = sessionMessages(sessionId);
+    if (messages.some((message) => isCheckpointNotice(message) && parseCheckpointNotice(message)?.id === id)) continue;
+    // At the end it would look like the newest turn's. The list of checkpoints has it.
+    if (messages.slice(assistantIndex + 1).some((message) => message.role === 'user')) continue;
+    useSessionStore.getState().addMessage(sessionId, { role: 'system', content: formatCheckpointNotice(changes) });
+  }
+  if (checkpoints.length > 0) void useCheckpointStore.getState().refresh(sessionId);
+}
+
 async function attachDaemonTurnToChat(
   link: ActiveDaemonDesktopTurn,
   controller: AbortController,
@@ -2099,6 +2121,7 @@ async function attachDaemonTurnToChat(
       content: latestContent,
       steps: projection.steps,
     }, observer);
+    if (terminal) await showTurnChanges(link.sessionId, link.assistantIndex, projection.checkpoints ?? []);
   } catch (error) {
     const message = errorMessage(error);
     useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
@@ -2410,6 +2433,11 @@ async function runDaemonAgentTurn(
       threshold_percent: Math.min(100, Math.max(10, Math.round(settings.contextTrimThreshold))),
       summarize: settings.contextTrimStrategy === 'summarize',
       limit_tokens: useUsageStore.getState().contextLimit || null,
+    },
+    checkpoint: {
+      anchor_index: anchorIndex,
+      label: checkpointLabel(userText),
+      max_keep: settings.checkpointRetention,
     },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
     subagentsEnabled: settings.subagentsEnabled,
