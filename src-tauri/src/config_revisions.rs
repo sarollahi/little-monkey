@@ -1592,8 +1592,16 @@ mod tests {
     fn a_change_names_what_it_touched_where_the_content_has_a_name() {
         let root = temp_root();
         for (kind, content, title) in [
-            ("workflow", r#"{"name":"Nightly report","nodes":[]}"#, Some("Nightly report")),
-            ("mcp-server", r#"{"id":"s1","label":" Files "}"#, Some("Files")),
+            (
+                "workflow",
+                r#"{"name":"Nightly report","nodes":[]}"#,
+                Some("Nightly report"),
+            ),
+            (
+                "mcp-server",
+                r#"{"id":"s1","label":" Files "}"#,
+                Some("Files"),
+            ),
             ("rules", "# name: not a definition", None),
             ("memory", r#"{"facts":[{"name":"inner"}]}"#, None),
         ] {
