@@ -7619,11 +7619,7 @@ mod tests {
                 1,
                 "EndpointHost must own the only production route call"
             );
-            for authority in [
-                "http_listener::accept(",
-                "service_fn(",
-                "serve_connection(",
-            ] {
+            for authority in ["http_listener::accept(", "service_fn(", "serve_connection("] {
                 assert_eq!(
                     production.matches(authority).count(),
                     1,
