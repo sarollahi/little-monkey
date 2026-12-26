@@ -275,9 +275,6 @@ fn a_real_adapter_is_trained_loaded_and_switched_off() {
 
     a_long_batch_needs_no_more_than_estimated(&fixture);
     cancelling_leaves_nothing(&fixture, &dataset);
-    if fixture.package.ends_with("released-package") {
-        compared(&fixture, &dataset);
-    }
 
     assert!(with.contains("bluefinch"), "the training taught nothing");
     assert!(!without.contains("bluefinch"), "the model knew the answer already");
@@ -378,48 +375,6 @@ fn a_long_batch_needs_no_more_than_estimated(fixture: &Fixture) {
     fixture.train("long passages", &dataset, &settings, None);
     let settings = Settings { save_memory: true, ..settings };
     fixture.train("long passages, saving memory", &dataset, &settings, None);
-}
-
-/// TEMPORARY, for one run of the check: what went wrong in the first run on a
-/// Mac (60 steps, 8 layers, rate 1e-3), and how memory grows with the length.
-fn compared(fixture: &Fixture, dataset: &Dataset) {
-    let first = Settings { steps: 60, layers: 8, learning_rate: 1e-3, ..suggested() };
-    for (what, settings) in [
-        ("the first run again", first.clone()),
-        ("four times its steps", Settings { steps: 240, ..first.clone() }),
-        ("a tenth of its rate", Settings { learning_rate: 1e-4, ..first }),
-        ("suggested with 3e-5", Settings { learning_rate: 3e-5, ..suggested() }),
-        ("suggested with 1e-4", Settings { learning_rate: 1e-4, ..suggested() }),
-        ("suggested with 200 steps", Settings { steps: 200, ..suggested() }),
-    ] {
-        let run = fixture.train(what, dataset, &settings, None);
-        println!("{what}, with the adapter: {:?}", fixture.answer(Some(&run)));
-    }
-    let text = "The quick brown fox jumps over the lazy dog near the river bank. ".repeat(3000);
-    for (length, layers) in [(256, 16), (512, 16), (512, 4)] {
-        let settings =
-            Settings { steps: 4, layers, max_sequence_length: length, ..Settings::suggested(30, 0) };
-        let dataset = fixture.dataset("foxes.txt", &text, &settings);
-        let run = fixture.train(&format!("{length} tokens, {layers} layers"), &dataset, &settings, None);
-        let count = "import json, sys\n\
-            from transformers import AutoTokenizer\n\
-            t = AutoTokenizer.from_pretrained(sys.argv[1])\n\
-            print(max(len(t.encode(json.loads(l)['text'])) for l in open(sys.argv[2])))";
-        let output = fixture
-            .trainer
-            .python_command(&fixture.root.join("count"))
-            .unwrap()
-            .args(["-B", "-I", "-c", count])
-            .arg(&fixture.base.path)
-            .arg(fixture.store.run_folder(&run.id).join("data/train.jsonl"))
-            .output()
-            .unwrap();
-        println!(
-            "longest passage: {} tokens estimated, {:?} counted",
-            dataset.summary.longest_example_tokens,
-            String::from_utf8_lossy(&output.stdout),
-        );
-    }
 }
 
 fn cancelling_leaves_nothing(fixture: &Fixture, dataset: &Dataset) {
