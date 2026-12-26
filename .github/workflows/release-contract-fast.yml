@@ -49,6 +49,9 @@ jobs:
             scripts/test-fixtures/fake-monkey-first-run-e2e.mjs
             scripts/lib/installSmoke.mjs
             scripts/lib/installSmoke.test.mjs
+            scripts/lib/unpackInstaller.mjs
+            scripts/lib/attack/
+            scripts/attack-release.mjs
             scripts/lib/firstRunEventMetrics.mjs
             scripts/lib/firstRunEventMetrics.test.mjs
             scripts/release-asset-integrity.mjs
@@ -77,6 +80,7 @@ jobs:
           node --check scripts/first-run-live-e2e.mjs
           node --check scripts/autonomous-task-live-eval.mjs
           node --check scripts/install-smoke.mjs
+          node --check scripts/attack-release.mjs
           node --check scripts/release-asset-integrity.mjs
 
       - name: Real Node tests of all offline acceptance and publication contracts
@@ -89,6 +93,7 @@ jobs:
             scripts/first-run-acceptance.contract.test.mjs \
             scripts/first-run-live-e2e.contract.test.mjs \
             scripts/lib/installSmoke.test.mjs \
+            scripts/lib/attack/attacks.test.mjs \
             scripts/lib/firstRunEventMetrics.test.mjs \
             scripts/release-asset-integrity.test.mjs \
             scripts/release-workflow-policy.contract.test.mjs \

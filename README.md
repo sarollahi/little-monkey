@@ -138,7 +138,7 @@ Pick a model straight from the composer's searchable picker — it also adds new
 monkey api-serve --port 8080
 ```
 
-Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-Ollama `GET /api/tags` and `POST /api/chat` under one authentication, pairing, rate-limit and CORS policy. Loopback is the default; anything else demands an exact interface, TLS identity and allowlist.
+Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-Ollama `GET /api/tags` and `POST /api/chat` under one authentication, pairing, rate-limit and CORS policy. Loopback is the default; anything else demands an exact interface, TLS identity and allowlist. Web pages always need a token, even with **Require a bearer token** switched off ([why, and which names count as this computer](docs/security.md#who-may-ask-the-servers-for-anything)).
 
 </details>
 
@@ -209,6 +209,8 @@ monkey security subsystem-events    # the hash-chained cross-subsystem stream
 monkey security egress-evidence     # allowed destinations beside refused ones
 monkey security admission-trail     # the run behind each scheduling decision
 ```
+
+Before a release is published, the program from its installers is [attacked from outside](docs/security.md#attacks-before-every-release) on Linux, Windows and macOS, and an attack that gets through stops the release. That is no replacement for a penetration test by people from outside, which is still missing.
 
 Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go through a [private advisory](https://github.com/sarollahi/little-monkey/security/advisories/new), never a public issue — see [SECURITY.md](SECURITY.md).
 
