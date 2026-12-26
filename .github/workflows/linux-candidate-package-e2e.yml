@@ -140,7 +140,10 @@ jobs:
         # As release.yml does before it publishes. A candidate is no update, so the
         # check of the update files is skipped here and says so.
         shell: bash
-        run: scripts/with-fresh-keyring.sh node scripts/attack-release.mjs --artifacts artifacts --confirm-disposable
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y dbus-x11 gnome-keyring
+          scripts/with-fresh-keyring.sh node scripts/attack-release.mjs --artifacts artifacts --confirm-disposable
 
       - name: Download and verify the latest published older x64 Debian package
         env:
