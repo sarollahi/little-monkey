@@ -188,10 +188,28 @@ class _TextRuntime:
         template still generates, and refusing to talk to one would be a
         stricter rule than the runtime it replaces.
         """
-        template = getattr(self.tokenizer, "apply_chat_template", None)
-        if template is not None and getattr(self.tokenizer, "chat_template", None):
-            return template(messages, tokenize=False, add_generation_prompt=True)
+        if self._has_template():
+            return self.tokenizer.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True
+            )
         return "\n".join(message["content"] for message in messages)
+
+    def _has_template(self) -> bool:
+        return (
+            getattr(self.tokenizer, "apply_chat_template", None) is not None
+            and bool(getattr(self.tokenizer, "chat_template", None))
+        )
+
+    def encode(self, prompt: str) -> list:
+        """The tokens of a rendered prompt, the same ones a model is trained on.
+
+        A chat template writes the special tokens itself. Encoded like plain
+        text, the prompt of a Llama 3, Gemma or Mistral model would get a second
+        start token in front, which no training example has.
+        """
+        if self._has_template():
+            return list(self.tokenizer.encode(prompt, add_special_tokens=False))
+        return list(self.tokenizer.encode(prompt))
 
     def stream(
         self,
@@ -204,7 +222,7 @@ class _TextRuntime:
     ):
         from mlx_lm import stream_generate  # noqa: PLC0415 - see _load_model
 
-        prompt_tokens = list(self.tokenizer.encode(prompt))
+        prompt_tokens = self.encode(prompt)
         prompt_cache, cached_input_tokens = self.prefix_cache.acquire(
             self.model, prompt_tokens, prompt_cache_key
         )
@@ -275,6 +293,9 @@ class _VisionRuntime:
         return apply_chat_template(
             self.processor, self.config, messages, num_images=image_count
         )
+
+    def encode(self, prompt: str) -> list:
+        return list(self.tokenizer.encode(prompt))
 
     def stream(
         self,
@@ -500,7 +521,7 @@ class _Handler(BaseHTTPRequestHandler):
         max_tokens = int(request.get("maxTokens") or 512)
         temperature = request.get("temperature")
 
-        input_tokens = len(self.runtime.tokenizer.encode(prompt))
+        input_tokens = len(self.runtime.encode(prompt))
         output_tokens = 0
         self._cached_input_tokens = 0
         try:

@@ -208,6 +208,43 @@ def check_generation_runs_on_the_thread_that_loaded_the_model():
     print("ok: generation runs on the thread that loaded the model")
 
 
+def check_a_chat_prompt_gets_no_second_start_token():
+    """A template writes the start token, and the tokenizer adds one to plain text.
+
+    Training encodes a conversation without that second one, so an answer must
+    be asked for without it as well.
+    """
+
+    class _StartTokenTokenizer:
+        def __init__(self, chat_template):
+            self.chat_template = chat_template
+
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            assert tokenize is False and add_generation_prompt is True
+            turns = " ".join(message["content"] for message in messages)
+            return "<bos> " + turns + " <assistant>"
+
+        def encode(self, text, add_special_tokens=True):
+            return (["<bos>"] if add_special_tokens else []) + text.split()
+
+    fake = sys.modules["mlx_lm"]
+    previous = fake.stream_generate
+    prompts = []
+    fake.stream_generate = lambda model, tokenizer, prompt, **kwargs: (
+        prompts.append(list(prompt)) or iter(())
+    )
+    messages = [{"role": "user", "content": "hello"}]
+    try:
+        for template in ("a template", None):
+            runtime = mlx_server._TextRuntime("model", _StartTokenTokenizer(template))
+            prompt = runtime.render(messages, 0)
+            list(runtime.stream(prompt, [], 8, None))
+            assert runtime.encode(prompt) == prompts[-1], "the usage counts other tokens"
+    finally:
+        fake.stream_generate = previous
+    assert prompts == [["<bos>", "hello", "<assistant>"], ["<bos>", "hello"]], prompts
+
+
 def check_text_prefix_cache_reuses_only_proven_prefixes():
     """The second turn should execute only the suffix after a verified prefix."""
     fake = sys.modules["mlx_lm"]
@@ -550,6 +587,7 @@ def check_unknown_endpoint_is_404():
 if __name__ == "__main__":
     check_happy_path()
     check_generation_runs_on_the_thread_that_loaded_the_model()
+    check_a_chat_prompt_gets_no_second_start_token()
     check_text_prefix_cache_reuses_only_proven_prefixes()
     check_cache_key_prefers_its_conversation_without_bypassing_equality()
     check_cache_is_fixed_two_entry_lru()
