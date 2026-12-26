@@ -473,7 +473,7 @@ async fn a_refusal_says_what_to_do() {
         .search("x", 5)
         .await
         .unwrap_err();
-    assert!(error.contains("403") && error.contains("connecting it again"));
+    assert!(error.contains("403") && error.contains("Reconnect in Settings"));
     // What a service sends cannot colour a terminal.
     assert!(!error.contains('\u{1b}'));
 }
