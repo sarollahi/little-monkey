@@ -31,6 +31,7 @@ import type { WorkflowSpec } from "../lib/workflow";
 import { errorMessage } from "../lib/errors";
 import { fireObservedHooks } from "../lib/userHooks";
 import { forgetDaemonSessionDismissal, isDaemonSessionDismissed, rememberDaemonSessionDismissal } from "../lib/daemonSessionDismissals";
+import { noteRemovedRuns } from "../lib/removedRuns";
 import { restoreSession, type UndoableSession } from "./sessionUndo";
 import { translate } from "../lib/i18n";
 
@@ -3006,6 +3007,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
 
       const now = Date.now();
       const messages = target.messages.slice(0, index);
+      noteRemovedRuns(target.messages.slice(index));
       const sessions = state.sessions.map((session) =>
         session.id === sessionId ? { ...session, messages, updatedAt: now } : session
       );
@@ -3020,6 +3022,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       const target = state.sessions.find((s) => s.id === sessionId);
       if (!target) return state;
 
+      noteRemovedRuns(target.messages);
       const sessions = state.sessions.map((session) =>
         session.id === sessionId ? { ...session, messages: [] } : session
       );

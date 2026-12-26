@@ -1680,6 +1680,7 @@ pub fn run() {
             config_revisions::config_revisions_changes,
             checkpoints::checkpoint_begin,
             checkpoints::checkpoint_end,
+            checkpoints::checkpoint_finished,
             checkpoints::checkpoint_revert,
             checkpoints::checkpoint_reapply,
             m3_commands::m3_context_policies,
