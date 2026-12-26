@@ -282,7 +282,10 @@ mod tests {
     fn a_server_that_windows_cannot_confine_goes_to_the_terminal() {
         let said = "Error: spawn EPERM\n    at ChildProcess.spawn";
         assert!(needs_a_terminal(said, true));
-        assert!(needs_a_terminal("Error: spawnSync C:\\node.exe EPERM", true));
+        assert!(needs_a_terminal(
+            "Error: spawnSync C:\\node.exe EPERM",
+            true
+        ));
         assert!(!needs_a_terminal(said, false));
         assert!(!needs_a_terminal("ready on port 5173", true));
         let told = in_a_terminal(&server("Web", "app", 5173));
