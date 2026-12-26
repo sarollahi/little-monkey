@@ -16,6 +16,7 @@ import {
   HardDrive,
   Gauge,
   GitPullRequest,
+  Globe,
   Inbox,
   ListChecks,
   ListOrdered,
@@ -97,6 +98,7 @@ import { ExecutableExtensionsPanel } from "./ExecutableExtensionsPanel";
 // needed when that settings tab opens. Do not charge the Settings chunk.
 const RuntimeHubPanel = lazy(() => import("./RuntimeHubPanel"));
 import { BrowserVerificationPanel } from "./BrowserVerificationPanel";
+import { ChromePanel } from "./ChromePanel";
 import { BackgroundAgentsPanel } from "./BackgroundAgentsPanel";
 import { PeersPanel } from "./PeersPanel";
 import { TelephonyPanel } from "./TelephonyPanel";
@@ -135,7 +137,7 @@ interface SettingsModalProps {
   initialTabRequest?: number;
 }
 
-type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "storage" | "updates" | "execution";
+type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "chrome" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "storage" | "updates" | "execution";
 export type SettingsTab = StaticSettingsTab | ProviderSettingsTab;
 
 const ICONS: Record<StaticSettingsTab, LucideIcon> = {
@@ -158,6 +160,7 @@ const ICONS: Record<StaticSettingsTab, LucideIcon> = {
   ecosystem: Boxes,
   runtimehub: Gauge,
   browser: MonitorCheck,
+  chrome: Globe,
   gitdelivery: GitPullRequest,
   background: Bot,
   channels: MessagesSquare,
@@ -185,7 +188,7 @@ const GROUPS: { labelKey: string; ids: StaticSettingsTab[] }[] = [
   { labelKey: "SettingsModal.groupApplication", ids: ["appearance", "updates", "security", "privacy", "diagnostics", "approvalchains", "profiles", "team", "companion", "desktopcontrol", "shortcuts", "usage", "resources", "storage", "portability"] },
   { labelKey: "SettingsModal.groupModels", ids: ["runtimehub", "local", "ollama", "providers", "comparelab"] },
   { labelKey: "SettingsModal.groupWorkspace", ids: ["knowledge", "automation", "rules", "standards", "memorystudio", "tasks", "localapps"] },
-  { labelKey: "SettingsModal.groupIntegrations", ids: ["extensions", "ecosystem", "browser", "gitdelivery", "triage", "background", "execution", "connectors", "channels", "telephony", "peers", "prompts", "apiserver"] },
+  { labelKey: "SettingsModal.groupIntegrations", ids: ["extensions", "ecosystem", "chrome", "browser", "gitdelivery", "triage", "background", "execution", "connectors", "channels", "telephony", "peers", "prompts", "apiserver"] },
 ];
 
 const LABEL_KEYS: Record<StaticSettingsTab, string> = {
@@ -210,6 +213,7 @@ const LABEL_KEYS: Record<StaticSettingsTab, string> = {
   ecosystem: "SettingsModal.tabEcosystem",
   runtimehub: "SettingsModal.tabRuntimeHub",
   browser: "SettingsModal.tabBrowserVerification",
+  chrome: "SettingsModal.tabChrome",
   gitdelivery: "SettingsModal.tabGitDelivery",
   background: "SettingsModal.tabBackgroundAgents",
   channels: "SettingsModal.tabChannels",
@@ -512,6 +516,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
                 </Suspense>
               )}
               {tab === "browser" && <BrowserVerificationPanel />}
+              {tab === "chrome" && <ChromePanel />}
               {tab === "gitdelivery" && <GitDeliveryPanel />}
               {tab === "triage" && <TriagePanel />}
               {tab === "approvalchains" && <ApprovalChainsPanel />}

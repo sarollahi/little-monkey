@@ -31,6 +31,12 @@ pub mod benchmark;
 pub mod browser_pane;
 // A chat turn in the resident runner reads and uses the page in that pane.
 pub mod agent_browser;
+// The same in the user's own Chrome, through our extension.
+pub mod chrome_bridge;
+// How those turns reach the process that carries a step out.
+mod helper_requests;
+// An app of the user's in the iOS Simulator, on a Mac with Xcode.
+pub mod ios_simulator;
 // Disposable Chromium/CDP verification worker with request interception,
 // explicit origin grants, DNS re-checks, quotas, and durable evidence.
 pub mod browser_worker;
@@ -1359,6 +1365,7 @@ pub fn run() {
             if let Some(main) = app.get_webview("main") {
                 linux_microphone::allow(&main);
             }
+            chrome_bridge::start(app.handle());
 
             // Move destinations for egress that belongs to no run onto the
             // ledger. Attributed destinations ride their run's own drain, which
@@ -1448,6 +1455,15 @@ pub fn run() {
             browser_pane::browser_pane_go_forward,
             browser_pane::browser_pane_reload,
             browser_pane::browser_pane_favicon,
+            ios_simulator::ios_simulator_available,
+            ios_simulator::ios_simulator_view,
+            ios_simulator::ios_simulator_run,
+            ios_simulator::ios_simulator_install,
+            ios_simulator::ios_simulator_picture,
+            ios_simulator::ios_simulator_touch,
+            chrome_bridge::chrome_extension_view,
+            chrome_bridge::chrome_extension_set_up,
+            chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,
             cli_install::cli_install_set_enabled,
             llama::llama_start,

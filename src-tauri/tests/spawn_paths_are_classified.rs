@@ -177,6 +177,13 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "runtime process management for the production model service",
     ),
     (
+        "ios_simulator.rs",
+        Class::HostUtility,
+        "Apple's `simctl` and `plutil` and the user's own AXe, with an argument list this \
+         module composes; the model picks a device, an app folder or a text, each checked \
+         or passed as one argument, and every step but reading asks the user first",
+    ),
+    (
         "mlx_chat.rs",
         Class::HostUtility,
         "`cp -Rc` with two paths this test built, to stage a copy of the installed MLX \
