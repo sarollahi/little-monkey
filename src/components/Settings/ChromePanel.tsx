@@ -1,0 +1,110 @@
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, CircleDashed, Copy, FolderOpen, Globe } from "lucide-react";
+
+import { chromeExtension, type ChromeExtensionView } from "../../lib/chromeExtension";
+import { errorMessage } from "../../lib/errors";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { revealInFileManager } from "../../lib/storageUsage";
+import { Button } from "../ui";
+
+const CHECK_AGAIN = 2000;
+
+/** Connects the user's own Chrome, and says how to add the extension to it. */
+export function ChromePanel() {
+  const { t } = useT();
+  const [view, setView] = useState<ChromeExtensionView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const busyRef = useRef(false);
+
+  // The extension connects while this page is open, right after it was added.
+  useEffect(() => {
+    let active = true;
+    const look = () => chromeExtension.view().then(
+      (next) => { if (active && !busyRef.current) setView(next); },
+      (reason) => { if (active) setError(errorMessage(reason)); },
+    );
+    void look();
+    const timer = window.setInterval(look, CHECK_AGAIN);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const change = async (action: () => Promise<ChromeExtensionView>) => {
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      setView(await action());
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+    busyRef.current = false;
+    setBusy(false);
+  };
+
+  const folder = view?.folder;
+  return (
+    <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Globe size={16} />{t("ChromeSettings.title")}</h3>
+        <p className="text-xs leading-relaxed text-muted">{t("ChromeSettings.intro")}</p>
+        {view && (
+          <p role="status" className="flex items-center gap-1.5 text-xs text-foreground">
+            {view.connected
+              ? <CheckCircle2 size={14} className="text-success" />
+              : <CircleDashed size={14} className="text-muted" />}
+            {t(view.connected ? "ChromeSettings.connected" : "ChromeSettings.notConnected")}
+          </p>
+        )}
+        {view && !folder && (view.browsers.length > 0
+          ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="sm" variant="primary" disabled={busy} onClick={() => void change(chromeExtension.setUp)}>{t("ChromeSettings.setUp")}</Button>
+              <span className="text-xs text-muted">{t("ChromeSettings.found", { browsers: view.browsers.join(", ") })}</span>
+            </div>
+          )
+          : <p className="text-xs text-muted">{t("ChromeSettings.noBrowser")}</p>)}
+        {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+      </section>
+
+      {folder && (
+        <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
+          <h3 className="text-sm font-semibold">{t("ChromeSettings.addTitle")}</h3>
+          <ol className="flex list-decimal flex-col gap-2 pl-4 text-xs leading-relaxed text-foreground">
+            <li>{t("ChromeSettings.developerMode")} <code className="select-all rounded bg-background px-1 py-0.5">chrome://extensions</code></li>
+            <li>
+              {t("ChromeSettings.load")}
+              <code className="mt-1 block select-all break-all rounded bg-background px-2 py-1.5">{folder}</code>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                 
+                  onClick={() => void navigator.clipboard.writeText(folder).then(() => setCopied(true), (reason) => setError(errorMessage(reason)))}
+                >
+                  <Copy size={14} />{t(copied ? "ChromeSettings.copied" : "ChromeSettings.copyPath")}
+                </Button>
+                <Button
+                  size="sm"
+                 
+                  onClick={() => void revealInFileManager(folder).catch((reason) => setError(errorMessage(reason)))}
+                >
+                  <FolderOpen size={14} />{t("ChromeSettings.showFolder")}
+                </Button>
+              </div>
+            </li>
+            <li>{t("ChromeSettings.allow")}</li>
+          </ol>
+          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+            <Button size="sm" disabled={busy} onClick={() => void change(chromeExtension.remove)}>{t("ChromeSettings.remove")}</Button>
+            <span className="text-xs text-muted">{t("ChromeSettings.removeHint")}</span>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -72,6 +72,7 @@ import { classifyToolCall, type RiskClassification } from './riskJudge';
 import { ComputerUseRunBudget } from './taskCoordinator';
 import {
   composeReferencedText,
+  isWorkspaceReference,
   extractMentionPaths,
   formatDirListing,
   type DirEntry,
@@ -1532,7 +1533,7 @@ export async function resolveReferences(
           path: attachment.path,
           isDir: false,
           content: attachment.content,
-          source: 'terminal',
+          source: /^https?:/.test(attachment.path) ? 'web' : 'terminal',
         });
       }
       continue;
@@ -2196,7 +2197,7 @@ async function runDaemonAgentTurn(
   const { textRefs, images, unresolved } = await resolveReferences(remote ? '' : userText, attachments);
   const frozenStandards = remote ? EMPTY_FROZEN_STANDARDS_CONTEXT : await freezeStandardsForTask(
     userText,
-    textRefs.filter((reference) => reference.source !== 'terminal').map((reference) => reference.path),
+    textRefs.filter(isWorkspaceReference).map((reference) => reference.path),
   );
   if (images.length > 0) {
     store.updateMessageAt(sessionId, anchorIndex, { content: toMessageContent(userText, images) });
@@ -2777,7 +2778,7 @@ async function runAgentTurnBody(
   const { textRefs, images, unresolved } = await resolveReferences(userText, attachments);
   const frozenStandards = await freezeStandardsForTask(
     userText,
-    textRefs.filter((reference) => reference.source !== 'terminal').map((reference) => reference.path),
+    textRefs.filter(isWorkspaceReference).map((reference) => reference.path),
   );
 
   if (images.length > 0) {

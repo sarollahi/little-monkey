@@ -440,6 +440,7 @@ fn redact_json(tool: &str, value: &serde_json::Value) -> (serde_json::Value, boo
                             | ("edit_file", "new_string")
                             | ("run_shell", "command")
                             | ("browser_panel", "text")
+                            | ("chrome_browser", "text")
                             | ("remember", "text")
                             | ("task", "prompt")
                     ) || matches!(lower.as_str(), "headers" | "cookie" | "cookies");

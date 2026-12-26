@@ -1,0 +1,57 @@
+{
+  "description": {
+    "message": "Interrogez l'application Little Monkey sur la page affichée et laissez son agent utiliser les sites que vous autorisez."
+  },
+  "connected": {
+    "message": "Connecté"
+  },
+  "notConnected": {
+    "message": "Non connecté"
+  },
+  "missing": {
+    "message": "Little Monkey est introuvable sur cet ordinateur. Ouvrez l'application et configurez Chrome dans Paramètres → Chrome."
+  },
+  "wanted": {
+    "message": "L'agent demande à utiliser $SITE$. Il y agirait en votre nom, avec votre connexion.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "Autoriser"
+  },
+  "notNow": {
+    "message": "Pas maintenant"
+  },
+  "askLabel": {
+    "message": "Poser une question sur cette page"
+  },
+  "scopePage": {
+    "message": "Votre question est envoyée à Little Monkey avec le texte de cette page."
+  },
+  "scopeSelection": {
+    "message": "Votre question est envoyée à Little Monkey avec le texte sélectionné."
+  },
+  "ask": {
+    "message": "Demander"
+  },
+  "asked": {
+    "message": "Envoyé. La réponse se trouve dans Little Monkey."
+  },
+  "askFailed": {
+    "message": "Little Monkey n'a pas reçu la question. L'application est-elle ouverte ?"
+  },
+  "allowSite": {
+    "message": "Laisser l'agent utiliser $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "Il y agit en votre nom, avec votre connexion. L'application vous consulte toujours sur ses actions."
+  }
+}

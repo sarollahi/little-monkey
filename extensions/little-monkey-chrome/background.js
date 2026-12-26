@@ -1,0 +1,234 @@
+/**
+ * Connects Chrome with the Little Monkey app on this computer. Chrome starts the
+ * app's own small program for it (native messaging), so nothing listens on the
+ * network. The agent only gets to sites that the user allowed in the popup:
+ * Chrome itself refuses this extension every other page, and hides its address.
+ */
+import { clickElement, readPage, scrollPage, typeText } from "./page.js";
+
+const HOST = "com.littlemonkey.browser";
+const LOAD_TIMEOUT = 15000;
+/** How long a page gets to react to a click before it is read again. */
+const SETTLE = 600;
+/** How long the user has to allow a site that the agent asks for. */
+const ALLOW_TIMEOUT = 60000;
+
+let port = null;
+let problem = "";
+/** The site the agent waits for: `{ host, pattern }`. */
+let wanted = null;
+const questions = new Map();
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// ------------------------------------------------------------ the connection
+
+function connect() {
+  if (port) return;
+  const opened = chrome.runtime.connectNative(HOST);
+  port = opened;
+  problem = "";
+  opened.onMessage.addListener((message) => void receive(message));
+  opened.onDisconnect.addListener(() => {
+    problem = chrome.runtime.lastError?.message ?? "";
+    if (port === opened) port = null;
+    for (const answer of questions.values()) answer({ error: "disconnected" });
+    questions.clear();
+  });
+  opened.postMessage({ type: "hello", version: chrome.runtime.getManifest().version });
+}
+
+async function receive(message) {
+  if (message.type === "asked") {
+    questions.get(message.id)?.(message);
+    questions.delete(message.id);
+    return;
+  }
+  // The app brought a newer version of this extension along.
+  if (message.type === "reload") return chrome.runtime.reload();
+  let answer;
+  try {
+    answer = { id: message.id, ok: await carryOut(message.action) };
+  } catch (error) {
+    answer = { id: message.id, error: error?.message ?? String(error) };
+  }
+  port?.postMessage(answer);
+}
+
+// ------------------------------------------------------------- what is allowed
+
+/** The permission that covers `address`, or null for what is no website. */
+export function patternFor(address) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if (!["http:", "https:"].includes(url.protocol)) return null;
+  return { host: url.hostname, pattern: `${url.protocol}//${url.hostname}/*` };
+}
+
+const isAllowed = (pattern) => chrome.permissions.contains({ origins: [pattern] });
+
+/** Returns once the user has allowed the site, and fails when they do not. */
+async function requireSite(address) {
+  const site = patternFor(address);
+  if (!site) throw new Error("Only web addresses that start with http:// or https:// can be opened");
+  if (await isAllowed(site.pattern)) return;
+  wanted = site;
+  await chrome.action.setBadgeText({ text: "!" });
+  // Not every Chrome lets an extension open its popup; the mark is there then.
+  await chrome.action.openPopup?.().catch(() => undefined);
+  const deadline = Date.now() + ALLOW_TIMEOUT;
+  while (wanted === site && Date.now() < deadline) {
+    if (await isAllowed(site.pattern)) return stopWaiting(site);
+    await pause(300);
+  }
+  await stopWaiting(site);
+  if (await isAllowed(site.pattern)) return;
+  throw new Error(`The user has not allowed ${site.host}. They can allow it by clicking the Little Monkey icon in Chrome.`);
+}
+
+async function stopWaiting(site) {
+  if (wanted === site) wanted = null;
+  if (!wanted) await chrome.action.setBadgeText({ text: "" });
+}
+
+// ------------------------------------------------------------ the agent's steps
+
+async function carryOut(action) {
+  switch (action.action) {
+    case "tabs": return tabs();
+    case "open": return open(action);
+    case "read": return page(await usable(action.tab), action.from);
+    case "click": return step(await usable(action.tab), clickElement, [action.element]);
+    case "type": return step(await usable(action.tab), typeText, [action.element, action.text, action.submit === true]);
+    case "scroll": return step(await usable(action.tab), scrollPage, [action.up === true]);
+    default: throw new Error(`This version of the extension does not know "${action.action}"`);
+  }
+}
+
+/** Chrome tells the address only of tabs whose site is allowed. */
+async function tabs() {
+  const all = await chrome.tabs.query({});
+  const known = all.filter((tab) => tab.url && patternFor(tab.url));
+  return {
+    tabs: known.map((tab) => ({ tab: tab.id, title: tab.title, url: tab.url, ...(tab.active ? { in_front: true } : {}) })),
+    tabs_of_sites_that_are_not_allowed: all.length - known.length,
+  };
+}
+
+async function open({ url, tab }) {
+  await requireSite(url);
+  const opened = tab
+    ? await chrome.tabs.update(await usable(tab), { url })
+    : await chrome.tabs.create({ url, active: false });
+  if (!tab) await intoGroup(opened.id);
+  return page(opened.id);
+}
+
+/** The agent's tabs stay together, so that the user sees which ones they are. */
+async function intoGroup(tab) {
+  try {
+    const { group } = await chrome.storage.session.get("group");
+    const known = group !== undefined && await chrome.tabGroups.get(group).then(() => true, () => false);
+    const groupId = await chrome.tabs.group(known ? { tabIds: [tab], groupId: group } : { tabIds: [tab] });
+    if (!known) {
+      await chrome.tabGroups.update(groupId, { title: "Little Monkey", color: "purple" });
+      await chrome.storage.session.set({ group: groupId });
+    }
+  } catch {
+    // A window that has no groups, such as an app's own.
+  }
+}
+
+/** The tab, or the one used last, if the agent may use the site it shows. */
+async function usable(tab) {
+  const id = tab ?? (await chrome.storage.session.get("tab")).tab;
+  if (id === undefined) throw new Error("Open a page first, or list the tabs and name one");
+  const found = await chrome.tabs.get(id).catch(() => {
+    throw new Error(`There is no tab ${id} any more`);
+  });
+  const site = found.url && patternFor(found.url);
+  if (!site || !await isAllowed(site.pattern)) {
+    throw new Error(`Tab ${id} shows a site that the user has not allowed. They can allow it by clicking the Little Monkey icon while that tab is in front.`);
+  }
+  await chrome.storage.session.set({ tab: id });
+  return id;
+}
+
+async function loaded(tab) {
+  const deadline = Date.now() + LOAD_TIMEOUT;
+  while (Date.now() < deadline) {
+    if ((await chrome.tabs.get(tab)).status === "complete") return;
+    await pause(150);
+  }
+}
+
+async function run(tab, func, args) {
+  const [answer] = await chrome.scripting.executeScript({ target: { tabId: tab }, func, args });
+  return answer?.result;
+}
+
+/** The page of `tab` once it has loaded. It may have led to another site. */
+async function page(tab, from = 0) {
+  await loaded(tab);
+  await usable(tab);
+  return { tab, ...await run(tab, readPage, [from]) };
+}
+
+async function step(tab, func, args) {
+  const opened = [];
+  const note = (created) => created.openerTabId === tab && opened.push(created.id);
+  chrome.tabs.onCreated.addListener(note);
+  try {
+    const wrong = await run(tab, func, args);
+    if (wrong) throw new Error(wrong);
+    await pause(SETTLE);
+    const result = await page(tab);
+    return opened.length ? { opened_tabs: opened, ...result } : result;
+  } finally {
+    chrome.tabs.onCreated.removeListener(note);
+  }
+}
+
+// ------------------------------------------------------------------- the popup
+
+function ask(question) {
+  connect();
+  return new Promise((answer) => {
+    const id = crypto.randomUUID();
+    questions.set(id, answer);
+    port.postMessage({ type: "ask", id, ...question });
+    setTimeout(() => {
+      if (questions.delete(id)) answer({ error: "timeout" });
+    }, 10000);
+  });
+}
+
+async function answerPopup(message) {
+  if (message.type === "ask") return ask(message.question);
+  if (message.type === "refuse") {
+    if (wanted) await stopWaiting(wanted);
+    return {};
+  }
+  connect();
+  // A program that is missing says so within moments.
+  await pause(250);
+  return { connected: port !== null, problem, wanted };
+}
+
+chrome.runtime.onMessage.addListener((message, sender, answer) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  answerPopup(message).then(answer, (error) => answer({ error: error?.message ?? String(error) }));
+  return true;
+});
+
+// An open connection keeps this worker alive. The app may be installed, or
+// updated, while Chrome runs, so it is tried again now and then.
+chrome.alarms.create("connect", { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener(connect);
+chrome.runtime.onStartup.addListener(connect);
+chrome.runtime.onInstalled.addListener(connect);
+connect();

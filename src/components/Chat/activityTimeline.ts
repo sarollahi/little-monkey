@@ -414,6 +414,7 @@ export function activityCallSubject(call: ActivityCall): string {
     case "web_fetch":
       return compactSubject(stringArg(args, "url") || "URL unavailable");
     case "browser_panel":
+    case "chrome_browser":
       return compactSubject([stringArg(args, "action"), stringArg(args, "url") || args.element].filter(Boolean).join(" "));
     case "web_search":
     case "search_docs":
@@ -477,6 +478,8 @@ export function activityCallLabel(name: string): string {
       return "Read web page";
     case "browser_panel":
       return "Use browser panel";
+    case "chrome_browser":
+      return "Use Chrome";
     case "web_search":
       return "Search web";
     case "search_docs":

@@ -11,7 +11,7 @@ import {
   toMessageContent,
   type AttachmentRef,
 } from "./agentLoop";
-import { composeReferencedText } from "./mentions";
+import { composeReferencedText, isWorkspaceReference } from "./mentions";
 import { currentSystemPrompt } from "./systemPrompt";
 import { freezeStandardsForTask } from "./standardsExecution";
 import {
@@ -1227,7 +1227,7 @@ export async function startCrew(
   const { textRefs, images, unresolved } = await resolveReferences(normalizedPrompt, [...attachments]);
   const standardsContext = await freezeStandardsForTask(
     normalizedPrompt,
-    textRefs.filter((reference) => reference.source !== "terminal").map((reference) => reference.path),
+    textRefs.filter(isWorkspaceReference).map((reference) => reference.path),
   );
   const historyContainsImages = baseMessages.some(
     (message) => Array.isArray(message.content) && message.content.some((part) => part.type === "image_url"),

@@ -3,33 +3,27 @@
 //! The panel belongs to the desktop app, and a chat turn runs in the resident
 //! runner, a different process. They meet in a private directory below the
 //! profile's data directory: the runner writes a request, the app carries it out
-//! in the panel the user sees, and writes the answer. `app.json` says which app
-//! process is there to do that, so without one the tool is not offered.
+//! in the panel the user sees, and writes the answer; see
+//! [`crate::helper_requests`]. Without the app the tool is not offered.
 //!
 //! Only pages that this computer serves are reachable, such as a dev server. The
 //! panel keeps the user's own logins on other sites, and an agent that reads
 //! untrusted text all day must not act with those. The app checks the address
 //! the tab really shows before each step, because a page can lead elsewhere.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Runtime, Url, Webview};
 
-use crate::m4_runtime::atomic_write_private;
-use crate::process_tree::ProcessIdentity;
+use crate::helper_requests;
 
 const DIRECTORY: &str = "browser-panel";
-const APP_FILE: &str = "app.json";
-const REQUEST: &str = "request.json";
-const ANSWER: &str = "answer.json";
 /// Asks the window to show a page in the panel.
 const SHOW_EVENT: &str = "browser-pane://show";
 
-const POLL_INTERVAL: Duration = Duration::from_millis(200);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a page gets to react to a click before it is read again.
@@ -53,12 +47,6 @@ pub enum Action {
         #[serde(default)]
         submit: bool,
     },
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-struct AppIdentity {
-    pid: u32,
-    start_time: u64,
 }
 
 /// Whether `address` is a page of this computer.
@@ -95,16 +83,7 @@ pub fn require_local_page(address: &str) -> Result<(), String> {
 
 /// Whether the desktop app is there to answer.
 pub fn is_available(data_dir: &Path) -> bool {
-    fs::read(data_dir.join(DIRECTORY).join(APP_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<AppIdentity>(&bytes).ok())
-        .is_some_and(|app| {
-            ProcessIdentity {
-                pid: app.pid,
-                start_time: app.start_time,
-            }
-            .is_running()
-        })
+    helper_requests::helper_since(&data_dir.join(DIRECTORY)).is_some()
 }
 
 /// Has the app carry out `action` and returns the page as it is afterwards.
@@ -116,28 +95,12 @@ pub fn request(data_dir: &Path, action: &Action) -> Result<serde_json::Value, St
     if !is_available(data_dir) {
         return Err("The Little Monkey window is closed, so there is no browser panel".to_string());
     }
-    let directory = data_dir.join(DIRECTORY);
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    let request = directory.join(format!("{id}.{REQUEST}"));
-    let answer = directory.join(format!("{id}.{ANSWER}"));
-    let bytes = serde_json::to_vec(action).map_err(|error| error.to_string())?;
-    atomic_write_private(&request, &bytes, true)?;
-
-    let deadline = Instant::now() + ANSWER_TIMEOUT;
-    let result = loop {
-        if let Ok(bytes) = fs::read(&answer) {
-            break serde_json::from_slice::<Result<serde_json::Value, String>>(&bytes)
-                .map_err(|error| format!("The browser panel's answer could not be read: {error}"))
-                .and_then(|answer| answer);
-        }
-        if Instant::now() >= deadline {
-            break Err("The browser panel did not answer".to_string());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let _ = fs::remove_file(&request);
-    let _ = fs::remove_file(&answer);
-    result
+    helper_requests::request(
+        &data_dir.join(DIRECTORY),
+        action,
+        ANSWER_TIMEOUT,
+        "The browser panel",
+    )
 }
 
 // ------------------------------------------------------------------- the app
@@ -145,56 +108,15 @@ pub fn request(data_dir: &Path, action: &Action) -> Result<serde_json::Value, St
 /// Answers requests for as long as the app runs.
 pub(crate) fn serve<R: Runtime>(app: tauri::AppHandle<R>) {
     std::thread::spawn(move || {
-        let Some(directory) = crate::app_paths::data_dir().map(|dir| dir.join(DIRECTORY)) else {
+        let Some(data_dir) = crate::app_paths::data_dir() else {
             return;
         };
-        // What an earlier session did not get to is nobody's request any more.
-        let _ = fs::remove_dir_all(&directory);
-        let Some(own) = ProcessIdentity::of(std::process::id()) else {
-            return;
-        };
-        let identity = AppIdentity {
-            pid: own.pid,
-            start_time: own.start_time,
-        };
-        let written = serde_json::to_vec(&identity)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| atomic_write_private(&directory.join(APP_FILE), &bytes, true));
-        if let Err(error) = written {
+        let ended =
+            helper_requests::serve(&data_dir.join(DIRECTORY), |action| carry_out(&app, &action));
+        if let Err(error) = ended {
             eprintln!("agent browser: the panel is not available to chats: {error}");
-            return;
-        }
-        loop {
-            for (request, answer) in waiting(&directory) {
-                let result = fs::read(&request)
-                    .map_err(|error| error.to_string())
-                    .and_then(|bytes| {
-                        serde_json::from_slice(&bytes).map_err(|error| error.to_string())
-                    })
-                    .and_then(|action| carry_out(&app, &action));
-                // First, so that a request is never carried out twice.
-                let _ = fs::remove_file(&request);
-                if let Ok(bytes) = serde_json::to_vec(&result) {
-                    let _ = atomic_write_private(&answer, &bytes, true);
-                }
-            }
-            std::thread::sleep(POLL_INTERVAL);
         }
     });
-}
-
-/// The requests in `directory`, each with the place for its answer.
-fn waiting(directory: &Path) -> Vec<(PathBuf, PathBuf)> {
-    fs::read_dir(directory)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let id = name.strip_suffix(REQUEST)?;
-            Some((entry.path(), directory.join(format!("{id}{ANSWER}"))))
-        })
-        .collect()
 }
 
 fn carry_out<R: Runtime>(
@@ -466,17 +388,7 @@ mod tests {
             .unwrap_err()
             .contains("window is closed"));
 
-        let own = ProcessIdentity::of(std::process::id()).unwrap();
-        let app = AppIdentity {
-            pid: own.pid,
-            start_time: own.start_time,
-        };
-        atomic_write_private(
-            &directory.join(APP_FILE),
-            &serde_json::to_vec(&app).unwrap(),
-            true,
-        )
-        .unwrap();
+        helper_requests::open(&directory).unwrap();
         let outside = Action::Open {
             url: "https://example.com".to_string(),
         };
@@ -484,11 +396,9 @@ mod tests {
 
         let served = directory.clone();
         let panel = std::thread::spawn(move || loop {
-            if let Some((request, answer)) = waiting(&served).pop() {
-                let action: Action = serde_json::from_slice(&fs::read(&request).unwrap()).unwrap();
-                let result: Result<serde_json::Value, String> =
-                    Ok(serde_json::json!({ "title": "Shop" }));
-                atomic_write_private(&answer, &serde_json::to_vec(&result).unwrap(), true).unwrap();
+            if let Some((id, action)) = helper_requests::take::<Action>(&served).pop() {
+                let page = serde_json::json!({ "title": "Shop" });
+                helper_requests::answer(&served, &id, &Ok(page)).unwrap();
                 return action;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -500,7 +410,6 @@ mod tests {
         };
         assert_eq!(request(&data, &action).unwrap()["title"], "Shop");
         assert_eq!(panel.join().unwrap(), action);
-        assert!(waiting(&directory).is_empty());
-        let _ = fs::remove_dir_all(&data);
+        let _ = std::fs::remove_dir_all(&data);
     }
 }

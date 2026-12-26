@@ -31,6 +31,10 @@ pub mod benchmark;
 pub mod browser_pane;
 // A chat turn in the resident runner reads and uses the page in that pane.
 pub mod agent_browser;
+// The same in the user's own Chrome, through our extension.
+pub mod chrome_bridge;
+// How those turns reach the process that carries a step out.
+mod helper_requests;
 // Disposable Chromium/CDP verification worker with request interception,
 // explicit origin grants, DNS re-checks, quotas, and durable evidence.
 pub mod browser_worker;
@@ -1319,6 +1323,7 @@ pub fn run() {
             keep_awake::start(app.handle().clone());
             background_shell::follow_runner_shells(app.handle().clone());
             agent_browser::serve(app.handle().clone());
+            chrome_bridge::start(app.handle());
 
             // Move destinations for egress that belongs to no run onto the
             // ledger. Attributed destinations ride their run's own drain, which
@@ -1408,6 +1413,9 @@ pub fn run() {
             browser_pane::browser_pane_go_forward,
             browser_pane::browser_pane_reload,
             browser_pane::browser_pane_favicon,
+            chrome_bridge::chrome_extension_view,
+            chrome_bridge::chrome_extension_set_up,
+            chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,
             cli_install::cli_install_set_enabled,
             llama::llama_start,

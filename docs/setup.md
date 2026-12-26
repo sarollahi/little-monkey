@@ -138,5 +138,6 @@ Other Settings surfaces: **Security Doctor**, **Companion**, **Portability**, **
 - `src-tauri/src/` — Rust model and runtime services, managed runtimes and Studio generation, permissions, workspace, run ledger and egress attribution, assets, Knowledge 2.0, packages and workflows, browser, Git delivery, daemon bridge, companion, and Security Doctor, exposed through Tauri commands.
 - `src-tauri/src/bin/monkey-cli/` — terminal chat and REPL, ACP, model management, workflows, skills, plugins, security, daemon, remote controller, stacks, tasks, and shared headless tooling.
 - `extensions/little-monkey-vscode/`, `extensions/little-monkey-jetbrains/` — thin IDE clients.
+- `extensions/little-monkey-chrome/` — the browser extension, which the app carries along and sets up under **Settings → Chrome**.
 - `.github/actions/little-monkey-review/` — reusable PR-review action and its contract test.
 - `src-tauri/fixtures/` — deterministic browser and knowledge acceptance fixtures.

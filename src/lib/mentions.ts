@@ -21,10 +21,13 @@ export interface ResolvedTextReference {
   isDir: boolean;
   /** File content (isDir false) or a newline-joined directory listing (isDir true). */
   content: string;
-  /** Inline terminal evidence is still untrusted context, but it is not a
-   * workspace file and should be labeled accurately in the model payload. */
-  source?: 'workspace' | 'terminal';
+  /** Terminal evidence and web pages are still untrusted context, but they are
+   * not workspace files and should be labeled accurately in the model payload. */
+  source?: 'workspace' | 'terminal' | 'web';
 }
+
+/** Whether the reference names a file or folder that is really there. */
+export const isWorkspaceReference = ({ source = 'workspace' }: ResolvedTextReference) => source === 'workspace';
 
 /** Shape returned per-entry by the Rust `tool_list_dir` command. */
 export interface DirEntry {
@@ -89,13 +92,15 @@ export function composeReferencedText(userText: string, textRefs: ResolvedTextRe
     const rendered = isDir ? bounded : `\`\`\`\n${bounded}\n\`\`\``;
     const sourceDescription = source === 'terminal'
       ? `terminal evidence ${path}`
+      : source === 'web'
+      ? `web page ${path}`
       : isDir
         ? `workspace directory ${path}`
         : `workspace file ${path}`;
     return `### ${path}\n${wrapUntrustedContent(sourceDescription, rendered)}`;
   });
-  const heading = textRefs.some((reference) => reference.source === 'terminal')
-    ? 'Referenced context:'
-    : 'Referenced files:';
+  const heading = textRefs.every(isWorkspaceReference)
+    ? 'Referenced files:'
+    : 'Referenced context:';
   return `${heading}\n\n${sections.join('\n\n')}\n\n---\n\n${userText}`;
 }

@@ -19,6 +19,7 @@ mod background_shell_tool;
 mod browser_panel_tool;
 mod channels_cli;
 mod chat;
+mod chrome_tool;
 mod checkpoints_cli;
 mod cmds;
 mod compaction;
@@ -70,6 +71,7 @@ use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand};
+use little_monkey_lib::chrome_bridge;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::prompts::{self, PromptEntry};
 use little_monkey_lib::workspace::{self, WorkspaceRoot};
@@ -1535,6 +1537,14 @@ fn cli_environment_overrides(cli: &Cli) -> Vec<(&'static str, &OsStr)> {
 }
 
 fn main() {
+    // Chrome starts this program for the extension, with arguments of its own.
+    let first_argument = std::env::args().nth(1);
+    if chrome_bridge::is_started_by_chrome(first_argument.as_deref()) {
+        if let Err(error) = chrome_bridge::go_between(&first_argument.unwrap_or_default()) {
+            fail(&error);
+        }
+        return;
+    }
     let cli = Cli::parse();
 
     // `set_var` must run before Tokio creates worker threads. The library reads
