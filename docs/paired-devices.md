@@ -136,6 +136,12 @@ invitation is created, beside the short `littlemonkey://pair/…` string for
 anyone without a camera. The JSON invitation, paste, and file flows all still
 work, and an old invitation keeps pairing exactly as it did.
 
+The iOS and Android app reads both the short code and the JSON invitation. It
+takes the certificate from the connection and ends that connection, before it
+sends the token, unless the SHA-256 is the one in the code. It refuses a code
+that stays valid for more than an hour, so keep `--expires-minutes` at 60 or
+less for it; the default is 15.
+
 `--json` prints the invitation path, the bootstrap URI, its byte count and the
 code as an SVG, which is what the desktop panel reads.
 

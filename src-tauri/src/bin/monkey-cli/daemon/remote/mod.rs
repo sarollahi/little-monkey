@@ -7,6 +7,9 @@ pub(crate) mod device;
 #[cfg(test)]
 mod device_e2e;
 pub(crate) mod migrate;
+/// Pairing with the short code over real TLS. Tests only.
+#[cfg(test)]
+mod pairing_e2e;
 pub(crate) mod protocol;
 pub(crate) mod realtime_bridge;
 pub(crate) mod push;
