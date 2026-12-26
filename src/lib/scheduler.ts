@@ -21,7 +21,6 @@ import {
 import { runRecipeNow } from "./recipeRunner";
 import { errorMessage } from "./errors";
 import { translate } from "./i18n";
-import "./i18n/settingsTexts";
 
 const TICK_INTERVAL_MS = 30_000;
 const SYNC_DEBOUNCE_MS = 250;

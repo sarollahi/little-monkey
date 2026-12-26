@@ -22,7 +22,6 @@ import {
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import { Tooltip } from "./MessageActions";
-import "../../lib/i18n/settingsTexts";
 
 interface ActiveDictation {
   insertion: DictationInsertionState;

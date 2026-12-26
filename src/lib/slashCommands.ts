@@ -1,6 +1,5 @@
 import type { ChatMessage } from "./llamaClient";
 import { translate } from "./i18n";
-import "./i18n/settingsTexts";
 
 export type BuiltInSlashCommandName =
   | "status"

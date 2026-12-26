@@ -26,15 +26,25 @@ import { en } from "./locales/enAll";
 import { ALL_TRANSLATIONS } from "./allTranslations";
 import { LOCALES, DEFAULT_LOCALE, type LocaleCode } from "./locales";
 import { deTranslatedKeys } from "./locales/de";
+import { deSettings } from "./locales/deSettings";
 import { es419TranslatedKeys } from "./locales/es419";
+import { es419Settings } from "./locales/es419Settings";
 import { esESTranslatedKeys } from "./locales/esES";
+import { esESSettings } from "./locales/esESSettings";
 import { frTranslatedKeys } from "./locales/fr";
+import { frSettings } from "./locales/frSettings";
 import { hiTranslatedKeys } from "./locales/hi";
+import { hiSettings } from "./locales/hiSettings";
 import { idTranslatedKeys } from "./locales/id";
+import { idSettings } from "./locales/idSettings";
 import { itTranslatedKeys } from "./locales/it";
+import { itSettings } from "./locales/itSettings";
 import { jaTranslatedKeys } from "./locales/ja";
+import { jaSettings } from "./locales/jaSettings";
 import { koTranslatedKeys } from "./locales/ko";
+import { koSettings } from "./locales/koSettings";
 import { ptTranslatedKeys } from "./locales/pt";
+import { ptSettings } from "./locales/ptSettings";
 
 /** Every `{{placeholder}}` a string carries, as a set. */
 function placeholdersOf(value: string): Set<string> {
@@ -42,16 +52,16 @@ function placeholdersOf(value: string): Set<string> {
 }
 
 const TRANSLATED_KEYS: Partial<Record<LocaleCode, readonly string[]>> = {
-  "de-DE": deTranslatedKeys,
-  "es-419": es419TranslatedKeys,
-  "es-ES": esESTranslatedKeys,
-  "fr-FR": frTranslatedKeys,
-  "hi-IN": hiTranslatedKeys,
-  "id-ID": idTranslatedKeys,
-  "it-IT": itTranslatedKeys,
-  "ja-JP": jaTranslatedKeys,
-  "ko-KR": koTranslatedKeys,
-  "pt-BR": ptTranslatedKeys,
+  "de-DE": [...deTranslatedKeys, ...Object.keys(deSettings)],
+  "es-419": [...es419TranslatedKeys, ...Object.keys(es419Settings)],
+  "es-ES": [...esESTranslatedKeys, ...Object.keys(esESSettings)],
+  "fr-FR": [...frTranslatedKeys, ...Object.keys(frSettings)],
+  "hi-IN": [...hiTranslatedKeys, ...Object.keys(hiSettings)],
+  "id-ID": [...idTranslatedKeys, ...Object.keys(idSettings)],
+  "it-IT": [...itTranslatedKeys, ...Object.keys(itSettings)],
+  "ja-JP": [...jaTranslatedKeys, ...Object.keys(jaSettings)],
+  "ko-KR": [...koTranslatedKeys, ...Object.keys(koSettings)],
+  "pt-BR": [...ptTranslatedKeys, ...Object.keys(ptSettings)],
 };
 
 const baseKeys = Object.keys(en);

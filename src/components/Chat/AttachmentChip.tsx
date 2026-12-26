@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { FileText, Folder, FolderOpen, X } from "lucide-react";
 import { useT } from "../../lib/i18n";
 import { ContextMenu } from "../ui";
-import "../../lib/i18n/settingsTexts";
 
 export interface AttachmentChipProps {
   /** Display name for the attachment (typically the final path segment). */

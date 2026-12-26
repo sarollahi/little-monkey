@@ -385,7 +385,7 @@ export function BackgroundAgentsPanel() {
             <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
               <div><dt className="text-faint">{t("BackgroundAgentsPanel.state")}</dt><dd className={push.enabled ? "text-foreground" : "text-muted"}>{!push.configured ? t("BackgroundAgentsPanel.notConfigured") : push.enabled ? t("BackgroundAgentsPanel.enabled", { backend: push.backend ?? "" }) : t("BackgroundAgentsPanel.configuredButOff", { backend: push.backend ?? "" })}</dd></div>
               <div><dt className="text-faint">{t("BackgroundAgentsPanel.contentLockScreen")}</dt><dd className={push.include_detail ? "text-warning" : "text-muted"}>{push.include_detail ? t("BackgroundAgentsPanel.specificsIncluded") : t("BackgroundAgentsPanel.withheldKindIdOnly")}</dd></div>
-              <div><dt className="text-faint">{t("BackgroundAgentsPanel.registeredDevices")}</dt><dd className="text-muted">{push.registered_devices.length === 0 ? "none" : push.registered_devices.map((entry) => `${entry.device_id} (${entry.backend})`).join(", ")}</dd></div>
+              <div><dt className="text-faint">{t("BackgroundAgentsPanel.registeredDevices")}</dt><dd className="text-muted">{push.registered_devices.length === 0 ? t("BackgroundAgentsPanel.none2") : push.registered_devices.map((entry) => `${entry.device_id} (${entry.backend})`).join(", ")}</dd></div>
               <div><dt className="text-faint">{t("BackgroundAgentsPanel.applicationServerKey")}</dt><dd className="break-all font-mono text-[10px] text-faint">{push.application_server_key ? `${push.application_server_key.slice(0, 24)}…` : t("BackgroundAgentsPanel.noneBrowserOfferedNoKey")}</dd></div>
             </dl>
             {push.registered_devices.length > 0 && <div className="mt-2 flex flex-wrap gap-2">
@@ -435,7 +435,7 @@ export function BackgroundAgentsPanel() {
                   <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
                     <div><dt className="text-faint">{t("BackgroundAgentsPanel.littleMonkeyGranted")}</dt><dd className="text-muted">{row.granted.join(", ") || t("BackgroundAgentsPanel.none2")}</dd></div>
                     <div><dt className="text-faint">{t("BackgroundAgentsPanel.deviceSupports")}</dt><dd className="text-muted">{row.advertised === null ? t("BackgroundAgentsPanel.notReportedYet") : row.advertised.join(", ") || t("BackgroundAgentsPanel.none2")}</dd></div>
-                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.osPermits")}</dt><dd className="text-muted">{row.os_permissions === null ? "not reported yet" : Object.entries(row.os_permissions).map(([capability, permission]) => `${capability}=${permission}`).join(", ") || "none"}</dd></div>
+                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.osPermits")}</dt><dd className="text-muted">{row.os_permissions === null ? t("BackgroundAgentsPanel.notReportedYet") : Object.entries(row.os_permissions).map(([capability, permission]) => `${capability}=${permission}`).join(", ") || t("BackgroundAgentsPanel.none2")}</dd></div>
                     <div><dt className="text-faint">{t("BackgroundAgentsPanel.effective")}</dt><dd className="text-foreground">{row.effective.join(", ") || t("BackgroundAgentsPanel.none2")}</dd></div>
                   </dl>
                   {/* The four axes per capability, never collapsed: a camera

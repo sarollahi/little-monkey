@@ -8,7 +8,6 @@ import type {
   ProviderModelInfo,
 } from "../store/modelStore";
 import { translate } from "./i18n";
-import "./i18n/settingsTexts";
 
 export type CapabilityState = "yes" | "no" | "unknown";
 

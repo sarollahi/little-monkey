@@ -9,7 +9,6 @@ import {
 import { useSessionStore } from "../../store/sessionStore";
 import { runAgentTurn } from "../../lib/agentLoop";
 import { useT } from "../../lib/i18n";
-import "../../lib/i18n/settingsTexts";
 
 /**
  * The spawned-task chips: follow-up work the model flagged mid-turn with the

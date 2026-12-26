@@ -6,7 +6,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RecipeSchedulerAuthority } from "../lib/recipeScheduleClient";
 import { errorMessage } from "../lib/errors";
 import { translate } from "../lib/i18n";
-import "../lib/i18n/settingsTexts";
 
 /** Emitted by the backend after a successful `automations_save` (see
  * src-tauri/src/automations.rs), with the saving window's label as payload —

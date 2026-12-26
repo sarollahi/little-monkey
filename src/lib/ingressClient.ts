@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { translate } from "./i18n";
-import "./i18n/settingsTexts";
 
 /**
  * Conversation ingress, over the typed daemon bridge.

@@ -44,7 +44,6 @@ import monkeyAvatar from "../../assets/monkey-avatar.png";
 import { loadLocaleTranslations, useT, LOCALES } from "../../lib/i18n";
 import { useLocaleStore } from "../../store/localeStore";
 import packageMetadata from "../../../package.json";
-import "../../lib/i18n/settingsTexts";
 
 const APP_VERSION = packageMetadata.version;
 const HELP_URL = "https://github.com/sarollahi/little-monkey#readme";

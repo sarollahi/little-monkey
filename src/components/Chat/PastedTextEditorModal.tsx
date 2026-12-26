@@ -3,7 +3,6 @@ import { FileText, X } from "lucide-react";
 
 import { formatEstimatedTokens, formatPastedTextSize } from "../../lib/pastedText";
 import { useT } from "../../lib/i18n";
-import "../../lib/i18n/settingsTexts";
 
 export interface PastedTextEditorModalProps {
   name: string;

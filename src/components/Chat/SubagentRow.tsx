@@ -17,7 +17,6 @@ import {
   resultLooksLikeError,
 } from "./activityTimeline";
 import { StepCopyButton, ToolStepRow, TOOL_STEP_LIST_CLASSES } from "./ToolStepRow";
-import "../../lib/i18n/settingsTexts";
 
 export interface SubagentRowProps {
   /** The session this `task` tool_call belongs to — used only to look up

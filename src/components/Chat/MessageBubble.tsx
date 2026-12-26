@@ -34,7 +34,6 @@ import {
 } from "../../lib/translation";
 import type { MessageTranslation } from "../../store/sessionStore";
 import { errorMessage } from "../../lib/errors";
-import "../../lib/i18n/settingsTexts";
 
 export interface MessageBubbleProps {
   message: ChatMessage;

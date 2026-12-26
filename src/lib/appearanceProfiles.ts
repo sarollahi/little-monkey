@@ -13,7 +13,6 @@ import {
   type AppearanceSettings,
 } from "./theme";
 import { translate } from "./i18n";
-import "./i18n/settingsTexts";
 
 export const APPEARANCE_PROFILE_SCHEMA = "little-monkey.appearance-profile";
 export const APPEARANCE_PROFILE_VERSION = 1 as const;

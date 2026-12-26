@@ -52,7 +52,6 @@ import {
 } from '../../lib/talkEngine';
 import { useSessionStore } from '../../store/sessionStore';
 import { useT } from "../../lib/i18n";
-import "../../lib/i18n/settingsTexts";
 
 /** Long enough for a conversation, short enough that a forgotten tab expires. */
 const GRANT_LIFETIME_MS = 30 * 60_000;

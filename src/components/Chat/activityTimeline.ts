@@ -4,7 +4,6 @@ import { unwrapUntrustedContent } from "../../lib/untrustedContent";
 import { parseProgrammaticExecutionResult } from "../../lib/programmaticExecution";
 import { translate } from "../../lib/i18n";
 import { useLocaleStore } from "../../store/localeStore";
-import "../../lib/i18n/settingsTexts";
 
 /** A concrete, transcript-backed tool invocation rendered in an activity row. */
 export interface ActivityCall {

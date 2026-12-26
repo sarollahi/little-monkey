@@ -23,7 +23,6 @@ import Markdown from "./Markdown";
 import { PROSE_CLASSES } from "./MessageBubble";
 import MessageList from "./MessageList";
 import { errorMessage } from "../../lib/errors";
-import "../../lib/i18n/settingsTexts";
 
 interface CompareViewProps {
   groupId: string;

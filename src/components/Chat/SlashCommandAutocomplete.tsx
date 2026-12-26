@@ -1,6 +1,5 @@
 import { useT } from "../../lib/i18n";
 import type { PromptEntry } from "../../store/promptStore";
-import "../../lib/i18n/settingsTexts";
 
 export type SlashCatalogEntry = PromptEntry & { builtin?: boolean };
 

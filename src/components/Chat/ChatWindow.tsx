@@ -122,7 +122,6 @@ import { visibleProviderModelsForProvider } from "../../lib/providerModelSelecti
 import { errorMessage } from "../../lib/errors";
 import { daemonEnsure } from "../../lib/daemonClient";
 import { isExecutionServiceUnavailable } from "../../lib/daemonDesktopTurn";
-import "../../lib/i18n/settingsTexts";
 
 const MAX_TEXTAREA_HEIGHT_PX = 160;
 

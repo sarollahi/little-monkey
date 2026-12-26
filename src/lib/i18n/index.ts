@@ -10,18 +10,23 @@ export const TRANSLATIONS: Partial<Record<LocaleCode, Record<string, string>>> =
   "en-US": en,
 };
 
+/** One language from its two files. They are two so that neither chunk passes the size limit of the build. */
+async function joined(...parts: Promise<Record<string, string>>[]): Promise<Record<string, string>> {
+  return Object.assign({}, ...(await Promise.all(parts)));
+}
+
 const localeLoaders: Record<LocaleCode, () => Promise<Record<string, string>>> = {
   "en-US": async () => en,
-  "fr-FR": () => import("./locales/fr").then(({ fr }) => fr),
-  "de-DE": () => import("./locales/de").then(({ de }) => de),
-  "hi-IN": () => import("./locales/hi").then(({ hi }) => hi),
-  "id-ID": () => import("./locales/id").then(({ id }) => id),
-  "it-IT": () => import("./locales/it").then(({ it }) => it),
-  "ja-JP": () => import("./locales/ja").then(({ ja }) => ja),
-  "ko-KR": () => import("./locales/ko").then(({ ko }) => ko),
-  "pt-BR": () => import("./locales/pt").then(({ pt }) => pt),
-  "es-419": () => import("./locales/es419").then(({ es419 }) => es419),
-  "es-ES": () => import("./locales/esES").then(({ esES }) => esES),
+  "fr-FR": () => joined(import("./locales/fr").then((file) => file.fr), import("./locales/frSettings").then((file) => file.frSettings)),
+  "de-DE": () => joined(import("./locales/de").then((file) => file.de), import("./locales/deSettings").then((file) => file.deSettings)),
+  "hi-IN": () => joined(import("./locales/hi").then((file) => file.hi), import("./locales/hiSettings").then((file) => file.hiSettings)),
+  "id-ID": () => joined(import("./locales/id").then((file) => file.id), import("./locales/idSettings").then((file) => file.idSettings)),
+  "it-IT": () => joined(import("./locales/it").then((file) => file.it), import("./locales/itSettings").then((file) => file.itSettings)),
+  "ja-JP": () => joined(import("./locales/ja").then((file) => file.ja), import("./locales/jaSettings").then((file) => file.jaSettings)),
+  "ko-KR": () => joined(import("./locales/ko").then((file) => file.ko), import("./locales/koSettings").then((file) => file.koSettings)),
+  "pt-BR": () => joined(import("./locales/pt").then((file) => file.pt), import("./locales/ptSettings").then((file) => file.ptSettings)),
+  "es-419": () => joined(import("./locales/es419").then((file) => file.es419), import("./locales/es419Settings").then((file) => file.es419Settings)),
+  "es-ES": () => joined(import("./locales/esES").then((file) => file.esES), import("./locales/esESSettings").then((file) => file.esESSettings)),
 };
 
 const localeLoads = new Map<LocaleCode, Promise<void>>();

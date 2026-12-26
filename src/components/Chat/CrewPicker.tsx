@@ -19,7 +19,6 @@ import { useModelStore } from "../../store/modelStore";
 import { usePromptStore } from "../../store/promptStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { Button } from "../ui";
-import "../../lib/i18n/settingsTexts";
 
 export interface CrewPickerProps {
   value: string | null;

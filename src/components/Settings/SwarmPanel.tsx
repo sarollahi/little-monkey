@@ -835,7 +835,7 @@ export function SwarmPanel() {
                   catch(error){setError(String(error))}}} placeholder={t("SwarmPanel.workspaceIdReportedCosts")} />
             </label>
           </div>
-          <p className="mt-1 text-xs text-muted">{t("SwarmPanel.installedOperatorOwnedRunnerFetches")} {billingGuard?billingGuardAllowsKeys(benchmark.ranking.map(row=>row.target))?'current scoped reports verified':'blocked until complete scoped reports arrive':'off'}.</p>
+          <p className="mt-1 text-xs text-muted">{t("SwarmPanel.installedOperatorOwnedRunnerFetches")} {billingGuard?billingGuardAllowsKeys(benchmark.ranking.map(row=>row.target))?t("SwarmPanel.billingVerified"):t("SwarmPanel.billingBlocked"):t("SwarmPanel.billingOff")}.</p>
           <p className="mt-2 text-xs text-muted">{t("SwarmPanel.operationalFeedbackLocalDurableTerminal", { count: recentOperationalOutcomes.length })}</p>
           <p className="mt-1 text-xs text-muted">
             {t("SwarmPanel.realUsageAttachedTerminalRuns", { count: recentOperationalOutcomes.filter(row=>row.usage).length, count2: recentOperationalOutcomes.length })} ·
@@ -965,7 +965,7 @@ export function SwarmPanel() {
           <Button size="sm" disabled={benchmarkBusy} onClick={() => void importSpecialistQuality()}>{t("SwarmPanel.importIndependentFixtureResults")}</Button>
           {selectedSpecialistQuality && <Button size="sm" disabled={benchmarkBusy} onClick={removeSpecialistQuality}>{t("SwarmPanel.clearDomain")}</Button>}
         </div>
-        <p className="mt-2 text-xs text-muted">{t("SwarmPanel.imported")} {specialistQuality.length ? specialistQuality.map(row => row.domain).join(', ') : 'none'} · {t("SwarmPanel.eachImportedDomainExpiresAfter")}</p>
+        <p className="mt-2 text-xs text-muted">{t("SwarmPanel.imported")} {specialistQuality.length ? specialistQuality.map(row => wordFor(row.domain)).join(', ') : t("SwarmPanel.none")} · {t("SwarmPanel.eachImportedDomainExpiresAfter")}</p>
         {selectedSpecialistQuality ? <>
           <p className="mt-2 text-xs text-muted">
             {wordFor(selectedSpecialistQuality.domain)} · {selectedSpecialistQuality.target} · {t("SwarmPanel.generated", { generatedAt: selectedSpecialistQuality.generatedAt })}

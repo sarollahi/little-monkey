@@ -15,7 +15,6 @@ import {
 import { errorMessage } from '../../lib/errors';
 import { IconButton } from '../ui';
 import { translate, useT } from "../../lib/i18n";
-import "../../lib/i18n/settingsTexts";
 
 const localId = (direction: 'input' | 'output', id: string | null | undefined) =>
   `local:${direction}:${id || 'default'}`;

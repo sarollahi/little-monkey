@@ -10,7 +10,6 @@ import type { NativeSkillScope } from "../../lib/nativeSkillsClient";
 import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore";
 import type { SettingsTab } from "../Settings/SettingsModal";
 import { useT } from "../../lib/i18n";
-import "../../lib/i18n/settingsTexts";
 
 export function SaveSkillRow({
   notice,

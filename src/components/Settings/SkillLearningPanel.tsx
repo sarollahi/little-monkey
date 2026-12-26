@@ -746,7 +746,7 @@ export function SkillLearningPanel() {
               <p className="text-faint">
                 {t(summary.uses === 1 ? "SkillLearningPanel.use" : "SkillLearningPanel.uses", { uses: summary.uses })} · {t(summary.failures === 1 ? "SkillLearningPanel.failure" : "SkillLearningPanel.failureS", { failures: summary.failures })} · {summary.corrections === 1 ? summary.last_used_at_unix_ms !== null ? t("SkillLearningPanel.correctionLastUsed", { corrections: summary.corrections, value: new Date(summary.last_used_at_unix_ms).toLocaleString() }) : t("SkillLearningPanel.correction", { corrections: summary.corrections }) : summary.last_used_at_unix_ms !== null ? t("SkillLearningPanel.correctionSLastUsed", { corrections: summary.corrections, value: new Date(summary.last_used_at_unix_ms).toLocaleString() }) : t("SkillLearningPanel.correctionS", { corrections: summary.corrections })}
                 {summary.previous_sha256.length > 0 &&
-                  ` · previous versions ${summary.previous_sha256.map(shortHash).join(", ")}`}
+                  ` · ${t("SkillLearningPanel.previousVersions", { hashes: summary.previous_sha256.map(shortHash).join(", ") })}`}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button

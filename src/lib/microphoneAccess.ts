@@ -25,7 +25,6 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { dictationClient, type DictationPermissionStatus } from "./dictationClient";
 import { translate } from "./i18n";
-import "./i18n/settingsTexts";
 
 export type MicrophoneBlock = "denied" | "restricted" | "webviewDenied" | "justGranted";
 

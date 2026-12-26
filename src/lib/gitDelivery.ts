@@ -1,6 +1,5 @@
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
 import { translate } from "./i18n";
-import "./i18n/settingsTexts";
 
 // Browser mode has no `window.__TAURI_INTERNALS__`; calling the raw invoke
 // there crashes with "Cannot read properties of undefined (reading 'invoke')".

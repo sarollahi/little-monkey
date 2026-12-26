@@ -1,5 +1,4 @@
 import { translate } from "./index";
-import "./settingsTexts";
 
 /**
  * A state, a kind or another fixed word that the app names in its data, such

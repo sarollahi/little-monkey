@@ -303,7 +303,7 @@ function PolicyEditor() {
           </div>
         </dl>
         <p className="mt-3 break-words border-t border-border pt-3 text-xs text-muted">
-          {t("RuntimeHubLan.backends")} {effectivePolicy.allowedBackends.map(labelize).join(", ") || "none"} · {t("RuntimeHubLan.lanMutations")} {effectivePolicy.allowedLanMutations.map(labelize).join(", ") || "none"} · {t("RuntimeHubLan.corsUsesExactOriginMatching")}
+          {t("RuntimeHubLan.backends")} {effectivePolicy.allowedBackends.map(labelize).join(", ") || t("RuntimeHubLan.none")} · {t("RuntimeHubLan.lanMutations")} {effectivePolicy.allowedLanMutations.map(labelize).join(", ") || t("RuntimeHubLan.none")} · {t("RuntimeHubLan.corsUsesExactOriginMatching")}
         </p>
       </div>
 

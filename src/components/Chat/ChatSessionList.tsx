@@ -40,7 +40,6 @@ import {
 } from "./sessionListView";
 import { sessionsAwaitingPermission, sessionStatus, type SessionStatus } from "./sessionStatus";
 import { useSidebarSessions } from "./sidebarSessions";
-import "../../lib/i18n/settingsTexts";
 
 interface GitStatusSnapshot {
   is_repo: boolean;
