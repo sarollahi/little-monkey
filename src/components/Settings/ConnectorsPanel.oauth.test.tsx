@@ -50,6 +50,7 @@ describe("OAuth connect card", () => {
     const never = OAUTH_PROVIDERS.filter((p) => p.secret === "never");
     expect(never.map((p) => p.provider)).toEqual(["microsoft_graph", "outlook_calendar", "airtable"]);
     for (const provider of never) {
+      cleanup();
       await card(provider.provider);
       expect(document.querySelector('input[type="password"]')).toBeNull();
     }
