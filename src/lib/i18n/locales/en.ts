@@ -1358,6 +1358,7 @@ export const en: Record<string, string> = {
   "SettingsModal.tabAutomation": "Automation",
   "SettingsModal.tabRules": "Rules",
   "SettingsModal.tabMemoryStudio": "Memory Studio",
+  "SettingsModal.tabChanges": "Change history",
   "SettingsModal.tabConnectors": "Connectors (MCP)",
   "SettingsModal.tabChrome": "Chrome",
   "SettingsModal.tabChannels": "Messaging channels",
