@@ -50,6 +50,7 @@ mod providers_cli;
 mod repl;
 mod revisions_cli;
 mod security_cli;
+mod simulator_tool;
 mod skills_cli;
 mod sse;
 mod stacks_cli;

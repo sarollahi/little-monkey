@@ -370,6 +370,7 @@ export const en: Record<string, string> = {
   "App.rightPanelWorkspace": "Files",
   "App.rightPanelTerminal": "Terminal",
   "App.rightPanelBrowser": "Browser",
+  "App.rightPanelSimulator": "iOS Simulator",
   "App.rightPanelSideBrowser": "Browser tab",
   "App.rightPanelBackgroundTasks": "Background tasks",
   "App.rightPanelProcesses": "Processes",

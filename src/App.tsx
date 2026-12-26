@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useReducer, useRef, useState } from "
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Activity, Columns2, Ellipsis, FileDiff, FolderTree, GitPullRequest, Globe2, ListTodo, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal, X } from "lucide-react";
+import { Activity, Columns2, Ellipsis, FileDiff, FolderTree, GitPullRequest, Globe2, ListTodo, Maximize2, Minimize2, PanelRight, Plus, Smartphone, SquareTerminal, X } from "lucide-react";
 
 import ChatSessionList from "./components/Chat/ChatSessionList";
 import ExternalConversationView from "./components/Chat/ExternalConversationView";
@@ -66,6 +66,7 @@ import {
   sweepPendingProcessSignals,
 } from "./lib/processSignalDelivery";
 import { paletteClient } from "./lib/paletteClient";
+import { iosSimulator } from "./lib/iosSimulator";
 import { useQuickEntry } from "./lib/quickEntry";
 import { useTray } from "./lib/tray";
 import { featurePanelReducer, type FeaturePanelId } from "./lib/appShellPanels";
@@ -113,6 +114,7 @@ import {
   PermissionModal,
   PmCopilotPanel,
   ProcessesPanel,
+  SimulatorPanel,
   ProductionDebuggingPanel,
   RedTeamLabPanel,
   ReviewPanel,
@@ -163,6 +165,7 @@ type RightTabKind =
   | "backgroundTasks"
   | "processes"
   | "browser"
+  | "simulator"
   | "sideTasks";
 
 const RIGHT_TAB_KINDS: readonly RightTabKind[] = [
@@ -170,6 +173,7 @@ const RIGHT_TAB_KINDS: readonly RightTabKind[] = [
   "diff",
   "terminal",
   "browser",
+  "simulator",
   "sideTasks",
   "files",
   "backgroundTasks",
@@ -181,6 +185,7 @@ const RIGHT_TAB_LABEL_KEYS: Record<RightTabKind, string> = {
   diff: "App.diffPanelTitle",
   terminal: "App.rightPanelTerminal",
   browser: "App.rightPanelBrowser",
+  simulator: "App.rightPanelSimulator",
   sideTasks: "App.sideTaskPaneTitle",
   files: "App.rightPanelWorkspace",
   backgroundTasks: "App.rightPanelBackgroundTasks",
@@ -205,6 +210,7 @@ const RIGHT_TAB_SHORTCUT_IDS: Record<
   diff: "openDiffPanel",
   terminal: "openTerminal",
   browser: "openBrowserTab",
+  simulator: null,
   sideTasks: "openSideTaskPane",
   files: "openFiles",
   backgroundTasks: "openBackgroundTasksPanel",
@@ -226,6 +232,8 @@ function RightTabIcon({ kind, size }: { kind: RightTabKind; size: number }) {
       return <SquareTerminal size={size} className={className} />;
     case "browser":
       return <Globe2 size={size} className={className} />;
+    case "simulator":
+      return <Smartphone size={size} className={className} />;
     case "sideTasks":
       return <Columns2 size={size} className={className} />;
     case "files":
@@ -468,6 +476,12 @@ function App() {
   /** Whether the region is visible at all; with no tabs open it shows the
    * centered picker menu. */
   const [rightOpen, setRightOpen] = useState(false);
+  // Only a Mac with Xcode has one.
+  const [hasSimulator, setHasSimulator] = useState(false);
+  useEffect(() => {
+    if (isTauri()) void iosSimulator.available().then(setHasSimulator, () => undefined);
+  }, []);
+  const offeredTabs = RIGHT_TAB_KINDS.filter((kind) => kind !== "simulator" || hasSimulator);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   /** Right-region fullscreen — covers the whole region (tab strip + active
    * tab). Reset when the region closes so it can't linger stale. */
@@ -1516,7 +1530,7 @@ function App() {
           {rightTabs.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 p-3">
               <div className="flex w-full max-w-[272px] flex-col gap-1">
-                {RIGHT_TAB_KINDS.map((kind) => (
+                {offeredTabs.map((kind) => (
                   <button
                     key={kind}
                     type="button"
@@ -1600,7 +1614,7 @@ function App() {
                       </div>
                     ))}
                   </div>
-                  {RIGHT_TAB_KINDS.some((kind) => !rightTabs.includes(kind)) && (
+                  {offeredTabs.some((kind) => !rightTabs.includes(kind)) && (
                     <IconButton
                       size="sm"
                       variant="ghost"
@@ -1640,7 +1654,7 @@ function App() {
                   <>
                     <div className="fixed inset-0 z-30" onClick={() => setPlusMenuOpen(false)} />
                     <div className="absolute left-3 top-full z-40 mt-1 w-64 rounded-xl border border-border bg-background p-1.5 shadow-xl">
-                      {RIGHT_TAB_KINDS.filter((kind) => !rightTabs.includes(kind)).map((kind) => (
+                      {offeredTabs.filter((kind) => !rightTabs.includes(kind)).map((kind) => (
                         <button
                           key={kind}
                           type="button"
@@ -1743,6 +1757,8 @@ function App() {
                         />
                       ) : kind === "backgroundTasks" ? (
                         <BackgroundTasksPanel sessionId={activeSessionId} onClose={() => closeRightTab("backgroundTasks")} />
+                      ) : kind === "simulator" ? (
+                        <SimulatorPanel sessionId={activeSessionId} onClose={() => closeRightTab("simulator")} />
                       ) : kind === "processes" ? (
                         <ProcessesPanel onClose={() => closeRightTab("processes")} />
                       ) : (

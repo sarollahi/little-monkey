@@ -27,6 +27,7 @@ use little_monkey_lib::AppState;
 use crate::background_shell_tool;
 use crate::browser_panel_tool;
 use crate::chrome_tool;
+use crate::simulator_tool;
 use crate::remote_tools;
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
@@ -121,6 +122,7 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "shell_output"
             | "browser_panel"
             | "chrome_browser"
+            | "ios_simulator"
             | "web_fetch"
             | "web_search"
             | "search_docs"
@@ -1605,6 +1607,7 @@ async fn execute_tool_call(
             browser_panel_tool::run(perms, &args).await
         }
         chrome_tool::NAME if options.beside_the_app => chrome_tool::run(perms, &args).await,
+        simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {
             tools_cli::run_shell(
                 state,
@@ -2283,6 +2286,7 @@ async fn run_tool_loop(
         }
         tools_vec.extend(browser_panel_tool::definition());
         tools_vec.extend(chrome_tool::definition(perms));
+        tools_vec.extend(simulator_tool::definition());
     }
     // `task` is offered only when `--subagents` was given — mirrors the
     // desktop app's `subagentsEnabled` toggle (default off) and the

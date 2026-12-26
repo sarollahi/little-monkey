@@ -415,6 +415,7 @@ export function activityCallSubject(call: ActivityCall): string {
       return compactSubject(stringArg(args, "url") || "URL unavailable");
     case "browser_panel":
     case "chrome_browser":
+    case "ios_simulator":
       return compactSubject([stringArg(args, "action"), stringArg(args, "url") || args.element].filter(Boolean).join(" "));
     case "web_search":
     case "search_docs":
@@ -480,6 +481,8 @@ export function activityCallLabel(name: string): string {
       return "Use browser panel";
     case "chrome_browser":
       return "Use Chrome";
+    case "ios_simulator":
+      return "Use iOS Simulator";
     case "web_search":
       return "Search web";
     case "search_docs":
