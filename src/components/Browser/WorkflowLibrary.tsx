@@ -24,6 +24,7 @@ import { Button, IconButton, StatusPill } from "../ui";
 import { WorkflowDraftReview } from "./WorkflowDraftReview";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const STATUS_TONE: Record<DraftWorkflowStatus, "neutral" | "success" | "warning"> = {
   draft: "warning",
@@ -183,7 +184,7 @@ export function WorkflowLibrary() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h4 className="truncate text-sm font-medium">{draft.name}</h4>
-                  <StatusPill tone={STATUS_TONE[draft.status]}>{draft.status}</StatusPill>
+                  <StatusPill tone={STATUS_TONE[draft.status]}>{wordFor(draft.status)}</StatusPill>
                 </div>
                 <p className="mt-0.5 truncate text-[11px] text-faint">{draft.originUrl}</p>
                 <p className="mt-0.5 text-[11px] text-faint">

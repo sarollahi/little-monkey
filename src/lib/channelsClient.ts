@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 /**
  * Messaging channels, over the typed daemon bridge.
@@ -253,28 +255,28 @@ export interface ProviderGuide {
 }
 
 export const PROVIDER_GUIDES: ProviderGuide[] = [
-  { kind: "telegram", label: "Telegram", transport: "long_poll", credentialLabel: "Bot token", whereToGetIt: "Create a bot with @BotFather and copy the token it gives you.", docsUrl: "https://core.telegram.org/bots#how-do-i-create-a-bot", configFields: [] },
-  { kind: "discord", label: "Discord", transport: "socket", credentialLabel: "Bot token", whereToGetIt: "Discord Developer Portal → your application → Bot → Reset Token. Enable the Message Content intent.", docsUrl: "https://discord.com/developers/docs/topics/gateway", configFields: [] },
-  { kind: "slack", label: "Slack", transport: "socket", credentialLabel: "Bot and app tokens (JSON)", whereToGetIt: "Slack API → your app → OAuth (xoxb bot token) and Basic Information (xapp app-level token with connections:write).", docsUrl: "https://api.slack.com/apis/socket-mode", configFields: [] },
+  { kind: "telegram", label: "Telegram", transport: "long_poll", get credentialLabel() { return translate("ChannelsClient.botToken"); }, get whereToGetIt() { return translate("ChannelsClient.createBotBotfatherCopyToken"); }, docsUrl: "https://core.telegram.org/bots#how-do-i-create-a-bot", configFields: [] },
+  { kind: "discord", label: "Discord", transport: "socket", get credentialLabel() { return translate("ChannelsClient.botToken"); }, get whereToGetIt() { return translate("ChannelsClient.discordDeveloperPortalApplicationBot"); }, docsUrl: "https://discord.com/developers/docs/topics/gateway", configFields: [] },
+  { kind: "slack", label: "Slack", transport: "socket", get credentialLabel() { return translate("ChannelsClient.botAppTokensJson"); }, get whereToGetIt() { return translate("ChannelsClient.slackApiAppOauthXoxb"); }, docsUrl: "https://api.slack.com/apis/socket-mode", configFields: [] },
   {
-    kind: "mattermost", label: "Mattermost", transport: "socket", credentialLabel: "Personal access token",
-    whereToGetIt: "Your Mattermost profile → Security → Personal Access Tokens. Messages arrive over a WebSocket, so health reports the connection as well as the token: an account whose token works but whose socket is down is shown as degraded rather than connected, and so is one dropping posts because replies are running behind.",
+    kind: "mattermost", label: "Mattermost", transport: "socket", get credentialLabel() { return translate("ChannelsClient.personalAccessToken"); },
+    get whereToGetIt() { return translate("ChannelsClient.mattermostProfileSecurityPersonalAccess"); },
     docsUrl: "https://developers.mattermost.com/integrate/reference/personal-access-token/",
     configFields: [
-      { key: "base_url", label: "Server URL", type: "text", required: true, placeholder: "https://chat.example.com", hint: "Your own server's origin. Plain http is accepted only for localhost, so a token can never be walked to an unencrypted host." },
+      { key: "base_url", get label() { return translate("ChannelsClient.serverUrl"); }, type: "text", required: true, placeholder: "https://chat.example.com", get hint() { return translate("ChannelsClient.ownServersOriginPlainHttp"); } },
     ],
   },
   {
-    kind: "irc", label: "IRC", transport: "socket", credentialLabel: "SASL password", credentialOptional: true,
-    whereToGetIt: "The account password registered with the network's services (NickServ). Only needed if you turn SASL on. If the nickname you ask for is already in use, the connection takes the next free one (littlemonkey_, littlemonkey_2, \u2026) and health shows which one it ended up with. With SASL on, a failed login stays a failure: the connection is never completed as an anonymous one, and health names the account that could not authenticate.",
+    kind: "irc", label: "IRC", transport: "socket", get credentialLabel() { return translate("ChannelsClient.saslPassword"); }, credentialOptional: true,
+    get whereToGetIt() { return translate("ChannelsClient.accountPasswordRegisteredNetworksService"); },
     docsUrl: "https://ircv3.net/specs/extensions/sasl-3.1",
     configFields: [
-      { key: "server", label: "Server", type: "text", required: true, placeholder: "irc.libera.chat" },
-      { key: "port", label: "Port", type: "number", placeholder: "6697", hint: "TLS is always used; 6697 is the usual TLS port." },
-      { key: "nick", label: "Nickname", type: "text", required: true, placeholder: "littlemonkey" },
-      { key: "channels", label: "Channels to join", type: "list", placeholder: "#room-one, #room-two" },
-      { key: "use_sasl", label: "Log in with SASL", type: "boolean" },
-      { key: "sasl_username", label: "SASL account (optional)", type: "text", placeholder: "littlemonkey", hint: "The account name registered with the network's services, when it differs from the nickname. Leave empty to authenticate as the nickname. If the nickname is taken, the connection takes the next free one \u2014 but always authenticates as this account." },
+      { key: "server", get label() { return translate("ChannelsClient.server"); }, type: "text", required: true, placeholder: "irc.libera.chat" },
+      { key: "port", get label() { return translate("ChannelsClient.port"); }, type: "number", placeholder: "6697", get hint() { return translate("ChannelsClient.tlsAlwaysUsed6697Usual"); } },
+      { key: "nick", get label() { return translate("ChannelsClient.nickname"); }, type: "text", required: true, placeholder: "littlemonkey" },
+      { key: "channels", get label() { return translate("ChannelsClient.channelsJoin"); }, type: "list", placeholder: "#room-one, #room-two" },
+      { key: "use_sasl", get label() { return translate("ChannelsClient.logSasl"); }, type: "boolean" },
+      { key: "sasl_username", get label() { return translate("ChannelsClient.saslAccountOptional"); }, type: "text", placeholder: "littlemonkey", get hint() { return translate("ChannelsClient.accountNameRegisteredNetworksServices"); } },
     ],
   },
   {
@@ -282,82 +284,82 @@ export const PROVIDER_GUIDES: ProviderGuide[] = [
     // and dispatches to handlers, which is the same shape as Discord's gateway
     // and Mattermost's WebSocket. The daemon's own capability says
     // `InboundTransport::Socket`, and there is one truthful answer.
-    kind: "matrix", label: "Matrix", transport: "socket", credentialLabel: "Access token",
-    whereToGetIt: "Your own homeserver account's access token \u2014 in Element: Settings \u2192 Help & About \u2192 Advanced \u2192 Access Token. Treat it like a password. Encrypted rooms, encrypted files and threads all work: this app appears as the device that token already belongs to rather than adding a new one, and it keeps that device across restarts. Messages sent before it joined stay unreadable until you verify it from another of your clients. If it ever cannot tell whether a room is encrypted, it refuses to send rather than risk sending in the clear.",
+    kind: "matrix", label: "Matrix", transport: "socket", get credentialLabel() { return translate("ChannelsClient.accessToken"); },
+    get whereToGetIt() { return translate("ChannelsClient.ownHomeserverAccountsAccessToken"); },
     docsUrl: "https://spec.matrix.org/latest/client-server-api/",
     configFields: [
-      { key: "homeserver_url", label: "Homeserver", type: "text", required: true, placeholder: "https://matrix.example.org" },
-      { key: "user_id", label: "Your user ID", type: "text", required: true, placeholder: "@you:example.org" },
-      { key: "device_id", label: "Device ID (optional)", type: "text", placeholder: "ABCDEFGHIJ", hint: "The session this access token belongs to, as your other Matrix client lists it. Leave empty to ask the homeserver \u2014 either way, no new device is ever registered." },
+      { key: "homeserver_url", get label() { return translate("ChannelsClient.homeserver"); }, type: "text", required: true, placeholder: "https://matrix.example.org" },
+      { key: "user_id", get label() { return translate("ChannelsClient.userId"); }, type: "text", required: true, placeholder: "@you:example.org" },
+      { key: "device_id", get label() { return translate("ChannelsClient.deviceIdOptional"); }, type: "text", placeholder: "ABCDEFGHIJ", get hint() { return translate("ChannelsClient.sessionAccessTokenBelongsOther"); } },
     ],
   },
   {
-    kind: "signal", label: "Signal", transport: "helper", credentialLabel: "None — signal-cli holds the account", credentialOptional: true,
-    whereToGetIt: "Install signal-cli yourself and register or link your own number with it. Little Monkey never bundles, downloads or installs it, and never reads its account store. Health checks that this number is actually registered with the helper, not just that the helper starts.",
+    kind: "signal", label: "Signal", transport: "helper", get credentialLabel() { return translate("ChannelsClient.noneSignalCliHoldsAccount"); }, credentialOptional: true,
+    get whereToGetIt() { return translate("ChannelsClient.installSignalCliYourselfRegister"); },
     docsUrl: "https://github.com/AsamK/signal-cli#installation",
     configFields: [
       { key: "helper_path", label: "signal-cli path", type: "text", required: true, placeholder: "/usr/local/bin/signal-cli" },
-      { key: "account", label: "Registered number", type: "text", required: true, placeholder: "+15550000000", hint: "The number signal-cli is registered or linked as." },
+      { key: "account", get label() { return translate("ChannelsClient.registeredNumber"); }, type: "text", required: true, placeholder: "+15550000000", get hint() { return translate("ChannelsClient.numberSignalCliRegisteredLinked"); } },
     ],
   },
   {
-    kind: "imessage", label: "iMessage", transport: "helper", credentialLabel: "None — macOS holds the account", credentialOptional: true, requiresPlatform: "macos",
+    kind: "imessage", label: "iMessage", transport: "helper", get credentialLabel() { return translate("ChannelsClient.noneMacosHoldsAccount"); }, credentialOptional: true, requiresPlatform: "macos",
     whereToGetIt: "macOS only, using the Mac you are already signed in to Messages on. Install little-monkey-imessage-helper and grant it two normal macOS permissions: Full Disk Access, so the Messages database can be read, and Automation for Messages, so replies can be sent. Both are checked for real \u2014 health tells you which one is still missing, and whether Messages has a usable account \u2014 rather than assumed from the helper being installed. The helper holds both permissions; Little Monkey itself never opens the Messages database, never sends an Apple event, and never learns where an attachment is stored. Nothing disables SIP, injects into Messages, or asks for your Apple ID password.",
     docsUrl: "https://support.apple.com/guide/messages/welcome/mac",
     configFields: [
-      { key: "handle", label: "Your iMessage handle", type: "text", required: true, placeholder: "you@example.com" },
-      { key: "helper_path", label: "Helper path", type: "text", required: true, placeholder: "/usr/local/bin/little-monkey-imessage-helper", hint: "Where you installed the helper. Health reports which permission is still missing if either grant has not been made yet." },
+      { key: "handle", get label() { return translate("ChannelsClient.imessageHandle"); }, type: "text", required: true, placeholder: "you@example.com" },
+      { key: "helper_path", get label() { return translate("ChannelsClient.helperPath"); }, type: "text", required: true, placeholder: "/usr/local/bin/little-monkey-imessage-helper", get hint() { return translate("ChannelsClient.whereInstalledHelperHealthReports"); } },
     ],
   },
-  { kind: "whatsapp", label: "WhatsApp", transport: "webhook", credentialLabel: "WhatsApp credentials", whereToGetIt: "Meta for Developers → your app → WhatsApp → API Setup for the access token and phone number ID; App settings → Basic for the app secret. The verify token is yours to invent — type the same value here and into Meta's webhook form. Paste the callback URL below into Configuration → Callback URL and subscribe to the messages field.", docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api", configFields: [{ key: "phone_number_id", label: "Phone number ID", type: "text", required: true }], secretFields: [{ key: "access_token", label: "Access token" }, { key: "app_secret", label: "App secret" }, { key: "verify_token", label: "Verify token (you choose it)" }] },
-  { kind: "line", label: "LINE", transport: "webhook", credentialLabel: "LINE credentials", whereToGetIt: "LINE Developers Console → your channel → Messaging API for the access token, and Basic settings for the channel secret that verifies signatures. Paste the callback URL below into Webhook URL, then turn Use webhook on and press Verify.", docsUrl: "https://developers.line.biz/en/docs/messaging-api/", configFields: [], secretFields: [{ key: "channel_access_token", label: "Channel access token" }, { key: "channel_secret", label: "Channel secret" }] },
-  { kind: "teams", label: "Microsoft Teams", transport: "webhook", credentialLabel: "Client secret", whereToGetIt: "Azure Bot resource → Configuration for the Microsoft App ID and tenant ID; Certificates & secrets for a client secret. Paste the callback URL below into that same Configuration page as the Messaging endpoint. The public Bot Framework cloud is the one supported: a bot in a sovereign cloud will not authenticate here.", docsUrl: "https://learn.microsoft.com/azure/bot-service/", configFields: [{ key: "app_id", label: "Microsoft App ID", type: "text", required: true }, { key: "tenant_id", label: "Tenant ID", type: "text", required: true }], secretFields: [{ key: "app_password", label: "Client secret" }] },
-  { kind: "google_chat", label: "Google Chat", transport: "webhook", credentialLabel: "Service account key (paste the whole JSON file)", whereToGetIt: "Google Cloud Console → Chat API → create a service account and download its key. Paste the file's contents unchanged. Then on the same API's Configuration page set exactly these two, or deliveries are refused — Connection settings: HTTP endpoint URL (paste the callback URL below into it), and Authentication Audience: Project Number. App URL is the other Authentication Audience value and is not supported here.", docsUrl: "https://developers.google.com/chat/api/guides/auth", configFields: [{ key: "project_number", label: "Project number", type: "text", required: true, placeholder: "123456789012", hint: "The Cloud project number shown on the Chat API page. Authentication Audience must be set to Project Number, and this is what every delivery's token is checked against." }, { key: "bot_user_name", label: "Bot user name (optional)", type: "text", placeholder: "users/1234567890", hint: "The app's own Chat user resource name, used to recognize mentions of itself." }] },
+  { kind: "whatsapp", label: "WhatsApp", transport: "webhook", get credentialLabel() { return translate("ChannelsClient.whatsappCredentials"); }, get whereToGetIt() { return translate("ChannelsClient.metaDevelopersAppWhatsappApi"); }, docsUrl: "https://developers.facebook.com/docs/whatsapp/cloud-api", configFields: [{ key: "phone_number_id", get label() { return translate("ChannelsClient.phoneNumberId"); }, type: "text", required: true }], secretFields: [{ key: "access_token", get label() { return translate("ChannelsClient.accessToken"); } }, { key: "app_secret", get label() { return translate("ChannelsClient.appSecret"); } }, { key: "verify_token", get label() { return translate("ChannelsClient.verifyTokenChoose"); } }] },
+  { kind: "line", label: "LINE", transport: "webhook", get credentialLabel() { return translate("ChannelsClient.lineCredentials"); }, get whereToGetIt() { return translate("ChannelsClient.lineDevelopersConsoleChannelMessaging"); }, docsUrl: "https://developers.line.biz/en/docs/messaging-api/", configFields: [], secretFields: [{ key: "channel_access_token", get label() { return translate("ChannelsClient.channelAccessToken"); } }, { key: "channel_secret", get label() { return translate("ChannelsClient.channelSecret"); } }] },
+  { kind: "teams", label: "Microsoft Teams", transport: "webhook", get credentialLabel() { return translate("ChannelsClient.clientSecret"); }, get whereToGetIt() { return translate("ChannelsClient.azureBotResourceConfigurationMicrosoft"); }, docsUrl: "https://learn.microsoft.com/azure/bot-service/", configFields: [{ key: "app_id", get label() { return translate("ChannelsClient.microsoftAppId"); }, type: "text", required: true }, { key: "tenant_id", get label() { return translate("ChannelsClient.tenantId"); }, type: "text", required: true }], secretFields: [{ key: "app_password", get label() { return translate("ChannelsClient.clientSecret"); } }] },
+  { kind: "google_chat", label: "Google Chat", transport: "webhook", get credentialLabel() { return translate("ChannelsClient.serviceAccountKeyPasteWhole"); }, get whereToGetIt() { return translate("ChannelsClient.googleCloudConsoleChatApi"); }, docsUrl: "https://developers.google.com/chat/api/guides/auth", configFields: [{ key: "project_number", get label() { return translate("ChannelsClient.projectNumber"); }, type: "text", required: true, placeholder: "123456789012", get hint() { return translate("ChannelsClient.cloudProjectNumberShownChat"); } }, { key: "bot_user_name", get label() { return translate("ChannelsClient.botUserNameOptional"); }, type: "text", placeholder: "users/1234567890", get hint() { return translate("ChannelsClient.appsOwnChatUserResource"); } }] },
   {
-    kind: "sms", label: "SMS", transport: "webhook", credentialLabel: "None here — the carrier credential lives on the telephony account", credentialOptional: true, editOnly: true,
-    whereToGetIt: "An SMS account is created automatically for a telephony account of the same id; configure the carrier and its credential under Telephony.",
+    kind: "sms", label: "SMS", transport: "webhook", get credentialLabel() { return translate("ChannelsClient.noneHereCarrierCredentialLives"); }, credentialOptional: true, editOnly: true,
+    get whereToGetIt() { return translate("ChannelsClient.smsAccountCreatedAutomaticallyTelephony"); },
     docsUrl: "https://www.twilio.com/docs/usage/webhooks/sms-webhooks",
     configFields: [
-      { key: "webhook_public_key", label: "Webhook public key (optional)", type: "text", hint: "The carrier's signing key for inbound webhook verification, when the carrier publishes one." },
-      { key: "session_scope", label: "Session scope (optional)", type: "text", placeholder: "conversation", hint: "Which durable session a text thread maps onto." },
+      { key: "webhook_public_key", get label() { return translate("ChannelsClient.webhookPublicKeyOptional"); }, type: "text", get hint() { return translate("ChannelsClient.carriersSigningKeyInboundWebhook"); } },
+      { key: "session_scope", get label() { return translate("ChannelsClient.sessionScopeOptional"); }, type: "text", placeholder: "conversation", get hint() { return translate("ChannelsClient.whichDurableSessionTextThread"); } },
     ],
   },
   {
-    kind: "email", label: "Email", transport: "long_poll", credentialLabel: "Mailbox passwords (JSON)",
+    kind: "email", get label() { return translate("ChannelsClient.email"); }, transport: "long_poll", get credentialLabel() { return translate("ChannelsClient.mailboxPasswordsJson"); },
     secretFields: [
-      { key: "imap_password", label: "IMAP password" },
-      { key: "smtp_password", label: "SMTP password (leave empty to reuse the IMAP one)", optional: true },
+      { key: "imap_password", get label() { return translate("ChannelsClient.imapPassword"); } },
+      { key: "smtp_password", get label() { return translate("ChannelsClient.smtpPasswordLeaveEmptyReuse"); }, optional: true },
     ],
-    whereToGetIt: "Your own mailbox. Use an app password where your provider issues one \u2014 OAuth sign-in is not implemented. TLS is required on both legs and there is no cleartext configuration to get wrong: the adapter always opens an implicit-TLS socket and refuses ports 143 and 25 outright. One conversation per correspondent address, so a reply goes to the sender alone and never to everyone on a thread, and it carries In-Reply-To and References so it lands in the same thread. Automated mail — autoresponders, bounces and mailing-list posts — is never answered at all. The mailbox is polled about every thirty seconds rather than held open with IDLE. A server behind your own certificate authority is reached by naming a PEM file of extra trust anchors below; there is no setting that turns certificate or hostname checking off.",
+    get whereToGetIt() { return translate("ChannelsClient.ownMailboxUseAppPassword"); },
     docsUrl: "https://datatracker.ietf.org/doc/html/rfc5322",
     configFields: [
-      { key: "imap_host", label: "IMAP server", type: "text", required: true, placeholder: "imap.example.org" },
-      { key: "imap_port", label: "IMAP port", type: "number", placeholder: "993", hint: "Implicit TLS only; 993 is the usual port and 143 is refused." },
-      { key: "smtp_host", label: "SMTP server", type: "text", required: true, placeholder: "smtp.example.org" },
-      { key: "smtp_port", label: "SMTP port", type: "number", placeholder: "465", hint: "Implicit TLS only; 465 is the usual port and 25 is refused." },
-      { key: "username", label: "Login name", type: "text", required: true, placeholder: "you@example.org" },
-      { key: "from_address", label: "Send replies from", type: "text", required: true, placeholder: "you@example.org", hint: "The address replies are sent from, and the one used to recognise this account's own messages." },
-      { key: "mailbox", label: "Mailbox (optional)", type: "text", placeholder: "INBOX", hint: "Which folder is polled. Defaults to INBOX." },
-      { key: "tls_ca_file", label: "Extra CA certificate file (optional)", type: "text", placeholder: "/etc/ssl/certs/my-mail-ca.pem", hint: "A PEM file of certificate authorities to trust in addition to the public ones, for a mail server behind your own CA. Added to the public set, never instead of it, and hostname verification still applies. A file that is missing, unreadable, unparseable or holding no certificate stops the account rather than being ignored. It is read when the account connects, so a rotated CA takes a daemon restart." },
+      { key: "imap_host", get label() { return translate("ChannelsClient.imapServer"); }, type: "text", required: true, placeholder: "imap.example.org" },
+      { key: "imap_port", get label() { return translate("ChannelsClient.imapPort"); }, type: "number", placeholder: "993", get hint() { return translate("ChannelsClient.implicitTlsOnly993Usual"); } },
+      { key: "smtp_host", get label() { return translate("ChannelsClient.smtpServer"); }, type: "text", required: true, placeholder: "smtp.example.org" },
+      { key: "smtp_port", get label() { return translate("ChannelsClient.smtpPort"); }, type: "number", placeholder: "465", get hint() { return translate("ChannelsClient.implicitTlsOnly465Usual"); } },
+      { key: "username", get label() { return translate("ChannelsClient.loginName"); }, type: "text", required: true, placeholder: "you@example.org" },
+      { key: "from_address", get label() { return translate("ChannelsClient.sendReplies"); }, type: "text", required: true, placeholder: "you@example.org", get hint() { return translate("ChannelsClient.addressRepliesSentOneUsed"); } },
+      { key: "mailbox", get label() { return translate("ChannelsClient.mailboxOptional"); }, type: "text", placeholder: "INBOX", get hint() { return translate("ChannelsClient.whichFolderPolledDefaultsInbox"); } },
+      { key: "tls_ca_file", get label() { return translate("ChannelsClient.extraCaCertificateFileOptional"); }, type: "text", placeholder: "/etc/ssl/certs/my-mail-ca.pem", get hint() { return translate("ChannelsClient.pemFileCertificateAuthoritiesTrust"); } },
     ],
   },
   {
-    kind: "home_assistant", label: "Home Assistant", transport: "socket", credentialLabel: "Long-lived access token",
-    whereToGetIt: "Your Home Assistant profile \u2192 Security \u2192 Long-lived access tokens. Messages arrive over the WebSocket API subscribed to one event type, so health reports the connection as well as the token. Replies go to the one notify service this account names \u2014 a notify service has no per-recipient address and no file upload, so a reply reaches whatever that service is configured to reach. The server URL must be https unless it is localhost: the token is attached to every request, and a stock http://homeassistant.local:8123 install has to be put behind TLS first.",
+    kind: "home_assistant", get label() { return translate("ChannelsClient.homeAssistant"); }, transport: "socket", get credentialLabel() { return translate("ChannelsClient.longLivedAccessToken"); },
+    get whereToGetIt() { return translate("ChannelsClient.homeAssistantProfileSecurityLong"); },
     docsUrl: "https://developers.home-assistant.io/docs/api/websocket/",
     configFields: [
-      { key: "base_url", label: "Server URL", type: "text", required: true, placeholder: "https://ha.example.org", hint: "Your own instance's origin, with no path. Plain http is accepted only for localhost." },
-      { key: "notify_service", label: "Notify service", type: "text", required: true, placeholder: "mobile_app_pixel", hint: "The bare service name under notify. Lowercase letters, digits and underscores only." },
-      { key: "event_type", label: "Event type (optional)", type: "text", placeholder: "little_monkey_message", hint: "The event your automation fires. Defaults to little_monkey_message." },
+      { key: "base_url", get label() { return translate("ChannelsClient.serverUrl"); }, type: "text", required: true, placeholder: "https://ha.example.org", get hint() { return translate("ChannelsClient.ownInstancesOriginNoPath"); } },
+      { key: "notify_service", get label() { return translate("ChannelsClient.notifyService"); }, type: "text", required: true, placeholder: "mobile_app_pixel", get hint() { return translate("ChannelsClient.bareServiceNameUnderNotify"); } },
+      { key: "event_type", get label() { return translate("ChannelsClient.eventTypeOptional"); }, type: "text", placeholder: "little_monkey_message", get hint() { return translate("ChannelsClient.eventAutomationFiresDefaultsLittle"); } },
     ],
   },
   {
-    kind: "webchat", label: "Web chat", transport: "served", credentialOptional: true,
-    credentialLabel: "None \u2014 visitors pair like any other sender",
-    whereToGetIt: "A chat page this app serves on the resident daemon\u2019s own TLS listener, at your runner origin under /webchat/<account id>. Configure the remote host first (Settings \u203a Background Agents, or `monkey daemon remote host-configure`); without one there is nothing to serve on. These three routes are unauthenticated, so they do not follow that listener’s bind: a peer that is not loopback is answered 404 until you turn this account’s “Answer non-loopback visitors” on, whatever address the listener holds. With it on, pairing and the route’s own rate limit are the gate. Each browser is minted a visitor identifier the daemon can verify, so one a browser invented is refused rather than opening a conversation. A first-time visitor is answered with a pairing code, exactly like a stranger on any other provider — up to sixteen waiting at once, after which a new visitor’s page stays quiet until you clear the list; approve them with `monkey channels approve`. No files in either direction, and a visitor reads only their own conversation.",
+    kind: "webchat", get label() { return translate("ChannelsClient.webChat"); }, transport: "served", credentialOptional: true,
+    get credentialLabel() { return translate("ChannelsClient.noneVisitorsPairLikeAny"); },
+    get whereToGetIt() { return translate("ChannelsClient.chatPageAppServesResident"); },
     docsUrl: "https://github.com/sarollahi/little-monkey/blob/develop/docs/messaging-devices-and-phones.md",
     configFields: [
-      { key: "public", label: "Answer non-loopback visitors", type: "boolean", hint: "Off by default. These routes carry no signature, so a peer that is not loopback is refused whatever the remote listener is bound to. Turning this on exposes the page to everyone who can reach that listener, and there is no per-visitor revocation." },
+      { key: "public", get label() { return translate("ChannelsClient.answerNonLoopbackVisitors"); }, type: "boolean", get hint() { return translate("ChannelsClient.offDefaultTheseRoutesCarry"); } },
     ],
   },
   {
@@ -365,14 +367,14 @@ export const PROVIDER_GUIDES: ProviderGuide[] = [
     // kind is a *kind*: which installation and which of its channel
     // capabilities an account belongs to is the account's own configuration,
     // validated on write and re-resolved on every use.
-    kind: "extension", label: "Executable extension", transport: "long_poll",
-    credentialLabel: "None here — the extension holds its own credentials in its declared secret slots",
+    kind: "extension", get label() { return translate("ChannelsClient.executableExtension"); }, transport: "long_poll",
+    get credentialLabel() { return translate("ChannelsClient.noneHereExtensionHoldsOwn"); },
     credentialOptional: true,
-    whereToGetIt: "Install a channel extension under Settings > Extensions, grant it the origins it asks for, fill in its secret slots, then name it here.",
+    get whereToGetIt() { return translate("ChannelsClient.installChannelExtensionUnderSettings"); },
     docsUrl: "https://github.com/sarollahi/little-monkey/blob/develop/docs/executable-extensions.md",
     configFields: [
-      { key: "extension_id", label: "Extension", type: "text", required: true, placeholder: "dev.example.chat", hint: "The installed extension that speaks for this account. Both this and the capability are required: naming only the capability would resolve to whichever extension declares that id today." },
-      { key: "capability_id", label: "Channel capability", type: "text", required: true, placeholder: "room", hint: "Which of that extension's declared channel capabilities this account uses." },
+      { key: "extension_id", get label() { return translate("ChannelsClient.extension"); }, type: "text", required: true, placeholder: "dev.example.chat", get hint() { return translate("ChannelsClient.installedExtensionSpeaksAccountBoth"); } },
+      { key: "capability_id", get label() { return translate("ChannelsClient.channelCapability"); }, type: "text", required: true, placeholder: "room", get hint() { return translate("ChannelsClient.whichExtensionsDeclaredChannelCapabiliti"); } },
     ],
   },
 ];
@@ -383,9 +385,9 @@ export const PROVIDER_GUIDES: ProviderGuide[] = [
  * carry, so they are edited in the account's advanced section rather than
  * hidden behind the terminal. */
 export const UNIVERSAL_CONFIG_FIELDS: ProviderConfigField[] = [
-  { key: "max_attachment_bytes", label: "Max attachment size (bytes)", type: "number", placeholder: "16777216", hint: "Per file, inbound and outbound. The application ceiling still applies." },
-  { key: "max_attachment_excerpt_chars", label: "Max text excerpt (characters)", type: "number", placeholder: "4000", hint: "How much of an inbound text file is quoted into the conversation." },
-  { key: "max_listed_attachments", label: "Max attachments per message", type: "number", placeholder: "8", hint: "How many files one message may list or carry." },
+  { key: "max_attachment_bytes", get label() { return translate("ChannelsClient.maxAttachmentSizeBytes"); }, type: "number", placeholder: "16777216", get hint() { return translate("ChannelsClient.perFileInboundOutboundApplication"); } },
+  { key: "max_attachment_excerpt_chars", get label() { return translate("ChannelsClient.maxTextExcerptCharacters"); }, type: "number", placeholder: "4000", get hint() { return translate("ChannelsClient.howMuchInboundTextFile"); } },
+  { key: "max_listed_attachments", get label() { return translate("ChannelsClient.maxAttachmentsPerMessage"); }, type: "number", placeholder: "8", get hint() { return translate("ChannelsClient.howManyFilesOneMessage"); } },
 ];
 
 /** Every non-secret setting an account of this kind can hold: the provider's
@@ -570,29 +572,29 @@ export function describeExposure(status: ExposureStatus): { tone: "ok" | "warn" 
       // is set in the operator's own dashboard and nothing local can see it.
       return {
         tone: "ok",
-        text: "Tunnel connected to its provider's edge. Its hostname must also point at this machine's webhook port.",
+        text: translate("ChannelsClient.tunnelConnectedProvidersEdgeHostname"),
       };
     case "connecting":
-      return { tone: "warn", text: "Starting your tunnel…" };
+      return { tone: "warn", text: translate("ChannelsClient.startingTunnel") };
     case "reconnecting":
       return {
         tone: "warn",
-        text: `Reconnecting after ${status.restarts} restart${status.restarts === 1 ? "" : "s"}.`,
+        text: translate(status.restarts === 1 ? "ChannelsClient.reconnectingAfterRestart" : "ChannelsClient.reconnectingAfterRestarts", { restarts: status.restarts }),
       };
     case "degraded":
-      return { tone: "warn", text: "Running, but it has not reported a live connection." };
+      return { tone: "warn", text: translate("ChannelsClient.runningButHasNotReported") };
     case "helper_missing":
-      return { tone: "bad", text: "The tunnel client is not at the path given. Install it, or correct the path." };
+      return { tone: "bad", text: translate("ChannelsClient.tunnelClientNotPathGiven") };
     case "credential_missing":
-      return { tone: "bad", text: "No tunnel token is stored yet." };
+      return { tone: "bad", text: translate("ChannelsClient.noTunnelTokenStoredYet") };
     case "authentication_failed":
-      return { tone: "bad", text: "Your tunnel provider rejected the stored token. Issue a new one." };
+      return { tone: "bad", text: translate("ChannelsClient.tunnelProviderRejectedStoredToken") };
     case "public_url_unavailable":
-      return { tone: "bad", text: "No hostname is set, so there is no URL to give a provider." };
+      return { tone: "bad", text: translate("ChannelsClient.noHostnameSetSoThere") };
     case "stopped":
-      return { tone: "warn", text: "Stopped. Nothing is exposing this machine." };
+      return { tone: "warn", text: translate("ChannelsClient.stoppedNothingExposingMachine") };
     case "not_configured":
-      return { tone: "ok", text: "You publish the URL for this machine yourself." };
+      return { tone: "ok", text: translate("ChannelsClient.publishUrlMachineYourself") };
   }
 }
 

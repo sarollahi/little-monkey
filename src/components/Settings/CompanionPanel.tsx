@@ -21,6 +21,7 @@ import { DictateAnywhereCard } from "./DictateAnywhereCard";
 import { TrayCard } from "./TrayCard";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const INPUT = "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
 
@@ -200,7 +201,7 @@ export function CompanionPanel() {
               onClick={() => void companionClient.revoke(grant.grantId).then(load)}
               className="rounded-full border border-border bg-background px-2 py-1 text-xs text-muted hover:text-danger"
             >
-              {grant.kind} · {t("CompanionPanel.revoke")}
+              {wordFor(grant.kind)} · {t("CompanionPanel.revoke")}
             </button>
           ))}
         </div>

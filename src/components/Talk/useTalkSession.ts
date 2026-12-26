@@ -51,6 +51,8 @@ import {
   type TalkSnapshot,
 } from '../../lib/talkEngine';
 import { useSessionStore } from '../../store/sessionStore';
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /** Long enough for a conversation, short enough that a forgotten tab expires. */
 const GRANT_LIFETIME_MS = 30 * 60_000;
@@ -190,6 +192,7 @@ export function useTalkSession(
   sessionId: string,
   { enabled = true, autoStartMode = null, route = null }: UseTalkSessionOptions = {},
 ): UseTalkSession {
+  const { t } = useT();
   const [snapshot, setSnapshot] = useState<TalkSnapshot | null>(null);
   const [status, setStatus] = useState<TalkStatus | null>(null);
   const [mode, setMode] = useState<TalkMode>('push_to_talk');
@@ -340,7 +343,7 @@ export function useTalkSession(
       if (required.size > 0) await new Promise((resolve) => setTimeout(resolve, 150));
     }
     if (required.size > 0) {
-      throw new Error('A paired VoiceRoute endpoint did not become ready within 20 seconds');
+      throw new Error(t("UseTalkSession.pairedVoicerouteEndpointDidNot"));
     }
     return activated;
   }, [sessionId]);
@@ -467,7 +470,7 @@ export function useTalkSession(
           ? routeRef.current.input_endpoint
           : null;
         if (pairedInputDevice(selected)) {
-          throw new Error('The paired VoiceRoute endpoint owns microphone capture for this Talk session');
+          throw new Error(t("UseTalkSession.pairedVoicerouteEndpointOwnsMicrophone"));
         }
         const routedLocal = localDevice(selected, 'input');
         const deviceId = (routedLocal && routedLocal !== 'default' ? routedLocal : config.voice.inputDeviceId) ?? undefined;
@@ -537,14 +540,14 @@ export function useTalkSession(
           streamRef.current.getTracks().forEach((track) => track.stop());
           streamRef.current = null;
           throw new Error(
-            'The browser kept audio suspended, so the microphone produced no samples. Press Talk again.',
+            t("UseTalkSession.browserKeptAudioSuspendedSo"),
           );
         }
         if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') {
           streamRef.current.getTracks().forEach((track) => track.stop());
           streamRef.current = null;
           await context.close();
-          throw new Error('This webview does not support the AudioWorklet PCM path required by Talk');
+          throw new Error(t("UseTalkSession.webviewDoesNotSupportAudioworklet"));
         }
         await context.audioWorklet.addModule(PCM_CAPTURE_WORKLET_URL);
         const worklet = new AudioWorkletNode(context, 'little-monkey-pcm-capture', {
@@ -568,12 +571,8 @@ export function useTalkSession(
             // Which of the two it is decides where to look next, so say which.
             setSetupError(
               heard.frames === 0
-                ? `The microphone is open but no audio is arriving from it (device ${track?.label || 'unknown'}, `
-                  + `track ${track?.readyState ?? 'missing'}${track?.muted ? ', muted' : ''}, `
-                  + `audio ${context.state}). Talk cannot hear anything.`
-                : `The microphone is open and delivering silence (device ${track?.label || 'unknown'}`
-                  + `${track?.muted ? ', muted' : ''}, ${heard.frames} frames, peak ${heard.peak.toFixed(5)}). `
-                  + 'Check that the right input is selected and that it is not muted.',
+                ? t((track?.muted) ? "UseTalkSession.microphoneOpenButNoAudio" : "UseTalkSession.microphoneOpenButNoAudio2", { label: track?.label || t("UseTalkSession.unknown"), readyState: track?.readyState ?? t("UseTalkSession.missing"), state: context.state })
+                : t((track?.muted) ? "UseTalkSession.microphoneOpenDeliveringSilenceDevice" : "UseTalkSession.microphoneOpenDeliveringSilenceDevice2", { label: track?.label || t("UseTalkSession.unknown"), frames: heard.frames, peak: heard.peak.toFixed(5) }),
             );
           }, SILENT_MICROPHONE_MS),
         };
@@ -706,7 +705,7 @@ export function useTalkSession(
           });
           await Promise.race([
             completion,
-            new Promise<void>((_, reject) => setTimeout(() => reject(new Error('Paired speaker did not acknowledge playback')), 90_000)),
+            new Promise<void>((_, reject) => setTimeout(() => reject(new Error(t("UseTalkSession.pairedSpeakerDidNotAcknowledge"))), 90_000)),
           ]);
           return true;
         } finally {
@@ -734,7 +733,7 @@ export function useTalkSession(
           emitRoute(currentRoute, 'output_stop', { reason: 'host_interrupt' });
         }
         for (const pending of routedSpeechRef.current.values()) {
-          pending.reject(new Error('Playback interrupted'));
+          pending.reject(new Error(t("UseTalkSession.playbackInterrupted")));
         }
         routedSpeechRef.current.clear();
       },
@@ -931,7 +930,7 @@ export function useTalkSession(
             const pending = jobId ? routedSpeechRef.current.get(jobId) : undefined;
             if (pending) {
               if (event.kind === 'output_played') pending.resolve();
-              else pending.reject(new Error(typeof payload.error === 'string' ? payload.error : 'Paired speaker playback failed'));
+              else pending.reject(new Error(typeof payload.error === 'string' ? payload.error : t("UseTalkSession.pairedSpeakerPlaybackFailed")));
               routedSpeechRef.current.delete(jobId);
             }
           }

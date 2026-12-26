@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 /**
  * Conversation ingress, over the typed daemon bridge.
@@ -88,12 +90,12 @@ export interface IngressTurnDetail {
 }
 
 export const SOURCE_LABELS: Record<ConversationSource, string> = {
-  desktop: "Desktop",
-  mobile: "Mobile device",
-  messaging_channel: "Messaging channel",
-  peer: "Peer node",
-  voice: "Voice",
-  telephone: "Phone",
+  get desktop() { return translate("IngressClient.desktop"); },
+  get mobile() { return translate("IngressClient.mobileDevice"); },
+  get messaging_channel() { return translate("IngressClient.messagingChannel"); },
+  get peer() { return translate("IngressClient.peerNode"); },
+  get voice() { return translate("IngressClient.voice"); },
+  get telephone() { return translate("IngressClient.phone"); },
 };
 
 /** Filter at the durable SQLite source; never fetch a global page then filter it

@@ -63,7 +63,7 @@ import { Button, IconButton, Tabs } from "../ui";
 import { WorkflowDraftReview } from "./WorkflowDraftReview";
 import { WorkflowLibrary } from "./WorkflowLibrary";
 import { errorMessage } from "../../lib/errors";
-import { translate, useT } from "../../lib/i18n";
+import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 const MAX_SNAPSHOTS = 12;

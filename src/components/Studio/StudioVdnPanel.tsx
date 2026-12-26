@@ -6,6 +6,7 @@ import { Button } from "../ui";
 import { studioClient, type GenerationEntry, type VdnBackend, type DurableVdnJob } from "../../lib/studioClient";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 type PhaseEvent = { jobId: string; phase: string; detail: string };
 type Region = "eu" | "uk" | "us" | "kr" | "other" | null;
@@ -612,7 +613,7 @@ export function StudioVdnPanel({
             {durableJobs.filter((entry) => entry.request.backend === "diffusers" &&
                 entry.status !== "failed" && entry.status !== "cancelled")
               .map((entry) => <option key={entry.id} value={entry.id}>
-                {entry.id.slice(0, 8)} · {entry.status} · {entry.request.prompt.slice(0, 30)}
+                {entry.id.slice(0, 8)} · {wordFor(entry.status)} · {entry.request.prompt.slice(0, 30)}
               </option>)}
           </select>
         </label>
@@ -662,7 +663,7 @@ export function StudioVdnPanel({
           <strong>{t("StudioVdnPanel.persistedVdnJobs")}</strong>
           {durableJobs.slice(-8).map((item) =>
             <div key={item.id} className="flex items-center gap-2">
-              <span>{item.id.slice(0, 8)} · {item.status}</span>
+              <span>{item.id.slice(0, 8)} · {wordFor(item.status)}</span>
               {(item.status === "queued" || item.status === "running" || item.status === "completed") &&
                 <Button size="sm" variant="secondary"
                   disabled={backend !== "diffusers" || !python || !probeInfo || !prompt.trim() ||

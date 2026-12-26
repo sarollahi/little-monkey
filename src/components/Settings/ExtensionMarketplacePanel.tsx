@@ -6,6 +6,7 @@ import { useExtensionMarketplaceStore, type ExtensionUpdatePolicy } from "../../
 import { Button, StatusPill, type PillTone, Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const RISK_TONE: Record<PermissionRisk, PillTone> = {
   low: "neutral",
@@ -31,8 +32,8 @@ function PermissionRow({ permission, granted, binding, onGranted, onBinding }: {
         <input type="checkbox" checked={granted} onChange={(event) => onGranted(event.target.checked)} aria-label={t("ExtensionMarketplacePanel.grant", { permissionId: permission.permission_id })} className="mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-foreground">{permission.kind}</span>
-            <StatusPill tone={RISK_TONE[permission.risk]}>{permission.risk}</StatusPill>
+            <span className="font-mono text-foreground">{wordFor(permission.kind)}</span>
+            <StatusPill tone={RISK_TONE[permission.risk]}>{wordFor(permission.risk)}</StatusPill>
             <span className="break-all text-muted">{permission.scope}</span>
           </div>
           <p className="mt-1 text-muted">{permission.reason}</p>

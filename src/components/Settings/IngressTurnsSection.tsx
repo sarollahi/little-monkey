@@ -13,6 +13,7 @@ import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 /**
  * What arrived from outside, across every origin, and what it became.
@@ -116,7 +117,7 @@ export function IngressTurnsSection() {
               </div>
               <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-faint sm:grid-cols-3">
                 <div><dt className="inline">{t("IngressTurns.event")}: </dt><dd className="inline">{turn.source_event_id}</dd></div>
-                <div><dt className="inline">{t("IngressTurns.state")}: </dt><dd className="inline">{turn.state}</dd></div>
+                <div><dt className="inline">{t("IngressTurns.state")}: </dt><dd className="inline">{wordFor(turn.state)}</dd></div>
                 <div><dt className="inline">{t("IngressTurns.attempts")}: </dt><dd className="inline">{turn.attempts}</dd></div>
                 <div><dt className="inline">{t("IngressTurns.job")}: </dt><dd className="inline">{turn.job_id ?? "—"}</dd></div>
                 <div><dt className="inline">{t("IngressTurns.run")}: </dt><dd className="inline">{turn.run_id ?? "—"}</dd></div>

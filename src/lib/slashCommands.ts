@@ -1,4 +1,6 @@
 import type { ChatMessage } from "./llamaClient";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type BuiltInSlashCommandName =
   | "status"
@@ -24,20 +26,20 @@ export interface BuiltInSlashCommand {
 }
 
 export const BUILT_IN_SLASH_COMMANDS: readonly BuiltInSlashCommand[] = [
-  { command: "status", name: "Status", description: "Show the active runtime, workspace, and connections.", usage: "/status" },
-  { command: "tools", name: "Tools", description: "List tools currently available to a model turn.", usage: "/tools" },
-  { command: "skills", name: "Skills", description: "List enabled skills and their invocation names.", usage: "/skills" },
-  { command: "plugins", name: "Plugins", description: "List installed declarative plugins and health.", usage: "/plugins" },
-  { command: "model", name: "Model", description: "Show or switch the active model.", usage: "/model [provider:model-or-name]" },
-  { command: "new", name: "New chat", description: "Start a fresh chat without contacting a model.", usage: "/new" },
-  { command: "clear", name: "Clear chat", description: "Empty this chat and keep its folder and settings.", usage: "/clear" },
-  { command: "compact", name: "Compact", description: "Compact older complete turns now.", usage: "/compact" },
-  { command: "stop", name: "Stop", description: "Cancel the active turn.", usage: "/stop" },
-  { command: "usage", name: "Usage", description: "Show real token usage reported for this chat.", usage: "/usage" },
-  { command: "learn", name: "Learn skill", description: "Create a quarantined skill proposal for review.", usage: "/learn command | instructions" },
-  { command: "btw", name: "Side question", description: "Open the Side Chat panel to ask a quick question without adding to the conversation.", usage: "/btw [question]" },
-  { command: "init", name: "Project instructions", description: "Have the agent write or improve this project's MONKEY.md.", usage: "/init" },
-  { command: "pm-plan", name: "Product plan", description: "Draft a scoped, testable product plan from a goal, then edit and save it in Product Manager Copilot.", usage: "/pm-plan <product goal>" },
+  { command: "status", get name() { return translate("SlashCommands.status"); }, get description() { return translate("SlashCommands.showActiveRuntimeWorkspaceConnections"); }, usage: "/status" },
+  { command: "tools", get name() { return translate("SlashCommands.tools"); }, get description() { return translate("SlashCommands.listToolsCurrentlyAvailableModel"); }, usage: "/tools" },
+  { command: "skills", get name() { return translate("SlashCommands.skills"); }, get description() { return translate("SlashCommands.listEnabledSkillsTheirInvocation"); }, usage: "/skills" },
+  { command: "plugins", get name() { return translate("SlashCommands.plugins"); }, get description() { return translate("SlashCommands.listInstalledDeclarativePluginsHealth"); }, usage: "/plugins" },
+  { command: "model", get name() { return translate("SlashCommands.model"); }, get description() { return translate("SlashCommands.showSwitchActiveModel"); }, usage: "/model [provider:model-or-name]" },
+  { command: "new", get name() { return translate("SlashCommands.newChat"); }, get description() { return translate("SlashCommands.startFreshChatWithoutContacting"); }, usage: "/new" },
+  { command: "clear", get name() { return translate("SlashCommands.clearChat"); }, get description() { return translate("SlashCommands.emptyChatKeepFolderSettings"); }, usage: "/clear" },
+  { command: "compact", get name() { return translate("SlashCommands.compact"); }, get description() { return translate("SlashCommands.compactOlderCompleteTurnsNow"); }, usage: "/compact" },
+  { command: "stop", get name() { return translate("SlashCommands.stop"); }, get description() { return translate("SlashCommands.cancelActiveTurn"); }, usage: "/stop" },
+  { command: "usage", get name() { return translate("SlashCommands.usage"); }, get description() { return translate("SlashCommands.showRealTokenUsageReported"); }, usage: "/usage" },
+  { command: "learn", get name() { return translate("SlashCommands.learnSkill"); }, get description() { return translate("SlashCommands.createQuarantinedSkillProposalReview"); }, usage: "/learn command | instructions" },
+  { command: "btw", get name() { return translate("SlashCommands.sideQuestion"); }, get description() { return translate("SlashCommands.openSideChatPanelAsk"); }, usage: "/btw [question]" },
+  { command: "init", get name() { return translate("SlashCommands.projectInstructions"); }, get description() { return translate("SlashCommands.haveAgentWriteImproveProjects"); }, usage: "/init" },
+  { command: "pm-plan", get name() { return translate("SlashCommands.productPlan"); }, get description() { return translate("SlashCommands.draftScopedTestableProductPlan"); }, usage: "/pm-plan <product goal>" },
 ] as const;
 
 const BUILT_IN_BY_NAME = new Map(BUILT_IN_SLASH_COMMANDS.map((entry) => [entry.command, entry]));

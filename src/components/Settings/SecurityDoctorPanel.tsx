@@ -20,6 +20,7 @@ import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const STATUS_ORDER: Record<SecurityFindingStatus, number> = {
   critical: 0,
@@ -58,7 +59,7 @@ function FindingCard({ finding }: { finding: SecurityFinding }) {
           className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${STATUS_STYLE[finding.status]}`}
         >
           <FindingIcon status={finding.status} />
-          {finding.status}
+          {wordFor(finding.status)}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">

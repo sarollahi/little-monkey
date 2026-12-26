@@ -35,6 +35,8 @@ import {
   DEFAULT_HYBRID_CONFIG,
   type KnowledgeInspectorResponse,
 } from "../store/knowledgeV2Store";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type CapturedContextSource = "clipboard" | "file" | "screenshot" | "snippet";
 
@@ -132,7 +134,7 @@ export async function runQuickAction(
   const prompt = buildQuickActionPrompt(action, context, extra);
   const attachments = contextAttachments(context);
   if (!prompt.trim() && attachments.length === 0) {
-    throw new Error("Nothing to send — capture some context or type something first.");
+    throw new Error(translate("PaletteActions.nothingSendCaptureSomeContext"));
   }
   const sessionId = resolveTargetSessionId();
   await runAgentTurn(sessionId, prompt, attachments);
@@ -219,7 +221,7 @@ async function recipeTargetYaml(): Promise<string> {
   if (hubModels[0]) return `managed_model: ${yamlScalar(hubModels[0].modelId)}`;
 
   throw new Error(
-    "Saved tasks need a model: select an Ollama or cloud-provider model, or install one in Settings > Runtime hub.",
+    translate("PaletteActions.savedTasksNeedModelSelect"),
   );
 }
 
@@ -248,8 +250,8 @@ export async function runCreateTask(
 ): Promise<Recipe> {
   const trimmedName = name.trim();
   const trimmedPrompt = prompt.trim();
-  if (!trimmedName) throw new Error("Give the task a name.");
-  if (!trimmedPrompt) throw new Error("Give the task something to do.");
+  if (!trimmedName) throw new Error(translate("PaletteActions.giveTaskName"));
+  if (!trimmedPrompt) throw new Error(translate("PaletteActions.giveTaskSomethingDo"));
 
   const targetYaml = await recipeTargetYaml();
   const permissionMode = options.permissionMode ?? usePermissionStore.getState().mode;
@@ -296,12 +298,12 @@ export async function runSearchKnowledge(
   query: string,
 ): Promise<SearchKnowledgeOutcome> {
   const trimmedQuery = query.trim();
-  if (!stackId) throw new Error("Choose a knowledge stack first.");
-  if (!trimmedQuery) throw new Error("Type something to search for.");
+  if (!stackId) throw new Error(translate("PaletteActions.chooseKnowledgeStackFirst"));
+  if (!trimmedQuery) throw new Error(translate("PaletteActions.typeSomethingSearch"));
 
   const target = currentModelTargetSnapshot();
   if (!target) {
-    throw new Error("Select a model before searching knowledge — the search run needs one to record against.");
+    throw new Error(translate("PaletteActions.selectModelBeforeSearchingKnowledge"));
   }
 
   const roots = useWorkspaceStore.getState().roots;
@@ -323,7 +325,7 @@ export async function runSearchKnowledge(
     const response = await useKnowledgeV2Store
       .getState()
       .query(stackId, trimmedQuery, DEFAULT_HYBRID_CONFIG, [], false, 4_096, runId);
-    await recorder?.complete(`${response.search.hits.length} result(s) for "${trimmedQuery}".`);
+    await recorder?.complete(translate("PaletteActions.resultS", { count: response.search.hits.length, trimmedQuery }));
     return { runId, response };
   } catch (error) {
     await recorder?.fail(error);
@@ -349,6 +351,6 @@ function currentModelTargetSnapshot(): ModelTargetSnapshot | null {
  * multi-call grant). */
 export async function runApprovePending(allow: boolean): Promise<void> {
   const pending = usePermissionStore.getState().pending;
-  if (!pending) throw new Error("There is no pending permission request to decide.");
+  if (!pending) throw new Error(translate("PaletteActions.thereNoPendingPermissionRequest"));
   await usePermissionStore.getState().respond(allow, false);
 }

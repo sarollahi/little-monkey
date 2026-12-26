@@ -1,6 +1,7 @@
 import type { IssueToPrRun } from "../../lib/issueToPr";
 import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 type StageStatus = "complete" | "active" | "failed" | "pending";
 interface Stage { name: string; status: StageStatus; evidence: string; }
@@ -38,7 +39,7 @@ export function IssueToPrTimeline({ run }: { run: IssueToPrRun }) {
           <li key={stage.name} className="rounded-md border border-border bg-background p-2 text-[11px]">
             <div className="flex items-center justify-between gap-2">
               <strong className="text-foreground">{stage.name}</strong>
-              <span className={stage.status === "complete" ? "text-success" : stage.status === "failed" ? "text-danger" : "text-muted"}>{stage.status}</span>
+              <span className={stage.status === "complete" ? "text-success" : stage.status === "failed" ? "text-danger" : "text-muted"}>{wordFor(stage.status)}</span>
             </div>
             <p className="mt-1 break-words text-faint">{stage.evidence}</p>
           </li>
@@ -49,9 +50,9 @@ export function IssueToPrTimeline({ run }: { run: IssueToPrRun }) {
           <summary>{t("IssueToPrTimeline.githubCiEvidenceObservations", { count: run.ciHistory.length })}</summary>
           {run.ciHistory.slice(-12).map((observation, index) => (
             <div key={observation.headOid + "-" + observation.observedAtMs + "-" + index} className="mt-1 rounded-md border border-border p-2">
-              <p>{observation.verdict} · {observation.headOid} · {new Date(observation.observedAtMs).toLocaleString()}</p>
+              <p>{wordFor(observation.verdict)} · {observation.headOid} · {new Date(observation.observedAtMs).toLocaleString()}</p>
               {observation.checks.map((check, checkIndex) => (
-                <p key={check.name + "-" + checkIndex}>{check.name}: {check.state} / {check.conclusion}{check.url ? <> · <a href={check.url} target="_blank" rel="noopener noreferrer">{t("IssueToPrTimeline.checkDetails")}</a></> : null}</p>
+                <p key={check.name + "-" + checkIndex}>{check.name}: {wordFor(check.state)} / {check.conclusion}{check.url ? <> · <a href={check.url} target="_blank" rel="noopener noreferrer">{t("IssueToPrTimeline.checkDetails")}</a></> : null}</p>
               ))}
             </div>
           ))}

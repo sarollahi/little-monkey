@@ -39,6 +39,7 @@ import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
 import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 interface EvalHarnessPanelProps {
   onClose: () => void;
@@ -244,7 +245,7 @@ function RunReport({ run }: { run: EvalRun }) {
     <div className="space-y-3">
       <section className="rounded-lg border border-border bg-surface p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <StatusPill tone={statusTone(run.status)}>{run.status}</StatusPill>
+          <StatusPill tone={statusTone(run.status)}>{wordFor(run.status)}</StatusPill>
           <span className="text-[11px] text-faint">{formatTime(run.startedAt)}</span>
         </div>
         <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
@@ -261,7 +262,7 @@ function RunReport({ run }: { run: EvalRun }) {
           <h3 className="text-xs font-semibold text-danger">{t("EvalHarnessPanel.failureClusters")}</h3>
           <ul className="mt-2 space-y-1 text-xs text-danger">
             {run.failureClusters.map((cluster) => (
-              <li key={cluster.key}><span className="font-medium">{cluster.dimension.replace("_", " ")}:</span> {cluster.label} ({cluster.caseIds.length})</li>
+              <li key={cluster.key}><span className="font-medium">{wordFor(cluster.dimension)}:</span> {cluster.label} ({cluster.caseIds.length})</li>
             ))}
           </ul>
         </section>
@@ -437,7 +438,7 @@ export function EvalHarnessPanel({ onClose }: EvalHarnessPanelProps) {
                   <span className="block truncate text-sm font-medium text-foreground">{candidate.name}</span>
                   <span className="mt-0.5 flex items-center justify-between text-[11px] text-faint">
                     <span>{t("EvalHarnessPanel.cases2", { count: candidate.cases.filter((entry) => entry.enabled).length })} · r{candidate.revision}</span>
-                    {latest && <span className={latest.status === "passed" ? "text-success" : latest.status === "running" ? "text-warning" : "text-danger"}>{latest.status}</span>}
+                    {latest && <span className={latest.status === "passed" ? "text-success" : latest.status === "running" ? "text-warning" : "text-danger"}>{wordFor(latest.status)}</span>}
                   </span>
                 </button>
               );
@@ -534,7 +535,7 @@ export function EvalHarnessPanel({ onClose }: EvalHarnessPanelProps) {
                 <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border p-2">
                   {suiteRuns.map((run) => (
                     <button key={run.id} type="button" onClick={() => setSelectedRunId(run.id)} className={`shrink-0 rounded px-2 py-1 text-[11px] ${run.id === selectedRun?.id ? "bg-accent-soft text-accent" : "bg-surface text-muted"}`}>
-                      r{run.suiteRevision} · {run.status}
+                      r{run.suiteRevision} · {wordFor(run.status)}
                     </button>
                   ))}
                   {!activeRunId && <button type="button" className="shrink-0 px-2 text-[11px] text-faint underline" onClick={() => clearHistory(suite.id)}>{t("EvalHarnessPanel.clear")}</button>}

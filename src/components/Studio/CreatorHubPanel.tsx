@@ -21,6 +21,7 @@ import {
 } from "../../lib/studioParity";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const formatBytes = (value: number) => value ? `${(value / 1024 ** 3).toFixed(value >= 1024 ** 3 ? 1 : 3)} GB` : "size unknown";
 const toBase64 = (bytes: Uint8Array) => { let binary = ""; const step = 0x8000; for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step)); return btoa(binary); };
@@ -35,7 +36,7 @@ export function CreatorHubPanel() {
   const [error, setError] = useState<string | null>(null);
   const [totalRam, setTotalRam] = useState(0);
 
-  const [characterName, setCharacterName] = useState("My character");
+  const [characterName, setCharacterName] = useState(() => t("CreatorHubPanel.myCharacter"));
   const [triggerWord, setTriggerWord] = useState("mychar");
   const [photos, setPhotos] = useState("");
   const [baseModel, setBaseModel] = useState("");
@@ -119,7 +120,7 @@ export function CreatorHubPanel() {
 
   const setupPortableTrainer = async () => {
     setBusy("trainer-setup"); setError(null); setTrainingStatus(null);
-    setPortableTraining({ status: "setting_up", phase: "Preparing trainer setup", logTail: "", loraPath: null, loraName: null, currentPid: null });
+    setPortableTraining({ status: "setting_up", phase: t("CreatorHubPanel.preparingTrainerSetup"), logTail: "", loraPath: null, loraName: null, currentPid: null });
     try {
       const capabilities = await studioParityClient.setupPortableCharacterTrainer();
       setTrainerCapabilities(capabilities);
@@ -198,7 +199,7 @@ export function CreatorHubPanel() {
     <section className="rounded-lg border border-border bg-surface p-3">
       <div className="flex items-center gap-2"><Sparkles size={15}/><h2 className="text-xs font-medium">{t("CreatorHubPanel.curatedStudioCatalog")}</h2></div>
       <p className="mt-1 text-[11px] text-muted">{t("CreatorHubPanel.curatedFamiliesRouteIntoLive")}</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">{CURATED_STUDIO_PROFILES.map((profile) => { const fit = hardwareFit(totalRam, profile.minRamBytes); return <button key={profile.id} type="button" className="rounded border border-border p-2 text-left hover:border-accent" onClick={() => { setSource(profile.source); setKind(profile.kind); setQuery(profile.query); }}><span className="flex justify-between gap-2"><span className="text-xs font-medium">{profile.name}</span><StatusPill tone={fit === "fits" ? "success" : fit === "too_large" ? "danger" : "warning"}>{fit.replace("_", " ")}</StatusPill></span><span className="mt-1 block text-[11px] text-muted">{profile.note}</span></button>; })}</div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">{CURATED_STUDIO_PROFILES.map((profile) => { const fit = hardwareFit(totalRam, profile.minRamBytes); return <button key={profile.id} type="button" className="rounded border border-border p-2 text-left hover:border-accent" onClick={() => { setSource(profile.source); setKind(profile.kind); setQuery(profile.query); }}><span className="flex justify-between gap-2"><span className="text-xs font-medium">{profile.name}</span><StatusPill tone={fit === "fits" ? "success" : fit === "too_large" ? "danger" : "warning"}>{wordFor(fit)}</StatusPill></span><span className="mt-1 block text-[11px] text-muted">{profile.note}</span></button>; })}</div>
     </section>
 
     <section className="rounded-lg border border-border bg-surface p-3">
@@ -232,7 +233,7 @@ export function CreatorHubPanel() {
           <div className="mt-2 flex gap-2"><Button size="sm" disabled={!photos || !ditPath || !vaePath || !textEncoderPath || portableBusy || busy !== null} onClick={() => void startPortableTraining()}>{portableTraining?.status === "running" ? t("CreatorHubPanel.training") : t("CreatorHubPanel.trainCharacterLora")}</Button>{portableBusy && <Button size="sm" variant="secondary" onClick={() => void cancelPortableTraining()}>{t("CreatorHubPanel.cancel")}</Button>}</div>
         </>}
 
-        {portableTraining && portableTraining.status !== "idle" && <div className="mt-2 rounded border border-border bg-background p-2"><div className="flex items-center justify-between gap-2"><p className="text-[11px] font-medium">{portableTraining.phase || portableTraining.status}</p><StatusPill tone={portableTraining.status === "complete" ? "success" : portableTraining.status === "error" ? "danger" : portableTraining.status === "cancelled" ? "warning" : "neutral"}>{portableTraining.status.replace("_", " ")}</StatusPill></div>{portableTraining.logTail && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-muted">{portableTraining.logTail}</pre>}</div>}
+        {portableTraining && portableTraining.status !== "idle" && <div className="mt-2 rounded border border-border bg-background p-2"><div className="flex items-center justify-between gap-2"><p className="text-[11px] font-medium">{portableTraining.phase || portableTraining.status}</p><StatusPill tone={portableTraining.status === "complete" ? "success" : portableTraining.status === "error" ? "danger" : portableTraining.status === "cancelled" ? "warning" : "neutral"}>{wordFor(portableTraining.status)}</StatusPill></div>{portableTraining.logTail && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-muted">{portableTraining.logTail}</pre>}</div>}
       </>}
 
       {trainingStatus && <p className="mt-2 text-[11px] text-success">{trainingStatus}</p>}

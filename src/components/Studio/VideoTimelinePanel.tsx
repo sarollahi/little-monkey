@@ -6,13 +6,14 @@ import { studioClient, type GenerationEntry, type VideoJob, type VideoTimeline, 
 import { useStudioRunStore } from "../../store/studioRunStore";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 type TimelineRow = VideoTimelineSegment & { key: string };
 const uuid = () => crypto.randomUUID();
 
 export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
   const { t } = useT();
-  const [title, setTitle] = useState("My video");
+  const [title, setTitle] = useState(() => t("VideoTimelinePanel.myVideo"));
   const [parts, setParts] = useState<TimelineRow[]>([]);
   const [music, setMusic] = useState<string | null>(null);
   const [timelines, setTimelines] = useState<VideoTimeline[]>([]);
@@ -132,7 +133,7 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
           className="h-8 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs">
           <option value="">{t("VideoTimelinePanel.chooseClipAdd")}</option>
           {candidates.filter((job) => !parts.some((p) => p.jobId === job.id)).map((job) =>
-            <option key={job.id} value={job.id}>{job.name.slice(0, 65)} ({job.status})</option>
+            <option key={job.id} value={job.id}>{job.name.slice(0, 65)} ({wordFor(job.status)})</option>
           )}
         </select>
         <span className="text-[11px] text-muted">{parts.length}/16</span>
@@ -188,7 +189,7 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
         {timelines.slice(0, 12).map((timeline) =>
           <div key={timeline.id} className="flex flex-wrap items-center gap-2 text-[11px]">
             <span className="min-w-0 flex-1 truncate">{timeline.title}</span>
-            <span className="text-muted">{timeline.status}</span>
+            <span className="text-muted">{wordFor(timeline.status)}</span>
             {timeline.outputEntryId && <span className="text-success">{t("VideoTimelinePanel.savedGallery")}</span>}
             {timeline.error && <span className="max-w-48 truncate text-danger" title={timeline.error}>{timeline.error}</span>}
             {(timeline.status === "failed" || timeline.status === "interrupted") &&

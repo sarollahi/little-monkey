@@ -31,6 +31,7 @@ import {
 } from "./RuntimeHubShared";
 import { useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 function assetIdFor(match: M3CatalogMatch): string {
   return `${match.model.runtime}:${match.model.modelId}:${match.model.variantId}`;
@@ -376,7 +377,7 @@ function ProjectorEvidence({ assetId, version }: { assetId: string; version: M3I
         {version.visionReady && <StatusPill tone="success">{t("RuntimeHubModels.visionReady")}</StatusPill>}
         {version.projector && (
           <span className="font-mono text-[11px] text-muted">
-            {version.projector.kind} · {t("RuntimeHubModels.sha256", { sha256: version.projector.sha256.slice(0, 12) })} ·{t("RuntimeHubModels.estimatedMemory", { estimatedProjectorMemoryBytes: formatBytes(version.estimatedProjectorMemoryBytes ?? version.projector.sizeBytes) })}
+            {wordFor(version.projector.kind)} · {t("RuntimeHubModels.sha256", { sha256: version.projector.sha256.slice(0, 12) })} ·{t("RuntimeHubModels.estimatedMemory", { estimatedProjectorMemoryBytes: formatBytes(version.estimatedProjectorMemoryBytes ?? version.projector.sizeBytes) })}
           </span>
         )}
       </div>

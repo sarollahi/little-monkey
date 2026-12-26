@@ -175,7 +175,6 @@ function useWorktreeCreateFlow(
  * PR — driven through the EXACT same confirm-and-type-the-phrase flow, same
  * shape as `IssueToPrPanel.tsx`'s own `usePrConfirmFlow`. */
 function usePrConfirmFlow(run: MigrationRun | null, onOpened: (prNumber: number, prUrl: string) => void) {
-  const { t } = useT();
   const [preview, setPreview] = useState<ConfirmationPreview | null>(null);
   const [pendingMutation, setPendingMutation] = useState<DeliveryMutation | null>(null);
   const [confirmation, setConfirmation] = useState("");

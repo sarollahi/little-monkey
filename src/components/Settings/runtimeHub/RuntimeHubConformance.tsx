@@ -10,6 +10,7 @@ import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, Field, SectionHeading } from "./RuntimeHubShared";
 import { useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 /** Mirrors `http_policy::DEFAULT_HTTP_PORT`. */
 const DEFAULT_TARGET = "http://127.0.0.1:1234";
@@ -149,7 +150,7 @@ export function RuntimeHubConformance() {
               <h4 className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                 {section.id}
                 <span className="text-xs font-normal text-muted">
-                  {section.requirement} · {section.covers}
+                  {wordFor(section.requirement)} · {section.covers}
                 </span>
                 <StatusPill tone={SECTION_TONE[section.status]}>
                   {t(SECTION_LABEL_KEYS[section.status])}
@@ -160,7 +161,7 @@ export function RuntimeHubConformance() {
                 <ul className="flex flex-col gap-1.5">
                   {section.checks.map((check) => (
                     <li key={check.id} className="flex flex-wrap items-baseline gap-2 text-xs">
-                      <StatusPill tone={CHECK_TONE[check.status]}>{check.status}</StatusPill>
+                      <StatusPill tone={CHECK_TONE[check.status]}>{wordFor(check.status)}</StatusPill>
                       <span className="font-mono text-foreground">{check.id}</span>
                       <span className="text-muted">{check.detail}</span>
                     </li>

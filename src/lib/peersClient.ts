@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 /**
  * Peers, over the typed daemon bridge.
@@ -22,9 +24,9 @@ export const PEER_GRANTS: { id: PeerGrant; labelKey: string; detailKey: string; 
   { id: "task", labelKey: "PeersPanel.grantTask", detailKey: "PeersPanel.grantTaskDetail" },
   { id: "artifact", labelKey: "PeersPanel.grantArtifact", detailKey: "PeersPanel.grantArtifactDetail" },
   { id: "memory-read", labelKey: "PeersPanel.grantArtifact", detailKey: "PeersPanel.grantArtifactDetail",
-    label: "Vector memory · read", detail: "Only namespaces you explicitly share; never grants run or file access." },
+    get label() { return translate("PeersClient.vectorMemoryRead"); }, get detail() { return translate("PeersClient.onlyNamespacesExplicitlyShareNever"); } },
   { id: "memory-write", labelKey: "PeersPanel.grantArtifact", detailKey: "PeersPanel.grantArtifactDetail",
-    label: "Vector memory · write", detail: "Replicate revisions only to specifically authorized namespaces." },
+    get label() { return translate("PeersClient.vectorMemoryWrite"); }, get detail() { return translate("PeersClient.replicateRevisionsOnlySpecificallyAuthor"); } },
 ];
 
 /** An installation paired *into* this one: it can ask, subject to its grants. */

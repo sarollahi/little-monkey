@@ -38,6 +38,7 @@ import "../../lib/i18n/settingsTexts";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { ChatExportImportCard } from "./ChatExportImportCard";
+import { wordFor } from "../../lib/i18n/words";
 
 type ConnectorKind = KnowledgeConnector["kind"];
 
@@ -427,7 +428,7 @@ export function KnowledgeV2Panel({
             {activeProgress && (
               <span className="flex items-center gap-1.5 text-xs text-muted">
                 {indexing && <Loader2 size={12} className="animate-spin" />}
-                {activeProgress.phase} · {t("KnowledgeV2Panel.objectsChunksReused", { objectsDone: activeProgress.objects_done, objectsTotal: activeProgress.objects_total || "?", chunks: activeProgress.chunks, reusedChunks: activeProgress.reused_chunks })}
+                {wordFor(activeProgress.phase)} · {t("KnowledgeV2Panel.objectsChunksReused", { objectsDone: activeProgress.objects_done, objectsTotal: activeProgress.objects_total || "?", chunks: activeProgress.chunks, reusedChunks: activeProgress.reused_chunks })}
               </span>
             )}
           </div>

@@ -5,6 +5,7 @@ import { useStudioRunStore } from "../../store/studioRunStore";
 import { VideoTimelinePanel } from "./VideoTimelinePanel";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 export function VideoJobsPanel() {
   const { t } = useT();
@@ -192,7 +193,7 @@ export function VideoJobsPanel() {
           <div key={job.id} className="flex items-center gap-2 text-xs">
             <span className="min-w-0 flex-1 truncate" title={job.prompt}>{job.prompt || job.modelId}</span>
             <span className="shrink-0 font-mono text-[11px] text-muted">
-              {job.status} · {t(job.status === "running" ? "VideoJobsPanel.seedRendering" : "VideoJobsPanel.seed", { seed: job.seed })}
+              {wordFor(job.status)} · {t(job.status === "running" ? "VideoJobsPanel.seedRendering" : "VideoJobsPanel.seed", { seed: job.seed })}
             </span>
             {(job.sourceJobId || job.sourceGalleryEntryId) && <span className="text-[11px] text-muted" title={job.sourceGalleryEntryId ?? job.sourceJobId ?? ""}>{t("VideoJobsPanel.clip")}</span>}
             {job.error && <span className="max-w-48 truncate text-[11px] text-danger" title={job.error}>

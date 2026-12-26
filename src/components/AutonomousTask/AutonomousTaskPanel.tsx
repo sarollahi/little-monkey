@@ -7,6 +7,7 @@ import { primaryRoot } from "../../store/workspaceStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 interface AutonomousTaskPanelProps {
   sessionId: string;
@@ -20,7 +21,7 @@ function tone(outcome: string): PillTone {
 }
 
 function label(value: string): string {
-  return value.replace(/_/g, " ").toLowerCase().replace(/^./, (character) => character.toUpperCase());
+  return wordFor(value.toLowerCase()).replace(/^./, (character) => character.toUpperCase());
 }
 
 export function AutonomousTaskPanel({ sessionId, onClose }: AutonomousTaskPanelProps) {
@@ -71,7 +72,7 @@ export function AutonomousTaskPanel({ sessionId, onClose }: AutonomousTaskPanelP
       </header>
       <form className="flex shrink-0 flex-wrap gap-2 border-b border-border px-5 py-3" onSubmit={(event) => { event.preventDefault(); if (!objective.trim()) return; const selectedTarget = targets.find((target) => target.id === targetId); const placement = targetId && selectedTarget?.kind !== "local" ? { executionPlacement: { kind: "target", targetId, nodeId: "pending", reason: "selected by the operator" } } : undefined; void store.start(objective.trim(), sessionId, placement).then(() => setObjective("")); }}>
         <input className="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:border-accent" placeholder={t("AutonomousTaskPanel.whatShouldLittleMonkeyComplete")} value={objective} onChange={(event) => setObjective(event.target.value)} />
-        <label className="flex items-center gap-2 text-xs text-muted"><span>{t("AutonomousTaskPanel.run")}</span><select className="rounded-md border border-border bg-background px-2 py-2 text-foreground" value={targetId} onChange={(event) => setTargetId(event.target.value)}><option value="">{t("AutonomousTaskPanel.automatic")}</option>{targets.map((target) => <option key={target.id} value={target.id}>{target.name} · {target.kind}</option>)}</select></label>
+        <label className="flex items-center gap-2 text-xs text-muted"><span>{t("AutonomousTaskPanel.run")}</span><select className="rounded-md border border-border bg-background px-2 py-2 text-foreground" value={targetId} onChange={(event) => setTargetId(event.target.value)}><option value="">{t("AutonomousTaskPanel.automatic")}</option>{targets.map((target) => <option key={target.id} value={target.id}>{target.name} · {wordFor(target.kind)}</option>)}</select></label>
         <Button type="submit" variant="primary" disabled={!objective.trim() || store.busy.start}><Play size={14} /> {t("AutonomousTaskPanel.start")}</Button>
       </form>
       {store.error && <p role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{store.error}</p>}

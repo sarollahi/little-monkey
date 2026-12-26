@@ -22,6 +22,7 @@ import {
 } from "./RuntimeHubShared";
 import { useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 const BACKENDS: ApiBackend[] = ["managed_local", "ollama", "mlx", "cloud_provider"];
 const SCOPES: ApiScope[] = [
@@ -535,7 +536,7 @@ function TokenAndAuditPanel() {
                 <tr key={event.eventId} className="text-foreground">
                   <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(event.occurredAtMs)}</td>
                   <td className="px-3 py-2">{labelize(event.kind)}</td>
-                  <td className="px-3 py-2">{event.outcome}</td>
+                  <td className="px-3 py-2">{wordFor(event.outcome)}</td>
                   <td className="px-3 py-2 font-mono text-muted">{event.remoteAddress ?? "—"}</td>
                   <td className="max-w-xs break-words px-3 py-2 text-muted">{event.detail}</td>
                 </tr>

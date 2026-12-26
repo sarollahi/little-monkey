@@ -6,6 +6,7 @@ import { errorMessage } from "../../../lib/errors";
 import { ErrorNotice, formatDate } from "./RuntimeHubShared";
 import { useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 /** Native-only bounded evidence; the backend never persists prompt text or logs. */
 export function RuntimeHubLoadRecoveryHistory({ runtimeId, loading }: { runtimeId: string; loading: boolean }) {
@@ -42,7 +43,7 @@ export function RuntimeHubLoadRecoveryHistory({ runtimeId, loading }: { runtimeI
           <ol className="mt-1 list-inside list-decimal space-y-1">
             {record.attempts.map((attempt) => (
               <li key={attempt.ordinal}>
-                {attempt.outcome.replace(/_/g, " ")} · {t("RuntimeHubLoadRecoveryHistory.context", { contextTokens: attempt.contextTokens.toLocaleString() })} · {attempt.gpuLayers === -1 ? t("RuntimeHubLoadRecoveryHistory.gpuLayersRuntimeDefault") : t("RuntimeHubLoadRecoveryHistory.gpuLayers", { gpuLayers: attempt.gpuLayers })}
+                {wordFor(attempt.outcome)} · {t("RuntimeHubLoadRecoveryHistory.context", { contextTokens: attempt.contextTokens.toLocaleString() })} · {attempt.gpuLayers === -1 ? t("RuntimeHubLoadRecoveryHistory.gpuLayersRuntimeDefault") : t("RuntimeHubLoadRecoveryHistory.gpuLayers", { gpuLayers: attempt.gpuLayers })}
               </li>
             ))}
           </ol>

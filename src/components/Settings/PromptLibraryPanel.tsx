@@ -28,6 +28,7 @@ import {
   useSkillActivationPolicyStore,
   type SkillActivationPolicy,
 } from "../../store/skillActivationPolicyStore";
+import { wordFor } from "../../lib/i18n/words";
 
 /** Same slash-trigger slug shape the design doc pins for `PromptEntry.command`. */
 const COMMAND_PATTERN = /^[a-z0-9-]{1,32}$/;
@@ -334,7 +335,7 @@ export function PromptLibraryPanel() {
                     : proposal.status === "applied"
                       ? "bg-success-soft text-success"
                       : "bg-surface-2 text-faint"
-                }`}>{proposal.status.replace("_", " ")}</span>
+                }`}>{wordFor(proposal.status)}</span>
                 <span className="ml-auto font-mono text-[10px] text-faint" title={proposal.contentSha256}>
                   {t("PromptLibraryPanel.sha256", { contentSha256: proposal.contentSha256.slice(0, 12) })}
                 </span>

@@ -33,6 +33,7 @@ import { buildModelTargetInventory } from "../../lib/modelTargets";
 import { useRoutingPolicyStore } from "../../store/routingPolicyStore";
 import { USER_HOOK_EVENTS, useUserHooksStore, type UserHookEvent } from "../../store/userHooksStore";
 import { useCustomAgentStore } from "../../store/customAgentStore";
+import { wordFor } from "../../lib/i18n/words";
 
 /** No shared toggle-switch component exists in `ui/` yet — this one is small and specific enough to keep local rather than promote prematurely. */
 function Toggle({
@@ -311,7 +312,7 @@ function CustomAgentsSection() {
               <div key={def.name} className="flex flex-col gap-0.5 border-t border-border py-2.5 first:border-t-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-foreground">{def.name}</span>
-                  {def.effort && <StatusPill tone="neutral">{def.effort}</StatusPill>}
+                  {def.effort && <StatusPill tone="neutral">{wordFor(def.effort)}</StatusPill>}
                   <span className="ml-auto font-mono text-[10px] text-faint">{def.sourcePath}</span>
                 </div>
                 <span className="text-xs text-muted">{def.description}</span>

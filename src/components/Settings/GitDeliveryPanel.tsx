@@ -25,6 +25,7 @@ import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { Button, Tabs, Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 type Section = "worktrees" | "git" | "github" | "review" | "audit";
 type DiffKind = "head" | "staged" | "unstaged";
@@ -223,7 +224,7 @@ export function GitDeliveryPanel() {
                         <p className="truncate font-mono text-xs text-foreground">{item.marker.branch}</p>
                         <p className="mt-1 truncate text-[10px] text-faint">{item.marker.canonicalPath}</p>
                       </div>
-                      <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted">{item.state}{item.locked ? t("GitDeliveryPanel.locked") : ""}</span>
+                      <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted">{wordFor(item.state)}{item.locked ? t("GitDeliveryPanel.locked") : ""}</span>
                     </div>
                   </button>
                 );
@@ -395,7 +396,7 @@ export function GitDeliveryPanel() {
                   {report.findings.length === 0 && <p className="text-xs text-muted">{t("GitDeliveryPanel.noLineMappedFindings")}</p>}
                   {report.findings.map((finding) => (
                     <div key={finding.findingId} className="rounded-md border border-border bg-background p-3">
-                      <div className="flex flex-wrap gap-2 text-[10px]"><span className={finding.severity === "blocking" ? "text-danger" : finding.severity === "warning" ? "text-warning" : "text-muted"}>{finding.severity}</span><span className="font-mono text-accent">{finding.path}:{finding.line}</span></div>
+                      <div className="flex flex-wrap gap-2 text-[10px]"><span className={finding.severity === "blocking" ? "text-danger" : finding.severity === "warning" ? "text-warning" : "text-muted"}>{wordFor(finding.severity)}</span><span className="font-mono text-accent">{finding.path}:{finding.line}</span></div>
                       <p className="mt-1 text-xs font-medium text-foreground">{finding.title}</p>
                       <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-muted">{finding.body}</p>
                     </div>
@@ -452,7 +453,7 @@ export function GitDeliveryPanel() {
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[46rem] text-left text-[11px]">
                 <thead className="border-b border-border text-faint"><tr><th className="p-2 font-medium">{t("GitDeliveryPanel.time")}</th><th className="p-2 font-medium">{t("GitDeliveryPanel.action")}</th><th className="p-2 font-medium">{t("GitDeliveryPanel.target")}</th><th className="p-2 font-medium">{t("GitDeliveryPanel.outcome")}</th><th className="p-2 font-medium">{t("GitDeliveryPanel.digestDetail")}</th></tr></thead>
-                <tbody>{store.audit.map((entry) => <tr key={entry.auditId} className="border-b border-border/60 align-top"><td className="p-2 text-muted">{formatDate(entry.occurredAtMs)}</td><td className="p-2 font-mono text-foreground">{entry.action}</td><td className="max-w-56 break-all p-2 text-muted">{entry.target ?? "—"}</td><td className={`p-2 ${entry.outcome === "success" || entry.outcome === "reconciled_completed" ? "text-success" : entry.outcome === "pending" || entry.outcome === "needs_reconciliation" ? "text-warning" : "text-danger"}`}>{entry.outcome}</td><td className="max-w-sm p-2"><span className="font-mono text-faint">{entry.requestDigest.slice(0, 16)}</span>{entry.detail && <p className="mt-1 break-words text-muted">{entry.detail}</p>}</td></tr>)}</tbody>
+                <tbody>{store.audit.map((entry) => <tr key={entry.auditId} className="border-b border-border/60 align-top"><td className="p-2 text-muted">{formatDate(entry.occurredAtMs)}</td><td className="p-2 font-mono text-foreground">{entry.action}</td><td className="max-w-56 break-all p-2 text-muted">{entry.target ?? "—"}</td><td className={`p-2 ${entry.outcome === "success" || entry.outcome === "reconciled_completed" ? "text-success" : entry.outcome === "pending" || entry.outcome === "needs_reconciliation" ? "text-warning" : "text-danger"}`}>{wordFor(entry.outcome)}</td><td className="max-w-sm p-2"><span className="font-mono text-faint">{entry.requestDigest.slice(0, 16)}</span>{entry.detail && <p className="mt-1 break-words text-muted">{entry.detail}</p>}</td></tr>)}</tbody>
               </table>
               {store.audit.length === 0 && <p className="p-6 text-center text-xs text-faint">{t("GitDeliveryPanel.noDeliveryMutationsRecorded")}</p>}
             </div>

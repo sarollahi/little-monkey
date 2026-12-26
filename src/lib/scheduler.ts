@@ -20,6 +20,8 @@ import {
 } from "./recipeScheduleClient";
 import { runRecipeNow } from "./recipeRunner";
 import { errorMessage } from "./errors";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 const TICK_INTERVAL_MS = 30_000;
 const SYNC_DEBOUNCE_MS = 250;
@@ -110,10 +112,10 @@ async function synchronizeOnce(): Promise<void> {
         daemonRunning: status.serviceRunning,
         synchronizedAtMs: null,
         syncError: !automations.hydrated
-          ? "Schedules are paused until the saved automation file loads successfully."
+          ? translate("Scheduler.schedulesPausedUntilSavedAutomation")
           : recipes.loading
-            ? "Schedules are paused while recipes are loading."
-            : `Schedules were left unchanged because recipes could not be loaded: ${recipes.error}`,
+            ? translate("Scheduler.schedulesPausedWhileRecipesLoading")
+            : translate("Scheduler.schedulesWereLeftUnchangedBecause", { error: recipes.error ?? "" }),
         issues: {},
         lastDeliveryAtMs: automations.scheduler.lastDeliveryAtMs,
       });
@@ -122,7 +124,7 @@ async function synchronizeOnce(): Promise<void> {
         authority: "unknown",
         daemonRunning: false,
         synchronizedAtMs: null,
-        syncError: `Could not determine scheduler authority: ${errorText(error)}`,
+        syncError: translate("Scheduler.couldNotDetermineSchedulerAuthority", { error: errorText(error) }),
         issues: {},
         lastDeliveryAtMs: automations.scheduler.lastDeliveryAtMs,
       });
@@ -152,7 +154,7 @@ async function synchronizeOnce(): Promise<void> {
       authority: "unknown",
       daemonRunning: false,
       synchronizedAtMs: null,
-      syncError: `Schedule reconciliation failed: ${errorText(error)}`,
+      syncError: translate("Scheduler.scheduleReconciliationFailed", { error: errorText(error) }),
       issues: {},
       lastDeliveryAtMs: automations.scheduler.lastDeliveryAtMs,
     });
@@ -234,7 +236,7 @@ export function startScheduler(): void {
       if (started) unlistenDaemon = unlisten;
       else unlisten();
     })
-    .catch((error) => console.error("Failed to subscribe to daemon authority changes", error));
+    .catch((error) => console.error(translate("Scheduler.failedSubscribeDaemonAuthorityChanges"), error));
   void synchronizeSchedulerAuthority();
   tickTimer = setInterval(() => void tick(), TICK_INTERVAL_MS);
 }

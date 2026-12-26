@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { studioClient, type VideoJob } from "../../lib/studioClient";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 /** Recovery reads the backend journal, including work accepted by an earlier webview. */
 export function ImageJobsPanel() {
@@ -41,7 +42,7 @@ export function ImageJobsPanel() {
     {error && <p role="alert">{error}</p>}
     {jobs.map(job => <div key={job.id} className="flex items-center gap-3 py-1">
       <span className="min-w-0 flex-1 truncate">{job.prompt}</span>
-      <span>{job.status}</span>
+      <span>{wordFor(job.status)}</span>
       {job.error && <span role="status">{job.error}</span>}
       {(job.status === "failed" || job.status === "interrupted") &&
         <button disabled={busy !== null} onClick={() => void act(job, true)}>{t("ImageJobsPanel.retrySavedRequest")}</button>}

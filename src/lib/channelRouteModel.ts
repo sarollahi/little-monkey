@@ -23,6 +23,8 @@ import {
   type ProviderConfig,
   type ProviderModelInfo,
 } from "../store/modelStore";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 /** One selectable model, flattened for a picker. */
 export interface RecipeTargetOption {
@@ -92,7 +94,7 @@ export function buildRecipeTargetOptions(input: RecipeTargetOptionsInput): Recip
     if (!model.id.trim()) continue;
     push({
       key: `managed:${model.id}`,
-      group: "Local",
+      group: translate("ChannelRouteModel.local"),
       displayName: model.id,
       target: managedTarget(model.id),
     });
@@ -144,12 +146,12 @@ export function recipeTargetKey(target: RecipeTarget | null | undefined): string
  * very thing an operator opened this to find out.
  */
 export function recipeTargetLabel(target: RecipeTarget | null | undefined): string {
-  if (!target) return "No model set";
+  if (!target) return translate("ChannelRouteModel.noModelSet");
   if (target.provider) return target.model ? `${target.provider} · ${target.model}` : target.provider;
   if (target.ollama) return `Ollama · ${target.ollama}`;
-  if (target.managed_model) return `Local · ${target.managed_model}`;
-  if (target.local_url) return `Custom · ${target.local_url}`;
-  return "No model set";
+  if (target.managed_model) return translate("ChannelRouteModel.local2", { managedModel: target.managed_model });
+  if (target.local_url) return translate("ChannelRouteModel.custom", { localUrl: target.local_url });
+  return translate("ChannelRouteModel.noModelSet");
 }
 
 /** Whether a target is still offered by this machine's inventory. */

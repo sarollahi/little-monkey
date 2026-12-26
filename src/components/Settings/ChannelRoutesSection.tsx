@@ -28,6 +28,7 @@ import {
   type RecipeTargetOption,
 } from "../../lib/channelRouteModel";
 import { ensureStarterChannelRoute, ensureStarterRecipe } from "../../lib/starterChannelRoute";
+import { wordFor } from "../../lib/i18n/words";
 
 const INPUT =
   "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
@@ -700,7 +701,7 @@ export function ChannelRoutesSection({
                       {kind}
                     </option>
                   ))}
-                  {accounts.length === 0 && <option value={draft.kind}>{draft.kind}</option>}
+                  {accounts.length === 0 && <option value={draft.kind}>{wordFor(draft.kind)}</option>}
                 </select>
               </label>
             )}

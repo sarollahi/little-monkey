@@ -11,6 +11,7 @@ import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import { wordFor } from "../../lib/i18n/words";
 
 /**
  * Native Computer Use grant surface. See
@@ -359,7 +360,7 @@ export function DesktopControlPanel() {
                     className="flex items-center justify-between rounded-md border border-border bg-background px-3 py-2 text-xs"
                   >
                     <span>
-                      <span className="mr-2 rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase text-muted">{pending.approvalLevel}</span>
+                      <span className="mr-2 rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase text-muted">{wordFor(pending.approvalLevel)}</span>
                       {describeAction(pending.action)}
                     </span>
                     <div className="flex gap-2">

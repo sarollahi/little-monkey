@@ -46,6 +46,7 @@ import { IngressTurnsSection } from "./IngressTurnsSection";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const INPUT = "h-9 w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
 
@@ -391,7 +392,7 @@ export function ChannelsPanel() {
                 >
                   <span className="min-w-0">
                     <span className="font-medium">{entry.label || entry.account_id}</span>
-                    <span className="ml-2 text-xs text-faint">{entry.kind}</span>
+                    <span className="ml-2 text-xs text-faint">{wordFor(entry.kind)}</span>
                   </span>
                   <span className={`text-xs ${healthTone(entry.health)}`}>
                     {entry.enabled ? t(`ChannelsPanel.health_${entry.health}`) : t("ChannelsPanel.disabled")}
@@ -781,7 +782,7 @@ export function ChannelsPanel() {
               <ul className="mt-2 flex flex-col gap-1">
                 {events.map((event) => (
                   <li key={event.event_id} className="flex items-center justify-between gap-2 text-xs text-muted">
-                    <span className="truncate">{event.direction} · {event.conversation_id}</span>
+                    <span className="truncate">{wordFor(event.direction)} · {event.conversation_id}</span>
                     <span className="text-faint">{event.ignore_reason ?? event.disposition}</span>
                   </li>
                 ))}

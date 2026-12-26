@@ -2,8 +2,10 @@ import type { ReactNode } from "react";
 import { AlertCircle, CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Button } from "../../ui";
 import type { M3HardwareCompatibilityReport, M3LocalModelStalenessWarning } from "../../../lib/runtimeHubClient";
-import { translate, useT } from "../../../lib/i18n";
+import { DEFAULT_LOCALE, translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
+import { useLocaleStore } from "../../../store/localeStore";
 
 /** Re-exported so every Runtime Hub tab keeps its single import site
  * while the implementation stays shared with the rest of the app. */
@@ -18,8 +20,10 @@ export function formatDate(value: number | null | undefined): string {
 }
 
 export function labelize(value: string): string {
-  return value
-    .replace(/_/g, " ")
+  const word = wordFor(value);
+  const translated = useLocaleStore.getState().locale !== DEFAULT_LOCALE && word !== value.replace(/_/g, " ");
+  if (translated) return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+  return word
     .replace(/\b\w/g, (letter: string) => letter.toUpperCase());
 }
 

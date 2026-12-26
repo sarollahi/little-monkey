@@ -11,6 +11,7 @@ import { errorMessage } from "../../../lib/errors";
 import { formatBytes, formatDuration } from "../../../lib/format";
 import { useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 
 
@@ -21,7 +22,7 @@ function TraceCard({ trace }: { trace: RuntimeTraceRecord }) {
     <li className="rounded-lg border border-border bg-background p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <StatusPill tone={trace.outcome === "success" ? "success" : "danger"}>{trace.outcome}</StatusPill>
+          <StatusPill tone={trace.outcome === "success" ? "success" : "danger"}>{wordFor(trace.outcome)}</StatusPill>
           <span className="font-medium text-foreground">
             {trace.event.kind === "load" ? t("RuntimeHubTelemetry.load") : t("RuntimeHubTelemetry.request")} · {trace.runtimeId}
           </span>
@@ -34,11 +35,11 @@ function TraceCard({ trace }: { trace: RuntimeTraceRecord }) {
           <div><dt className="text-faint">{t("RuntimeHubTelemetry.duration")}</dt><dd className="font-medium text-foreground">{formatDuration(trace.event.timing.durationMs)}</dd></div>
           {trace.event.offload && (
             <>
-              <div><dt className="text-faint">{t("RuntimeHubTelemetry.accelerator")}</dt><dd className="font-medium text-foreground">{trace.event.offload.accelerator}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.accelerator")}</dt><dd className="font-medium text-foreground">{wordFor(trace.event.offload.accelerator)}</dd></div>
               <div><dt className="text-faint">{t("RuntimeHubTelemetry.gpuLayers")}</dt><dd className="font-medium text-foreground">{trace.event.offload.gpuLayers}/{trace.event.offload.estimatedTotalLayers}</dd></div>
               <div><dt className="text-faint">{t("RuntimeHubTelemetry.contextTokens")}</dt><dd className="font-medium text-foreground">{trace.event.offload.contextTokens.toLocaleString()}</dd></div>
               <div><dt className="text-faint">{t("RuntimeHubTelemetry.cpuSpillLayers")}</dt><dd className="font-medium text-foreground">{trace.event.offload.cpuSpillLayers}</dd></div>
-              <div><dt className="text-faint">{t("RuntimeHubTelemetry.projectorPlacement")}</dt><dd className="font-medium text-foreground">{trace.event.offload.projectorPlacement}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.projectorPlacement")}</dt><dd className="font-medium text-foreground">{wordFor(trace.event.offload.projectorPlacement)}</dd></div>
             </>
           )}
           {trace.event.memory && (

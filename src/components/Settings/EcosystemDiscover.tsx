@@ -30,6 +30,7 @@ import {
 } from "../../lib/ecosystemDiscover";
 import { errorMessage } from "../../lib/errors";
 import { ResolutionSection } from "./PackageResolution";
+import { wordFor } from "../../lib/i18n/words";
 
 type PreviewIntent = "install" | "update";
 type DiscoverView = "browse" | "registries";
@@ -249,7 +250,7 @@ export function EcosystemDiscover() {
         </div>
         <p className="mt-3 line-clamp-3 text-xs leading-5 text-muted">{entry.manifest.description}</p>
         <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-muted">
-          <span className="rounded bg-surface-2 px-2 py-1">{entry.manifest.kind}</span>
+          <span className="rounded bg-surface-2 px-2 py-1">{wordFor(entry.manifest.kind)}</span>
           <span className="rounded bg-surface-2 px-2 py-1">{entry.manifest.provenance.publisher}</span>
           <span className="rounded bg-surface-2 px-2 py-1">
             {installCount === null ? t("EcosystemDiscover.installCountNone") : t("EcosystemDiscover.installCount", { count: installCount })}
@@ -394,7 +395,7 @@ export function EcosystemDiscover() {
             <dl className="mt-4 grid gap-2 rounded-lg bg-surface p-3 text-xs sm:grid-cols-2">
               <div>
                 <dt className="text-faint">{t("EcosystemDiscover.confirmSource")}</dt>
-                <dd className="mt-1 break-all text-foreground">{previewSource.kind}{previewSource.detail ? ` · ${previewSource.detail}` : ""}</dd>
+                <dd className="mt-1 break-all text-foreground">{wordFor(previewSource.kind)}{previewSource.detail ? ` · ${previewSource.detail}` : ""}</dd>
               </div>
               <div>
                 <dt className="text-faint">{t("EcosystemDiscover.confirmSignature")}</dt>
@@ -423,7 +424,7 @@ export function EcosystemDiscover() {
                     <li key={`${permission.permission_id}:${permission.scope}`} className="rounded-lg border border-border bg-surface-2 p-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <code className="text-xs font-medium text-foreground">{permission.permission_id}</code>
-                        <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-muted">{permission.kind}</span>
+                        <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-muted">{wordFor(permission.kind)}</span>
                         <span className="break-all text-[11px] text-faint">{permission.scope}</span>
                       </div>
                       <p className="mt-1 text-xs text-muted">{permission.reason}</p>

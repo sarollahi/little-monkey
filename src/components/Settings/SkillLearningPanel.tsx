@@ -33,6 +33,7 @@ import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const POLICY_LABELS: Array<{ value: LearningPolicy; labelKey: string; detailKey: string }> = [
   {
@@ -348,8 +349,8 @@ export function SkillLearningPanel() {
                     /{candidate.proposed_command || t("SkillLearningPanel.notDrafted")}
                   </span>
                   <span className="text-muted">{candidate.title || candidate.signal_summary}</span>
-                  <span className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning">{candidate.status}</span>
-                  <span className="rounded border border-border px-1 py-0.5 text-[10px] text-faint">{candidate.scope}</span>
+                  <span className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning">{wordFor(candidate.status)}</span>
+                  <span className="rounded border border-border px-1 py-0.5 text-[10px] text-faint">{wordFor(candidate.scope)}</span>
                   <span className="text-[10px] text-faint">{t(SOURCE_LABEL_KEYS[candidate.source_kind])}</span>
                   <Button
                     variant="ghost"
@@ -567,7 +568,7 @@ export function SkillLearningPanel() {
                     )}
                     {(evaluations[candidate.candidate_id] ?? []).map((record) => (
                       <div key={record.evaluation_id} className="rounded border border-border bg-surface p-2 text-[11px]">
-                        <div className="font-medium text-muted">{t("SkillLearningPanel.evaluation", { mode: record.mode })} · {record.verdict}</div>
+                        <div className="font-medium text-muted">{t("SkillLearningPanel.evaluation", { mode: record.mode })} · {wordFor(record.verdict)}</div>
                         <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2">
                           <span className="text-faint">{t("SkillLearningPanel.case")}</span><span className="text-faint">{t("SkillLearningPanel.current")}</span><span className="text-faint">{t("SkillLearningPanel.proposed2")}</span>
                           {record.cases.flatMap((testCase) => {
@@ -720,7 +721,7 @@ export function SkillLearningPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-foreground">/{summary.command}</span>
                 <span className="text-muted">{summary.version}</span>
-                <span className="rounded border border-border px-1 py-0.5 text-[10px] text-faint">{summary.scope}</span>
+                <span className="rounded border border-border px-1 py-0.5 text-[10px] text-faint">{wordFor(summary.scope)}</span>
                 <span className="rounded bg-success-soft px-1 py-0.5 text-[10px] text-success">{t("SkillLearningPanel.learned")}</span>
                 {!summary.enabled && (
                   <span className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning">{t("SkillLearningPanel.disabled")}</span>

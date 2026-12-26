@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button, Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 interface TargetIdentity {
   stableId: string;
@@ -111,7 +112,7 @@ export function ExecutionTargetsPanel() {
           return (
             <article key={id} className="rounded-lg border border-border bg-background p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div><h4 className="text-sm font-medium text-foreground">{identity.displayName}</h4><p className="font-mono text-[11px] text-faint">{id} · {identity.kind} · {identity.platform}</p></div>
+                <div><h4 className="text-sm font-medium text-foreground">{identity.displayName}</h4><p className="font-mono text-[11px] text-faint">{id} · {wordFor(identity.kind)} · {identity.platform}</p></div>
                 <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted">{identity.trustState}</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1">{capabilityLabels(identity.capabilities).map((capability) => <span key={capability} className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-muted">{capability}</span>)}</div>

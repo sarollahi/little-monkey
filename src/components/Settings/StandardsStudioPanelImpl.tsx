@@ -7,6 +7,7 @@ import type { EngineeringStandard, StandardStatus } from "../../lib/standards";
 import { Button, StatusPill, type PillTone } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const STATUS_TONE: Record<StandardStatus, PillTone> = {
   candidate: "warning",
@@ -68,10 +69,10 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="text-sm font-semibold text-foreground">{standard.title}</h4>
-            <StatusPill tone={STATUS_TONE[standard.status]}>{standard.status}</StatusPill>
-            <StatusPill>{standard.severity}</StatusPill>
+            <StatusPill tone={STATUS_TONE[standard.status]}>{wordFor(standard.status)}</StatusPill>
+            <StatusPill>{wordFor(standard.severity)}</StatusPill>
             <StatusPill tone={standard.drift === "healthy" ? "success" : standard.drift === "weakened" ? "warning" : standard.drift === "contradicted" ? "danger" : "neutral"}>
-              {standard.drift}
+              {wordFor(standard.drift)}
             </StatusPill>
             {standard.pending_revision && <StatusPill tone="warning">{t("StandardsStudioPanelImpl.revisionVPending", { version: standard.pending_revision.version })}</StatusPill>}
           </div>
@@ -101,7 +102,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
         <section className="mt-3 rounded-md border border-warning/40 bg-warning-soft p-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-foreground">{t("StandardsStudioPanelImpl.proposedRevisionV", { version: standard.pending_revision.version })}</span>
-            <StatusPill tone="warning">{standard.pending_revision.source}</StatusPill>
+            <StatusPill tone="warning">{wordFor(standard.pending_revision.source)}</StatusPill>
           </div>
           <p className="mt-1 font-medium text-foreground">{standard.pending_revision.title}</p>
           <p className="mt-1 whitespace-pre-wrap text-muted">{standard.pending_revision.body}</p>
@@ -124,7 +125,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-foreground">{entry.path}{entry.line ? `:${entry.line}` : ""}</span>
                 <StatusPill tone={entry.supports ? "success" : "warning"}>{entry.supports ? t("StandardsStudioPanelImpl.supports") : t("StandardsStudioPanelImpl.counterexample")}</StatusPill>
-                <span className="text-faint">{entry.kind}</span>
+                <span className="text-faint">{wordFor(entry.kind)}</span>
               </div>
               {entry.excerpt && <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">{entry.excerpt}</pre>}
               <p className="mt-1 truncate font-mono text-[10px] text-faint">{t("StandardsStudioPanelImpl.sha2562", { sha256: entry.sha256 })}</p>
@@ -138,7 +139,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
         <div className="mt-2 space-y-2">
           {standard.revision_history.length === 0 ? <p className="text-muted">{t("StandardsStudioPanelImpl.noSupersededRevisions")}</p> : standard.revision_history.slice().reverse().map((revision) => (
             <div key={`${revision.version}:${revision.content_sha256}`} className="rounded-md border border-border bg-surface p-2">
-              <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-foreground">v{revision.version}</span><StatusPill>{revision.reason}</StatusPill></div>
+              <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-foreground">v{revision.version}</span><StatusPill>{wordFor(revision.reason)}</StatusPill></div>
               <p className="mt-1 font-medium text-foreground">{revision.title}</p>
               <p className="mt-1 whitespace-pre-wrap text-muted">{revision.body}</p>
               <p className="mt-1 font-mono text-[10px] text-faint">{t("StandardsStudioPanelImpl.sha256", { contentSha256: revision.content_sha256 })}</p>
@@ -159,7 +160,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
                 disabled={busy}
                 onChange={(event) => void toggleChecker(command.id, event.target.checked)}
               />
-              <span><span className="font-medium text-foreground">{command.label || command.id}</span><span className="ml-2 text-faint">{command.kind}</span></span>
+              <span><span className="font-medium text-foreground">{command.label || command.id}</span><span className="ml-2 text-faint">{wordFor(command.kind)}</span></span>
             </label>
           ))}
           <Button size="sm" disabled={busy || standard.checker_command_ids.length === 0} onClick={() => void executeCheckers()}><Play size={13} /> {t("StandardsStudioPanelImpl.runBoundChecks")}</Button>

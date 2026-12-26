@@ -8,6 +8,7 @@ import { runtimeHubClient } from "../../../lib/runtimeHubClient";
 import { ErrorNotice, formatBytes, labelize, SectionHeading } from "./RuntimeHubShared";
 import { useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 const COMPATIBILITY_TONE: Record<M3AcceleratorStatus, "success" | "warning" | "danger" | "neutral"> = {
   available: "success",
@@ -86,19 +87,19 @@ export function RuntimeHubOverview() {
       label: t("RuntimeHubOverview.ollama"),
       platform: hardware?.platform.supported_runtimes.includes("ollama") ?? false,
       driver: runtimes.some((runtime) => runtime.descriptor.kind === "ollama"),
-      backend: "OpenAI-compatible local adapter",
+      backend: t("RuntimeHubOverview.openaiLocalAdapter"),
     },
     {
       label: t("RuntimeHubOverview.managedLlamaCpp"),
       platform: hardware?.platform.supported_runtimes.includes("llama_cpp") ?? false,
       driver: runtimes.some((runtime) => runtime.descriptor.kind === "llama_cpp"),
-      backend: "App-owned process and loopback port",
+      backend: t("RuntimeHubOverview.appOwnedProcess"),
     },
     {
       label: "MLX",
       platform: Boolean(hardware && hardware.platform.os === "macos" && hardware.platform.arch === "aarch64" && hardware.platform.accelerators.some((accelerator) => accelerator.kind === "metal" && accelerator.available)),
       driver: runtimes.some((runtime) => runtime.descriptor.kind === "mlx"),
-      backend: "Verified app-private Apple Silicon service",
+      backend: t("RuntimeHubOverview.appPrivateMlx"),
     },
   ];
   const edgeProfile = hardware && profile
@@ -117,7 +118,7 @@ export function RuntimeHubOverview() {
         <MetricCard
           icon={Cpu}
           label={t("RuntimeHubOverview.computeProfile")}
-          value={profile ? labelize(profile.tier) : "Loading…"}
+          value={profile ? labelize(profile.tier) : t("RuntimeHubOverview.loading")}
           detail={
             profile
               ? t(profile.recommended_process_slots === 1 ? "RuntimeHubOverview.processSlot" : "RuntimeHubOverview.processSlots", { recommendedProcessSlots: profile.recommended_process_slots, preferredAccelerator: labelize(profile.preferred_accelerator) })
@@ -217,7 +218,7 @@ export function RuntimeHubOverview() {
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-semibold text-foreground">{edgeProfile.label}</p>
                 <StatusPill tone={edgeProfile.confidence === "confirmed" ? "success" : "neutral"}>
-                  {edgeProfile.confidence}
+                  {wordFor(edgeProfile.confidence)}
                 </StatusPill>
               </div>
               <p className="mt-2 text-xs leading-5 text-muted">{edgeProfile.summary}</p>

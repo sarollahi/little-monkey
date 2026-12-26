@@ -53,6 +53,7 @@ const SwarmPanel = lazy(() => import("./SwarmPanel").then(mod => ({ default: mod
 import { errorMessage } from "../../lib/errors";
 import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 function errorText(error: unknown) { return errorMessage(error); }
 
@@ -244,7 +245,7 @@ export function BackgroundAgentsPanel() {
       </>}
 
       {tab === "queue" && <div className="rounded-lg border border-border bg-surface p-3">
-        <label className="text-xs text-muted">{t("BackgroundAgentsPanel.immutableRecipe")}<select value={queue.recipe} onChange={(event) => setQueue({ ...queue, recipe: event.target.value })} className="mt-1 w-full rounded-md border border-border bg-background p-2 text-foreground"><option value="">{t("BackgroundAgentsPanel.selectValidRecipe")}</option>{recipes.filter((entry) => entry.recipe && !entry.error).map((entry) => <option key={entry.path} value={entry.path}>{entry.recipe?.name} · {entry.source}</option>)}</select></label>
+        <label className="text-xs text-muted">{t("BackgroundAgentsPanel.immutableRecipe")}<select value={queue.recipe} onChange={(event) => setQueue({ ...queue, recipe: event.target.value })} className="mt-1 w-full rounded-md border border-border bg-background p-2 text-foreground"><option value="">{t("BackgroundAgentsPanel.selectValidRecipe")}</option>{recipes.filter((entry) => entry.recipe && !entry.error).map((entry) => <option key={entry.path} value={entry.path}>{entry.recipe?.name} · {wordFor(entry.source)}</option>)}</select></label>
         <div className="mt-3 grid gap-2 sm:grid-cols-3"><label className="text-xs text-muted">{t("BackgroundAgentsPanel.maxAttempts")}<input type="number" min={1} max={100} value={queue.maxAttempts} onChange={(event) => setQueue({ ...queue, maxAttempts: Number(event.target.value) })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label><label className="text-xs text-muted">{t("BackgroundAgentsPanel.maxRuntimeSeconds")}<input type="number" min={1} value={queue.maxRuntimeSeconds} onChange={(event) => setQueue({ ...queue, maxRuntimeSeconds: Number(event.target.value) })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label><label className="text-xs text-muted">{t("BackgroundAgentsPanel.maxMemoryMib")}<input value={queue.maxMemoryMb ?? ""} onChange={(event) => setQueue({ ...queue, maxMemoryMb: event.target.value ? Number(event.target.value) : null })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label></div>
         <label className="mt-3 flex gap-2 text-xs text-muted"><input type="checkbox" checked={queue.ownedWorktree} onChange={(event) => setQueue({ ...queue, ownedWorktree: event.target.checked })} /> {t("BackgroundAgentsPanel.requireDaemonOwnedIsolatedWorktree")}</label>
         {queue.ownedWorktree && <div className="mt-2 grid gap-2 sm:grid-cols-2"><label className="text-xs text-muted">{t("BackgroundAgentsPanel.repository")}<input value={queue.repository ?? ""} onChange={(event) => setQueue({ ...queue, repository: event.target.value || null })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label><label className="text-xs text-muted">{t("BackgroundAgentsPanel.protectedBranchPrefix")}<input value={queue.branchPrefix} onChange={(event) => setQueue({ ...queue, branchPrefix: event.target.value })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label></div>}
@@ -331,7 +332,7 @@ export function BackgroundAgentsPanel() {
                       }
                       setPair({ ...pair, deviceCapabilities: [...next] });
                     }}
-                  /> {capability.replace(/_/g, " ")}
+                  /> {wordFor(capability)}
                 </label>
               ))}
             </div>
@@ -443,7 +444,7 @@ export function BackgroundAgentsPanel() {
                       foreground, and one line cannot say which. */}
                   {row.physical.filter((entry) => entry.granted).length > 0 && <ul className="mt-2 space-y-1">
                     {row.physical.filter((entry) => entry.granted).map((entry) => <li key={entry.capability} className="rounded-md border border-border px-2 py-1 text-[11px]">
-                      <span className="text-foreground">{entry.capability.replace(/_/g, " ")}</span>
+                      <span className="text-foreground">{wordFor(entry.capability)}</span>
                       <span className="ml-2 text-muted">{t("BackgroundAgentsPanel.grantedYes")} · {t(entry.supported ? "BackgroundAgentsPanel.supportedYes" : "BackgroundAgentsPanel.supportedNo")} · {t("BackgroundAgentsPanel.permission", { permission: worded(PERMISSION_WORD_KEYS, entry.permission) })} · {t("BackgroundAgentsPanel.readiness", { readiness: worded(READINESS_WORD_KEYS, entry.readiness) })} · {t(entry.effective ? "BackgroundAgentsPanel.effectiveYes" : "BackgroundAgentsPanel.effectiveNo")}</span>
                       {entry.reason && <p className="mt-0.5 text-[10px] leading-4 text-faint">{entry.reason}</p>}
                     </li>)}
@@ -457,7 +458,7 @@ export function BackgroundAgentsPanel() {
                           if (event.target.checked) { next.add(capability); if (capability === "voice_stream") next.add("microphone_capture"); }
                           else { next.delete(capability); if (capability === "microphone_capture") next.delete("voice_stream"); }
                           setGrantDraft({ ...grantDraft, [row.device_id]: [...next] });
-                        }} /> {capability.replace(/_/g, " ")}
+                        }} /> {wordFor(capability)}
                       </label>)}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
@@ -468,7 +469,7 @@ export function BackgroundAgentsPanel() {
                   </div>}
                   {row.recent_commands.length > 0 && <ul className="mt-2 space-y-1">
                     {row.recent_commands.map((command) => <li key={command.command_id} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="text-muted">{command.capability.replace(/_/g, " ")} · <span className="text-foreground">{commandStateWord(command)}</span>{command.error && <span className="text-faint"> — {command.error}</span>}</span>
+                      <span className="text-muted">{wordFor(command.capability)} · <span className="text-foreground">{commandStateWord(command)}</span>{command.error && <span className="text-faint"> — {command.error}</span>}</span>
                       {["queued", "leased", "running"].includes(command.state) && <Button size="sm" variant="danger" disabled={busy !== null} onClick={async () => { if (await confirmAction(command.state === "running" ? t("BackgroundAgentsPanel.commandHasAlreadyStartedDevice") : t("BackgroundAgentsPanel.cancelQueuedCommand"))) void act("cancel command", () => remoteDeviceCancel(command.command_id), () => void refreshDevices()); }}>{t("BackgroundAgentsPanel.cancel")}</Button>}
                     </li>)}
                   </ul>}
@@ -487,7 +488,7 @@ export function BackgroundAgentsPanel() {
               return <li key={run.spec.run_id} className="rounded-md border border-border bg-background">
                 <button type="button" className="flex w-full flex-wrap items-center justify-between gap-2 p-2 text-left text-[11px]" onClick={() => void selectRun(run.spec.run_id)}>
                   <span className="truncate font-mono text-foreground" title={run.spec.run_id}>{run.spec.run_id}</span>
-                  <span className="text-muted">{run.status}</span>
+                  <span className="text-muted">{wordFor(run.status)}</span>
                   <span className="text-faint">{new Date(run.spec.created_at_ms).toLocaleString()}</span>
                 </button>
                 {expanded && <div className="border-t border-border p-2">

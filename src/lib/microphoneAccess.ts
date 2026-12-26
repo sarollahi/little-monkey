@@ -24,14 +24,15 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { dictationClient, type DictationPermissionStatus } from "./dictationClient";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type MicrophoneBlock = "denied" | "restricted" | "webviewDenied" | "justGranted";
 
 const MICROPHONE_BLOCK_MESSAGE: Record<MicrophoneBlock, string> = {
-  denied: "Little Monkey does not have permission to use the microphone.",
-  restricted: "Little Monkey does not have permission to use the microphone.",
-  webviewDenied:
-    "The system allows Little Monkey to use the microphone, but this window was refused. Restart Little Monkey.",
+  get denied() { return translate("MicrophoneAccess.littleMonkeyDoesNotHave"); },
+  get restricted() { return translate("MicrophoneAccess.littleMonkeyDoesNotHave"); },
+  get webviewDenied() { return translate("MicrophoneAccess.systemAllowsLittleMonkeyUse"); },
   justGranted:
     "macOS has granted the microphone. Little Monkey has to restart before this window can use it.",
 };

@@ -61,6 +61,7 @@ import { Button } from '../ui';
 import { Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 /**
  * Operator-facing bounded native swarm setup and monitoring. A draft is
@@ -734,7 +735,7 @@ export function SwarmPanel() {
           <select aria-label={t("SwarmPanel.swarmReviewVotePolicy")} className="ml-2 rounded border border-border bg-background p-1"
             value={consensusPolicy} onChange={e=>setConsensusPolicy(e.target.value as SwarmVotePolicy|'none')}>
             <option value="none">{t("SwarmPanel.noStructuredVotes")}</option>
-            {SWARM_VOTE_POLICIES.map(value=><option key={value} value={value}>{value}</option>)}
+            {SWARM_VOTE_POLICIES.map(value=><option key={value} value={value}>{wordFor(value)}</option>)}
           </select>
         </label>}
         {mode === 'analyze' && <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-foreground">
@@ -742,7 +743,7 @@ export function SwarmPanel() {
             <select aria-label={t("SwarmPanel.swarmTeamTopology")} value={topology}
               onChange={event => setTopology(event.target.value as SwarmTopology)}
               className="rounded border border-border bg-background px-2 py-1">
-              {SWARM_TOPOLOGIES.map(value=><option key={value} value={value}>{value}</option>)}
+              {SWARM_TOPOLOGIES.map(value=><option key={value} value={value}>{wordFor(value)}</option>)}
             </select>
           </label>
           <label className="flex items-center gap-2">
@@ -766,7 +767,7 @@ export function SwarmPanel() {
                 checked={selected} onChange={event => setPeerPool(old =>
                   event.target.checked ? [...old, peer.alias] : old.filter(alias => alias !== peer.alias))} />
               <span className="font-medium">{peer.alias}</span>
-              <span className="text-faint">{peer.presence} · {allowed ? t("SwarmPanel.taskGrant") : t("SwarmPanel.noTaskGrant")} · {metric ? t("SwarmPanel.completedFailed", { successes: metric.successes, failures: metric.failures }) : t("SwarmPanel.noObservations")}</span>
+              <span className="text-faint">{wordFor(peer.presence)} · {allowed ? t("SwarmPanel.taskGrant") : t("SwarmPanel.noTaskGrant")} · {metric ? t("SwarmPanel.completedFailed", { successes: metric.successes, failures: metric.failures }) : t("SwarmPanel.noObservations")}</span>
             </label>;
           })}
         </div>}
@@ -886,7 +887,7 @@ export function SwarmPanel() {
           {' '}· {t("SwarmPanel.observationsForecastOnlyNotEnforced", { sampleAgents: forecast?.sampleAgents ?? 0 })}
         </p>
         {mission.missions.slice(0,8).map(row=><details key={row.id} className="mt-2 rounded border border-border p-2 text-xs text-muted">
-          <summary className="cursor-pointer">{row.name} · {row.status} · {row.topology} · {t("SwarmPanel.succeeded", { done: row.done, agents: row.agents })} · {t("SwarmPanel.failed3", { failed: row.failed })} · {t("SwarmPanel.cancelled2", { cancelled: row.cancelled })} · {Math.round(row.elapsedMs/1000)}s · {t("SwarmPanel.dispatchedUsageSamples", { measuredAgents: row.measuredAgents, agents: row.agents-row.reused })} · {row.tokens === null ? t("SwarmPanel.tokensUnavailable") : t("SwarmPanel.measuredTokens", { tokens: row.tokens.toLocaleString() })} · {t("SwarmPanel.reused", { reused: row.reused })}</summary>
+          <summary className="cursor-pointer">{row.name} · {wordFor(row.status)} · {row.topology} · {t("SwarmPanel.succeeded", { done: row.done, agents: row.agents })} · {t("SwarmPanel.failed3", { failed: row.failed })} · {t("SwarmPanel.cancelled2", { cancelled: row.cancelled })} · {Math.round(row.elapsedMs/1000)}s · {t("SwarmPanel.dispatchedUsageSamples", { measuredAgents: row.measuredAgents, agents: row.agents-row.reused })} · {row.tokens === null ? t("SwarmPanel.tokensUnavailable") : t("SwarmPanel.measuredTokens", { tokens: row.tokens.toLocaleString() })} · {t("SwarmPanel.reused", { reused: row.reused })}</summary>
           <p className="mt-1 text-xs text-faint">{t("SwarmPanel.initialModelDispatchRoutingNot")}</p>
           {(() => {
             const cost = ratedSpend.missions.find(m => m.id === row.id);
@@ -929,7 +930,7 @@ export function SwarmPanel() {
           </Button>
         </div>
         {learningCandidates.slice(-12).reverse().map(candidate=><div key={candidate.id+':'+candidate.revision} className="mt-2 border-t border-border pt-2 text-xs">
-          <p className="text-foreground">{candidate.domain} / {candidate.specialist} · {candidate.status} v{candidate.revision}</p>
+          <p className="text-foreground">{wordFor(candidate.domain)} / {candidate.specialist} · {wordFor(candidate.status)} v{candidate.revision}</p>
           <p className="text-faint">{t("SwarmPanel.gradedFixtures", { observations: candidate.observations })} · {Math.round(candidate.accuracy*100)}% · {candidate.target}</p>
           {candidate.status==='pending' && <div className="mt-1 flex flex-wrap gap-2">
             <Button size="sm" onClick={async ()=>{
@@ -957,7 +958,7 @@ export function SwarmPanel() {
               setSpecialistQualityDomain(domain);
               setSpecialistQualityRouting(verifiedSpecialistRoutingEnabled(domain));
             }}>
-            {SPECIALIST_DOMAINS.map(domain => <option key={domain} value={domain}>{domain}</option>)}
+            {SPECIALIST_DOMAINS.map(domain => <option key={domain} value={domain}>{wordFor(domain)}</option>)}
           </select>
         </label>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -967,7 +968,7 @@ export function SwarmPanel() {
         <p className="mt-2 text-xs text-muted">{t("SwarmPanel.imported")} {specialistQuality.length ? specialistQuality.map(row => row.domain).join(', ') : 'none'} · {t("SwarmPanel.eachImportedDomainExpiresAfter")}</p>
         {selectedSpecialistQuality ? <>
           <p className="mt-2 text-xs text-muted">
-            {selectedSpecialistQuality.domain} · {selectedSpecialistQuality.target} · {t("SwarmPanel.generated", { generatedAt: selectedSpecialistQuality.generatedAt })}
+            {wordFor(selectedSpecialistQuality.domain)} · {selectedSpecialistQuality.target} · {t("SwarmPanel.generated", { generatedAt: selectedSpecialistQuality.generatedAt })}
           </p>
           {selectedSpecialistQuality.ranking.map(row => <p key={row.specialist} className="mt-1 text-xs text-foreground">
             {t("SwarmPanel.independentlyCheckedFixtures", { specialist: row.specialist, passes: row.passes, attempts: row.attempts, value: Math.round(100*row.accuracy) })}
@@ -1066,7 +1067,7 @@ export function SwarmPanel() {
         {mcpServers.length === 0 && <p className="mt-2 text-xs text-faint">{t("SwarmPanel.noMcpServersConfiguredAdd")}</p>}
         {mcpServers.map(server => <div key={server.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
           <div className="text-xs">
-            <p className="font-medium text-foreground">{server.label} <span className="text-faint">({server.status})</span></p>
+            <p className="font-medium text-foreground">{server.label} <span className="text-faint">({wordFor(server.status)})</span></p>
             <p className="text-faint">{t("SwarmPanel.discoveredTools", { count: server.tools.length })} · {t("SwarmPanel.allowlistEntries", { count: server.toolAllowlist?.length ?? t("SwarmPanel.no") })} · {server.transport.type}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1151,7 +1152,7 @@ export function SwarmPanel() {
         {resident.length === 0 && <p className="mt-3 text-xs text-faint">{t("SwarmPanel.noResidentSwarmGraphsRecorded")}</p>}
         {resident.map(graph => <div key={graph.id} className="mt-3 border-t border-border pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="break-all text-xs font-medium">{graph.id} · {graph.state}</p>
+            <p className="break-all text-xs font-medium">{graph.id} · {wordFor(graph.state)}</p>
             {(graph.state === 'running' || graph.state === 'failing') &&
               <Button size="sm" disabled={residentBusy} onClick={() => void cancelResident(graph.id)}>{t("SwarmPanel.requestCancellation")}</Button>}
           </div>
@@ -1174,11 +1175,11 @@ export function SwarmPanel() {
               <p>{t("SwarmPanel.freshPeerCheckpoints", { freshPeers: distributedTrace.freshPeers })} · {t("SwarmPanel.stale", { stalePeers: distributedTrace.stalePeers })} · {t("SwarmPanel.invalid", { invalidPeerRecords: distributedTrace.invalidPeerRecords })} · {t("SwarmPanel.originalRemoteJournalEvents", { historicalPeerEvents: distributedTrace.historicalPeerEvents })} · {t("SwarmPanel.legacySnapshotOnlyPeers", { legacySnapshotPeers: distributedTrace.legacySnapshotPeers })}</p>
               <p>{t("SwarmPanel.verifiedSourceRunMeteringCompleted", { meteredPeerRuns: distributedTrace.meteredPeerRuns })}</p>
               {distributedTrace.meteredUsage.map(row=><p key={row.sourceFingerprint+':'+row.node} className="break-all">
-                {t("SwarmPanel.peer", { sourceFingerprint: row.sourceFingerprint.slice(0,12) })} · {row.node} · {row.status} · {t("SwarmPanel.target", { targetId: row.targetId })} · {t("SwarmPanel.input", { inputTokens: row.inputTokens.toLocaleString() })} · {t("SwarmPanel.output", { outputTokens: row.outputTokens.toLocaleString() })} · {t("SwarmPanel.cache", { cachedInputTokens: row.cachedInputTokens.toLocaleString() })} · {t("SwarmPanel.calls", { modelCalls: row.modelCalls })} · {t("SwarmPanel.elapsedMs", { elapsedMs: row.elapsedMs })} · {row.meteredCostMicros===null ? t("SwarmPanel.costUnavailable") : t("SwarmPanel.meteredMicroUsd", { meteredCostMicros: row.meteredCostMicros.toLocaleString() })}
+                {t("SwarmPanel.peer", { sourceFingerprint: row.sourceFingerprint.slice(0,12) })} · {row.node} · {wordFor(row.status)} · {t("SwarmPanel.target", { targetId: row.targetId })} · {t("SwarmPanel.input", { inputTokens: row.inputTokens.toLocaleString() })} · {t("SwarmPanel.output", { outputTokens: row.outputTokens.toLocaleString() })} · {t("SwarmPanel.cache", { cachedInputTokens: row.cachedInputTokens.toLocaleString() })} · {t("SwarmPanel.calls", { modelCalls: row.modelCalls })} · {t("SwarmPanel.elapsedMs", { elapsedMs: row.elapsedMs })} · {row.meteredCostMicros===null ? t("SwarmPanel.costUnavailable") : t("SwarmPanel.meteredMicroUsd", { meteredCostMicros: row.meteredCostMicros.toLocaleString() })}
               </p>)}
               <div className="max-h-60 space-y-1 overflow-auto" aria-label={t("SwarmPanel.authenticatedDistributedDagObservations")}>
                 {distributedTrace.events.slice(-40).map((entry,index)=><p key={entry.source+':'+entry.sequence+':'+entry.node+':'+index}>
-                  {entry.source==='local-ledger'?t("SwarmPanel.localJournal"):t("SwarmPanel.signedPeerReport")} · {entry.node} · {entry.kind} · {entry.state} · #{entry.sequence} · {new Date(entry.occurredAt).toLocaleString()}
+                  {entry.source==='local-ledger'?t("SwarmPanel.localJournal"):t("SwarmPanel.signedPeerReport")} · {entry.node} · {wordFor(entry.kind)} · {wordFor(entry.state)} · #{entry.sequence} · {new Date(entry.occurredAt).toLocaleString()}
                   {entry.term!==null?t("SwarmPanel.term3", { term: entry.term }):''}
                 </p>)}
               </div>
@@ -1187,13 +1188,13 @@ export function SwarmPanel() {
           </div>}
           <p className="mt-1 text-xs text-faint">{t("SwarmPanel.nodesSucceeded", { count: graph.tasks.filter(t => t.state === 'succeeded').length, count2: graph.tasks.length })}</p>
           {graph.tasks.map(task => <p key={task.id} className="mt-1 text-xs text-muted">
-            {task.id} · {task.state} {task.error ? '— ' + task.error.slice(0, 160) : ''}
+            {task.id} · {wordFor(task.state)} {task.error ? '— ' + task.error.slice(0, 160) : ''}
           </p>)}
           {!!graph.events?.length && <details className="mt-2 text-xs text-muted">
             <summary className="cursor-pointer">{t("SwarmPanel.durableTransitionTrace")} · {t("SwarmPanel.recentEvents", { count: graph.events.length })}</summary>
             <div className="mt-1 max-h-56 space-y-1 overflow-auto" aria-label={t("SwarmPanel.residentSwarmTransitionTrace")}>
               {graph.events.slice(-30).map(event => <p key={event.sequence} className="break-all">
-                #{event.sequence} · {event.node_id ?? t("SwarmPanel.graph")} · {event.previous_state ?? t("SwarmPanel.new")} → {event.state}
+                #{event.sequence} · {event.node_id ?? t("SwarmPanel.graph")} · {event.previous_state ?? t("SwarmPanel.new")} → {wordFor(event.state)}
                 {event.job_id ? ' · ' + event.job_id.slice(0, 48) : ''}
               </p>)}
             </div>
@@ -1208,7 +1209,7 @@ export function SwarmPanel() {
           <Activity className="mr-1 inline" size={13}/> {t("SwarmPanel.runningPhase", { name: run.name, activePhaseIndex: run.activePhaseIndex + 1, count: run.phases.length })}
         </p>)}
         {restored.map(run => <div key={run.sessionId + run.id} className="mt-2 border-t border-border pt-2 text-xs text-foreground">
-          <CheckCircle2 className="mr-1 inline" size={13}/> {run.name} — {run.status} · {t("SwarmPanel.agents3", { completed: run.completed, total: run.total })}
+          <CheckCircle2 className="mr-1 inline" size={13}/> {run.name} — {wordFor(run.status)} · {t("SwarmPanel.agents3", { completed: run.completed, total: run.total })}
           {(run.status === 'error' || run.status === 'cancelled') && run.recoverable &&
             <Button size="sm" onClick={() => prepareResume(run.sessionId, run.id)}>
               {t("SwarmPanel.prepareSafeResumeChat")}
@@ -1228,7 +1229,7 @@ export function SwarmPanel() {
                   const agentState = recorded?.status ?? 'not completed';
                   return <div key={agent.taskId} className="mt-1 ml-3 text-xs text-muted">
                     <span className="font-medium">{agent.description}</span>
-                    {' — '}{agentState}{recorded?.reused ? t("SwarmPanel.reusedVerifiedPromptJournal") : ''}
+                    {' — '}{wordFor(agentState)}{recorded?.reused ? t("SwarmPanel.reusedVerifiedPromptJournal") : ''}
                     {recorded?.report && <details className="mt-1">
                       <summary className="cursor-pointer">{t("SwarmPanel.showSavedReportUntrusted")}</summary>
                       <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-xs">{recorded.report.slice(0, 1_200)}</pre>
