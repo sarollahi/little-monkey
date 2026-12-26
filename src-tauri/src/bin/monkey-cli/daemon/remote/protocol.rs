@@ -990,7 +990,8 @@ pub struct PairAcceptRequest {
     pub pairing_token: String,
     pub device_name: String,
     /// Optional explicit subset selected by the controller. Legacy clients
-    /// omit it and receive the invitation's complete capability grant.
+    /// omit it and receive the invitation's complete capability grant. An empty
+    /// set is not the same as no set: it asks for nothing, and is refused.
     #[serde(default)]
     pub requested_capabilities: Option<BTreeSet<DeviceCapability>>,
 }

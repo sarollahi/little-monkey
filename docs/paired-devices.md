@@ -139,6 +139,13 @@ work, and an old invitation keeps pairing exactly as it did.
 `--json` prints the invitation path, the bootstrap URI, its byte count and the
 code as an SVG, which is what the desktop panel reads.
 
+A device may ask for less than its invitation offers, by naming what it wants in
+`requested_capabilities` when it pairs. It then gets exactly that set, and a
+device that names nothing gets everything the invitation offers. Asking for
+anything the invitation does not offer is refused with 403, and so is an empty
+list or a list that leaves out one of the invitation's run actions (`--action`),
+because the invitation froze those. A refusal does not use the invitation up.
+
 After pairing, grants are edited without re-pairing:
 
 ```bash

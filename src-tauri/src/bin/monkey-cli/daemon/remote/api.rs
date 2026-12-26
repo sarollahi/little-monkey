@@ -718,11 +718,12 @@ impl RemoteApi {
             .lock()
             .map_err(|_| "Remote state lock was poisoned".to_string())
             .and_then(|mut store| {
-                let accepted = store.accept_invitation(
+                let accepted = store.accept_invitation_with_capabilities(
                     &request.pairing_id,
                     &request.pairing_token,
                     &request.device_name,
                     &self.host.runner_id,
+                    request.requested_capabilities.as_ref(),
                     now_ms,
                     self.secrets.as_ref(),
                 )?;
@@ -5242,7 +5243,7 @@ impl super::talk::TalkTurns for TalkSessionTurns {
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashMap};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use super::super::protocol::DeviceReadiness;
 
@@ -6287,6 +6288,218 @@ mod tests {
                 .find(|(key, _)| key == client_key)
                 .map(|(key, _)| format!("run-{key}")))
         }
+    }
+
+    /// An invitation the operator just created on this node, as the device sees
+    /// it: an id and a token, and nothing paired yet.
+    fn open_invitation(
+        root: &Path,
+        actions: BTreeSet<RemoteAction>,
+        capabilities: &BTreeSet<DeviceCapability>,
+    ) -> crate::daemon::remote::store::InvitationRecord {
+        let run_ids = if actions.is_empty() {
+            BTreeSet::new()
+        } else {
+            BTreeSet::from(["run-one".to_string()])
+        };
+        RemoteStore::open(&DaemonPaths::under(root).root)
+            .unwrap()
+            .create_invitation_with_capabilities(
+                &RemoteScopes {
+                    actions,
+                    run_ids,
+                    workspace_ids: BTreeSet::new(),
+                    max_artifact_bytes: 1_024,
+                },
+                capabilities,
+                1_000,
+                3_000,
+            )
+            .unwrap()
+    }
+
+    /// Pair the way a device does: the unsigned HTTP request, with
+    /// `requested_capabilities` in the body only when `requested` is given.
+    fn pair_over_api(
+        api: &RemoteApi,
+        invitation: &crate::daemon::remote::store::InvitationRecord,
+        requested: Option<serde_json::Value>,
+    ) -> ApiResponse {
+        let mut body = serde_json::json!({
+            "protocol_version": REMOTE_PROTOCOL_VERSION,
+            "pairing_id": invitation.pairing_id,
+            "pairing_token": invitation.token,
+            "device_name": "phone",
+        });
+        if let Some(requested) = requested {
+            body["requested_capabilities"] = requested;
+        }
+        api.handle(
+            ApiRequest {
+                method: "POST".into(),
+                path_and_query: "/v1/remote/pairings/accept".into(),
+                body: serde_json::to_vec(&body).unwrap(),
+                auth: None,
+            },
+            2_000,
+        )
+    }
+
+    fn accepted(response: &ApiResponse) -> crate::daemon::remote::protocol::PairAcceptResponse {
+        assert_eq!(
+            response.status,
+            201,
+            "body: {:?}",
+            String::from_utf8_lossy(&response.body)
+        );
+        serde_json::from_slice(&response.body).unwrap()
+    }
+
+    /// What the node has stored for a device, not what it answered.
+    fn stored_grants(root: &Path, device_id: &str) -> BTreeSet<DeviceCapability> {
+        RemoteStore::open(&DaemonPaths::under(root).root)
+            .unwrap()
+            .device(device_id)
+            .unwrap()
+            .unwrap()
+            .capabilities
+    }
+
+    fn chat_and_camera() -> BTreeSet<DeviceCapability> {
+        BTreeSet::from([
+            DeviceCapability::ViewRuns,
+            DeviceCapability::ViewSessions,
+            DeviceCapability::Chat,
+            DeviceCapability::CameraCapture,
+        ])
+    }
+
+    /// A device that asks for less than it was offered gets what it asked for.
+    /// Anything more would be a grant the person holding the device declined.
+    #[test]
+    fn pairing_grants_exactly_the_subset_the_device_asked_for() {
+        let (root, api, secrets, _device, _secret) = fixture();
+        let api = api.with_mobile_chat(Arc::new(FakeChatQueue::default()));
+        let invitation = open_invitation(
+            &root,
+            BTreeSet::from([RemoteAction::ViewRuns]),
+            &chat_and_camera(),
+        );
+
+        let paired = accepted(&pair_over_api(
+            &api,
+            &invitation,
+            Some(serde_json::json!(["view_runs", "view_sessions"])),
+        ));
+
+        let asked = BTreeSet::from([DeviceCapability::ViewRuns, DeviceCapability::ViewSessions]);
+        assert_eq!(paired.capabilities, asked);
+        assert_eq!(stored_grants(&root, &paired.device_id), asked);
+
+        // The declined grant is absent where it counts, and the kept one works.
+        let secret = secrets
+            .get(&crate::daemon::remote::store::runner_secret_slot(
+                &paired.device_id,
+                1,
+            ))
+            .unwrap();
+        for (sequence, method, path, body, status) in [
+            (1, "GET", "/v1/remote/mobile/sessions", &b""[..], 200),
+            (
+                2,
+                "POST",
+                "/v1/remote/mobile/sessions/s1/messages",
+                br#"{"text":"hi"}"#,
+                403,
+            ),
+        ] {
+            let response = api.handle(
+                signed(
+                    &paired.device_id,
+                    &secret,
+                    sequence,
+                    &format!("cmd-subset-{sequence}"),
+                    method,
+                    path,
+                    body,
+                ),
+                2_000 + sequence,
+            );
+            assert_eq!(response.status, status, "{method} {path}");
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Leaving the field out is what every client before it did, and `null` is
+    /// how some serializers write the same thing.
+    #[test]
+    fn pairing_without_a_requested_set_grants_the_whole_invitation() {
+        let (root, api, _secrets, _device, _secret) = fixture();
+        for requested in [None, Some(serde_json::Value::Null)] {
+            let invitation = open_invitation(
+                &root,
+                BTreeSet::from([RemoteAction::ViewRuns]),
+                &chat_and_camera(),
+            );
+            let paired = accepted(&pair_over_api(&api, &invitation, requested));
+            assert_eq!(paired.capabilities, chat_and_camera());
+            assert_eq!(stored_grants(&root, &paired.device_id), chat_and_camera());
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Every set a device may not ask for is refused, pairs nothing, leaves no
+    /// secret behind, and does not cost the operator the invitation.
+    #[test]
+    fn pairing_refuses_a_set_the_invitation_does_not_allow_and_stays_usable() {
+        let (root, api, secrets, _device, _secret) = fixture();
+        let peer = BTreeSet::from([DeviceCapability::PeerMessage]);
+        let controller = BTreeSet::from([RemoteAction::ViewRuns]);
+        for (why, actions, offered, requested) in [
+            (
+                "one grant more than was offered",
+                controller.clone(),
+                chat_and_camera(),
+                serde_json::json!(["view_runs", "view_sessions", "location_read"]),
+            ),
+            (
+                "a run action the invitation froze is left out",
+                controller.clone(),
+                chat_and_camera(),
+                serde_json::json!(["view_sessions", "chat"]),
+            ),
+            (
+                "nothing at all, which must not turn into everything",
+                controller,
+                chat_and_camera(),
+                serde_json::json!([]),
+            ),
+            (
+                "nothing at all from a peer, which would stop counting as one",
+                BTreeSet::new(),
+                peer,
+                serde_json::json!([]),
+            ),
+        ] {
+            let invitation = open_invitation(&root, actions, &offered);
+            let devices = || {
+                RemoteStore::open(&DaemonPaths::under(&root).root)
+                    .unwrap()
+                    .devices()
+                    .unwrap()
+                    .len()
+            };
+            let (devices_before, secrets_before) = (devices(), secrets.0.lock().unwrap().len());
+
+            let refused = pair_over_api(&api, &invitation, Some(requested));
+            assert_eq!(refused.status, 403, "{why}");
+            assert_eq!(devices(), devices_before, "{why}");
+            assert_eq!(secrets.0.lock().unwrap().len(), secrets_before, "{why}");
+
+            let paired = accepted(&pair_over_api(&api, &invitation, None));
+            assert_eq!(paired.capabilities, offered, "{why}");
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// The whole point of the separate capability grant: a device paired
