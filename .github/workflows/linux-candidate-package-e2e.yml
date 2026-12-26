@@ -8,6 +8,9 @@ on:
       - "scripts/install-smoke.mjs"
       - "scripts/lib/installSmoke.mjs"
       - "scripts/lib/installSmoke.test.mjs"
+      - "scripts/lib/unpackInstaller.mjs"
+      - "scripts/attack-release.mjs"
+      - "scripts/with-fresh-keyring.sh"
       - "scripts/release-asset-integrity.mjs"
       - "src-tauri/tauri.conf.json"
       - "src-tauri/src/m3_production.rs"
@@ -129,6 +132,12 @@ jobs:
       - name: Extract and execute the candidate's real CLI
         shell: bash
         run: node scripts/install-smoke.mjs --artifacts artifacts --require-clean
+
+      - name: Attack the candidate's real CLI
+        # As release.yml does before it publishes. A candidate is no update, so the
+        # check of the update files is skipped here and says so.
+        shell: bash
+        run: scripts/with-fresh-keyring.sh node scripts/attack-release.mjs --artifacts artifacts --confirm-disposable
 
       - name: Download and verify the latest published older x64 Debian package
         env:

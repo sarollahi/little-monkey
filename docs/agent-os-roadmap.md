@@ -5378,6 +5378,15 @@ SBOM, attached to each release as an asset.
   fails for a new one. A language comes in two files that load together, so that
   neither passes the size limit of a chunk, and the texts the app needs at start
   stay apart from the rest in English.
+- **Attacks before a release** (`scripts/attack-release.mjs`). The refusals were
+  tested inside the code, function by function, and nobody had tried the program
+  from outside. The first run ended the background service: a stranger who opened
+  connections and said nothing took all its files, and the listener stopped for
+  good at the first accept that failed. One module, `http_listener.rs`, now decides
+  for every server how long and how many. The release job attacks the program from
+  the installers, and a stand-in without defences proves that each attack would
+  notice. The same work showed that a phone carrier's audio never became a socket:
+  only the paired server was served with upgrades.
 
 **Still open:** signing beyond macOS (Windows needs a code-signing certificate
 this project does not have; Linux has no OS-level binary signature to verify,

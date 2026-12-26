@@ -506,6 +506,67 @@ jobs:
             --previous-version "${PREVIOUS_VERSION:-}" \
             --require-clean
 
+  # What anybody can do to a program that they do not have the rights for, done to
+  # the program from this release's installers. An attack that gets through, or one
+  # that could not be tried, leaves the release a draft. It is no replacement for a
+  # penetration test by people from outside; docs/security.md says what it covers.
+  attack:
+    needs: release
+    name: attack the release (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            label: macOS
+          - platform: ubuntu-22.04
+            label: Linux
+          - platform: windows-latest
+            label: Windows
+
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
+    permissions:
+      # GitHub requires write access to discover and download draft releases.
+      contents: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          package-manager-cache: false
+          node-version: 24
+
+      - name: Install a keychain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring
+
+      - name: Download this release's files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          mkdir -p artifacts
+          gh release download "$VERSION" --dir artifacts --clobber
+
+      - name: Attack the program and check the update files
+        # This job's token can change releases. Only the step above gets it.
+        shell: bash
+        run: |
+          set -euo pipefail
+          attack=(node scripts/attack-release.mjs --artifacts artifacts --strict --confirm-disposable)
+          if [ "$RUNNER_OS" = Linux ]; then
+            attack=(scripts/with-fresh-keyring.sh "${attack[@]}")
+          fi
+          "${attack[@]}"
+
   # Publishing is what makes the release real: GitHub serves no draft assets,
   # so until this runs `/releases/latest/download/latest.json` 404s and no
   # installed app sees the update. It needs the whole matrix, so a target that
@@ -514,7 +575,7 @@ jobs:
     # A platform missing its required clean-install artifact now fails closed.
     # Skipped optional upgrade or platform-unsupported legs stay visible, not passes.
     # Physical upgrades, code-signing and rollback still need manual evidence.
-    needs: [release, install-smoke, ide-extensions]
+    needs: [release, install-smoke, attack, ide-extensions]
     runs-on: ubuntu-22.04
 
     steps:

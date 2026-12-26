@@ -121,7 +121,6 @@ use futures_util::StreamExt;
 use http_body_util::{BodyExt, StreamBody};
 use hyper::body::{Body, Bytes, Frame, Incoming, SizeHint};
 use hyper::header::{self, HeaderValue};
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -1230,7 +1229,11 @@ fn authenticate_credential(
     // security-review finding this closes: without it, any open browser tab
     // could silently drive `/v1/chat/completions` — including a live,
     // credential-spending provider call — with zero authentication).
-    let browser_request = headers.contains_key(header::ORIGIN);
+    // A page can also make its own name lead to this computer. The browser then
+    // takes this server for that page's site and sends no `Origin` with a `GET`,
+    // but the foreign name is still in `Host`.
+    let foreign_name = !crate::http_listener::is_addressed_to_this_computer(headers);
+    let browser_request = headers.contains_key(header::ORIGIN) || foreign_name;
     if !deps.require_token && !browser_request {
         return Ok(None);
     }
@@ -3244,7 +3247,8 @@ async fn serve_endpoint_connection<I>(
             Ok::<_, Infallible>(host.after_response_ends(response))
         }
     });
-    let connection = http1::Builder::new().serve_connection(TokioIo::new(io), service);
+    let connection =
+        crate::http_listener::http1_builder().serve_connection(TokioIo::new(io), service);
     tokio::pin!(connection);
     tokio::select! {
         _ = connection_shutdown.cancelled() => {
@@ -3274,11 +3278,7 @@ async fn run_unified_endpoint(
             completed = connections.join_next(), if !connections.is_empty() => {
                 let _ = completed;
             }
-            accepted = listener.accept() => {
-                let (stream, remote) = match accepted {
-                    Ok(value) => value,
-                    Err(_) => continue,
-                };
+            (stream, remote) = crate::http_listener::accept(&listener) => {
                 let connection_permit = match connection_limit.clone().try_acquire_owned() {
                     Ok(permit) => permit,
                     Err(_) => continue,
@@ -3291,7 +3291,7 @@ async fn run_unified_endpoint(
                     connections.spawn(async move {
                         let _connection_permit = connection_permit;
                         let accepted = tokio::time::timeout(
-                            std::time::Duration::from_secs(10),
+                            crate::http_listener::TLS_HANDSHAKE_LIMIT,
                             acceptor.accept(stream),
                         ).await;
                         if let Ok(Ok(stream)) = accepted {
@@ -4960,6 +4960,58 @@ mod tests {
                 "{path} must be rejected before the body is polled"
             );
         }
+    }
+
+    /// Without "require token" the only thing between this server and a website is
+    /// what the browser says about it. After its name was made to lead here, that
+    /// is no longer an `Origin`, only the name in `Host`.
+    #[tokio::test]
+    async fn a_website_whose_name_leads_here_needs_a_token() {
+        let ask = |host: Option<&str>, token: Option<&str>| {
+            let mut deps = test_deps("http://127.0.0.1:1".to_string());
+            deps.require_token = false;
+            deps.tokens.push(stored_token(
+                "legacy",
+                "lmk-rebinding",
+                vec![Scope::Models],
+                vec![Backend::Local],
+            ));
+            let mut request = Request::builder().uri("/v1/models");
+            if let Some(host) = host {
+                request = request.header(header::HOST, host);
+            }
+            if let Some(token) = token {
+                request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+            }
+            let request = request
+                .body(Full::new(Bytes::new()))
+                .expect("models request");
+            async move {
+                serve_one_request(
+                    deps,
+                    request,
+                    None,
+                    ListenerExposure::Loopback,
+                    true,
+                    IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                )
+                .await
+                .expect("infallible adapter")
+                .0
+                .status()
+            }
+        };
+        for own in [
+            None,
+            Some("127.0.0.1:1234"),
+            Some("localhost:1234"),
+            Some("host.docker.internal:1234"),
+        ] {
+            assert_eq!(ask(own, None).await, StatusCode::OK, "{own:?}");
+        }
+        let foreign = Some("attacker.example:1234");
+        assert_eq!(ask(foreign, None).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(ask(foreign, Some("lmk-rebinding")).await, StatusCode::OK);
     }
 
     #[tokio::test]

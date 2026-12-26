@@ -179,6 +179,13 @@ into a component. Still open there: error details, the notes a run keeps in its
 record, and everything the native core and the command line report are in English
 everywhere; and no native speaker has read the translations through yet.
 
+Every release is [attacked from outside](docs/security.md#attacks-before-every-release)
+before it is published, with the program from its installers. The first run got
+through four times: a stranger could end the background service by holding
+connections open and crash a connection with half a character, and a web page
+could use the API server when no token was required. That is a repeated test and
+not the penetration test that is still missing.
+
 **Acceptance:** signed, verifiable in-app updates with rollback on every
 supported platform; signed/notarized installers per platform; clean-machine
 install and upgrade tests; locale completion; automated dependency review and

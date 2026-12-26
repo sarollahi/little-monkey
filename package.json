@@ -67,6 +67,8 @@
     "test:cli-sidecar": "node --test scripts/lib/cliSidecarPlaceholder.test.mjs",
     "test:tauri-dev-command": "node --test scripts/lib/tauriDevCommand.test.mjs",
     "install:smoke": "node scripts/install-smoke.mjs",
+    "test:attack": "node --test scripts/lib/attack/attacks.test.mjs",
+    "attack": "node scripts/attack-release.mjs",
     "stage:runtime": "node scripts/stage-managed-runtime.mjs",
     "stage:runtime:tts": "node scripts/stage-managed-runtime.mjs llama-tts",
     "stage:runtime:sd": "node scripts/stage-managed-runtime.mjs sd",

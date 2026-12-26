@@ -141,7 +141,7 @@ app-signed updater artifact.
 | Onboarding | Actual hardware/driver availability or actionable unsupported warning; model configured, permissions visible | Assumption based on browser user agent alone |
 | Coding task | Model/daemon completed fixture, exact raw transcript, real commands, correct limited diff, independent rerun | Agent self-report, mocked model, or missing trace |
 | Cancellation | Cancel a running model/tool task, inspect process tree and resource ledger, verify no runaway children or lingering port | Only unit-test cancellation state |
-| Security | Unauthorized API exposure, TLS/pairing scope, shell/workspace grants and release signing verified on host | Green CI without negative tests |
+| Security | Unauthorized API exposure, TLS/pairing scope, shell/workspace grants and release signing verified on host. The release job `attack` does this for the CLI from each installer ([what it covers](security.md#attacks-before-every-release)); the desktop app's window is still checked by hand | Green CI without negative tests; an `attack` job with a skipped attack |
 | Platform/accessibility | Installer launch, updater, clipboard and accessibility/screen-grant behavior by host OS | Only jsdom lint / headless policy |
 | Performance | Actual app startup, idle memory, first-token latency, agent task runtime and cancellation cleanup, with samples and provenance | Estimated, fabricated, or reused numbers |
 

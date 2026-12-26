@@ -8,13 +8,13 @@ use super::desktop::DesktopControlRuntime;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::Full;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::{CACHE_CONTROL, CONTENT_TYPE};
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use little_monkey_lib::http_listener::{self, BodyRefusal, ConnectionLimit};
 use rustls::pki_types::{
     CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer,
 };
@@ -199,23 +199,33 @@ fn acceptor(config: &RemoteHostConfig) -> Result<TlsAcceptor, String> {
     )?)))
 }
 
+/// This listener is open to a network, and most connections it can get are from
+/// people who have not paired. Few enough that a process which may only have 256
+/// files open, the default on macOS, still has some for its database.
+const MAX_CONNECTIONS: usize = 96;
+/// Several devices can share one address, behind the same router.
+const MAX_CONNECTIONS_FROM_ONE_ADDRESS: usize = 32;
+
 async fn serve_bound(
     listener: TcpListener,
     acceptor: TlsAcceptor,
     api: RemoteApi,
 ) -> Result<(), String> {
+    let places = ConnectionLimit::new(MAX_CONNECTIONS, MAX_CONNECTIONS_FROM_ONE_ADDRESS);
     loop {
-        let (stream, peer) = listener
-            .accept()
-            .await
-            .map_err(|error| format!("Remote runner accept failed: {error}"))?;
+        let (stream, peer) = http_listener::accept(&listener).await;
+        let Some(place) = places.try_admit(peer.ip()) else {
+            continue;
+        };
         let acceptor = acceptor.clone();
         let api = api.clone();
         tokio::spawn(async move {
+            let _place = place;
             let result = async {
-                let tls = acceptor
-                    .accept(stream)
+                let handshake = acceptor.accept(stream);
+                let tls = tokio::time::timeout(http_listener::TLS_HANDSHAKE_LIMIT, handshake)
                     .await
+                    .map_err(|_| format!("TLS handshake from {peer} took too long"))?
                     .map_err(|error| format!("TLS handshake from {peer} failed: {error}"))?;
                 serve_upgradable(TokioIo::new(tls), api, Some(peer)).await
             }
@@ -248,15 +258,31 @@ pub(super) async fn serve_upgradable<I>(
 where
     I: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
 {
-    http1::Builder::new()
+    let served = http_listener::http1_builder()
         .keep_alive(true)
         .serve_connection(
             io,
             service_fn(move |request| handle_http(api.clone(), request, peer)),
         )
         .with_upgrades()
-        .await
-        .map_err(|error| format!("Remote HTTP connection failed: {error}"))
+        .await;
+    match served {
+        // A connection that is kept for the next request and gets none ends this
+        // way every time. That is no failure to report.
+        Err(error) if error.is_timeout() => Ok(()),
+        other => other.map_err(|error| format!("Remote HTTP connection failed: {error}")),
+    }
+}
+
+fn refused_body(refusal: BodyRefusal) -> Response<Full<Bytes>> {
+    to_http(ApiResponse::error(
+        refusal.status().as_u16(),
+        match refusal {
+            BodyRefusal::TooLarge => "Request body is too large",
+            BodyRefusal::TooSlow => "Request body took too long",
+            BodyRefusal::Broken => "Request body is incomplete",
+        },
+    ))
 }
 
 pub(super) async fn handle_http(
@@ -293,17 +319,10 @@ pub(super) async fn handle_http(
             .map(str::to_string);
         // Its own, much smaller cap: one browser message is a few lines of
         // text, not a device report.
-        let body = match Limited::new(request.into_body(), super::webchat::MAX_BODY_BYTES)
-            .collect()
-            .await
-        {
-            Ok(value) => value.to_bytes().to_vec(),
-            Err(_) => {
-                return Ok(to_http(ApiResponse::error(
-                    413,
-                    "Request body is too large",
-                )))
-            }
+        let limit = super::webchat::MAX_BODY_BYTES;
+        let body = match http_listener::read_body(request.into_body(), limit).await {
+            Ok(value) => value.to_vec(),
+            Err(refusal) => return Ok(refused_body(refusal)),
         };
         return Ok(super::webchat::handle(
             api.paths(),
@@ -324,17 +343,9 @@ pub(super) async fn handle_http(
         }
     }
     let auth = parse_auth(request.headers());
-    let body = match Limited::new(request.into_body(), MAX_REMOTE_BODY_BYTES)
-        .collect()
-        .await
-    {
-        Ok(value) => value.to_bytes().to_vec(),
-        Err(_) => {
-            return Ok(to_http(ApiResponse::error(
-                413,
-                "Request body is too large",
-            )))
-        }
+    let body = match http_listener::read_body(request.into_body(), MAX_REMOTE_BODY_BYTES).await {
+        Ok(value) => value.to_vec(),
+        Err(refusal) => return Ok(refused_body(refusal)),
     };
     // `handle_waiting`, not `handle`: identical for every route except the
     // device command lease, which is allowed to hold this connection for its
@@ -414,8 +425,11 @@ fn percent_decode(value: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&value[index + 1..index + 3], 16) {
+        if bytes[index] == b'%' {
+            // `get`, because the two bytes after a `%` can be the middle of a
+            // character, and anybody can send that without being paired.
+            let digits = value.get(index + 1..index + 3);
+            if let Some(byte) = digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
                 out.push(byte);
                 index += 3;
                 continue;
@@ -740,6 +754,24 @@ mod tests {
         ] {
             assert!(talk_stream_target(refused).is_none(), "{refused}");
         }
+    }
+
+    /// Everybody on the network can send these without being paired. The bytes
+    /// after a `%` can be half of a character, or missing.
+    #[test]
+    fn a_percent_sign_before_anything_is_decoded_without_a_panic() {
+        for (sent, read) in [
+            ("a%2Db", "a-b"),
+            ("%41", "A"),
+            ("%a\u{e9}", "%a\u{e9}"),
+            ("%\u{20ac}", "%\u{20ac}"),
+            ("%4", "%4"),
+            ("%", "%"),
+            ("%zz", "%zz"),
+        ] {
+            assert_eq!(percent_decode(sent), read, "{sent}");
+        }
+        assert!(talk_stream_target("/v1/remote/device/talk/x/stream?ticket=%a\u{e9}").is_some());
     }
 
     /// RFC 6455's example handshake, so a browser that follows the spec is

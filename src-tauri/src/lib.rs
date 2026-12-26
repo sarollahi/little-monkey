@@ -450,6 +450,9 @@ pub mod resource_control_job;
 // today report a bare "address already in use" naming neither the winner nor
 // the reason. Where the shared pieces accumulate as D1 collapses them into one.
 pub mod http_policy;
+// How long, how many and from where: what a listener decides about a connection
+// before a request exists. Shared by every HTTP server of the app and the CLI.
+pub mod http_listener;
 // Pure, AppHandle-free allowlist and dispatch matrix shared by the legacy and
 // M3 HTTP implementations while D1 collapses them into one listener.
 pub mod http_route_registry;
@@ -553,6 +556,8 @@ pub mod local_apps;
 // through, so no two of them share an app-data directory (or a run ledger).
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod updater_attack_tests;
 
 #[cfg(test)]
 mod extension_capability_tests;

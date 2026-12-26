@@ -34,7 +34,6 @@ import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -42,7 +41,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 
 import {
   OUTCOME,
@@ -55,6 +54,7 @@ import {
   installPlanFor,
   upgradePlan,
 } from "./lib/installSmoke.mjs";
+import { cliPath, unpack, walk } from "./lib/unpackInstaller.mjs";
 
 function arg(name) {
   const index = process.argv.indexOf(`--${name}`);
@@ -77,74 +77,6 @@ function report(name, result) {
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
   }
-}
-
-/** Every file under `root`, as paths relative to it, using forward slashes. */
-function walk(root, base = root, out = []) {
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    const full = join(root, entry.name);
-    if (entry.isDirectory()) {
-      walk(full, base, out);
-    } else {
-      out.push(relative(base, full).split(sep).join("/"));
-    }
-  }
-  return out;
-}
-
-/**
- * Unpacks one installer into `into`, or returns a skip reason.
- *
- * Extraction rather than a real system install, deliberately and with the cost
- * stated: a `dpkg -i` would need root and would leave the runner modified, and
- * `msiexec` needs elevation. What extraction *does* cover is the packaging
- * itself — the control archive, the payload layout, the file modes — which is
- * where a release actually breaks. What it does not cover is the post-install
- * scripts and registry/desktop entries, and that is named here rather than
- * implied to be tested.
- */
-function unpack(plan, artifactsDir, into) {
-  const asset = join(artifactsDir, plan.asset);
-  mkdirSync(into, { recursive: true });
-  switch (plan.kind) {
-    case "deb":
-      execFileSync("dpkg-deb", ["-x", asset, into], { stdio: "inherit" });
-      return null;
-    case "appimage": {
-      const cwd = into;
-      execFileSync("chmod", ["+x", asset]);
-      execFileSync(asset, ["--appimage-extract"], { cwd, stdio: "inherit" });
-      return null;
-    }
-    case "dmg": {
-      const mount = execFileSync("hdiutil", ["attach", "-nobrowse", "-readonly", asset], {
-        encoding: "utf8",
-      });
-      const point = mount.trim().split("\n").pop()?.split("\t").pop()?.trim();
-      if (!point) return "hdiutil attached the image but reported no mount point";
-      try {
-        const app = readdirSync(point).find((entry) => entry.endsWith(".app"));
-        if (!app) return "the mounted disk image contains no .app bundle";
-        execFileSync("cp", ["-R", join(point, app), into], { stdio: "inherit" });
-      } finally {
-        execFileSync("hdiutil", ["detach", point], { stdio: "ignore" });
-      }
-      return null;
-    }
-    case "nsis":
-      // NSIS `/D` must be last and unquoted — that is the installer's own rule,
-      // not a preference here.
-      execFileSync(asset, ["/S", `/D=${into}`], { stdio: "inherit" });
-      return null;
-    default:
-      return `no unpack strategy for ${plan.kind}`;
-  }
-}
-
-/** The one payload path that is also a runnable CLI, if it was installed. */
-function cliPath(root, installed) {
-  const sidecar = installed.find((path) => /(^|\/)(monkey|monkey-cli)(\.exe)?$/.test(path));
-  return sidecar ? join(root, ...sidecar.split("/")) : null;
 }
 
 function main() {
