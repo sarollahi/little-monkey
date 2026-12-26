@@ -311,7 +311,7 @@ export function CheckpointPreviewModal({ sessionId, checkpoint, onClose, onChang
                     </ul>
                   )}
                   {context.external.length === 0 && (
-                    <p className="text-[11px] text-warning/80">{t("CheckpointPreview.shellOnlyCaveat")}</p>
+                    <p className="text-[11px] text-warning">{t("CheckpointPreview.shellOnlyCaveat")}</p>
                   )}
                 </div>
               )}

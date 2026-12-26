@@ -192,7 +192,7 @@ export function BriefStudioPanel({ onClose }: BriefStudioPanelProps) {
                     store.assetType === assetType
                       ? "border-accent bg-accent/10 text-foreground"
                       : "border-border bg-background text-muted hover:border-border-strong"
-                  } ${unsupported ? "opacity-70" : ""}`}
+                  } ${unsupported ? "border-dashed" : ""}`}
                 >
                   {t(`BriefStudio.asset.${assetType}`)}
                 </button>

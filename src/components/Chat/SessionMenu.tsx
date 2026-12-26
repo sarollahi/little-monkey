@@ -557,7 +557,7 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
           <Trash2 size={14} />
           {t("SessionMenu.delete")}
         </span>
-        <kbd className="text-xs text-danger/70">{shortcutLabel("sessionDelete")}</kbd>
+        <kbd className="text-xs text-danger">{shortcutLabel("sessionDelete")}</kbd>
       </button>
     </div>,
     document.body,

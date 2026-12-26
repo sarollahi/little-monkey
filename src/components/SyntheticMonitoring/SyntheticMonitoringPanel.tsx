@@ -273,6 +273,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               <label className="block text-xs text-muted">
                 &nbsp;
                 <input
+                  aria-label={t("FieldName.waitForValue")}
                   disabled={form.waitForKind === "none"}
                   className="mt-1 w-full rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground outline-none focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-40"
                   placeholder={t("SyntheticMonitoring.waitForValuePlaceholder")}
@@ -320,6 +321,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               <label className="block text-xs text-muted">
                 &nbsp;
                 <input
+                  aria-label={t("FieldName.checkedValue")}
                   className="mt-1 w-full rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground outline-none focus:border-accent focus:ring-1 focus:ring-accent"
                   placeholder={t("SyntheticMonitoring.assertionValuePlaceholder")}
                   value={form.assertionValue}
