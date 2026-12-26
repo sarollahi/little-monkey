@@ -1371,6 +1371,8 @@ const translated: Record<string, string> = {
   "AutomationPanel.maxToolRoundsDescription": "Wie viele Runden von Werkzeugaufrufen ein Chat-Durchgang ausführen darf, bevor er mit einem Zwischenbericht anhält, von dem aus du fortfahren kannst. Zwischen 5 und 500.",
   "DevServers.heading": "Dev-Server",
   "DevServers.description": "Was der Agent startet, wenn er einen Server dieses Projekts braucht, statt zu raten. Er fragt trotzdem, bevor er einen startet. Gespeichert auf diesem Computer, nicht im Projekt.",
+  "DevServers.pageCheck": "Seite nach Änderungen prüfen",
+  "DevServers.pageCheckDescription": "Wenn der Agent Dateien geändert hat, während ein Dev-Server dieses Projekts läuft, lädt die App die Seite im Browserbereich neu. Der Agent sieht die Fehler, die die Seite meldet, und ein Bild, falls sein Modell Bilder sehen kann, und kann sie beheben. Was du in die Seite eingetippt hast, geht verloren.",
   "DevServers.empty": "Für dieses Projekt ist noch kein Dev-Server gespeichert.",
   "DevServers.name": "Name",
   "DevServers.port": "Port",

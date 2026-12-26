@@ -42,6 +42,7 @@ mod memory_cli;
 mod modelfile;
 mod ollama_api;
 mod peers_cli;
+mod page_check;
 mod permission;
 mod remote_tools;
 mod plugins_cli;
@@ -345,6 +346,7 @@ impl ChatFlags {
             beside_the_app: false,
             chat_id: String::new(),
             pictures: false,
+            page_check: false,
             remote_workspace: None,
         })
     }

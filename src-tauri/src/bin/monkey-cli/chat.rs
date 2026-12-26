@@ -98,6 +98,8 @@ pub struct ChatOptions {
     pub chat_id: String,
     /// Whether the model can see pictures, as far as the app knows.
     pub pictures: bool,
+    /// Whether the project's page is loaded again after files were changed.
+    pub page_check: bool,
     /// The folder on another computer that the file tools and the shell work in.
     pub remote_workspace: Option<std::sync::Arc<crate::remote_tools::RemoteWorkspace>>,
     /// `--max-rounds`; `None` means `turn_limits::DEFAULT_MAX_ROUNDS`.

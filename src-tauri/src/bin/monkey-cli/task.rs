@@ -1454,6 +1454,7 @@ fn desktop_chat_options(
         beside_the_app: false,
         chat_id: String::new(),
         pictures: tool_profile.pictures_enabled,
+        page_check: tool_profile.page_check_enabled,
         remote_workspace: None,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
@@ -6199,6 +6200,7 @@ mod tests {
             subagents_enabled: false,
             chat_search_enabled: false,
             pictures_enabled: false,
+            page_check_enabled: false,
         };
         let policy = recipes::DesktopContextPolicySnapshot {
             enabled: true,
