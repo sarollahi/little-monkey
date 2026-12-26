@@ -84,7 +84,8 @@ async function turn(target, mode, calls) {
     });
     let output = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
-    const timer = setTimeout(() => child.kill("SIGKILL"), 90_000);
+    // The first command on a new Windows computer took 44 seconds, the next one 2.
+    const timer = setTimeout(() => child.kill("SIGKILL"), 180_000);
     const code = await new Promise((resolve) => child.on("close", resolve));
     clearTimeout(timer);
     const results = server.results();

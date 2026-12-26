@@ -156,6 +156,14 @@ export class Installation {
     // macOS finds the keychain through the home folder, and Windows does not ask
     // for it at all. The profile below keeps those two apart from a person's data.
     if (process.platform === "linux") this.env.HOME = folder("home");
+    // Before the first command in a project, the program lets its sandbox on
+    // Windows read every folder in PATH, file by file. With the tools of a build
+    // machine that takes minutes, so only what Windows itself brings is in it.
+    if (process.platform === "win32") {
+      for (const key of Object.keys(this.env)) if (key.toUpperCase() === "PATH") delete this.env[key];
+      const system = join(process.env.SystemRoot, "System32");
+      this.env.PATH = [system, join(system, "WindowsPowerShell", "v1.0")].join(";");
+    }
     delete this.env.LITTLE_MONKEY_PROFILE;
     this.profile = this.json(["profiles", "create", `Attack ${process.pid}-${Date.now().toString(36)}`, "--json"]);
     this.env.LITTLE_MONKEY_PROFILE = this.profile.id;
