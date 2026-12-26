@@ -21,15 +21,19 @@
 use little_monkey_lib::compatibility_hub::{
     ApiBackend, ApiScope, LanServerPolicy, LanStateProtector, PairingRequest,
 };
+use little_monkey_lib::graphics_cards::{self, CardChoice, ChosenCard};
 use little_monkey_lib::m3_http_server::{start_compatibility_harness, CompatibilityHarnessServer};
-use little_monkey_lib::m3_production::{OpenAiCompatibleM3InferenceEngine, SystemM3HardwareProbe};
+use little_monkey_lib::m3_production::{
+    OpenAiCompatibleM3InferenceEngine, SystemM3HardwareProbe, SystemManagedProcessController,
+};
 use little_monkey_lib::m3_runtime_hub::*;
 use little_monkey_lib::runtime_adapter::{
     execution_support, AcceleratorKind, EndpointOrigin, EndpointPolicy, ExecutionSupport,
-    HardwareSnapshot, HttpTransport, KeepAlive, ModelCapabilities, OllamaHttpAdapter,
-    PlatformCapabilities, ReqwestHttpTransport, RuntimeAdapter, RuntimeDescriptor,
-    RuntimeInventory, RuntimeKind, RuntimeLifecycleState, RuntimeLogTail, RuntimeModel,
-    RuntimeStatus, SettingValue,
+    HardwareSnapshot, HttpTransport, KeepAlive, ManagedLlamaCppAdapter, ModelCapabilities,
+    ModelLoadRequest, OllamaHttpAdapter, PlatformCapabilities, ReqwestHttpTransport,
+    RuntimeAdapter, RuntimeDescriptor, RuntimeInventory, RuntimeKind, RuntimeLifecycleState,
+    RuntimeLogRequest, RuntimeLogTail, RuntimeModel, RuntimeOperationContext, RuntimeStatus,
+    SettingValue,
 };
 use little_monkey_lib::server::{
     run_cli_server_with_m3_hub_and_endpoints, save_config_impl, ApiServerConfig, Backend,
@@ -1679,6 +1683,12 @@ const REAL_OLLAMA_ENDPOINT: &str = "http://127.0.0.1:11434";
 /// Named once so [`harness_route`] and the route itself cannot drift.
 const REAL_ACCELERATOR_ROUTE: &str = "real_ollama_completion_lands_on_a_detected_accelerator";
 
+/// The GGUF file the route over chosen graphics cards answers from.
+const HARNESS_GGUF_ENV: &str = "LITTLE_MONKEY_HARNESS_GGUF";
+
+/// Named once so [`harness_route`] and the route itself cannot drift.
+const CHOSEN_CARDS_ROUTE: &str = "real_llama_completion_is_spread_over_chosen_cards";
+
 /// The compatibility-harness route that proves work reaches `kind`, or `None`
 /// when nothing in this app executes on it.
 ///
@@ -1694,6 +1704,8 @@ fn harness_route(kind: AcceleratorKind) -> Option<&'static str> {
         AcceleratorKind::Cpu => Some("every mocked route in this file, on the host CPU"),
         // The one route that requires a detected accelerator and real work.
         AcceleratorKind::Metal | AcceleratorKind::Cuda => Some(REAL_ACCELERATOR_ROUTE),
+        // The app's own engine for graphics cards, on the systems that have it.
+        AcceleratorKind::Vulkan if execution_support(kind).executes() => Some(CHOSEN_CARDS_ROUTE),
         AcceleratorKind::Rocm
         | AcceleratorKind::Vulkan
         | AcceleratorKind::DirectMl
@@ -1920,4 +1932,186 @@ async fn real_ollama_completion_lands_on_a_detected_accelerator() {
     );
 
     state.stop().await;
+}
+
+/// Puts back the graphics cards that were chosen before the test.
+struct RestoredChoice(CardChoice);
+
+impl Drop for RestoredChoice {
+    fn drop(&mut self) {
+        let _ = graphics_cards::choose(None, &self.0);
+    }
+}
+
+/// The route over chosen graphics cards: the engine that the app ships for them
+/// is unpacked and checked, asked for its cards, started on two of them with
+/// shares of its own, and answers a real `/v1/chat/completions` through the real
+/// listener. The engine's own log says which card holds which part of the model.
+///
+/// **What this proves and what it cannot.** It proves the app's way from a
+/// choice in the settings to a model that is spread over two Vulkan devices. CI
+/// runs it as the check `graphics-cards` on Mesa's `llvmpipe`, a Vulkan driver
+/// that computes on the processor, listed twice through the engine's
+/// `GGML_VK_VISIBLE_DEVICES`. It says nothing about the driver, the speed or the
+/// memory of a real card, and two entries of one device do not show that two
+/// different cards work together.
+///
+/// ```sh
+/// node scripts/stage-managed-runtime.mjs llama-gpu
+/// XDG_DATA_HOME=$(mktemp -d) LLAMA_ARG_LOG_VERBOSITY=4 \
+///   GGML_VK_VISIBLE_DEVICES=0,0 LITTLE_MONKEY_HARNESS_GGUF=/path/to/model.gguf \
+///   cargo test --test m3_compatibility_harness chosen_cards -- --ignored
+/// ```
+#[tokio::test]
+#[ignore = "needs the staged llama-gpu engine and two Vulkan devices; set LITTLE_MONKEY_HARNESS_GGUF"]
+async fn real_llama_completion_is_spread_over_chosen_cards() {
+    const MODEL: &str = "chosen-cards";
+    let gguf = PathBuf::from(
+        std::env::var(HARNESS_GGUF_ENV)
+            .unwrap_or_else(|_| panic!("{HARNESS_GGUF_ENV} must name a small GGUF chat model")),
+    );
+    let size_bytes = fs::metadata(&gguf).expect("the GGUF file").len();
+
+    // What the package carries, in the place where the build stages it.
+    let resources = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let before = graphics_cards::status(Some(&resources), true).expect("graphics cards");
+    assert_eq!(before.problem, None);
+    assert!(
+        !before.used_without_choice,
+        "the standard engine answered, not the one for graphics cards"
+    );
+    assert!(
+        before.cards.len() >= 2,
+        "{CHOSEN_CARDS_ROUTE} needs two devices, the engine lists {:?}",
+        before.cards
+    );
+    let _restored = RestoredChoice(before.choice);
+    let cards = before
+        .cards
+        .iter()
+        .zip([3, 1])
+        .map(|(card, share)| ChosenCard {
+            name: card.name.clone(),
+            description: card.description.clone(),
+            share: Some(share),
+        })
+        .collect();
+    let chosen = graphics_cards::choose(Some(&resources), &CardChoice { cards })
+        .expect("choose two graphics cards");
+    assert_eq!(chosen.problem, None);
+
+    // From here on the app's own detection has to report those two and no others.
+    let snapshot = SystemM3HardwareProbe
+        .snapshot()
+        .expect("real hardware snapshot");
+    let accelerator = snapshot
+        .platform
+        .accelerators
+        .iter()
+        .find(|entry| entry.kind == AcceleratorKind::Vulkan)
+        .unwrap_or_else(|| panic!("the chosen cards are missing from {:?}", snapshot.platform));
+    assert_eq!(accelerator.devices.len(), 2);
+    assert_eq!(accelerator.chosen_shares, [3, 1]);
+
+    let root = TestDirectory::new("chosen-cards");
+    let port = free_loopback_port().await.expect("a free port");
+    let endpoint = format!("http://127.0.0.1:{port}");
+    let adapter: Arc<dyn RuntimeAdapter> = Arc::new(
+        ManagedLlamaCppAdapter::new(
+            "llama_cpp",
+            &endpoint,
+            // Not a program: only the engine for graphics cards can answer.
+            root.0.join("standard-engine-must-not-start"),
+            port,
+            Arc::new(
+                SystemManagedProcessController::new(root.0.join("logs"))
+                    .expect("process controller"),
+            ),
+            vec![RuntimeModel {
+                model_id: MODEL.to_string(),
+                display_name: MODEL.to_string(),
+                size_bytes,
+                local_path: Some(gguf),
+                digest: None,
+                modified_at: None,
+                capabilities: ModelCapabilities {
+                    chat: true,
+                    embeddings: false,
+                    tool_calling: false,
+                    vision: false,
+                },
+                metadata: BTreeMap::new(),
+            }],
+            snapshot.platform.clone(),
+        )
+        .expect("managed llama.cpp adapter")
+        .on_chosen_cards(),
+    );
+    let context = RuntimeOperationContext::default();
+    let loaded = adapter
+        .load_model(
+            &ModelLoadRequest {
+                model_id: MODEL.to_string(),
+                keep_alive: None,
+                settings: BTreeMap::from([(
+                    "context_size".to_string(),
+                    SettingValue::Integer { value: 512 },
+                )]),
+                replace_existing: false,
+            },
+            &context,
+        )
+        .await;
+    let log = adapter
+        .tail_logs(
+            &RuntimeLogRequest {
+                max_bytes: 256 * 1024,
+            },
+            &context,
+        )
+        .await
+        .map(|tail| tail.text)
+        .unwrap_or_default();
+    loaded.unwrap_or_else(|error| panic!("the engine did not start: {error}\n{log}"));
+    for card in &before.cards[..2] {
+        let held = log
+            .lines()
+            .find(|line| line.contains(&format!("{} model buffer size", card.name)))
+            .unwrap_or_else(|| panic!("no part of the model is on {}:\n{log}", card.name));
+        println!("{}", held.trim());
+    }
+
+    let inference: Arc<dyn M3InferenceEngine> =
+        Arc::new(OpenAiCompatibleM3InferenceEngine::new(&endpoint).expect("inference engine"));
+    let hub = hub_with(
+        &root,
+        vec![Arc::new(
+            RuntimeAdapterM3Driver::new(adapter.clone(), inference).expect("managed driver"),
+        )],
+        Arc::new(SystemM3HardwareProbe),
+    );
+    let (state, base) = start_test_server(hub).await.expect("a test server");
+    let response = http_client()
+        .post(format!("{base}/v1/chat/completions"))
+        .header("x-little-monkey-runtime-id", "llama_cpp")
+        .json(&json!({
+            "model": MODEL,
+            "messages": [{"role": "user", "content": "Once upon a time"}],
+            "max_tokens": 32,
+            "stream": false
+        }))
+        .send()
+        .await
+        .expect("chat completion request");
+    let status = response.status();
+    let payload: Value = response.json().await.expect("chat completion JSON");
+    assert_eq!(status, reqwest::StatusCode::OK, "{payload}");
+    let text = payload["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(!text.trim().is_empty(), "no text came back: {payload}");
+    println!("answered: {text:?}");
+
+    state.stop().await;
+    adapter.stop(&context).await.expect("stop the engine");
 }

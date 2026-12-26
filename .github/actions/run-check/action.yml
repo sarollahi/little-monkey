@@ -28,9 +28,9 @@ runs:
         "computer-use-mixed-browser", "computer-use-remote-windows",
         "execution-target-contract", "execution-target-docker",
         "execution-target-ssh", "extension-developer-loop",
-        "extension-host-runtime", "extension-sdk-guests", "hnsw-acceptance",
-        "imessage-harness", "local-whisper", "messaging-harnesses",
-        "mlx-hardware", "rust-tests", "sd-runtime", "sd-rust-compile",
+        "extension-host-runtime", "extension-sdk-guests", "graphics-cards",
+        "hnsw-acceptance", "imessage-harness", "local-whisper",
+        "messaging-harnesses", "mlx-hardware", "rust-tests", "sd-runtime", "sd-rust-compile",
         "service-email", "service-home-assistant", "service-matrix",
         "service-mattermost", "service-webchat", "wake-word-bundle",
         "wake-word-runtime", "whisper-bundle", "whisper-transcription"]'), inputs.check)
@@ -117,6 +117,11 @@ runs:
 
     - if: inputs.check == 'extension-sdk-guests'
       uses: ./.github/actions/extension-sdk-guests
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'graphics-cards'
+      uses: ./.github/actions/graphics-cards
       with:
         save-cache: ${{ inputs.save-cache }}
 

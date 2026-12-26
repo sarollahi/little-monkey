@@ -4666,7 +4666,7 @@ against independently.
 
 *Maps to: ROADMAP #7.*
 
-## K16. Driver coverage completion *(built; harness route owed)*
+## K16. Driver coverage completion *(built; a run on real cards owed)*
 
 **Today:** real detection of Metal, CUDA, ROCm, Vulkan, and best-effort
 DirectML, with per-backend `available` / `not_detected` / `driver_too_old` /
@@ -4716,13 +4716,17 @@ than inferred", which is a fact about the *probe*. Neither is a fact about
   two report builders cannot drift — which is not hypothetical: the existing
   cross-builder test caught the second list when only the first had grown.
 
-**Remaining: the acceptance's parenthetical, "with a passing
-compatibility-harness route".** The harness mocks at the runtime-driver boundary
-and never spawns a process, and its `ApiBackend` is an API family
-(`ManagedLocal`/`Ollama`/`Mlx`/`CloudProvider`) rather than a hardware
-accelerator — there is no accelerator-keyed route anywhere. Proving execution
-*per backend* means running real work on real hardware, which is a per-machine
-claim this repo's CI cannot make for any backend but its own.
+- **Vulkan has a route that runs in CI.** The check `graphics-cards` takes the
+  engine a release carries through the app's own path: staged, verified, asked
+  for its devices, started on two of them with shares of 3 and 1, and answering
+  through the real listener. The devices are Mesa's software driver, listed
+  twice, so the route covers everything up to the driver and nothing about a
+  real card.
+
+**Remaining: "with a passing compatibility-harness route" on real hardware.**
+Metal and CUDA share one route, which a person has to start on a machine that
+has the card; Vulkan's passes on a software driver only. What a real card does
+is a per-machine claim that this repo's CI cannot make.
 
 ## K17. Remote node as a scheduled device *(built)*
 

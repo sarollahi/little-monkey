@@ -471,7 +471,8 @@ pub struct GraphicsCardsStatus {
     pub problem: Option<String>,
 }
 
-fn status(resource_dir: Option<&Path>, fresh: bool) -> Result<GraphicsCardsStatus, String> {
+/// The cards and the choice, for the settings page.
+pub fn status(resource_dir: Option<&Path>, fresh: bool) -> Result<GraphicsCardsStatus, String> {
     let path = choice_path()?;
     let (choice, unreadable) = match read_choice(&path) {
         Ok(choice) => (choice, None),
@@ -512,22 +513,27 @@ pub async fn graphics_cards_status(
 /// Stores the choice; it counts from the next start of a model on. An empty one
 /// goes back to the standard engine, and is always accepted, so that a card that
 /// is gone can be given up.
+pub fn choose(
+    resource_dir: Option<&Path>,
+    choice: &CardChoice,
+) -> Result<GraphicsCardsStatus, String> {
+    choice.validate()?;
+    if !choice.cards.is_empty() {
+        match_cards(choice, &list(resource_dir, false)?.1)?;
+    }
+    write_choice(&choice_path()?, choice)?;
+    status(resource_dir, false)
+}
+
 #[tauri::command]
 pub async fn graphics_cards_choose(
     app: tauri::AppHandle,
     choice: CardChoice,
 ) -> Result<GraphicsCardsStatus, String> {
     let resource_dir = app.path().resource_dir().ok();
-    tokio::task::spawn_blocking(move || {
-        choice.validate()?;
-        if !choice.cards.is_empty() {
-            match_cards(&choice, &list(resource_dir.as_deref(), false)?.1)?;
-        }
-        write_choice(&choice_path()?, &choice)?;
-        status(resource_dir.as_deref(), false)
-    })
-    .await
-    .map_err(|error| format!("choosing the graphics cards failed: {error}"))?
+    tokio::task::spawn_blocking(move || choose(resource_dir.as_deref(), &choice))
+        .await
+        .map_err(|error| format!("choosing the graphics cards failed: {error}"))?
 }
 
 #[cfg(test)]
