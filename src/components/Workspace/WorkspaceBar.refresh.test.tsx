@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The line counts above the message box follow what happens to the files. */
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ added: 1 }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
@@ -32,4 +32,18 @@ it("counts again after a file was saved, and after the agent's turn", async () =
   mocks.added = 3;
   act(() => useSessionStore.getState().markTurnRunning(chat, false));
   await screen.findByText("+3");
+});
+
+it("leaves the page alone once it is gone, although its refresh icon still had to spin", async () => {
+  useWorkspaceStore.setState({ roots: [{ id: "a", path: "/work/app", label: "app", is_primary: true }] });
+  const bar = render(<WorkspaceBar sessionId={useSessionStore.getState().activeSessionId} />);
+  await screen.findByText(/^\+\d$/);
+  const failed = vi.fn();
+  process.on("unhandledRejection", failed);
+  bar.unmount();
+  vi.stubGlobal("window", undefined);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  vi.unstubAllGlobals();
+  process.off("unhandledRejection", failed);
+  expect(failed).not.toHaveBeenCalled();
 });
