@@ -22,6 +22,7 @@ import { useT } from "../../lib/i18n";
 import { Button, IconButton } from "../ui";
 import { CriteriaCoverageSection } from "./CriteriaCoverageSection";
 import { DiffCommentBar, useDiffComments, type DiffComments } from "./DiffComments";
+import { FindingSteps } from "./FindingSteps";
 import { ReviewButton, ReviewStatus, useReview } from "./ReviewChanges";
 import { DiffViewer, computeDiff, startsChange, type DiffLine } from "./DiffViewer";
 import type { ReviewCoverageInput } from "../../lib/reviewCoverage";
@@ -417,6 +418,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
    * rather than "not loaded" and a second open cannot double-fetch. */
   const [fetching, setFetching] = useState<Record<string, boolean>>({});
   const fileRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const setLayout = useCallback((value: DiffLayout) => {
     setLayoutState(value);
@@ -539,6 +541,14 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     fileRefs.current[path]?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
 
+  /** Opens a finding's file, also one that the filter hides. */
+  const revealFinding = useCallback((path: string) => {
+    setFilter((current) => (path.toLocaleLowerCase().includes(current.trim().toLocaleLowerCase()) ? current : ""));
+    setSelectedPath(path);
+    setExpandOverrides((current) => ({ ...current, [path]: true }));
+  }, []);
+  const paths = useMemo(() => rows.map((row) => row.path), [rows]);
+
   const openPr = useCallback(() => {
     if (review?.pr_url) window.open(review.pr_url, "_blank", "noopener,noreferrer");
   }, [review?.pr_url]);
@@ -573,7 +583,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
   const selectedRow = filteredRows.find((row) => row.path === selectedPath) ?? null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={panelRef} className="flex min-h-0 flex-1 flex-col">
       {/* Toolbar: base selector, totals, branch → target, view controls. */}
       <div className="relative flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
         <button
@@ -681,6 +691,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
       )}
 
       <ReviewStatus state={changes.state} />
+      <FindingSteps paths={paths} panel={panelRef} onReveal={revealFinding} />
 
       {/* Criteria coverage over the whole change, so it spans both columns. */}
       <CriteriaCoverageSection review={coverageInput} mode={base} t={t} onRevealPath={revealFile} />

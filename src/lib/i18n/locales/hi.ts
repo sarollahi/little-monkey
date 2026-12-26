@@ -1,87 +1,9 @@
 import { en } from "./enAll";
-import { crewLocale } from "./crew";
-import { runLocale } from "./runs";
-import { searchLocale } from "./search";
-import { translationLocale } from "./translation";
-import { portabilityLocale } from "./portability";
-import { diagnosticsLocale } from "./diagnostics";
-import { teamModeLocale } from "./teamMode";
-import { knowledgeGraphExplorerLocale } from "./knowledgeGraphExplorer";
-import { spreadsheetCopilotLocale } from "./spreadsheetCopilot";
-import { issueToPrLocale } from "./issueToPr";
-import { triageLocale } from "./triage";
-import { approvalChainsLocale } from "./approvalChains";
-import { securityAutofixLocale } from "./securityAutofix";
-import { trustScorecardsLocale } from "./trustScorecards";
-import { sopCompilerLocale } from "./sopCompiler";
-import { mcpGeneratorLocale } from "./mcpGenerator";
-import { connectorBuilderLocale } from "./connectorBuilder";
-import { onboardingLocale } from "./onboarding";
-import { specScorerLocale } from "./specScorer";
-import { dailyBriefLocale } from "./dailyBrief";
-import { apiContractDiffLabLocale } from "./apiContractDiffLab";
-import { migrationAgentLocale } from "./migrationAgent";
-import { dataNotebookLocale } from "./dataNotebook";
-import { syntheticMonitoringLocale } from "./syntheticMonitoring";
-import { crossRepoIntelligenceLocale } from "./crossRepoIntelligence";
-import { workCanvasLocale } from "./workCanvas";
-import { pmCopilotLocale } from "./pmCopilot";
-import { deepResearchLocale } from "./deepResearch";
-import { briefStudioLocale } from "./briefStudio";
-import { crossRepoChangePlannerLocale } from "./crossRepoChangePlanner";
-import { visualEditModeLocale } from "./visualEditMode";
-import { localAppsLocale } from "./localApps";
-import { dbAdminGuardrailsLocale } from "./dbAdminGuardrails";
-import { developerLocale } from "./developer";
-import { ecosystemLocale } from "./ecosystem";
-import { inboxLocale } from "./inbox";
-import { paletteLocale } from "./palette";
-import { privacyFirewallLocale } from "./privacyFirewall";
-import { redTeamLabLocale } from "./redTeamLab";
-import { sandboxLocale } from "./sandbox";
+import { hiMore } from "./hiMore";
 
-/** What this locale says in its own words — everything else falls back to English. */
+/** What this language says in its own words: every key of `enAll.ts`, or `localeSync.test.ts` fails. */
 const translated: Record<string, string> = {
-  ...dbAdminGuardrailsLocale,
-  ...developerLocale,
-  ...ecosystemLocale,
-  ...inboxLocale,
-  ...paletteLocale,
-  ...privacyFirewallLocale,
-  ...redTeamLabLocale,
-  ...sandboxLocale,
-  ...syntheticMonitoringLocale,
-  ...crewLocale,
-  ...runLocale,
-  ...searchLocale,
-  ...translationLocale,
-  ...portabilityLocale,
-  ...diagnosticsLocale,
-  ...teamModeLocale,
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  ...trustScorecardsLocale,
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
-  ...specScorerLocale,
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  ...pmCopilotLocale,
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  ...apiContractDiffLabLocale,
-  ...briefStudioLocale,
-  ...localAppsLocale,
+  ...hiMore,
   "SettingsModal.tabDiagnostics": "निदान",
   "DiagnosticsPanel.title": "स्व-उपचार निदान",
   "DiagnosticsPanel.description": "जाँचें कि क्या Little Monkey द्वारा स्वयं प्रबंधित सेवाएँ वास्तव में सुलभ हैं — स्थानीय मॉडल, स्थानीय API सर्वर, MCP सर्वर, OS कीचेन, नॉलेज इंडेक्स और बैकग्राउंड ऑटोमेशन। जाँचें केवल पढ़ने के लिए हैं; सुधार हमेशा एक अलग, स्पष्ट चरण होता है।",
@@ -123,8 +45,7 @@ const translated: Record<string, string> = {
   "DiagnosticsPanel.subsystemKeychain": "OS कीचेन",
   "DiagnosticsPanel.subsystemConnectors": "कनेक्टर्स",
   "DiagnosticsPanel.subsystemRemotePairing": "रिमोट पेयरिंग / मोबाइल",
-  ...teamModeLocale,
-  // Team, Family, and Organization Mode (ROADMAP.md Phase 6) — real translations overriding the English `teamModeLocale` defaults spread above.
+  // Team, Family, and Organization Mode (ROADMAP.md Phase 6)
   "SettingsModal.tabTeamMode": "टीम",
   "TeamModePanel.membersHeading": "टीम के सदस्य",
   "TeamModePanel.membersDescription": "यह तय करने के लिए एक नामांकित स्थानीय प्रोफ़ाइल स्विचर कि अभी इस मशीन को कौन चला रहा है — यह कोई प्रमाणीकरण सीमा नहीं है। इस ऐप तक स्थानीय पहुँच रखने वाला कोई भी व्यक्ति पहले से ही इसमें पूरी तरह सक्षम है; यह केवल ऑडिट एट्रिब्यूशन और यह बदलता है कि अनुमति अनुरोधों का जवाब कौन दे सकता है।",
@@ -149,9 +70,7 @@ const translated: Record<string, string> = {
   "TeamModePanel.roleSelectAriaLabel": "{{name}} के लिए भूमिका",
   "TeamModePanel.removeButton": "{{name}} को हटाएँ",
   "TeamModePanel.removeConfirm": "क्या {{name}} को इस टीम से हटाना है? इसे पूर्ववत नहीं किया जा सकता।",
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  // Knowledge Graph Explorer (ROADMAP.md Phase 7) — real translations overriding the English `knowledgeGraphExplorerLocale` defaults spread above.
+  // Knowledge Graph Explorer (ROADMAP.md Phase 7)
   "AppMenu.knowledgeGraphExplorer": "नॉलेज ग्राफ़ एक्सप्लोरर",
   "KnowledgeGraphExplorer.title": "नॉलेज ग्राफ़ एक्सप्लोरर",
   "KnowledgeGraphExplorer.subtitle": "आपके नॉलेज स्टैक्स और मौजूदा चैट से एक इकाई/संबंध ग्राफ़ बनाता है, फिर \"X, Y से कैसे संबंधित है?\" का उत्तर उसके पीछे के स्रोत प्रमाण के साथ देता है।",
@@ -168,7 +87,7 @@ const translated: Record<string, string> = {
   "KnowledgeGraphExplorer.evidenceHeading": "प्रमाण",
   "KnowledgeGraphExplorer.evidenceEmpty": "यहां पथ और उसके स्रोत प्रमाण देखने के लिए ऊपर एक संबंध प्रश्न पूछें।",
   "KnowledgeGraphExplorer.noEvidence": "इस पथ के लिए कोई प्रमाण अंश दर्ज नहीं किया गया।",
-  // Spreadsheet Copilot (ROADMAP.md Phase 7) — real translations overriding the English `spreadsheetCopilotLocale` defaults spread above.
+  // Spreadsheet Copilot (ROADMAP.md Phase 7)
   "AppMenu.spreadsheetCopilot": "स्प्रेडशीट कोपायलट",
   "SpreadsheetCopilot.title": "स्प्रेडशीट कोपायलट",
   "SpreadsheetCopilot.subtitle": "एक CSV लोड करें, एक परिकलित कॉलम, सफाई चरण, या सारांश का वर्णन करें, और लिखने को स्वीकृत करने से पहले उद्धृत सटीक सेल की समीक्षा करें।",
@@ -191,11 +110,7 @@ const translated: Record<string, string> = {
   "SpreadsheetCopilot.gridCitedCell": "लंबित प्रस्ताव द्वारा उद्धृत",
   "SpreadsheetCopilot.gridEmptyHeader": "खाली",
   "SpreadsheetCopilot.gridTruncated": "कुल {{total}} में से पहली {{shown}} पंक्तियाँ दिखाई जा रही हैं।",
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  // AI Security Autofix Pipeline (ROADMAP.md Phase 7) — real translations overriding the English `securityAutofixLocale` defaults spread above.
+  // AI Security Autofix Pipeline (ROADMAP.md Phase 7)
   "AppMenu.securityAutofix": "सुरक्षा ऑटोफ़िक्स",
   "SecurityAutofix.title": "एआई सुरक्षा ऑटोफ़िक्स पाइपलाइन",
   "SecurityAutofix.subtitle": "निर्भरता संबंधी कमज़ोरियों और हार्डकोड की गई गुप्त जानकारी को स्कैन करें, शोषण-क्षमता नोट के साथ प्रस्तावित फिक्स की समीक्षा करें, फिर स्वीकृत फिक्स को एक अलग, सत्यापित ब्रांच में लागू करें।",
@@ -248,8 +163,7 @@ const translated: Record<string, string> = {
   "SecurityAutofix.fileLabel": "फ़ाइल",
   "SecurityAutofix.ruleLabel": "मेल खाया नियम",
   "SecurityAutofix.snippetLabel": "छिपाया गया अंश",
-  ...trustScorecardsLocale,
-  // Trust Scorecards (ROADMAP.md Phase 7) — real translations overriding the English `trustScorecardsLocale` defaults spread above.
+  // Trust Scorecards (ROADMAP.md Phase 7)
   "AppMenu.trustScorecards": "ट्रस्ट स्कोरकार्ड",
   "TrustScorecards.title": "ट्रस्ट स्कोरकार्ड",
   "TrustScorecards.subtitle": "हर मॉडल, कनेक्टर, MCP सर्वर, स्किल, वर्कफ़्लो और प्लगइन की गुणवत्ता, लागत, गोपनीयता, सुरक्षा, विश्वसनीयता और उद्गम की तुलना करें — साथ ही वह ठोस प्रमाण भी देखें जिससे हर स्कोर निकाला गया।",
@@ -282,10 +196,6 @@ const translated: Record<string, string> = {
   "TrustScorecards.level.fair": "औसत",
   "TrustScorecards.level.poor": "कमज़ोर",
   "TrustScorecards.level.unknown": "अपर्याप्त प्रमाण",
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
   // ऑनबोर्डिंग विज़ार्ड के वास्तविक हिंदी अनुवाद, ऊपर स्प्रेड किए गए अंग्रेज़ी
   // फ़ॉलबैक को ओवरराइड करते हुए।
   "AppMenu.restartOnboarding": "ऑनबोर्डिंग फिर से शुरू करें",
@@ -360,8 +270,7 @@ const translated: Record<string, string> = {
   "Onboarding.finishBody": "यह विज़ार्ड बस इतना ही कवर करता है। आपके किए गए हर चुनाव को बाद में सेटिंग्स से संपादित किया जा सकता है, और यह विज़ार्ड ऐप मेनू की \"ऑनबोर्डिंग फिर से शुरू करें\" पंक्ति से हमेशा एक क्लिक दूर है।",
   "Onboarding.finishTemplateSummary": "आपका \"{{template}}\" स्टार्टर कंटेंट Prompts में देखने के लिए तैयार है (और यदि कोई रेसिपी बनी है तो ऑटोमेशन में भी)।",
   "Onboarding.finishReopenHint": "इस विज़ार्ड को कभी भी ऐप मेनू की \"ऑनबोर्डिंग फिर से शुरू करें\" पंक्ति से फिर से खोलें।",
-  ...specScorerLocale,
-  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4) — real translations overriding the English `specScorerLocale` defaults spread above.
+  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4)
   "SpecScorer.scoringLabel": "यह जांचा जा रहा है कि यह इशू एजेंट के लिए कितना तैयार है…",
   "SpecScorer.bannerHeading": "यह इशू स्वायत्त रन के लिए बहुत अस्पष्ट हो सकता है",
   "SpecScorer.bannerIntro": "एजेंट-तैयारी स्कोर: {{score}}/100 — {{summary}}",
@@ -377,7 +286,7 @@ const translated: Record<string, string> = {
   "SpecScorer.advisoryNote": "केवल सलाहकार — आप फिर भी रन शुरू कर सकते हैं।",
   "SpecScorer.rescoreButton": "फिर से जांचें",
   "SpecScorer.errorNote": "अभी इस इशू की एजेंट-तैयारी जांच नहीं हो सकी।",
-  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3) — real translations overriding the English `issueToPrLocale` defaults spread above.
+  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3)
   "AppMenu.issueToPr": "इशू-टू-पीआर",
   "IssueToPr.title": "इशू-टू-पीआर एजेंट फ़्लो",
   "IssueToPr.subtitle": "एक GitHub इशू URL पेस्ट करें और देखें कि Little Monkey कैसे योजना बनाता है, लागू करता है, जाँचता है, और अपनी स्वयं की ब्रांच पर एक ड्राफ़्ट PR तैयार करता है।",
@@ -413,7 +322,7 @@ const translated: Record<string, string> = {
   "IssueToPr.worktreeLabel": "स्वयं की ब्रांच",
   "IssueToPr.branchLabel": "ब्रांच",
   "IssueToPr.repositoryLabel": "रिपॉज़िटरी",
-  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24) — real translations overriding the English `sopCompilerLocale` defaults spread above.
+  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24)
   "AppMenu.sopCompiler": "SOP-से-एजेंट कंपाइलर",
   "SopCompiler.title": "SOP-से-एजेंट कंपाइलर",
   "SopCompiler.subtitle": "एक SOP, रनबुक, चेकलिस्ट या प्रशिक्षण दस्तावेज़ पेस्ट करें या आयात करें और इसे इनपुट, नीति गेट्स, परीक्षणों और साक्ष्य आवश्यकताओं के साथ एक ड्राफ़्ट वर्कफ़्लो में संकलित करें।",
@@ -440,7 +349,7 @@ const translated: Record<string, string> = {
   "SopCompiler.sendToReviewButton": "समीक्षा हेतु स्किल प्रस्तावों को भेजें",
   "SopCompiler.alreadySentButton": "पहले ही समीक्षा हेतु भेजा जा चुका है",
   "SopCompiler.discardButton": "अस्वीकार करें",
-  // MCP Server Generator and Simulator (ROADMAP.md Phase 7) — real translations overriding the English `mcpGeneratorLocale` defaults spread above.
+  // MCP Server Generator and Simulator (ROADMAP.md Phase 7)
   "AppMenu.mcpGenerator": "MCP जेनरेटर",
   "McpGenerator.title": "MCP सर्वर जेनरेटर और सिम्युलेटर",
   "McpGenerator.subtitle": "एक लोकल API, CLI टूल, स्क्रिप्ट, या वर्कफ़्लो को टाइप किए गए टूल्स के रूप में बताएं, एक स्टैंडअलोन MCP सर्वर फ़ाइल जनरेट करें, फिर इंस्टॉल के लिए सेव करने से पहले उसके विरुद्ध विरोधी (adversarial) कॉल्स सिम्युलेट करें।",
@@ -492,10 +401,6 @@ const translated: Record<string, string> = {
   "McpGenerator.statusReady": "इंस्टॉल के लिए तैयार",
   "McpGenerator.statusNotClean": "सिम्युलेटर-क्लीन नहीं",
   "McpGenerator.statusNotSimulated": "सिम्युलेट नहीं हुआ",
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  // माइग्रेशन और अपग्रेड एजेंट (ROADMAP.md फेज़ 7) — ऊपर स्प्रेड किए गए अंग्रेज़ी
-  // `migrationAgentLocale` फ़ॉलबैक को ओवरराइड करते हुए वास्तविक हिंदी अनुवाद।
   "AppMenu.migrationAgent": "माइग्रेशन एजेंट",
   "MigrationAgent.title": "माइग्रेशन और अपग्रेड एजेंट",
   "MigrationAgent.subtitle": "फ्रेमवर्क, रनटाइम, डिपेंडेंसी या API माइग्रेशन को सुरक्षित हिस्सों में बांटें, फिर पहले हिस्से को वास्तव में आज़माएं",
@@ -549,10 +454,7 @@ const translated: Record<string, string> = {
   "MigrationAgent.viewCapsuleButton": "Run Capsule देखें",
   "MigrationAgent.errorHeading": "त्रुटि",
   "MigrationAgent.nonGoalsNote": "मर्ज, फ़ोर्स-पुश, ब्रांच हटाना, और पहले के अलावा किसी भी हिस्से को निष्पादित करना इस फ़्लो के दायरे से बाहर है और मानव समीक्षक पर छोड़ दिया गया है।",
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  // Infinite Work Canvas (ROADMAP.md Phase 7) — real Hindi translations, overriding every workCanvasLocale key above.
+  // Infinite Work Canvas (ROADMAP.md Phase 7)
   "AppMenu.workCanvas": "वर्क कैनवस",
   "WorkCanvasPanel.title": "वर्क कैनवस",
   "WorkCanvasPanel.subtitle": "चैट, फ़ाइलों, कार्यों और नोट्स के लिए एक स्थानिक बोर्ड — इन्हें योजनाओं, शोध बोर्ड और आर्किटेक्चर मैप में जोड़ें।",
@@ -591,8 +493,6 @@ const translated: Record<string, string> = {
   "WorkCanvasPanel.node.noteLabel": "नोट",
   "WorkCanvasPanel.edge.remove": "इस कनेक्शन को हटाने के लिए क्लिक करें",
   "WorkCanvasPanel.helpHint": "स्थानांतरित करने के लिए पृष्ठभूमि को खींचें, ज़ूम करने के लिए स्क्रॉल करें, किसी कार्ड को हिलाने के लिए उसे खींचें, कार्ड के बिंदु से किसी अन्य पर खींचकर उन्हें जोड़ें।",
-  ...pmCopilotLocale,
-  // Real Hindi translations, overriding every pmCopilotLocale key above.
   "AppMenu.pmCopilot": "प्रोडक्ट मैनेजर कोपायलट",
   "PmCopilotPanel.title": "प्रोडक्ट मैनेजर कोपायलट",
   "PmCopilotPanel.subtitle": "किसी प्रोडक्ट लक्ष्य को एक सुनिश्चित, परखने-योग्य कार्य योजना में बदलें",
@@ -643,10 +543,6 @@ const translated: Record<string, string> = {
   "PmCopilotPanel.savingButton": "सहेजा जा रहा है…",
   "PmCopilotPanel.savedMessage": "{{path}} में सहेजा गया",
   "PmCopilotPanel.saveError": "योजना सहेजी नहीं जा सकी: {{error}}",
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  // Real Hindi translations, overriding every dailyBriefLocale key above.
   "AppMenu.dailyBrief": "डेली ब्रीफ",
   "DailyBriefPanel.title": "डेली ब्रीफ",
   "DailyBriefPanel.subtitle": "आगे बढ़ने से पहले — आपको किन चीज़ों पर ध्यान देना है, क्या चल रहा है, और क्या अटका हुआ है",
@@ -735,7 +631,6 @@ const translated: Record<string, string> = {
   "DailyBriefPanel.runtime.storage": "मॉडल स्टोरेज का {{quota}} में से {{used}} उपयोग हुआ",
   "DailyBriefPanel.runtime.open": "सेटिंग्स › रनटाइम हब में खोलें",
   "DailyBriefPanel.runtime.error": "रनटाइम हब का अवलोकन रीफ़्रेश करने में विफल: {{error}}",
-  // Real Hindi translations, overriding every crossRepoChangePlannerLocale key above.
   "AppMenu.crossRepoChangePlanner": "क्रॉस-रेपो चेंज प्लानर",
   "CrossRepoChangePlanner.title": "क्रॉस-रेपो चेंज प्लानर",
   "CrossRepoChangePlanner.subtitle": "एक समन्वित बदलाव का विवरण एक बार दें। हर रूट फ़ोल्डर के लिए क्रमबद्ध योजना, जोखिम और रोलबैक नोट्स के साथ समीक्षा करें, और किसी भी रिपॉज़िटरी को छूने से पहले उसे मंज़ूर करें।",
@@ -768,38 +663,9 @@ const translated: Record<string, string> = {
   "CrossRepoChangePlanner.confirmCancel": "रद्द करें",
   "CrossRepoChangePlanner.confirmExecute": "पुष्टि करें",
   "CrossRepoChangePlanner.pushFollowUpNote": "यह केवल स्थानीय स्वामित्व वाली ब्रांच बनाता है। ब्रांच पुश करना और ड्राफ़्ट PR खोलना Settings → Git डिलीवरी में एक मैन्युअल फ़ॉलो-अप कार्रवाई बनी रहती है, ठीक Issue-to-PR फ़्लो जैसे ही पुष्टि-वाक्यांश टाइप करने वाले चरण के साथ।",
-  "ComparePicker.toolsBadge": "Tools",
-  "ComparePicker.visionBadge": "Vision",
-  "ComparePicker.capabilitySupported": "supported",
-  "ComparePicker.capabilityUnsupported": "unsupported",
-  "ComparePicker.capabilityUnknown": "unknown",
   "ComparePicker.capabilityAriaLabel": "{{capability}}: {{state}}",
-  "ComparePicker.capabilityTitle": "{{capability}} is {{state}}. {{evidence}}",
-  "ComparePicker.compareLabel": "Compare",
-  "ComparePicker.compareCountLabel": "Compare {{count}}",
-  "ComparePicker.title": "Compare models",
-  "ComparePicker.description": "Send one frozen prompt to 2–4 explicit models. Tools are disabled.",
-  "ComparePicker.searchLabel": "Search models",
-  "ComparePicker.searchPlaceholder": "Search models or providers…",
-  "ComparePicker.noResultsTitle": "No models found",
-  "ComparePicker.noResultsDescription": "Try a different search or connect another model provider.",
   "ComparePicker.localSectionLabel": "Local llama.cpp",
   "ComparePicker.ollamaSectionLabel": "Ollama",
-  "ComparePicker.unavailableBadge": "Unavailable",
-  "ComparePicker.selectedCount": "{{count}} of {{max}} selected",
-  "ComparePicker.maximumSelectionError": "Maximum {{max}} models",
-  "ComparePicker.unavailableSelectionError": "A selected model is unavailable",
-  "ComparePicker.minimumSelectionHint": "Select at least {{min}} models",
-  "ComparePicker.readyHint": "Ready to compare",
-  "ComparePicker.normalChatAction": "Normal chat",
-  "ComparePicker.cancelAction": "Cancel",
-  "ComparePicker.applyAction": "Apply",
-  "ComparePicker.memoryEstimateTitle": "Estimated resident memory, including runtime overhead.",
-  "ComparePicker.memoryEstimate": "~{{amount}} memory",
-  "ComparePicker.memoryChecking": "Checking available memory before choosing a launch strategy…",
-  "ComparePicker.memoryQueued": "Local branches will queue (~{{estimate}} estimated; {{available}} available). Remote branches still run together.",
-  "ComparePicker.memoryUnknown": "unknown",
-  "ComparePicker.memoryConcurrent": "Local branches can run together (~{{estimate}} estimated; {{available}} available).",
   "ChatSessionList.draft": "ड्राफ़्ट: {{text}}",
   "Companion.placeholder": "कुछ भी पूछें…",
   "Companion.hint": "Enter इसे नई चैट में भेजता है, Shift+Enter नई पंक्ति शुरू करता है, Escape यह विंडो बंद करता है।",
@@ -822,40 +688,6 @@ const translated: Record<string, string> = {
   "DictateSettings.shortcut": "कुंजी संयोजन",
   "DictateSettings.saveShortcut": "सहेजें",
   "DictateSettings.command": "इस डेस्कटॉप पर केवल सिस्टम ही कोई कुंजी आरक्षित कर सकता है। उसकी कीबोर्ड सेटिंग में इस कमांड के लिए एक कुंजी चुनें:",
-  "CompareView.title": "Model comparison",
-  "CompareView.readOnlyBadge": "Read-only · tools off",
-  "CompareView.tokens": "{{count}} tokens",
-  "CompareView.status.idle": "Queued",
-  "CompareView.status.queued": "Queued",
-  "CompareView.status.running": "Running",
-  "CompareView.status.completed": "Complete",
-  "CompareView.status.failed": "Failed",
-  "CompareView.status.cancelled": "Stopped",
-  "CompareView.stopBranch": "Stop",
-  "CompareView.retryBranch": "Retry",
-  "CompareView.promoteBranch": "Promote",
-  "CompareView.openBranch": "Open {{model}} branch",
-  "CompareView.stopAll": "Stop {{count}}",
-  "CompareView.missing": "This saved comparison is incomplete.",
-  "CompareView.memoryQueue": "Local branches are running one at a time to protect system memory (~{{estimate}} estimated; {{available}} available). Remote branches are unaffected.",
-  "CompareView.synthesisTitle": "Synthesis",
-  "CompareView.synthesisDescription": "Combine completed answers with a selected model. Tools stay off.",
-  "CompareView.synthesisModel": "Model",
-  "CompareView.synthesisStatus.idle": "Ready",
-  "CompareView.synthesisStatus.running": "Running",
-  "CompareView.synthesisStatus.completed": "Complete",
-  "CompareView.synthesisStatus.failed": "Failed",
-  "CompareView.synthesisStatus.cancelled": "Stopped",
-  "CompareView.synthesisStatus.stale": "Stale",
-  "CompareView.stopSynthesis": "Stop",
-  "CompareView.retrySynthesis": "Retry frozen",
-  "CompareView.synthesize": "Synthesize",
-  "CompareView.synthesizeAgain": "Synthesize current",
-  "CompareView.synthesisDisabled": "Wait for every branch and complete at least two answers.",
-  "CompareView.synthesisStale": "A source branch was retried. This synthesis still shows the frozen earlier answers; synthesize current results to refresh it.",
-  "CompareView.synthesisSources": "Frozen synthesis sources",
-  "CompareView.synthesisRunning": "Comparing the frozen branch answers…",
-  "CompareView.synthesisEmpty": "No synthesis text was returned.",
   "AppMenu.integratedTerminal": "एकीकृत टर्मिनल",
   "AppMenu.evidenceBoard": "साक्ष्य बोर्ड",
   "AppMenu.goldenDatasetBuilder": "गोल्डन डेटासेट बिल्डर",
@@ -961,6 +793,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "एकीकृत टर्मिनल बंद करें",
   "App.openSideTaskPane": "साइड टास्क खोलें",
   "App.closeSideTaskPane": "साइड टास्क बंद करें",
+  "BrowserPane.clearData": "इस पैनल की कुकी, स्टोरेज और इतिहास मिटाएँ",
+  "BrowserPane.clearDataConfirm": "इस ब्राउज़र पैनल में वेबसाइटों ने जो कुछ सहेजा है, वह सब मिटाएँ?\n\nआप यहाँ सभी वेबसाइटों से साइन आउट हो जाएँगे और सभी टैब बंद हो जाएँगे। आपकी चैट, सेटिंग और दूसरे ब्राउज़र जैसे हैं वैसे ही रहेंगे।",
   "App.sideTaskPaneTitle": "साइड टास्क",
   "App.rightPanelBackgroundTasks": "बैकग्राउंड टास्क",
   "BrowserPane.siteQuestion": "क्या एजेंट {{site}} का उपयोग कर सकता है?",
@@ -1271,6 +1105,8 @@ const translated: Record<string, string> = {
   "BackgroundTasksPanel.tableTimeHeader": "समय",
   "MessageList.emptyStateTitle": "अभी यहां कुछ नहीं है",
   "MessageList.emptyStateDescription": "शुरू करने के लिए Little Monkey से अपने वर्कस्पेस में कुछ समझाने, लिखने या ठीक करने के लिए कहें।",
+  "MessageList.draftInstructions": "इस प्रोजेक्ट के निर्देश लिखवाएँ",
+  "MessageList.draftInstructionsHint": "इस प्रोजेक्ट के लिए विशेष निर्देश, जैसे बिल्ड कमांड या आर्किटेक्चर सम्मेलन।",
   "ModeSelector.modeManualLabel": "मैनुअल",
   "ModeSelector.modeManualDescription": "हर फ़ाइल संपादन या कमांड से पहले पूछें",
   "ModeSelector.modeAcceptEditsLabel": "संपादन स्वीकार करें",
@@ -1450,8 +1286,6 @@ const translated: Record<string, string> = {
   "AutomationPanel.modelPlaceholderOption": "मॉडल…",
   "AutomationPanel.markVisionButton": "विज़न के रूप में चिह्नित करें",
   "AutomationPanel.markTextOnlyButton": "केवल-टेक्स्ट के रूप में चिह्नित करें",
-  "AutomationPanel.visionBadge": "विज़न",
-  "AutomationPanel.textOnlyBadge": "केवल-टेक्स्ट",
   "AutomationPanel.clearButton": "साफ़ करें",
   "ChatWindow.queueMessage": "एजेंट का काम पूरा होने पर भेजें",
   "ChatWindow.dropFiles": "संलग्न करने के लिए छोड़ें",
@@ -1612,7 +1446,6 @@ const translated: Record<string, string> = {
   "ProviderCard.removeKey": "कुंजी हटाएं",
   "ProviderCard.filterModelsPlaceholder": "{{count}} मॉडल फ़िल्टर करें…",
   "ProviderCard.noModelsMatch": "\"{{filter}}\" से कोई मॉडल मेल नहीं खाता।",
-  "ProviderCard.vision": "विज़न",
   "ProviderCard.confirmRemoveKey": "{{label}} के लिए सहेजी गई API कुंजी हटाएं?",
   "ProviderCard.confirmRemoveProvider": "\"{{label}}\" हटाएं? इससे इसकी सहेजी गई कुंजी भी मिट जाएगी।",
   "OpenRouterModelsPanel.description": "चुनें कि {{provider}} के कौन-से मॉडल मॉडल पिकर में दिखें।",
@@ -1689,6 +1522,15 @@ const translated: Record<string, string> = {
   "ReviewChanges.finding": "समीक्षा में मिला",
   "ReviewChanges.fix": "ठीक करें",
   "ReviewChanges.fixIntro": "कृपया बदलावों में इस समस्या को ठीक करें। यदि यह वास्तविक समस्या नहीं है, तो कारण बताएँ।",
+  "FindingSteps.label": "समीक्षा में मिली समस्याएँ",
+  "FindingSteps.at": "{{count}} में से {{index}}: {{path}}",
+  "FindingSteps.left": "देखने के लिए {{count}} समस्याएँ",
+  "FindingSteps.leftOne": "देखने के लिए 1 समस्या",
+  "FindingSteps.previous": "पिछली समस्या",
+  "FindingSteps.next": "अगली समस्या",
+  "FindingSteps.dismiss": "खारिज करें",
+  "FindingSteps.dismissHint": "कुछ बदले बिना इस समस्या को सूची से हटाएँ",
+  "FindingSteps.fix": "ठीक करें और आगे बढ़ें",
   "FileTree.filesHeaderFallback": "फ़ाइलें",
   "FileTree.refreshFileTree": "फ़ाइल ट्री रीफ़्रेश करें",
   "FileTree.loadingChildren": "लोड हो रहा है…",
@@ -1791,6 +1633,9 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.truncatedWarning": "यह फ़ाइल 16,000-वर्ण की सीमा से बड़ी है — सीमा से आगे का हिस्सा मॉडल को नहीं भेजा जाता।",
   "RulesMemoryPanel.saveButton": "सहेजें",
   "RulesMemoryPanel.createButton": "MONKEY.md बनाएं",
+  "RulesMemoryPanel.draftButton": "एजेंट से लिखवाएँ",
+  "RulesMemoryPanel.improveButton": "एजेंट से बेहतर करवाएँ",
+  "RulesMemoryPanel.draftHint": "एक नई चैट शुरू होती है जिसमें एजेंट प्रोजेक्ट पढ़कर यह फ़ाइल लिखता है। बदलाव को आप हमेशा की तरह मंज़ूरी देते हैं।",
   "RulesMemoryPanel.savingButton": "सहेजा जा रहा है…",
   "RulesMemoryPanel.savedStatus": "सहेजा गया",
   "RulesMemoryPanel.saveErrorPrefix": "सहेजने में विफल: {{error}}",
@@ -1909,7 +1754,16 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "हटाएं",
   "ConnectorsPanel.lastVerifiedLabel": "अंतिम बार सत्यापित {{date}}",
   "ConnectorsPanel.readableHint": "चैट और नॉलेज इस खाते को पढ़ सकते हैं।",
-  "ConnectorsPanel.reconnectToReadHint": "यह खाता तब कनेक्ट किया गया था जब खाते पढ़े नहीं जा सकते थे। इसे हटाकर फिर से कनेक्ट करें, ताकि चैट और नॉलेज इसे पढ़ सकें।",
+  "ConnectorsPanel.googleCalendarCopy": "चैट को आपके कैलेंडर पढ़ने देता है। यदि आपने Google में Drive के लिए ऐप पंजीकृत किया है, तो उसी का उपयोग करता है: उसके लिए Google Calendar API चालू करें।",
+  "ConnectorsPanel.outlookCalendarCopy": "चैट को आपके Microsoft खाते के कैलेंडर पढ़ने देता है। यदि आपने Microsoft में Microsoft 365 के लिए ऐप पंजीकृत किया है, तो उसी का उपयोग करता है: उसे Calendars.Read अनुमति दें।",
+  "ConnectorsPanel.reconnectButton": "फिर से कनेक्ट करें",
+  "ConnectorsPanel.reconnectSignInButton": "साइन इन करें",
+  "ConnectorsPanel.reconnectOauthHint": "अपने ब्राउज़र में {{identity}} के रूप में साइन इन करें। खाते का नाम और उसका उपयोग करने वाली सभी चीज़ें बनी रहती हैं।",
+  "ConnectorsPanel.reconnectTokenHint": "उसी खाते के लिए नया टोकन पेस्ट करें। उसका नाम और उसका उपयोग करने वाली सभी चीज़ें बनी रहती हैं।",
+  "ConnectorsPanel.oauthRegisteredHint": "आपके पहले से पंजीकृत ऐप का उपयोग करता है।",
+  "ConnectorsPanel.oauthChangeAppButton": "दूसरे ऐप का उपयोग करें",
+  "ConnectorsPanel.oauthOpenAppPage": "{{service}} पर ऐप पंजीकृत करें",
+  "ConnectorsPanel.reconnectToReadHint": "यह खाता तब कनेक्ट किया गया था जब खाते पढ़े नहीं जा सकते थे। इसे फिर से कनेक्ट करें, ताकि चैट और नॉलेज इसे पढ़ सकें।",
   "ConnectorsPanel.auditHeading": "ऑडिट एक्सपोर्ट",
   "ConnectorsPanel.auditDescription": "एक रिडैक्टेड रिपोर्ट — id, प्रोवाइडर, लेबल, स्कोप्स, और सत्यापन इतिहास। इसमें कभी टोकन या keychain संदर्भ शामिल नहीं होता।",
   "ConnectorsPanel.exportingButton": "एक्सपोर्ट हो रहा है…",
@@ -1943,7 +1797,6 @@ const translated: Record<string, string> = {
   "AddMcpServerForm.helpText": "Stdio सर्वर आपकी मशीन पर चाइल्ड प्रोसेस के रूप में चलते हैं; HTTP सर्वर एक रिमोट एंडपॉइंट से कनेक्ट होते हैं।",
   "AddMcpServerForm.addButton": "सर्वर जोड़ें",
   "AddMcpServerForm.addingButton": "जोड़ा जा रहा है…",
-  "SettingsModal.tabPrompts": "प्रॉम्प्ट",
   "PromptLibraryPanel.description": "पुन: प्रयोज्य प्रॉम्प्ट स्निपेट और पर्सोना सेव करें, फिर चैट इनपुट में \"/\" टाइप करके उन्हें तुरंत डालें।",
   "PromptLibraryPanel.emptyState": "अभी तक कोई सेव किया गया प्रॉम्प्ट नहीं है। नीचे एक स्निपेट या पर्सोना जोड़ें।",
   "PromptLibraryPanel.personaBadge": "पर्सोना",
@@ -2192,7 +2045,7 @@ const translated: Record<string, string> = {
   "ApiServerPanel.widgetSnippetLabel": "एम्बेड स्निपेट",
   "ApiServerPanel.widgetCopySnippetButton": "स्निपेट कॉपी करें",
   "ApiServerPanel.widgetSnippetHint": "Little Monkey बनाने के बाद टोकन का प्लेनटेक्स्ट फिर कभी नहीं दिखाता — पुराना टोकन एम्बेड करते समय इसे खुद पेस्ट करें।",
-  // Inbox Triage Agents (ROADMAP.md Phase 3) — real translations overriding the English `triageLocale` defaults spread above.
+  // Inbox Triage Agents (ROADMAP.md Phase 3)
   "SettingsModal.tabTriage": "इनबॉक्स ट्राएज",
   "TriagePanel.description": "GitHub इशू/PR, स्लैक चैनल और जीरा इशू के लिए केवल-पठन, प्राथमिकता क्रम में सूचियाँ, साथ ही केवल-ड्राफ्ट उत्तर/टिप्पणी/स्थिति-अपडेट जनरेशन। आपकी स्पष्ट स्वीकृति के बिना कुछ भी पोस्ट, भेजा या अपडेट नहीं किया जाता।",
   "TriagePanel.nonGoalNotice": "Gmail और Outlook ट्राएज समर्थित नहीं हैं: दोनों केवल एक पंजीकृत OAuth ऐप के ज़रिए ही असली इनबॉक्स तक पहुँच देते हैं, जिसका उपयोग यह केवल-टोकन/कीचेन बिल्ड नहीं करता। यहाँ केवल GitHub, Slack और Jira लागू किए गए हैं।",
@@ -2227,7 +2080,7 @@ const translated: Record<string, string> = {
   "TriagePanel.sendingButton": "भेजा जा रहा है…",
   "TriagePanel.discardButton": "अस्वीकार करें",
   "TriagePanel.discardedNotice": "इस सत्र के दृश्य से हटा दिया गया।",
-  // Human Approval Chains (ROADMAP.md Phase 3) — real translations overriding the English `approvalChainsLocale` defaults spread above.
+  // Human Approval Chains (ROADMAP.md Phase 3)
   "SettingsModal.tabApprovalChains": "अनुमोदन शृंखलाएँ",
   "ApprovalChainsPanel.templatesHeading": "शृंखला टेम्पलेट",
   "ApprovalChainsPanel.description": "एकल-चरण अनुमति संकेत के ऊपर बनाए गए बहु-चरण अनुमोदन वर्कफ़्लो: प्रत्येक चरण को क्रम से स्वीकृत करना होगा, और किसी भी चरण पर अस्वीकृति या समय-सीमा समाप्त होने से पूरी शृंखला रुक जाती है।",
@@ -2261,7 +2114,7 @@ const translated: Record<string, string> = {
   "KeepAwakeCard.alwaysDescription": "जब तक Little Monkey खुला है, तब तक स्लीप रोकता है, ताकि निर्धारित कार्य समय पर शुरू हों। स्क्रीन फिर भी बंद हो सकती है।",
   "KeepAwakeCard.active": "कंप्यूटर को अभी जगाए रखा जा रहा है।",
   "KeepAwakeCard.failed": "कंप्यूटर को जगाए नहीं रखा जा सका: {{error}}",
-  // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
+  // Local App Builder (ROADMAP.md Phase 3)
   "SettingsModal.tabLocalApps": "स्थानीय ऐप्स",
   "LocalAppsPanel.description": "किसी सहेजे गए रेसिपी को एक छोटे स्थानीय पेज के रूप में प्रकाशित करें — एक सीमित टोकन इसे केवल वही एक रेसिपी चलाने देता है, आपके वर्कस्पेस में और कुछ नहीं।",
   "LocalAppsPanel.publishedHeading": "प्रकाशित ऐप्स",
@@ -2463,8 +2316,7 @@ const translated: Record<string, string> = {
   "DbAdminGuardrails.confirmApproveText": "इससे फ़ाइल का बैकअप लिया जाएगा और लेखन वास्तव में लागू होगा। क्या आप निश्चित हैं?",
   "DbAdminGuardrails.confirmApproveButton": "हां, अभी लागू करें",
   "DbAdminGuardrails.cancelButton": "रद्द करें",
-  ...apiContractDiffLabLocale,
-  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23) — real Hindi translations, overriding every apiContractDiffLabLocale key above.
+  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23)
   "AppMenu.apiContractDiffLab": "API कॉन्ट्रैक्ट डिफ़ और मॉक लैब",
   "ApiContractDiffLab.title": "API कॉन्ट्रैक्ट डिफ़ और मॉक लैब",
   "ApiContractDiffLab.subtitle": "दो OpenAPI स्पेक संस्करणों की तुलना करता है, ब्रेकिंग बदलावों को चिह्नित करता है, और मॉक, कॉन्ट्रैक्ट-टेस्ट स्टब तथा क्लाइंट-इम्पैक्ट नोट्स जनरेट करता है।",
@@ -2508,7 +2360,7 @@ const translated: Record<string, string> = {
   "ApiContractDiffLab.kind.response-added": "रिस्पॉन्स जोड़ा गया",
   "ApiContractDiffLab.kind.enum-value-removed": "एनम वैल्यू हटाई गई",
   "ApiContractDiffLab.kind.enum-value-added": "एनम वैल्यू जोड़ी गई",
-  // Connector Builder Studio (ROADMAP.md Phase 7) — real translations overriding the English `connectorBuilderLocale` defaults spread above.
+  // Connector Builder Studio (ROADMAP.md Phase 7)
   "AppMenu.connectorBuilder": "कनेक्टर बिल्डर",
   "ConnectorBuilder.title": "कनेक्टर बिल्डर स्टूडियो",
   "ConnectorBuilder.subtitle": "OpenAPI स्पेक से एक कनेक्टर जनरेट करें, उसकी ऑथ सेटअप, स्कीमा और रेट-लिमिट संकेतों की समीक्षा करें, फिर एजेंटों के लिए उपलब्ध होने से पहले उसके विरुद्ध adversarial कॉल्स सिम्युलेट करें।",
@@ -2607,7 +2459,6 @@ const translated: Record<string, string> = {
   "GoldenDatasetBuilder.privacyFinding.phone": "फ़ोन नंबर",
   "GoldenDatasetBuilder.privacyFinding.ssn": "SSN जैसी संख्या",
   "GoldenDatasetBuilder.privacyFinding.creditCard": "क्रेडिट कार्ड जैसी संख्या",
-  // Real Hindi translations, overriding every dataNotebookLocale key above.
   "AppMenu.dataNotebook": "डेटा नोटबुक",
   "DataNotebookPanel.title": "डेटा नोटबुक और SQL लैब",
   "DataNotebookPanel.subtitle": "स्थानीय CSV/JSON डेटासेट पर SQL और मार्कडाउन सेल, सहेजे गए स्रोत से पुनरुत्पादनीय",
@@ -2651,7 +2502,7 @@ const translated: Record<string, string> = {
   "DataNotebookPanel.reportModal.copy": "क्लिपबोर्ड पर कॉपी करें",
   "DataNotebookPanel.reportModal.copied": "कॉपी हो गया!",
 
-  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17) — real translations overriding the English `syntheticMonitoringLocale` defaults spread above.
+  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17)
   "AppMenu.syntheticMonitoring": "सिंथेटिक मॉनिटरिंग",
   "SyntheticMonitoring.title": "सिंथेटिक मॉनिटरिंग एजेंट",
   "SyntheticMonitoring.subtitle": "स्थानीय और सार्वजनिक URL पर ब्राउज़र यात्राएँ शेड्यूल करें, स्क्रीनशॉट/कंसोल/नेटवर्क साक्ष्य कैप्चर करें, और किसी के विफल होते ही एक प्रस्तावित निदान प्राप्त करें।",
@@ -2707,7 +2558,6 @@ const translated: Record<string, string> = {
   "SyntheticMonitoring.failureReasonHeading": "विफलता का कारण",
   "SyntheticMonitoring.diagnosisHeading": "प्रस्तावित निदान",
   "SyntheticMonitoring.diagnosisNoneState": "इस रन के लिए कोई निदान नहीं बनाया गया (कोई मॉडल उपलब्ध नहीं था, या कॉल का समय समाप्त हो गया)।",
-  // Real Hindi translations, overriding every crossRepoIntelligenceLocale key above.
   "AppMenu.crossRepoIntelligence": "क्रॉस-रीपो इंटेलिजेंस",
   "CrossRepoIntelligencePanel.title": "क्रॉस-रीपो कोड इंटेलिजेंस",
   "CrossRepoIntelligencePanel.subtitle": "हर जुड़े हुए रीपो में सिंबल खोजें, फिर प्रभाव का पता लगाएं — प्रभावित फ़ाइलें, स्वामी, टेस्ट और माइग्रेशन चरण।",
@@ -2746,8 +2596,7 @@ const translated: Record<string, string> = {
   "CrossRepoIntelligencePanel.impact.migrationSteps": "संभावित माइग्रेशन चरण",
   "CrossRepoIntelligencePanel.impact.clear": "साफ़ करें",
   "CrossRepoIntelligencePanel.footnote": "MVP दायरा: नियम-आधारित सिंबल एक्सट्रैक्शन और टेक्स्ट सर्च का उपयोग करके जुड़े हुए वर्कस्पेस रूट्स (प्राइमरी + सेकेंडरी) को इंडेक्स करता है — पूर्ण बहु-भाषा AST/कॉल-ग्राफ नहीं।",
-  // Real translations for Deep Research Workspace (ROADMAP Phase 7),
-  // overriding the English deepResearchLocale spread above.
+  // Deep Research Workspace (ROADMAP Phase 7)
   "AppMenu.deepResearch": "गहन शोध",
   "DeepResearchWorkspacePanel.title": "गहन शोध कार्यक्षेत्र",
   "DeepResearchWorkspacePanel.subtitle": "वेब, आपकी वर्कस्पेस फ़ाइलों और नॉलेज स्टैक में एक बहु-चरणीय शोध प्रश्न की योजना बनाएं और चलाएं — हर निष्कर्ष अपने प्रमाण का हवाला देता है।",
@@ -2775,8 +2624,7 @@ const translated: Record<string, string> = {
   "DeepResearchWorkspacePanel.droppedClaims": "मान्य प्रमाण न देने के कारण {{count}} दावे हटा दिए गए।",
   "DeepResearchWorkspacePanel.openQuestionsTitle": "खुले प्रश्न",
   "DeepResearchWorkspacePanel.emptyState": "शुरू करने के लिए ऊपर एक शोध प्रश्न पूछें।",
-  ...briefStudioLocale,
-  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7) — real Hindi translations overriding the English `briefStudioLocale` defaults spread above.
+  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7)
   "AppMenu.briefStudio": "ब्रीफ़ स्टूडियो",
   "BriefStudio.title": "स्रोत-आधारित ब्रीफ़ स्टूडियो",
   "BriefStudio.subtitle": "किसी दस्तावेज़, चैट या नॉलेज स्टैक को उद्धरण-सहित एक्ज़ीक्यूटिव ब्रीफ़, स्लाइड आउटलाइन, क्विज़, फ़्लैशकार्ड या स्टडी गाइड में बदलें।",
@@ -2821,8 +2669,7 @@ const translated: Record<string, string> = {
   "BriefStudio.citationVerified": "सत्यापित",
   "BriefStudio.citationUnverified": "असत्यापित — स्रोत में शब्दशः नहीं मिला",
   "BriefStudio.unverifiedWarning": "{{count}} उद्धरण स्रोत टेक्स्ट के विरुद्ध सत्यापित नहीं हो सके — भरोसा करने से पहले इनकी समीक्षा करें।",
-  // Permission-Aware Universal Search (ROADMAP.md Phase 7) — real Hindi
-  // translations, overriding the searchLocale keys above.
+  // Permission-Aware Universal Search (ROADMAP.md Phase 7)
   "GlobalSearch.source.session": "चैट",
   "GlobalSearch.source.task": "कार्य",
   "GlobalSearch.source.workspace_file": "फ़ाइल",
@@ -2830,7 +2677,6 @@ const translated: Record<string, string> = {
   "GlobalSearch.source.browser_evidence": "ब्राउज़र प्रमाण",
   "GlobalSearch.source.connected_app": "कनेक्टेड ऐप",
   "GlobalSearch.accessFilteredNotice": "कुछ परिणाम छोड़ दिए गए क्योंकि आपकी मौजूदा डिवाइस या वर्कस्पेस पहुंच उन्हें कवर नहीं करती ({{count}} छिपाए गए)।",
-  // Real Hindi translations, overriding every visualEditModeLocale key above.
   "AppMenu.visualEditMode": "विज़ुअल डिज़ाइन एडिट मोड",
   "VisualEditModePanel.title": "विज़ुअल डिज़ाइन एडिट मोड",
   "VisualEditModePanel.subtitle": "Browser Workbench में एक एलिमेंट चुनें, बदलाव बताएं, सोर्स पैच की समीक्षा करें",
@@ -3066,9 +2912,6 @@ const translated: Record<string, string> = {
   "Studio.loadPreview": "प्रीव्यू लोड करें",
   "Studio.unsupported.title": "इस मशीन पर स्टूडियो उपलब्ध नहीं है",
   "Studio.unsupported.body": "जेनरेशन इंजन Apple silicon वाले Mac और x86-64 Windows तथा Linux के लिए पहले से बना हुआ आता है। चैट और कोड पर कोई असर नहीं।",
-  // Talk — voice in the chat composer, plus the realtime engine's state labels
-  // (roadmap: Talk in chat). Real translations overriding the English
-  // `talkLocale` defaults that reach this locale through `en`.
   "ChatWindow.talkAriaLabel": "टॉक",
   "ChatWindow.talkStopAriaLabel": "टॉक समाप्त करें",
   "ChatWindow.talkAwaitingWakePhrase": "वेक वाक्यांश की प्रतीक्षा है",
@@ -3114,32 +2957,12 @@ const translated: Record<string, string> = {
 };
 
 /**
- * Every key, so this locale's key set is identical to the base's *by
- * construction* (roadmap K22).
- *
- * Before this, each locale carried only the keys somebody had translated, so
- * the sets diverged by over a thousand entries and nothing could be enforced: a
- * key renamed in `en` left ten locales pointing at one that no longer existed,
- * and no check failed. `useT()` already fell back to English for a missing key,
- * so **no user-visible text changes** — what changes is that the divergence is
- * now impossible rather than merely unmeasured, and `localeSync.test.ts` holds
- * it that way.
- *
- * `en` is imported by `index.ts` unconditionally as the runtime fallback, so
- * spreading it here costs nothing at the bundle: those bytes were already
- * loaded for every locale.
- *
- * The real translation gap stays countable: `TRANSLATED_KEYS` below is what this
- * locale actually says in its own words, and everything else is showing English.
+ * The English texts come first only so that a text added while the app is being
+ * worked on shows in English instead of as a bare key. Nothing ships that way:
+ * `localeSync.test.ts` fails as long as one is missing from `translated`.
  */
 export const hi: Record<string, string> = { ...en, ...translated };
 
-/**
- * The keys this locale genuinely translates.
- *
- * Exported so the count of what is *not* translated is exact rather than
- * inferred from "the string happens to equal English" — many real translations
- * legitimately do ("OK", "Studio", a product name).
- */
+/** The keys with a text of this language's own, for `localeSync.test.ts`. */
 export const hiTranslatedKeys: readonly string[] = Object.keys(translated);
 

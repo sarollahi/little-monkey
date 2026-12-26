@@ -1,9 +1,7 @@
 /**
- * Infinite Work Canvas (ROADMAP.md Phase 7) — English source of truth for
- * the `WorkCanvasPanel.*` / `AppMenu.workCanvas` key namespace. Copied and
- * spread into every other locale file, then every key below is overridden
- * there with a real translation (see de.ts/fr.ts/etc.) — mirrors the
- * structure every other feature locale slice in this directory uses.
+ * Infinite Work Canvas (ROADMAP.md Phase 7): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const workCanvasLocale: Record<string, string> = {
   "AppMenu.workCanvas": "Work Canvas",

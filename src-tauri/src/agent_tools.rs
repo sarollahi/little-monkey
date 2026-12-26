@@ -467,6 +467,32 @@ pub fn account_tool_defs(accounts: &[String]) -> Vec<serde_json::Value> {
     ]
 }
 
+/// The `read_calendar` tool, for the stretch of time that a search for words
+/// cannot name. Offered only while a calendar is connected, naming the ones there
+/// are.
+pub fn calendar_tool_def(calendars: &[String]) -> serde_json::Value {
+    let calendars = calendars.join(", ");
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "read_calendar",
+            "description": format!("Read what is in the user's calendars between two days: the events with their day, time, place, link to join, people and answers. Connected: {calendars}. The answer also says what day and time it is now; call it without from and to for the next seven days. It only reads: it cannot create, change or answer an event. Read the full text of an event with read_account_item. Requires user permission."),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from": { "type": "string", "description": "The first day, such as 2026-12-28, or a time, such as 2026-12-28T14:00. Default: now." },
+                    "to": { "type": "string", "description": "The last day, which counts in full, or a time. Default: six days after from." },
+                    "query": { "type": "string", "description": "Only events with these words in the title, place, text or people." },
+                    "account": { "type": "string", "description": "Only this account, by the name the user gave it. Default: every calendar account." },
+                    "max_events": { "type": "integer", "description": "Default 50, maximum 200." }
+                },
+                "required": [],
+                "additionalProperties": false
+            }
+        }
+    })
+}
+
 /// The `device_action` tool — asks a paired physical device for one bounded
 /// thing.
 ///

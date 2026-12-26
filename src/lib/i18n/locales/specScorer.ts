@@ -1,9 +1,7 @@
 /**
- * Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4) — English source
- * strings, spread into every locale's dictionary below with a REAL
- * translation per locale (see `de.ts`/`fr.ts`/etc.), matching this app's
- * normal per-locale i18n convention (see `issueToPr.ts`'s doc comment for
- * the same convention on the panel this feature extends).
+ * Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const specScorerLocale: Record<string, string> = {
   "SpecScorer.scoringLabel": "Checking how agent-ready this issue is…",

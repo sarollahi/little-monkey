@@ -86,6 +86,8 @@ export function normalizeAddress(raw: string): string | null {
 }
 
 interface BrowserPaneStore {
+  /** Everything the panel stored is being deleted. */
+  clearing: boolean;
   /** Whether the pane is shown. Tabs survive closing the pane. */
   open: boolean;
   tabs: BrowserPaneTab[];
@@ -113,6 +115,8 @@ interface BrowserPaneStore {
   dropSiteQuestion(id: string): void;
   answerSite(id: string, allow: boolean): Promise<void>;
   closeTab(id: string): Promise<void>;
+  /** Forget what websites stored in this panel, and start over with one tab. */
+  clearData(): Promise<void>;
   selectTab(id: string): Promise<void>;
   /** Navigate the given tab from the address bar (or a start-page action). */
   navigate(id: string, rawAddress: string): Promise<void>;
@@ -131,6 +135,7 @@ async function paneInvoke<T>(command: string, args?: Record<string, unknown>): P
 }
 
 export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
+  clearing: false,
   open: false,
   tabs: [],
   activeId: null,
@@ -208,6 +213,20 @@ export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
       } catch {
         // Nothing native left to hide.
       }
+    }
+  },
+
+  clearData: async () => {
+    if (get().clearing) return;
+    set({ clearing: true, error: null });
+    try {
+      await paneInvoke("browser_pane_clear_data");
+      set({ tabs: [], activeId: null });
+      await get().openTab();
+    } catch (err) {
+      set({ error: String(err) });
+    } finally {
+      set({ clearing: false });
     }
   },
 

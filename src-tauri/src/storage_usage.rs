@@ -63,7 +63,8 @@ fn kind_of(name: &str) -> StorageKind {
         "updates" => Updates,
         "backups" => Backups,
         "daemon" => BackgroundService,
-        "WebKitCache" | "CacheStorage" | "localstorage" | "storage" | "mediakeys" | "EBWebView" => {
+        "WebKitCache" | "CacheStorage" | "localstorage" | "storage" | "mediakeys" | "EBWebView"
+        | "browser-panel-data" => {
             Webview
         }
         crate::profiles::PROFILES_DIR => OtherProfiles,

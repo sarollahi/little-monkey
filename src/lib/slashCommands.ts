@@ -13,6 +13,7 @@ export type BuiltInSlashCommandName =
   | "usage"
   | "learn"
   | "btw"
+  | "init"
   | "pm-plan";
 
 export interface BuiltInSlashCommand {
@@ -35,6 +36,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly BuiltInSlashCommand[] = [
   { command: "usage", name: "Usage", description: "Show real token usage reported for this chat.", usage: "/usage" },
   { command: "learn", name: "Learn skill", description: "Create a quarantined skill proposal for review.", usage: "/learn command | instructions" },
   { command: "btw", name: "Side question", description: "Open the Side Chat panel to ask a quick question without adding to the conversation.", usage: "/btw [question]" },
+  { command: "init", name: "Project instructions", description: "Have the agent write or improve this project's MONKEY.md.", usage: "/init" },
   { command: "pm-plan", name: "Product plan", description: "Draft a scoped, testable product plan from a goal, then edit and save it in Product Manager Copilot.", usage: "/pm-plan <product goal>" },
 ] as const;
 

@@ -1,7 +1,8 @@
-// English strings for the Self-Healing Diagnostics feature (ROADMAP.md Phase
-// 6). Spread into `en.ts`; every other locale file imports this same slice
-// and overrides each key immediately after spreading it with a real,
-// per-locale translation — see de.ts/fr.ts for the pattern.
+/**
+ * Self-Healing Diagnostics (ROADMAP.md Phase 6): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
+ */
 export const diagnosticsLocale: Record<string, string> = {
   "SettingsModal.tabDiagnostics": "Diagnostics",
 

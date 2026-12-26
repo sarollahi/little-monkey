@@ -1,6 +1,8 @@
-/** Shared English fallback for the newly shipped Crew surface. Every locale
- * spreads this dictionary explicitly, so key parity is immediate while
- * translators can override individual values without an undefined-key UI. */
+/**
+ * Crew chats: the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
+ */
 export const crewLocale: Record<string, string> = {
   "CrewPicker.trigger": "Crew",
   "CrewPicker.title": "Crew chats",

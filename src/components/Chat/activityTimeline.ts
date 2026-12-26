@@ -97,6 +97,7 @@ type SummaryKind =
   | "search-chats"
   | "search-accounts"
   | "read-account"
+  | "read-calendar"
   | "save-memory"
   | "load-skill"
   | "read-skill-file"
@@ -135,6 +136,8 @@ function summaryKind(call: ActivityCall): SummaryKind {
       return "search-accounts";
     case "read_account_item":
       return "read-account";
+    case "read_calendar":
+      return "read-calendar";
     case "remember":
       return "save-memory";
     case "skill":
@@ -187,6 +190,8 @@ function formatSummaryRun(kind: SummaryKind, count: number): string {
       return "Looked into older chats";
     case "search-accounts":
       return "Searched connected accounts";
+    case "read-calendar":
+      return count === 1 ? "Read the calendar" : `Read the calendar ${count} times`;
     case "read-account":
       return count === 1 ? "Read from an account" : `Read ${count} things from accounts`;
     case "save-memory":
@@ -426,6 +431,10 @@ export function activityCallSubject(call: ActivityCall): string {
       return compactSubject(stringArg(args, "query") || "Latest changes");
     case "read_account_item":
       return compactSubject(stringArg(args, "account") || "Connected account");
+    case "read_calendar": {
+      const days = [stringArg(args, "from"), stringArg(args, "to")].filter(Boolean).join(" to ");
+      return compactSubject(stringArg(args, "query") || days || "The next seven days");
+    }
     case "read_chat": {
       const from = Number(args.from_message) || 0;
       return from ? `From message ${from}` : "From the beginning";
@@ -495,6 +504,8 @@ export function activityCallLabel(name: string): string {
       return "Search connected accounts";
     case "read_account_item":
       return "Read from account";
+    case "read_calendar":
+      return "Read calendar";
     case "skill":
       return "Load skill";
     case "read_skill_resource":
@@ -655,6 +666,8 @@ export function liveActivityLabel(name: string): string {
       return "Searching connected accounts";
     case "read_account_item":
       return "Reading from an account";
+    case "read_calendar":
+      return "Reading the calendar";
     case "task":
       return "Running a subagent";
     case "generate_image":

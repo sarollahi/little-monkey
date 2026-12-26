@@ -28,7 +28,7 @@ it("says which accounts chats can read and which have to be connected again", as
     render(<AccountRow account={one} />);
     return [
       screen.queryByText("Chats and Knowledge can read this account.") !== null,
-      screen.queryByText(/connect it again/) !== null,
+      screen.queryByText(/Reconnect it to let chats/) !== null,
     ];
   });
   expect(said).toEqual([[true, false], [false, true], [false, false]]);

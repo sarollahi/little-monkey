@@ -1,87 +1,9 @@
 import { en } from "./enAll";
-import { crewLocale } from "./crew";
-import { runLocale } from "./runs";
-import { searchLocale } from "./search";
-import { translationLocale } from "./translation";
-import { portabilityLocale } from "./portability";
-import { diagnosticsLocale } from "./diagnostics";
-import { teamModeLocale } from "./teamMode";
-import { knowledgeGraphExplorerLocale } from "./knowledgeGraphExplorer";
-import { spreadsheetCopilotLocale } from "./spreadsheetCopilot";
-import { issueToPrLocale } from "./issueToPr";
-import { triageLocale } from "./triage";
-import { approvalChainsLocale } from "./approvalChains";
-import { securityAutofixLocale } from "./securityAutofix";
-import { trustScorecardsLocale } from "./trustScorecards";
-import { sopCompilerLocale } from "./sopCompiler";
-import { mcpGeneratorLocale } from "./mcpGenerator";
-import { connectorBuilderLocale } from "./connectorBuilder";
-import { onboardingLocale } from "./onboarding";
-import { specScorerLocale } from "./specScorer";
-import { dailyBriefLocale } from "./dailyBrief";
-import { apiContractDiffLabLocale } from "./apiContractDiffLab";
-import { migrationAgentLocale } from "./migrationAgent";
-import { dataNotebookLocale } from "./dataNotebook";
-import { syntheticMonitoringLocale } from "./syntheticMonitoring";
-import { crossRepoIntelligenceLocale } from "./crossRepoIntelligence";
-import { workCanvasLocale } from "./workCanvas";
-import { pmCopilotLocale } from "./pmCopilot";
-import { deepResearchLocale } from "./deepResearch";
-import { briefStudioLocale } from "./briefStudio";
-import { crossRepoChangePlannerLocale } from "./crossRepoChangePlanner";
-import { visualEditModeLocale } from "./visualEditMode";
-import { localAppsLocale } from "./localApps";
-import { dbAdminGuardrailsLocale } from "./dbAdminGuardrails";
-import { developerLocale } from "./developer";
-import { ecosystemLocale } from "./ecosystem";
-import { inboxLocale } from "./inbox";
-import { paletteLocale } from "./palette";
-import { privacyFirewallLocale } from "./privacyFirewall";
-import { redTeamLabLocale } from "./redTeamLab";
-import { sandboxLocale } from "./sandbox";
+import { idMore } from "./idMore";
 
-/** What this locale says in its own words — everything else falls back to English. */
+/** What this language says in its own words: every key of `enAll.ts`, or `localeSync.test.ts` fails. */
 const translated: Record<string, string> = {
-  ...dbAdminGuardrailsLocale,
-  ...developerLocale,
-  ...ecosystemLocale,
-  ...inboxLocale,
-  ...paletteLocale,
-  ...privacyFirewallLocale,
-  ...redTeamLabLocale,
-  ...sandboxLocale,
-  ...syntheticMonitoringLocale,
-  ...crewLocale,
-  ...runLocale,
-  ...searchLocale,
-  ...translationLocale,
-  ...portabilityLocale,
-  ...diagnosticsLocale,
-  ...teamModeLocale,
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  ...trustScorecardsLocale,
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
-  ...specScorerLocale,
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  ...pmCopilotLocale,
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  ...apiContractDiffLabLocale,
-  ...briefStudioLocale,
-  ...localAppsLocale,
+  ...idMore,
   "SettingsModal.tabDiagnostics": "Diagnostik",
   "DiagnosticsPanel.title": "Diagnostik penyembuhan mandiri",
   "DiagnosticsPanel.description": "Periksa apakah layanan yang dikelola sendiri oleh Little Monkey benar-benar dapat dijangkau — model lokal, server API lokal, server MCP, keychain OS, indeks pengetahuan, dan otomatisasi latar belakang. Pemeriksaan bersifat hanya-baca; perbaikan selalu merupakan langkah terpisah dan eksplisit.",
@@ -123,8 +45,7 @@ const translated: Record<string, string> = {
   "DiagnosticsPanel.subsystemKeychain": "Keychain OS",
   "DiagnosticsPanel.subsystemConnectors": "Konektor",
   "DiagnosticsPanel.subsystemRemotePairing": "Pemasangan jarak jauh / seluler",
-  ...teamModeLocale,
-  // Team, Family, and Organization Mode (ROADMAP.md Phase 6) — real translations overriding the English `teamModeLocale` defaults spread above.
+  // Team, Family, and Organization Mode (ROADMAP.md Phase 6)
   "SettingsModal.tabTeamMode": "Tim",
   "TeamModePanel.membersHeading": "Anggota tim",
   "TeamModePanel.membersDescription": "Pengalih profil lokal bernama untuk menentukan siapa yang sedang mengoperasikan mesin ini saat ini — bukan batas autentikasi. Siapa pun yang memiliki akses lokal ke aplikasi ini sudah memiliki kendali penuh atasnya; ini hanya mengubah atribusi audit dan siapa yang dapat merespons permintaan izin.",
@@ -149,9 +70,7 @@ const translated: Record<string, string> = {
   "TeamModePanel.roleSelectAriaLabel": "Peran untuk {{name}}",
   "TeamModePanel.removeButton": "Hapus {{name}}",
   "TeamModePanel.removeConfirm": "Hapus {{name}} dari tim ini? Tindakan ini tidak dapat dibatalkan.",
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  // Knowledge Graph Explorer (ROADMAP.md Phase 7) — real translations overriding the English `knowledgeGraphExplorerLocale` defaults spread above.
+  // Knowledge Graph Explorer (ROADMAP.md Phase 7)
   "AppMenu.knowledgeGraphExplorer": "Penjelajah Grafik Pengetahuan",
   "KnowledgeGraphExplorer.title": "Penjelajah Grafik Pengetahuan",
   "KnowledgeGraphExplorer.subtitle": "Membangun grafik entitas/hubungan dari stack pengetahuan Anda dan obrolan saat ini, lalu menjawab \"bagaimana X terkait dengan Y?\" beserta bukti sumbernya.",
@@ -168,7 +87,7 @@ const translated: Record<string, string> = {
   "KnowledgeGraphExplorer.evidenceHeading": "Bukti",
   "KnowledgeGraphExplorer.evidenceEmpty": "Ajukan pertanyaan hubungan di atas untuk melihat jalur dan bukti sumbernya di sini.",
   "KnowledgeGraphExplorer.noEvidence": "Tidak ada bagian bukti yang tercatat untuk jalur ini.",
-  // Spreadsheet Copilot (ROADMAP.md Phase 7) — real translations overriding the English `spreadsheetCopilotLocale` defaults spread above.
+  // Spreadsheet Copilot (ROADMAP.md Phase 7)
   "AppMenu.spreadsheetCopilot": "Kopilot Spreadsheet",
   "SpreadsheetCopilot.title": "Kopilot Spreadsheet",
   "SpreadsheetCopilot.subtitle": "Muat CSV, jelaskan kolom hasil hitung, langkah pembersihan, atau ringkasan, lalu tinjau sel persis yang dirujuk sebelum menyetujui penulisan.",
@@ -191,11 +110,7 @@ const translated: Record<string, string> = {
   "SpreadsheetCopilot.gridCitedCell": "Dirujuk oleh usulan yang tertunda",
   "SpreadsheetCopilot.gridEmptyHeader": "kosong",
   "SpreadsheetCopilot.gridTruncated": "Menampilkan {{shown}} baris pertama dari {{total}}.",
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  // AI Security Autofix Pipeline (ROADMAP.md Phase 7) — real translations overriding the English `securityAutofixLocale` defaults spread above.
+  // AI Security Autofix Pipeline (ROADMAP.md Phase 7)
   "AppMenu.securityAutofix": "Perbaikan Otomatis Keamanan",
   "SecurityAutofix.title": "Alur Perbaikan Otomatis Keamanan AI",
   "SecurityAutofix.subtitle": "Pindai kerentanan dependensi dan rahasia yang di-hardcode, tinjau perbaikan yang diusulkan beserta catatan tingkat kerentanannya, lalu terapkan perbaikan yang disetujui pada cabang terisolasi yang telah diverifikasi.",
@@ -248,8 +163,7 @@ const translated: Record<string, string> = {
   "SecurityAutofix.fileLabel": "Berkas",
   "SecurityAutofix.ruleLabel": "Aturan yang cocok",
   "SecurityAutofix.snippetLabel": "Cuplikan tersamarkan",
-  ...trustScorecardsLocale,
-  // Trust Scorecards (ROADMAP.md Phase 7) — real translations overriding the English `trustScorecardsLocale` defaults spread above.
+  // Trust Scorecards (ROADMAP.md Phase 7)
   "AppMenu.trustScorecards": "Trust Scorecard",
   "TrustScorecards.title": "Trust Scorecard",
   "TrustScorecards.subtitle": "Bandingkan kualitas, biaya, privasi, keamanan, keandalan, dan asal-usul setiap model, konektor, server MCP, skill, workflow, dan plugin — beserta bukti pasti yang menjadi dasar setiap skor.",
@@ -282,12 +196,6 @@ const translated: Record<string, string> = {
   "TrustScorecards.level.fair": "Cukup",
   "TrustScorecards.level.poor": "Buruk",
   "TrustScorecards.level.unknown": "Bukti tidak memadai",
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
-  // Real Indonesian translations of the onboarding wizard, overriding the
-  // English fallback spread in just above.
   "AppMenu.restartOnboarding": "Mulai ulang orientasi",
   "Onboarding.skipButton": "Lewati orientasi",
   "Onboarding.backButton": "Kembali",
@@ -360,8 +268,7 @@ const translated: Record<string, string> = {
   "Onboarding.finishBody": "Itulah semua yang dicakup panduan ini. Setiap pilihan yang Anda buat bisa diedit nanti dari Pengaturan, dan panduan ini selalu bisa dibuka satu klik lagi dari baris \"Mulai ulang orientasi\" di menu aplikasi.",
   "Onboarding.finishTemplateSummary": "Konten awal \"{{template}}\" Anda sudah siap dilihat di Prompts (dan di Otomasi, jika sebuah resep dibuat).",
   "Onboarding.finishReopenHint": "Buka lagi panduan ini kapan saja dari baris \"Mulai ulang orientasi\" di menu aplikasi.",
-  ...specScorerLocale,
-  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4) — real translations overriding the English `specScorerLocale` defaults spread above.
+  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4)
   "SpecScorer.scoringLabel": "Memeriksa seberapa siap issue ini untuk agen…",
   "SpecScorer.bannerHeading": "Issue ini mungkin terlalu samar untuk dijalankan secara otonom",
   "SpecScorer.bannerIntro": "Skor kesiapan agen: {{score}}/100 — {{summary}}",
@@ -377,7 +284,7 @@ const translated: Record<string, string> = {
   "SpecScorer.advisoryNote": "Hanya bersifat saran — Anda tetap bisa memulai proses ini.",
   "SpecScorer.rescoreButton": "Periksa ulang",
   "SpecScorer.errorNote": "Tidak dapat memeriksa kesiapan agen untuk issue ini saat ini.",
-  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3) — real translations overriding the English `issueToPrLocale` defaults spread above.
+  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3)
   "AppMenu.issueToPr": "Issue-to-PR",
   "IssueToPr.title": "Alur Agen Issue-to-PR",
   "IssueToPr.subtitle": "Tempelkan URL issue GitHub dan lihat Little Monkey merencanakan, menerapkan, memeriksa, dan menyiapkan draf PR pada branch miliknya sendiri.",
@@ -413,7 +320,7 @@ const translated: Record<string, string> = {
   "IssueToPr.worktreeLabel": "Branch milik sendiri",
   "IssueToPr.branchLabel": "Branch",
   "IssueToPr.repositoryLabel": "Repositori",
-  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24) — real translations overriding the English `sopCompilerLocale` defaults spread above.
+  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24)
   "AppMenu.sopCompiler": "Kompiler SOP-ke-Agen",
   "SopCompiler.title": "Kompiler SOP-ke-Agen",
   "SopCompiler.subtitle": "Tempelkan atau impor SOP, runbook, checklist, atau dokumen pelatihan, lalu kompilasikan menjadi draf alur kerja dengan input, gerbang kebijakan, pengujian, dan persyaratan bukti.",
@@ -440,7 +347,7 @@ const translated: Record<string, string> = {
   "SopCompiler.sendToReviewButton": "Kirim ke Proposal Skill untuk ditinjau",
   "SopCompiler.alreadySentButton": "Sudah dikirim untuk ditinjau",
   "SopCompiler.discardButton": "Buang",
-  // MCP Server Generator and Simulator (ROADMAP.md Phase 7) — real translations overriding the English `mcpGeneratorLocale` defaults spread above.
+  // MCP Server Generator and Simulator (ROADMAP.md Phase 7)
   "AppMenu.mcpGenerator": "Generator MCP",
   "McpGenerator.title": "Generator dan Simulator Server MCP",
   "McpGenerator.subtitle": "Jelaskan API lokal, alat CLI, skrip, atau alur kerja sebagai tools bertipe, hasilkan satu file server MCP mandiri, lalu simulasikan panggilan adversarial terhadapnya sebelum menyimpannya untuk instalasi.",
@@ -492,11 +399,7 @@ const translated: Record<string, string> = {
   "McpGenerator.statusReady": "Siap diinstal",
   "McpGenerator.statusNotClean": "Belum bersih menurut simulator",
   "McpGenerator.statusNotSimulated": "Belum disimulasikan",
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  // Migration and Upgrade Agent (ROADMAP.md Phase 7) — real Indonesian
-  // translations, overriding the English `migrationAgentLocale` defaults
-  // spread above.
+  // Migration and Upgrade Agent (ROADMAP.md Phase 7)
   "AppMenu.migrationAgent": "Agen Migrasi",
   "MigrationAgent.title": "Agen Migrasi dan Peningkatan",
   "MigrationAgent.subtitle": "Rencanakan migrasi framework, runtime, dependensi, atau API ke dalam potongan yang aman, lalu coba potongan pertama secara nyata",
@@ -550,10 +453,7 @@ const translated: Record<string, string> = {
   "MigrationAgent.viewCapsuleButton": "Lihat Run Capsule",
   "MigrationAgent.errorHeading": "Kesalahan",
   "MigrationAgent.nonGoalsNote": "Merge, force-push, penghapusan cabang, dan menjalankan potongan mana pun selain yang pertama berada di luar cakupan alur ini dan diserahkan kepada peninjau manusia.",
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  // Infinite Work Canvas (ROADMAP.md Phase 7) — real Indonesian translations, overriding every workCanvasLocale key above.
+  // Infinite Work Canvas (ROADMAP.md Phase 7)
   "AppMenu.workCanvas": "Kanvas Kerja",
   "WorkCanvasPanel.title": "Kanvas Kerja",
   "WorkCanvasPanel.subtitle": "Papan spasial untuk obrolan, file, tugas, dan catatan — hubungkan menjadi rencana, papan riset, dan peta arsitektur.",
@@ -570,7 +470,6 @@ const translated: Record<string, string> = {
   "WorkCanvasPanel.zoomOut": "Perkecil",
   "WorkCanvasPanel.addNode": "Tambahkan ke kanvas",
   "WorkCanvasPanel.addNode.chat": "Sesi obrolan",
-  "WorkCanvasPanel.addNode.file": "File",
   "WorkCanvasPanel.addNode.run": "Tugas / run",
   "WorkCanvasPanel.addNode.note": "Catatan tempel",
   "WorkCanvasPanel.addNode.back": "Kembali",
@@ -592,8 +491,6 @@ const translated: Record<string, string> = {
   "WorkCanvasPanel.node.noteLabel": "Catatan",
   "WorkCanvasPanel.edge.remove": "Klik untuk menghapus koneksi ini",
   "WorkCanvasPanel.helpHint": "Seret latar belakang untuk menggeser, gulir untuk memperbesar/memperkecil, seret kartu untuk memindahkannya, seret dari titik pada kartu ke kartu lain untuk menghubungkannya.",
-  ...pmCopilotLocale,
-  // Real Indonesian translations, overriding every pmCopilotLocale key above.
   "AppMenu.pmCopilot": "Copilot Product Manager",
   "PmCopilotPanel.title": "Copilot Product Manager",
   "PmCopilotPanel.subtitle": "Ubah tujuan produk menjadi rencana kerja yang terarah dan dapat diuji",
@@ -644,10 +541,6 @@ const translated: Record<string, string> = {
   "PmCopilotPanel.savingButton": "Menyimpan…",
   "PmCopilotPanel.savedMessage": "Disimpan ke {{path}}",
   "PmCopilotPanel.saveError": "Gagal menyimpan rencana: {{error}}",
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  // Real Indonesian translations, overriding every dailyBriefLocale key above.
   "AppMenu.dailyBrief": "Ringkasan Harian",
   "DailyBriefPanel.title": "Ringkasan Harian",
   "DailyBriefPanel.subtitle": "Apa yang memerlukan perhatian Anda, apa yang sedang berjalan, dan apa yang macet — sebelum Anda mulai",
@@ -736,7 +629,6 @@ const translated: Record<string, string> = {
   "DailyBriefPanel.runtime.storage": "{{used}} terpakai dari {{quota}} penyimpanan model",
   "DailyBriefPanel.runtime.open": "Buka di Pengaturan › Runtime Hub",
   "DailyBriefPanel.runtime.error": "Gagal menyegarkan ringkasan Runtime Hub: {{error}}",
-  // Real Indonesian translations, overriding every crossRepoChangePlannerLocale key above.
   "AppMenu.crossRepoChangePlanner": "Perencana Perubahan Lintas-Repo",
   "CrossRepoChangePlanner.title": "Perencana Perubahan Lintas-Repo",
   "CrossRepoChangePlanner.subtitle": "Jelaskan perubahan terkoordinasi sekali saja. Tinjau rencana berurutan per folder root dengan catatan risiko dan rollback, lalu setujui sebelum ada repositori yang tersentuh.",
@@ -756,7 +648,6 @@ const translated: Record<string, string> = {
   "CrossRepoChangePlanner.summaryLabel": "Ringkasan",
   "CrossRepoChangePlanner.changesLabel": "Apa yang berubah",
   "CrossRepoChangePlanner.risksLabel": "Apa yang bisa rusak",
-  "CrossRepoChangePlanner.rollbackLabel": "Rollback",
   "CrossRepoChangePlanner.branchSectionHeading": "Pembuatan branch",
   "CrossRepoChangePlanner.branchCreated": "Branch dibuat: {{branch}}",
   "CrossRepoChangePlanner.repositorySlugLabel": "Repositori GitHub",
@@ -769,38 +660,9 @@ const translated: Record<string, string> = {
   "CrossRepoChangePlanner.confirmCancel": "Batal",
   "CrossRepoChangePlanner.confirmExecute": "Konfirmasi",
   "CrossRepoChangePlanner.pushFollowUpNote": "Ini hanya membuat branch lokal milik aplikasi. Mendorong (push) branch dan membuka draf PR tetap menjadi tindakan lanjutan manual di Pengaturan → Pengiriman Git, dengan langkah konfirmasi ketik-frasa yang sama, persis seperti alur Issue-to-PR.",
-  "ComparePicker.toolsBadge": "Tools",
-  "ComparePicker.visionBadge": "Vision",
-  "ComparePicker.capabilitySupported": "supported",
-  "ComparePicker.capabilityUnsupported": "unsupported",
-  "ComparePicker.capabilityUnknown": "unknown",
   "ComparePicker.capabilityAriaLabel": "{{capability}}: {{state}}",
-  "ComparePicker.capabilityTitle": "{{capability}} is {{state}}. {{evidence}}",
-  "ComparePicker.compareLabel": "Compare",
-  "ComparePicker.compareCountLabel": "Compare {{count}}",
-  "ComparePicker.title": "Compare models",
-  "ComparePicker.description": "Send one frozen prompt to 2–4 explicit models. Tools are disabled.",
-  "ComparePicker.searchLabel": "Search models",
-  "ComparePicker.searchPlaceholder": "Search models or providers…",
-  "ComparePicker.noResultsTitle": "No models found",
-  "ComparePicker.noResultsDescription": "Try a different search or connect another model provider.",
   "ComparePicker.localSectionLabel": "Local llama.cpp",
   "ComparePicker.ollamaSectionLabel": "Ollama",
-  "ComparePicker.unavailableBadge": "Unavailable",
-  "ComparePicker.selectedCount": "{{count}} of {{max}} selected",
-  "ComparePicker.maximumSelectionError": "Maximum {{max}} models",
-  "ComparePicker.unavailableSelectionError": "A selected model is unavailable",
-  "ComparePicker.minimumSelectionHint": "Select at least {{min}} models",
-  "ComparePicker.readyHint": "Ready to compare",
-  "ComparePicker.normalChatAction": "Normal chat",
-  "ComparePicker.cancelAction": "Cancel",
-  "ComparePicker.applyAction": "Apply",
-  "ComparePicker.memoryEstimateTitle": "Estimated resident memory, including runtime overhead.",
-  "ComparePicker.memoryEstimate": "~{{amount}} memory",
-  "ComparePicker.memoryChecking": "Checking available memory before choosing a launch strategy…",
-  "ComparePicker.memoryQueued": "Local branches will queue (~{{estimate}} estimated; {{available}} available). Remote branches still run together.",
-  "ComparePicker.memoryUnknown": "unknown",
-  "ComparePicker.memoryConcurrent": "Local branches can run together (~{{estimate}} estimated; {{available}} available).",
   "ChatSessionList.draft": "Draf: {{text}}",
   "Companion.placeholder": "Tanyakan apa saja…",
   "Companion.hint": "Enter mengirimnya ke obrolan baru, Shift+Enter membuat baris baru, Escape menutup jendela ini.",
@@ -823,40 +685,7 @@ const translated: Record<string, string> = {
   "DictateSettings.shortcut": "Kombinasi tombol",
   "DictateSettings.saveShortcut": "Simpan",
   "DictateSettings.command": "Di desktop ini hanya sistem yang dapat mencadangkan tombol. Di pengaturan papan ketiknya, tetapkan satu tombol untuk perintah ini:",
-  "CompareView.title": "Model comparison",
-  "CompareView.readOnlyBadge": "Read-only · tools off",
-  "CompareView.tokens": "{{count}} tokens",
-  "CompareView.status.idle": "Queued",
-  "CompareView.status.queued": "Queued",
-  "CompareView.status.running": "Running",
-  "CompareView.status.completed": "Complete",
-  "CompareView.status.failed": "Failed",
-  "CompareView.status.cancelled": "Stopped",
-  "CompareView.stopBranch": "Stop",
-  "CompareView.retryBranch": "Retry",
-  "CompareView.promoteBranch": "Promote",
-  "CompareView.openBranch": "Open {{model}} branch",
-  "CompareView.stopAll": "Stop {{count}}",
-  "CompareView.missing": "This saved comparison is incomplete.",
-  "CompareView.memoryQueue": "Local branches are running one at a time to protect system memory (~{{estimate}} estimated; {{available}} available). Remote branches are unaffected.",
-  "CompareView.synthesisTitle": "Synthesis",
-  "CompareView.synthesisDescription": "Combine completed answers with a selected model. Tools stay off.",
   "CompareView.synthesisModel": "Model",
-  "CompareView.synthesisStatus.idle": "Ready",
-  "CompareView.synthesisStatus.running": "Running",
-  "CompareView.synthesisStatus.completed": "Complete",
-  "CompareView.synthesisStatus.failed": "Failed",
-  "CompareView.synthesisStatus.cancelled": "Stopped",
-  "CompareView.synthesisStatus.stale": "Stale",
-  "CompareView.stopSynthesis": "Stop",
-  "CompareView.retrySynthesis": "Retry frozen",
-  "CompareView.synthesize": "Synthesize",
-  "CompareView.synthesizeAgain": "Synthesize current",
-  "CompareView.synthesisDisabled": "Wait for every branch and complete at least two answers.",
-  "CompareView.synthesisStale": "A source branch was retried. This synthesis still shows the frozen earlier answers; synthesize current results to refresh it.",
-  "CompareView.synthesisSources": "Frozen synthesis sources",
-  "CompareView.synthesisRunning": "Comparing the frozen branch answers…",
-  "CompareView.synthesisEmpty": "No synthesis text was returned.",
   "AppMenu.integratedTerminal": "Terminal terintegrasi",
   "AppMenu.evidenceBoard": "Papan Bukti",
   "AppMenu.goldenDatasetBuilder": "Pembuat Dataset Emas",
@@ -962,6 +791,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "Tutup terminal terintegrasi",
   "App.openSideTaskPane": "Buka tugas samping",
   "App.closeSideTaskPane": "Tutup tugas samping",
+  "BrowserPane.clearData": "Hapus cookie, penyimpanan, dan riwayat panel ini",
+  "BrowserPane.clearDataConfirm": "Hapus semua yang disimpan situs web di panel browser ini?\n\nAnda akan keluar dari semua situs web di sini, dan semua tab akan ditutup. Obrolan, pengaturan, dan browser Anda yang lain tidak berubah.",
   "App.sideTaskPaneTitle": "Tugas samping",
   "App.rightPanelBackgroundTasks": "Tugas latar belakang",
   "BrowserPane.siteQuestion": "Bolehkah agen memakai {{site}}?",
@@ -1315,6 +1146,8 @@ const translated: Record<string, string> = {
   "BackgroundTasksPanel.tableTimeHeader": "Waktu",
   "MessageList.emptyStateTitle": "Belum ada apa pun di sini",
   "MessageList.emptyStateDescription": "Minta Little Monkey menjelaskan, menulis, atau memperbaiki sesuatu di ruang kerja Anda untuk memulai.",
+  "MessageList.draftInstructions": "Tulis instruksi proyek ini",
+  "MessageList.draftInstructionsHint": "Instruksi khusus untuk proyek ini, misalnya perintah build atau konvensi arsitektur.",
   "ModeSelector.modeManualLabel": "Manual",
   "ModeSelector.modeManualDescription": "Tanya sebelum setiap pengeditan berkas atau perintah",
   "ModeSelector.modeAcceptEditsLabel": "Terima Pengeditan",
@@ -1494,7 +1327,6 @@ const translated: Record<string, string> = {
   "AutomationPanel.modelPlaceholderOption": "Model…",
   "AutomationPanel.markVisionButton": "Tandai sebagai visi",
   "AutomationPanel.markTextOnlyButton": "Tandai sebagai teks saja",
-  "AutomationPanel.visionBadge": "VISI",
   "AutomationPanel.textOnlyBadge": "HANYA TEKS",
   "AutomationPanel.clearButton": "Bersihkan",
   "ChatWindow.queueMessage": "Kirim saat agen selesai",
@@ -1656,7 +1488,6 @@ const translated: Record<string, string> = {
   "ProviderCard.removeKey": "Hapus kunci",
   "ProviderCard.filterModelsPlaceholder": "Filter {{count}} model…",
   "ProviderCard.noModelsMatch": "Tidak ada model yang cocok dengan \"{{filter}}\".",
-  "ProviderCard.vision": "VISI",
   "ProviderCard.confirmRemoveKey": "Hapus kunci API tersimpan untuk {{label}}?",
   "ProviderCard.confirmRemoveProvider": "Hapus \"{{label}}\"? Ini juga menghapus kunci tersimpannya.",
   "OpenRouterModelsPanel.description": "Pilih model {{provider}} yang muncul di pemilih model.",
@@ -1733,6 +1564,15 @@ const translated: Record<string, string> = {
   "ReviewChanges.finding": "Ditemukan oleh tinjauan",
   "ReviewChanges.fix": "Perbaiki",
   "ReviewChanges.fixIntro": "Tolong perbaiki masalah ini dalam perubahan. Jika ini bukan masalah nyata, jelaskan alasannya.",
+  "FindingSteps.label": "Temuan tinjauan",
+  "FindingSteps.at": "{{index}} dari {{count}}: {{path}}",
+  "FindingSteps.left": "{{count}} temuan untuk ditelusuri",
+  "FindingSteps.leftOne": "1 temuan untuk ditelusuri",
+  "FindingSteps.previous": "Temuan sebelumnya",
+  "FindingSteps.next": "Temuan berikutnya",
+  "FindingSteps.dismiss": "Abaikan",
+  "FindingSteps.dismissHint": "Hapus temuan ini dari daftar tanpa mengubah apa pun",
+  "FindingSteps.fix": "Perbaiki dan lanjut",
   "FileTree.filesHeaderFallback": "Berkas",
   "FileTree.refreshFileTree": "Segarkan pohon berkas",
   "FileTree.loadingChildren": "Memuat…",
@@ -1835,6 +1675,9 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.truncatedWarning": "File ini melebihi batas 16.000 karakter — bagian yang melebihi batas tidak dikirim ke model.",
   "RulesMemoryPanel.saveButton": "Simpan",
   "RulesMemoryPanel.createButton": "Buat MONKEY.md",
+  "RulesMemoryPanel.draftButton": "Tulis dengan agen",
+  "RulesMemoryPanel.improveButton": "Perbaiki dengan agen",
+  "RulesMemoryPanel.draftHint": "Memulai obrolan baru tempat agen membaca proyek dan menulis file ini. Anda menyetujui perubahannya seperti biasa.",
   "RulesMemoryPanel.savingButton": "Menyimpan…",
   "RulesMemoryPanel.savedStatus": "Tersimpan",
   "RulesMemoryPanel.saveErrorPrefix": "Gagal menyimpan: {{error}}",
@@ -1859,7 +1702,6 @@ const translated: Record<string, string> = {
   "RulesMemoryPanel.memoryAddPlaceholder": "Tambahkan fakta secara manual, mis. preferensi atau konvensi…",
   "RulesMemoryPanel.memoryAddButton": "Tambah fakta",
   "RulesMemoryPanel.memoryAddingButton": "Menambahkan…",
-  "RulesMemoryPanel.memoryErrorPrefix": "Error: {{error}}",
   "McpBundle.heading": "File ekstensi",
   "McpBundle.description": "Pasang server MCP yang berupa satu file .mcpb atau .dxt. Anda melihat apa yang dijalankannya sebelum ada yang dipasang.",
   "McpBundle.choose": "Pilih file…",
@@ -1888,7 +1730,6 @@ const translated: Record<string, string> = {
   "McpPanel.emptyState": "Belum ada server MCP yang dikonfigurasi. Tambahkan satu di bawah.",
   "McpPanel.status_connecting": "Menghubungkan…",
   "McpPanel.status_connected": "Terhubung",
-  "McpPanel.status_error": "Error",
   "McpPanel.status_disconnected": "Terputus",
   "McpPanel.needsAuthPill": "Perlu autentikasi",
   "McpPanel.needsAuthPillTitle": "Server ini melaporkan kegagalan autentikasi dan tidak memiliki kredensial tersimpan. Buka Pengaturan koneksi untuk terhubung via OAuth atau menyimpan token bearer.",
@@ -1954,7 +1795,6 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.loadingLabel": "Memuat…",
   "ConnectorsPanel.emptyState": "Belum ada konektor. Hubungkan satu di atas.",
   "ConnectorsPanel.health_ok": "Terverifikasi",
-  "ConnectorsPanel.health_error": "Error",
   "ConnectorsPanel.health_unverified": "Belum diverifikasi",
   "ConnectorsPanel.reverifyButton": "Verifikasi ulang",
   "ConnectorsPanel.removeCancelButton": "Batal",
@@ -1963,7 +1803,16 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "Hapus",
   "ConnectorsPanel.lastVerifiedLabel": "Terakhir diverifikasi {{date}}",
   "ConnectorsPanel.readableHint": "Obrolan dan Pengetahuan dapat membaca akun ini.",
-  "ConnectorsPanel.reconnectToReadHint": "Terhubung sebelum akun dapat dibaca. Hapus lalu hubungkan lagi agar obrolan dan Pengetahuan dapat membacanya.",
+  "ConnectorsPanel.googleCalendarCopy": "Memungkinkan obrolan membaca kalender Anda. Menggunakan aplikasi yang Anda daftarkan di Google untuk Drive, jika ada: aktifkan Google Calendar API untuknya.",
+  "ConnectorsPanel.outlookCalendarCopy": "Memungkinkan obrolan membaca kalender akun Microsoft Anda. Menggunakan aplikasi yang Anda daftarkan di Microsoft untuk Microsoft 365, jika ada: beri izin Calendars.Read.",
+  "ConnectorsPanel.reconnectButton": "Hubungkan ulang",
+  "ConnectorsPanel.reconnectSignInButton": "Masuk",
+  "ConnectorsPanel.reconnectOauthHint": "Masuk sebagai {{identity}} di browser Anda. Akun tetap menyimpan namanya dan semua yang menggunakannya.",
+  "ConnectorsPanel.reconnectTokenHint": "Tempel token baru untuk akun yang sama. Nama akun dan semua yang menggunakannya tetap ada.",
+  "ConnectorsPanel.oauthRegisteredHint": "Menggunakan aplikasi yang sudah Anda daftarkan.",
+  "ConnectorsPanel.oauthChangeAppButton": "Gunakan aplikasi lain",
+  "ConnectorsPanel.oauthOpenAppPage": "Daftarkan aplikasi di {{service}}",
+  "ConnectorsPanel.reconnectToReadHint": "Terhubung sebelum akun dapat dibaca. Hubungkan ulang agar obrolan dan Pengetahuan dapat membacanya.",
   "ConnectorsPanel.auditHeading": "Ekspor audit",
   "ConnectorsPanel.auditDescription": "Laporan yang disamarkan — id, penyedia, label, scope, dan riwayat verifikasi. Tidak pernah menyertakan token atau referensi keychain.",
   "ConnectorsPanel.exportingButton": "Mengekspor…",
@@ -1989,13 +1838,11 @@ const translated: Record<string, string> = {
   "AddMcpServerForm.helpText": "Server stdio berjalan sebagai proses turunan di mesin Anda; server HTTP terhubung ke endpoint jarak jauh.",
   "AddMcpServerForm.addButton": "Tambah server",
   "AddMcpServerForm.addingButton": "Menambahkan…",
-  "SettingsModal.tabPrompts": "Prompt",
   "PromptLibraryPanel.description": "Simpan cuplikan prompt dan persona yang dapat digunakan kembali, lalu masukkan secara instan dengan mengetik \"/\" di kolom obrolan.",
   "PromptLibraryPanel.emptyState": "Belum ada prompt tersimpan. Tambahkan cuplikan atau persona di bawah.",
   "PromptLibraryPanel.personaBadge": "Persona",
   "PromptLibraryPanel.snippetBadge": "Cuplikan",
   "PromptLibraryPanel.editButton": "Edit",
-  "PromptLibraryPanel.defaultBadge": "Default",
   "PromptLibraryPanel.setDefaultButton": "Jadikan default",
   "PromptLibraryPanel.unsetDefaultButton": "Batalkan default",
   "PromptLibraryPanel.removeButton": "Hapus",
@@ -2077,7 +1924,6 @@ const translated: Record<string, string> = {
   "KnowledgePanel.embedStatus_stopped": "Berhenti",
   "KnowledgePanel.embedStatus_starting": "Memulai…",
   "KnowledgePanel.embedStatus_ready": "Siap",
-  "KnowledgePanel.embedStatus_error": "Error",
   "KnowledgePanel.selectDownloadedModelPlaceholder": "Pilih model embedding yang sudah diunduh…",
   "KnowledgePanel.embedServerStartButton": "Mulai",
   "KnowledgePanel.embedServerStopButton": "Berhenti",
@@ -2151,7 +1997,6 @@ const translated: Record<string, string> = {
   "ApiServerPanel.status.stopped": "Berhenti",
   "ApiServerPanel.status.starting": "Memulai…",
   "ApiServerPanel.status.running": "Berjalan",
-  "ApiServerPanel.status.error": "Error",
   "ApiServerPanel.requestsLabel": "{{count}} permintaan telah dilayani",
   "ApiServerPanel.lastRequestLabel": "Permintaan terakhir: {{time}}",
   "ApiServerPanel.connectionHeading": "Koneksi",
@@ -2192,7 +2037,6 @@ const translated: Record<string, string> = {
   "ApiServerPanel.createTokenBackendsLabel": "Backend",
   "ApiServerPanel.createTokenButton": "Buat token",
   "ApiServerPanel.createTokenCreatingButton": "Membuat…",
-  "ApiServerPanel.scope.chat": "Chat",
   "ApiServerPanel.scope.models": "Model",
   "ApiServerPanel.scope.embeddings": "Embedding",
   "ApiServerPanel.scope.knowledge": "Kueri pengetahuan",
@@ -2238,7 +2082,7 @@ const translated: Record<string, string> = {
   "ApiServerPanel.widgetSnippetLabel": "Cuplikan sematan",
   "ApiServerPanel.widgetCopySnippetButton": "Salin cuplikan",
   "ApiServerPanel.widgetSnippetHint": "Little Monkey tidak pernah menampilkan ulang plaintext token setelah dibuat — tempel sendiri jika Anda menyematkan token lama.",
-  // Inbox Triage Agents (ROADMAP.md Phase 3) — real translations overriding the English `triageLocale` defaults spread above.
+  // Inbox Triage Agents (ROADMAP.md Phase 3)
   "SettingsModal.tabTriage": "Triase Kotak Masuk",
   "TriagePanel.description": "Antrean berperingkat yang hanya-baca untuk isu/PR GitHub, kanal Slack, dan isu Jira, dengan pembuatan draf balasan/komentar/pembaruan status saja. Tidak ada yang diposting, dikirim, atau diperbarui tanpa persetujuan eksplisit Anda.",
   "TriagePanel.nonGoalNotice": "Triase Gmail dan Outlook tidak didukung: keduanya hanya mengekspos kotak masuk asli melalui aplikasi OAuth terdaftar, yang tidak digunakan oleh build berbasis token/keychain ini. Hanya GitHub, Slack, dan Jira yang diimplementasikan di sini.",
@@ -2273,7 +2117,7 @@ const translated: Record<string, string> = {
   "TriagePanel.sendingButton": "Mengirim…",
   "TriagePanel.discardButton": "Buang",
   "TriagePanel.discardedNotice": "Dibuang dari tampilan sesi ini.",
-  // Human Approval Chains (ROADMAP.md Phase 3) — real translations overriding the English `approvalChainsLocale` defaults spread above.
+  // Human Approval Chains (ROADMAP.md Phase 3)
   "SettingsModal.tabApprovalChains": "Rantai Persetujuan",
   "ApprovalChainsPanel.templatesHeading": "Templat rantai",
   "ApprovalChainsPanel.description": "Alur kerja persetujuan multi-tahap yang dibangun di atas prompt izin sekali jalan: setiap tahap harus disetujui secara berurutan, dan penolakan atau waktu habis di tahap mana pun akan menghentikan seluruh rantai.",
@@ -2307,14 +2151,13 @@ const translated: Record<string, string> = {
   "KeepAwakeCard.alwaysDescription": "Mencegah komputer tidur selama Little Monkey terbuka, agar tugas terjadwal dimulai tepat waktu. Layar tetap dapat mati.",
   "KeepAwakeCard.active": "Komputer sedang dijaga tetap aktif.",
   "KeepAwakeCard.failed": "Komputer tidak dapat dijaga tetap aktif: {{error}}",
-  // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
+  // Local App Builder (ROADMAP.md Phase 3)
   "SettingsModal.tabLocalApps": "Aplikasi Lokal",
   "LocalAppsPanel.description": "Publikasikan Recipe tersimpan sebagai halaman lokal kecil — token terbatas memungkinkannya menjalankan hanya recipe itu saja, tidak ada yang lain di workspace Anda.",
   "LocalAppsPanel.publishedHeading": "Aplikasi yang dipublikasikan",
   "LocalAppsPanel.publishButton": "Publikasikan Aplikasi Lokal",
   "LocalAppsPanel.noRecipesHint": "Simpan recipe terlebih dahulu di Pengaturan → Tugas.",
   "LocalAppsPanel.emptyState": "Belum ada Aplikasi Lokal yang dipublikasikan.",
-  "LocalAppsPanel.recipeAndTemplate": "Recipe: {{recipe}} · {{template}}",
   "LocalAppsPanel.statusPublished": "Dipublikasikan",
   "LocalAppsPanel.statusDisabled": "Dibatalkan publikasinya",
   "LocalAppsPanel.openButton": "Buka",
@@ -2507,8 +2350,7 @@ const translated: Record<string, string> = {
   "DbAdminGuardrails.confirmApproveText": "Ini akan mencadangkan file dan menerapkan penulisan secara nyata. Apakah Anda yakin?",
   "DbAdminGuardrails.confirmApproveButton": "Ya, terapkan sekarang",
   "DbAdminGuardrails.cancelButton": "Batal",
-  ...apiContractDiffLabLocale,
-  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23) — real Indonesian translations, overriding every apiContractDiffLabLocale key above.
+  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23)
   "AppMenu.apiContractDiffLab": "Diff Kontrak API & Lab Mock",
   "ApiContractDiffLab.title": "Diff Kontrak API & Lab Mock",
   "ApiContractDiffLab.subtitle": "Membandingkan dua versi spesifikasi OpenAPI, menandai perubahan yang merusak, dan menghasilkan mock, kerangka uji kontrak, serta catatan dampak klien.",
@@ -2552,7 +2394,7 @@ const translated: Record<string, string> = {
   "ApiContractDiffLab.kind.response-added": "Respons ditambahkan",
   "ApiContractDiffLab.kind.enum-value-removed": "Nilai enum dihapus",
   "ApiContractDiffLab.kind.enum-value-added": "Nilai enum ditambahkan",
-  // Connector Builder Studio (ROADMAP.md Phase 7) — real translations overriding the English `connectorBuilderLocale` defaults spread above.
+  // Connector Builder Studio (ROADMAP.md Phase 7)
   "AppMenu.connectorBuilder": "Pembuat Konektor",
   "ConnectorBuilder.title": "Studio Pembuat Konektor",
   "ConnectorBuilder.subtitle": "Menghasilkan konektor dari spesifikasi OpenAPI, meninjau pengaturan autentikasi, skema, dan petunjuk batas laju, lalu mensimulasikan panggilan adversarial terhadapnya sebelum tersedia untuk agen.",
@@ -2651,7 +2493,6 @@ const translated: Record<string, string> = {
   "GoldenDatasetBuilder.privacyFinding.phone": "Nomor telepon",
   "GoldenDatasetBuilder.privacyFinding.ssn": "Nomor mirip SSN",
   "GoldenDatasetBuilder.privacyFinding.creditCard": "Nomor mirip kartu kredit",
-  // Real Indonesian translations, overriding every dataNotebookLocale key above.
   "AppMenu.dataNotebook": "Notebook Data",
   "DataNotebookPanel.title": "Notebook Data dan Lab SQL",
   "DataNotebookPanel.subtitle": "Sel SQL dan Markdown di atas dataset CSV/JSON lokal, dapat direproduksi dari sumber tersimpan",
@@ -2687,7 +2528,6 @@ const translated: Record<string, string> = {
   "DataNotebookPanel.cell.markdownPreviewToggle": "Pratinjau",
   "DataNotebookPanel.cell.markdownEditToggle": "Edit",
   "DataNotebookPanel.cell.notRun": "Belum dijalankan.",
-  "DataNotebookPanel.cell.error": "Error: {{error}}",
   "DataNotebookPanel.cell.rowsAffected": "{{count}} baris terpengaruh.",
   "DataNotebookPanel.cell.noResults": "Tidak ada hasil.",
   "DataNotebookPanel.cell.truncated": "Menampilkan {{shown}} baris pertama dari {{total}}.",
@@ -2695,7 +2535,7 @@ const translated: Record<string, string> = {
   "DataNotebookPanel.reportModal.copy": "Salin ke clipboard",
   "DataNotebookPanel.reportModal.copied": "Disalin!",
 
-  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17) — real translations overriding the English `syntheticMonitoringLocale` defaults spread above.
+  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17)
   "AppMenu.syntheticMonitoring": "Pemantauan Sintetis",
   "SyntheticMonitoring.title": "Agen Pemantauan Sintetis",
   "SyntheticMonitoring.subtitle": "Jadwalkan perjalanan browser terhadap URL lokal dan publik, tangkap bukti tangkapan layar/konsol/jaringan, dan dapatkan diagnosis yang diusulkan begitu salah satu gagal.",
@@ -2706,7 +2546,6 @@ const translated: Record<string, string> = {
   "SyntheticMonitoring.namePlaceholder": "mis. Beranda pemasaran",
   "SyntheticMonitoring.urlLabel": "URL",
   "SyntheticMonitoring.urlPlaceholder": "https://example.com/ atau http://localhost:5173/",
-  "SyntheticMonitoring.targetEnvLabel": "Target",
   "SyntheticMonitoring.targetEnvLocal": "Lokal",
   "SyntheticMonitoring.targetEnvStaging": "Staging",
   "SyntheticMonitoring.targetEnvProduction": "Produksi",
@@ -2731,7 +2570,6 @@ const translated: Record<string, string> = {
   "SyntheticMonitoring.emptyMonitors": "Belum ada monitor. Tambahkan satu di atas untuk mulai menjadwalkan eksekusi.",
   "SyntheticMonitoring.statusPass": "Lulus",
   "SyntheticMonitoring.statusFail": "Gagal",
-  "SyntheticMonitoring.statusError": "Error",
   "SyntheticMonitoring.lastRunLabel": "Eksekusi terakhir {{time}}",
   "SyntheticMonitoring.neverRunLabel": "Belum pernah dijalankan",
   "SyntheticMonitoring.everyIntervalLabel": "setiap {{minutes}} mnt",
@@ -2751,7 +2589,6 @@ const translated: Record<string, string> = {
   "SyntheticMonitoring.failureReasonHeading": "Alasan kegagalan",
   "SyntheticMonitoring.diagnosisHeading": "Diagnosis yang diusulkan",
   "SyntheticMonitoring.diagnosisNoneState": "Tidak ada diagnosis yang dibuat untuk eksekusi ini (tidak ada model yang tersedia, atau panggilan kehabisan waktu).",
-  // Real Indonesian translations, overriding every crossRepoIntelligenceLocale key above.
   "AppMenu.crossRepoIntelligence": "Intelijen Lintas-Repo",
   "CrossRepoIntelligencePanel.title": "Intelijen Kode Lintas-Repo",
   "CrossRepoIntelligencePanel.subtitle": "Cari simbol di semua repo yang terhubung, lalu telusuri dampaknya — file yang terpengaruh, pemilik, tes, dan langkah migrasi.",
@@ -2790,8 +2627,7 @@ const translated: Record<string, string> = {
   "CrossRepoIntelligencePanel.impact.migrationSteps": "Kemungkinan langkah migrasi",
   "CrossRepoIntelligencePanel.impact.clear": "Hapus",
   "CrossRepoIntelligencePanel.footnote": "Cakupan MVP: mengindeks root workspace yang terhubung (primer + sekunder) menggunakan ekstraksi simbol berbasis regex dan pencarian teks — bukan AST/grafik panggilan multi-bahasa yang lengkap.",
-  // Real translations for Deep Research Workspace (ROADMAP Phase 7),
-  // overriding the English deepResearchLocale spread above.
+  // Deep Research Workspace (ROADMAP Phase 7)
   "AppMenu.deepResearch": "Riset Mendalam",
   "DeepResearchWorkspacePanel.title": "Ruang Kerja Riset Mendalam",
   "DeepResearchWorkspacePanel.subtitle": "Rencanakan dan jalankan pertanyaan riset multi-langkah di web, file ruang kerja Anda, dan tumpukan pengetahuan — setiap kesimpulan mengutip buktinya.",
@@ -2807,20 +2643,17 @@ const translated: Record<string, string> = {
   "DeepResearchWorkspacePanel.stepStatus.active": "Mencari…",
   "DeepResearchWorkspacePanel.stepStatus.searched": "Dicari",
   "DeepResearchWorkspacePanel.stepStatus.skipped": "Dilewati",
-  "DeepResearchWorkspacePanel.stepStatus.error": "Error",
   "DeepResearchWorkspacePanel.runStatus.planning": "Merencanakan",
   "DeepResearchWorkspacePanel.runStatus.researching": "Meneliti",
   "DeepResearchWorkspacePanel.runStatus.synthesizing": "Menyintesis",
   "DeepResearchWorkspacePanel.runStatus.done": "Selesai",
-  "DeepResearchWorkspacePanel.runStatus.error": "Error",
   "DeepResearchWorkspacePanel.runStatus.cancelled": "Dibatalkan",
   "DeepResearchWorkspacePanel.reportTitle": "Laporan",
   "DeepResearchWorkspacePanel.noClaims": "Tidak ada kesimpulan berbasis bukti yang dihasilkan untuk proses ini.",
   "DeepResearchWorkspacePanel.droppedClaims": "{{count}} klaim dibuang karena tidak mengutip bukti yang valid.",
   "DeepResearchWorkspacePanel.openQuestionsTitle": "Pertanyaan terbuka",
   "DeepResearchWorkspacePanel.emptyState": "Ajukan pertanyaan riset di atas untuk memulai.",
-  ...briefStudioLocale,
-  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7) — real Indonesian translations overriding the English `briefStudioLocale` defaults spread above.
+  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7)
   "AppMenu.briefStudio": "Studio Ringkasan",
   "BriefStudio.title": "Studio Ringkasan Berbasis Sumber",
   "BriefStudio.subtitle": "Ubah dokumen, obrolan, atau stack pengetahuan menjadi ringkasan eksekutif bersitasi, kerangka slide, kuis, kartu belajar, atau panduan belajar.",
@@ -2865,8 +2698,7 @@ const translated: Record<string, string> = {
   "BriefStudio.citationVerified": "Terverifikasi",
   "BriefStudio.citationUnverified": "Tidak terverifikasi — tidak ditemukan persis di sumber",
   "BriefStudio.unverifiedWarning": "{{count}} sitasi tidak dapat diverifikasi terhadap teks sumber — tinjau sebelum mempercayainya.",
-  // Permission-Aware Universal Search (ROADMAP.md Phase 7) — real Indonesian
-  // translations, overriding the searchLocale keys above.
+  // Permission-Aware Universal Search (ROADMAP.md Phase 7)
   "GlobalSearch.source.session": "Obrolan",
   "GlobalSearch.source.task": "Tugas",
   "GlobalSearch.source.workspace_file": "Berkas",
@@ -2874,7 +2706,6 @@ const translated: Record<string, string> = {
   "GlobalSearch.source.browser_evidence": "Bukti peramban",
   "GlobalSearch.source.connected_app": "Aplikasi terhubung",
   "GlobalSearch.accessFilteredNotice": "Beberapa hasil disembunyikan karena akses perangkat atau ruang kerja Anda saat ini tidak mencakupnya ({{count}} disembunyikan).",
-  // Real Indonesian translations, overriding every visualEditModeLocale key above.
   "AppMenu.visualEditMode": "Mode Edit Desain Visual",
   "VisualEditModePanel.title": "Mode Edit Desain Visual",
   "VisualEditModePanel.subtitle": "Pilih elemen di Browser Workbench, jelaskan perubahannya, tinjau patch kode sumber",
@@ -2939,7 +2770,6 @@ const translated: Record<string, string> = {
   "UsagePanel.inputPrice": "Input / 1 juta token",
   "UsagePanel.outputPrice": "Output / 1 juta token",
   "UsagePanel.noProviderModels": "Hubungkan penyedia cloud dan muat daftar modelnya untuk mengonfigurasi harga.",
-  "CrewView.plainOutput": "Output",
   "EcosystemWorkflow.releaseGatePassed": "Gerbang rilis: lulus",
   "EcosystemWorkflow.releaseGateBlocked": "Gerbang rilis: diblokir",
   "EcosystemWorkflow.releaseGateUnverified": "Gerbang rilis: belum diverifikasi",
@@ -3113,32 +2943,12 @@ const translated: Record<string, string> = {
 };
 
 /**
- * Every key, so this locale's key set is identical to the base's *by
- * construction* (roadmap K22).
- *
- * Before this, each locale carried only the keys somebody had translated, so
- * the sets diverged by over a thousand entries and nothing could be enforced: a
- * key renamed in `en` left ten locales pointing at one that no longer existed,
- * and no check failed. `useT()` already fell back to English for a missing key,
- * so **no user-visible text changes** — what changes is that the divergence is
- * now impossible rather than merely unmeasured, and `localeSync.test.ts` holds
- * it that way.
- *
- * `en` is imported by `index.ts` unconditionally as the runtime fallback, so
- * spreading it here costs nothing at the bundle: those bytes were already
- * loaded for every locale.
- *
- * The real translation gap stays countable: `TRANSLATED_KEYS` below is what this
- * locale actually says in its own words, and everything else is showing English.
+ * The English texts come first only so that a text added while the app is being
+ * worked on shows in English instead of as a bare key. Nothing ships that way:
+ * `localeSync.test.ts` fails as long as one is missing from `translated`.
  */
 export const id: Record<string, string> = { ...en, ...translated };
 
-/**
- * The keys this locale genuinely translates.
- *
- * Exported so the count of what is *not* translated is exact rather than
- * inferred from "the string happens to equal English" — many real translations
- * legitimately do ("OK", "Studio", a product name).
- */
+/** The keys with a text of this language's own, for `localeSync.test.ts`. */
 export const idTranslatedKeys: readonly string[] = Object.keys(translated);
 
