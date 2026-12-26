@@ -100,7 +100,8 @@ describe("what needs no frame", () => {
 
   it("leaves out the end of a very long table and says so", () => {
     show(`\`\`\`csv\nn\n${Array.from({ length: 620 }, (_, i) => i).join("\n")}\n\`\`\``);
-    expect(screen.getAllByRole("cell")).toHaveLength(500);
+    // Not by role: working that out for every cell takes seconds.
+    expect(document.querySelectorAll("td")).toHaveLength(500);
     expect(screen.getByText(/120 more/)).toBeTruthy();
   });
 
