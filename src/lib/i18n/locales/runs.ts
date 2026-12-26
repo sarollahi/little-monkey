@@ -1,7 +1,7 @@
 /**
- * Shared Run Center copy. Keeping these keys in one module makes the durable
- * execution surface available in every locale immediately; locale-specific
- * wording can replace individual entries without changing the component.
+ * Run Center: the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const runLocale: Record<string, string> = {
   "AppMenu.runCenter": "Run Center",

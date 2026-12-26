@@ -4,14 +4,10 @@
  * `useT()` (index.ts) reaches for at runtime — never silently drifts out of
  * sync with what the code actually references or what other locales carry.
  *
- * Two severities, matching the roadmap's own spec exactly:
- * - FAIL when a key is used somewhere (in code, via `t(...)`, or in a
- *   non-English locale dict) but missing from `en.ts` — that's either a typo
- *   or a translation that was never added to the source of truth.
- * - WARN (console only, never fails the suite) when a non-English locale
- *   simply hasn't caught up to a key `en.ts` already has — expected,
- *   ordinary drift the roadmap explicitly wants absorbed by one batch
- *   translation pass per milestone, not blocked on per-feature.
+ * It fails when a key is used somewhere (in code, via `t(...)`, or in a
+ * non-English locale dict) but missing from English: that's either a typo or a
+ * text that was never added to the source of truth. That the other languages
+ * have a text of their own for every English one is `localeSync.test.ts`.
  */
 import { describe, expect, it } from "vitest";
 import * as fs from "node:fs";
@@ -125,24 +121,5 @@ describe("i18n key-lint", () => {
     if (problems.length > 0) {
       expect.fail(`Locale(s) have keys not present in en.ts (rename/typo, or en.ts fell behind):\n${problems.join("\n")}`);
     }
-  });
-
-  it("warns (without failing) when a non-English locale lags behind en.ts", () => {
-    // Per ROADMAP.md §3.8: fail on keys missing from en-US, warn on locale
-    // gaps — en.ts is allowed to be ahead of translations, which `useT()`'s
-    // fallback (index.ts) already covers at runtime for any reader.
-    for (const { code } of LOCALES) {
-      if (code === DEFAULT_LOCALE) continue;
-      const dictKeys = new Set(Object.keys(ALL_TRANSLATIONS[code]));
-      const gap = [...enKeys].filter((k) => !dictKeys.has(k));
-      if (gap.length > 0) {
-        console.warn(
-          `[i18n-lint] ${code} is missing ${gap.length} key(s) present in en.ts (e.g. ${gap.slice(0, 5).join(", ")}${gap.length > 5 ? ", …" : ""})`,
-        );
-      }
-    }
-    // Never fails — this test exists only to run the warn loop above under
-    // `describe`/`it` so it shows up in normal test output.
-    expect(true).toBe(true);
   });
 });
