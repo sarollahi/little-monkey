@@ -139,7 +139,11 @@ fn question(server: &DevServer, windows: bool) -> String {
 /// What Node says when a tool talks to a child process through a pipe, which the
 /// confinement of Windows refuses. See `little_monkey_lib::windows_server_limit`.
 fn needs_a_terminal(output: &str, windows: bool) -> bool {
-    windows && output.contains("spawn EPERM")
+    // `spawn EPERM`, or `spawnSync C:\...\node.exe EPERM`.
+    windows
+        && output
+            .lines()
+            .any(|line| line.contains("spawn") && line.contains(" EPERM"))
 }
 
 fn in_a_terminal(server: &DevServer) -> String {
@@ -278,6 +282,7 @@ mod tests {
     fn a_server_that_windows_cannot_confine_goes_to_the_terminal() {
         let said = "Error: spawn EPERM\n    at ChildProcess.spawn";
         assert!(needs_a_terminal(said, true));
+        assert!(needs_a_terminal("Error: spawnSync C:\\node.exe EPERM", true));
         assert!(!needs_a_terminal(said, false));
         assert!(!needs_a_terminal("ready on port 5173", true));
         let told = in_a_terminal(&server("Web", "app", 5173));

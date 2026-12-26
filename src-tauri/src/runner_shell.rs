@@ -56,8 +56,8 @@ const LEDGER_TICKS: u32 = 10;
 /// [`crate::resource_control::SAMPLE_INTERVAL`].
 const SAMPLE_TICKS: u32 = 5;
 /// The first start in a project opens it and the tools to the command. On Windows
-/// that goes through every file, such as those of a Rust toolchain.
-const START_TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 180 } else { 15 });
+/// that goes through every file, and to stop halfway would leave some closed.
+const START_TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 600 } else { 15 });
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the output pipes may stay open after the command's tree is gone.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
