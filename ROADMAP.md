@@ -116,14 +116,12 @@ with pinned-TLS pairing (QR scan or paste), run/event/approval/artifact
 browsing, and a node-side `/v1/remote/mobile/*` extension serving chat
 sessions and messages, saved-workflow launch, capture upload, and device
 self-revocation — each behind its own explicit pairing capability, so a
-runner-only pairing can never reach them.
+runner-only pairing can never reach them. Recently viewed runs, timelines,
+chats and artifacts stay readable without the node, labelled with their age;
+queued work waits for a tap when the node is back.
 
 **Remaining:**
 
-- **Offline mode.** Captures queue offline today, but browsing is
-  online-only. Acceptance: recently viewed runs, events, and artifacts remain
-  readable with no node reachable, with every stale view labelled as such and
-  no queued action silently executing on reconnect.
 - **Push delivery.** Requires an operator-selected push provider and a
   node-side notification bridge. Local foreground notifications work today.
 - **QR pairing payload.** The mobile app scans QR codes, but the desktop
