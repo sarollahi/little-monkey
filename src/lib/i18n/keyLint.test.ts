@@ -48,12 +48,12 @@ function walk(dir: string, files: string[] = []): string[] {
 
 // Matches `t("Foo.bar")` / `t('Foo.bar')` — a plain string-literal key,
 // fully checkable against `en.ts`.
-const STATIC_KEY_CALL = /\bt\(\s*(['"])([A-Za-z0-9_.]+)\1/g;
+const STATIC_KEY_CALL = /\b(?:t|translate)\(\s*(['"])([A-Za-z0-9_.]+)\1/g;
 // Matches `` t(`Foo.bar.${x}`) `` — a template-literal key with a dynamic
 // suffix (e.g. `t(\`McpPanel.status_${server.status}\`)`); only the literal
 // prefix before the first `${` is statically checkable, and only loosely
 // (does *any* en.ts key start with it) since the suffix set isn't known here.
-const TEMPLATE_KEY_CALL = /\bt\(\s*`([A-Za-z0-9_.]+)\$\{/g;
+const TEMPLATE_KEY_CALL = /\b(?:t|translate)\(\s*`([A-Za-z0-9_.]+)\$\{/g;
 
 function findUsedKeys(files: string[]) {
   const staticKeys = new Map<string, string[]>();

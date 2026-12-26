@@ -83,7 +83,7 @@ export function CreatorHubPanel() {
       name: portableTraining.loraName || characterName,
       path: portableTraining.loraPath,
     }).then(() => {
-      setTrainingStatus("Character LoRA finished and was added to the Studio LoRA library.");
+      setTrainingStatus(t("CreatorHubPanel.characterLoraFinishedWasAdded"));
     }).catch((cause) => {
       registeredPortableLora.current = null;
       setError(errorMessage(cause));
@@ -105,14 +105,14 @@ export function CreatorHubPanel() {
   const doSearch = async () => { setBusy("search"); setError(null); try { setResults(await studioParityClient.search(source, query, kind)); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); } };
   const install = async (item: DiscoveryItem) => { if (!item.sha256) return; setBusy(item.id); setError(null); try { const file = await studioParityClient.download(item); if (item.assetKind === "lora") await studioClient.addLora({ name: item.name, path: file.path }); else await studioClient.addModel(modelSpecForDownload(item, file.path, file.sizeBytes)); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); } };
   const pickDir = async (setter: (value: string) => void) => { const picked = await open({ directory: true, multiple: false }); if (typeof picked === "string") setter(picked); };
-  const pickSafetensors = async (setter: (value: string) => void) => { const picked = await open({ directory: false, multiple: false, filters: [{ name: "Safetensors model", extensions: ["safetensors"] }] }); if (typeof picked === "string") setter(picked); };
+  const pickSafetensors = async (setter: (value: string) => void) => { const picked = await open({ directory: false, multiple: false, filters: [{ name: t("CreatorHubPanel.safetensorsModel"), extensions: ["safetensors"] }] }); if (typeof picked === "string") setter(picked); };
 
   const trainMflux = async () => {
     setBusy("train"); setError(null); setTrainingStatus(null);
     try {
       const result = await studioParityClient.trainCharacter({ name: characterName, sourceDir: photos, baseModelPath: baseModel, triggerWord, epochs: 24, rank: 16, maxResolution: 768 });
       await studioClient.addLora({ name: characterName, path: result.loraPath });
-      setTrainingStatus(`Trained from ${result.imageCount} photos and added to the LoRA library.`);
+      setTrainingStatus(t("CreatorHubPanel.trainedPhotosAddedLoraLibrary", { imageCount: result.imageCount }));
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(null); }
   };
@@ -124,7 +124,7 @@ export function CreatorHubPanel() {
       const capabilities = await studioParityClient.setupPortableCharacterTrainer();
       setTrainerCapabilities(capabilities);
       setPortableTraining(await studioParityClient.portableCharacterStatus());
-      setTrainingStatus("Portable Character Studio trainer is ready.");
+      setTrainingStatus(t("CreatorHubPanel.portableCharacterStudioTrainerReady"));
     } catch (cause) {
       setError(errorMessage(cause));
       setPortableTraining(await studioParityClient.portableCharacterStatus().catch(() => null));
@@ -157,7 +157,7 @@ export function CreatorHubPanel() {
     } catch (cause) { setError(errorMessage(cause)); }
   };
 
-  const pickWorkflow = async () => { const picked = await open({ directory: false, multiple: false, filters: [{ name: "ComfyUI API workflow", extensions: ["json"] }] }); if (typeof picked === "string") setWorkflow(JSON.parse(await readTextFile(picked))); };
+  const pickWorkflow = async () => { const picked = await open({ directory: false, multiple: false, filters: [{ name: t("CreatorHubPanel.comfyuiApiWorkflow"), extensions: ["json"] }] }); if (typeof picked === "string") setWorkflow(JSON.parse(await readTextFile(picked))); };
   const pickMedia = async (type: "image" | "video") => {
     const picked = await open({ directory: false, multiple: false });
     if (typeof picked !== "string") return;

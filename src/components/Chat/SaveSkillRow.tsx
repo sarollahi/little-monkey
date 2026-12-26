@@ -42,7 +42,7 @@ export function SaveSkillRow({
       if (action.kind === "draft") {
         const outcome = await draftCandidate(action.candidate.candidate_id);
         if (outcome.error) throw new Error(outcome.error);
-        if (outcome.declined) throw new Error("No reusable procedure was found in this run.");
+        if (outcome.declined) throw new Error(t("SaveSkillRow.noReusableProcedureWasFound"));
       }
       useSkillLearningFocusStore.getState().focusCandidate(action.candidate.candidate_id);
       onOpenSettingsTab?.("prompts");

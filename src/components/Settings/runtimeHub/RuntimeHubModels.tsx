@@ -468,9 +468,9 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
                   </p>
                   <p className="mt-1 break-all text-[11px] text-muted">
                     {[
-                      `Source ${version.sourceId}`,
-                      version.template ? `Template ${version.template}` : null,
-                      version.catalogRetrievedAtMs ? `Catalog retrieved ${formatDate(version.catalogRetrievedAtMs)}` : null,
+                      t("RuntimeHubModels.source", { sourceId: version.sourceId }),
+                      version.template ? t("RuntimeHubModels.template", { template: version.template }) : null,
+                      version.catalogRetrievedAtMs ? t("RuntimeHubModels.catalogRetrieved", { catalogRetrievedAtMs: formatDate(version.catalogRetrievedAtMs) }) : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

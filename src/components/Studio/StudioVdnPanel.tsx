@@ -114,19 +114,26 @@ export function StudioVdnPanel({
         gpuClass, serverPort,
       );
       if (backend === "free_video_adaptive") {
-        setProbeInfo("Installed FreeVideo adaptive runtime detected; actual model readiness is checked at execution.");
+        setProbeInfo(t("StudioVdnPanel.installedFreevideoAdaptiveRuntimeDetecte"));
         setGpuFp8(false);
       } else if (backend === "sglang") {
-        setProbeInfo(`Serving ${report.model} through 127.0.0.1:${report.port ?? serverPort}`);
+        setProbeInfo(t("StudioVdnPanel.servingThrough12700", { model: report.model, port: report.port ?? serverPort }));
         setGpuFp8(false);
         setFp8(false);
       } else {
-        setProbeInfo(`${report.device} · ${report.computeCapability} · ${((report.vramBytes ?? 0) / (1024 ** 3)).toFixed(1)} GiB VRAM · ${report.visibleGpuCount ?? 1} CUDA GPUs · PyTorch ${report.torch}` +
-          (backend === "diffusers"
-            ? report.resourcesReady
-              ? ` · Native plans: ${(report.nativeMemoryPlans ?? []).join(" → ")}`
-              : ` · Insufficient resources: ${report.resourceWarning ?? "No safe tier"}`
-            : ""));
+        const parts = [t("StudioVdnPanel.probed", {
+          device: report.device ?? "",
+          capability: report.computeCapability ?? "",
+          memory: ((report.vramBytes ?? 0) / (1024 ** 3)).toFixed(1),
+          gpus: report.visibleGpuCount ?? 1,
+          torch: report.torch ?? "",
+        })];
+        if (backend === "diffusers") {
+          parts.push(report.resourcesReady
+            ? t("StudioVdnPanel.nativePlans", { plans: (report.nativeMemoryPlans ?? []).join(" → ") })
+            : t("StudioVdnPanel.insufficientResources", { warning: report.resourceWarning ?? t("StudioVdnPanel.noSafeTier") }));
+        }
+        setProbeInfo(parts.join(" · "));
         setGpuFp8(report.fp8Supported === true);
         if (!report.fp8Supported) setFp8(false);
       }
@@ -189,7 +196,7 @@ export function StudioVdnPanel({
         refineFromJobId: null,
       });
       setDurableJobs((items) => [...items, record]);
-      setPhase("Native motion continuation queued after " + parent.id.slice(0, 8));
+      setPhase(t("StudioVdnPanel.nativeMotionContinuationQueuedAfter", { id: parent.id.slice(0, 8) }));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -203,16 +210,16 @@ export function StudioVdnPanel({
       const records = await studioClient.vdnJobs();
       setDurableJobs(records);
       const current = records.find((item) => item.id === request.jobId);
-      if (!current) throw new Error("Persisted VDN job disappeared");
+      if (!current) throw new Error(t("StudioVdnPanel.persistedVdnJobDisappeared"));
       setPhase(current.status);
       if (current.status === "completed") {
         const gallery = await studioClient.gallery();
         const result = gallery.find((entry) => entry.entryId === current.resultEntryId);
-        if (!result) throw new Error("VDN completed without a Gallery artifact");
+        if (!result) throw new Error(t("StudioVdnPanel.vdnCompletedWithoutGalleryArtifact"));
         return result;
       }
       if (["cancelled", "failed", "interrupted"].includes(current.status)) {
-        throw new Error(current.error || `VDN job ${current.status}`);
+        throw new Error(current.error || t("StudioVdnPanel.vdnJob", { status: current.status }));
       }
     }
   }
@@ -470,7 +477,7 @@ export function StudioVdnPanel({
         </label>
 
         <div className="grid gap-2 sm:grid-cols-2">
-          {([["First frame", first, setFirst], ["Last frame", last, setLast]] as const).map(
+          {([[t("StudioVdnPanel.firstFrame"), first, setFirst], [t("StudioVdnPanel.lastFrame"), last, setLast]] as const).map(
             ([label, path, set]) => (
               <div className="grid gap-1" key={label}>
                 <span className="text-muted">{t("StudioVdnPanel.pngJpegOptional", { label })}</span>
@@ -542,7 +549,7 @@ export function StudioVdnPanel({
             </p>}
             <div className="flex items-center gap-2">
               <Button size="sm" variant="secondary" disabled={running || references.length >= 8}
-                onClick={() => void open({ multiple: true, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg"] }] })
+                onClick={() => void open({ multiple: true, filters: [{ name: t("StudioVdnPanel.images"), extensions: ["png", "jpg", "jpeg"] }] })
                   .then((selected) => {
                     const paths = typeof selected === "string" ? [selected] : (selected ?? []);
                     setReferences((current) => [...new Set([...current, ...paths])].slice(0, 8));

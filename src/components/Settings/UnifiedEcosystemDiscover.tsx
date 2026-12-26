@@ -9,7 +9,7 @@ import {
   type UnifiedCatalogKind,
 } from "../../lib/unifiedEcosystemCatalog";
 import { Button, StatusPill } from "../ui";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 interface UnifiedEcosystemDiscoverProps {
@@ -25,9 +25,9 @@ const KIND_LABEL: Record<UnifiedCatalogKind, string> = {
 };
 
 function routeLabel(entry: UnifiedCatalogEntry): string {
-  if (entry.kind === "package") return entry.updateState === "installed" ? "Manage package" : "Review package";
-  if (entry.kind === "wasm") return entry.updateState === "installed" ? "Manage extension" : "Review verified release";
-  return "Configure MCP";
+  if (entry.kind === "package") return entry.updateState === "installed" ? translate("UnifiedEcosystemDiscover.managePackage") : translate("UnifiedEcosystemDiscover.reviewPackage");
+  if (entry.kind === "wasm") return entry.updateState === "installed" ? translate("UnifiedEcosystemDiscover.manageExtension") : translate("UnifiedEcosystemDiscover.reviewVerifiedRelease");
+  return translate("UnifiedEcosystemDiscover.configureMcp");
 }
 
 export function UnifiedEcosystemDiscover({

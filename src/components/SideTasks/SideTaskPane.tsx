@@ -117,7 +117,7 @@ export function SideTaskPane({ sessionId, onClose, trailingInset = 0 }: SideTask
       title: "",
       prompt: "",
       profile: "explore",
-      source: { kind: "manual", label: "Manual", excerpt: "" },
+      source: { kind: "manual", label: t("SideTaskPane.manual"), excerpt: "" },
       sessionId,
     });
 

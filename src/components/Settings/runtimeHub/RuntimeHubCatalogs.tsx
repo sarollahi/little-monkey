@@ -4,27 +4,27 @@ import { Button, StatusPill } from "../../ui";
 import type { M3CatalogSourceConfig } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, Field, SectionHeading, SuccessNotice } from "./RuntimeHubShared";
-import { useT } from "../../../lib/i18n";
+import { translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
 export function validateCatalogDraft(sources: M3CatalogSourceConfig[]): string | null {
-  if (sources.length > 32) return "At most 32 catalog sources can be configured.";
+  if (sources.length > 32) return translate("RuntimeHubCatalogs.most32CatalogSourcesCan");
   const ids = new Set<string>();
   for (const source of sources) {
     const id = source.sourceId.trim();
     if (!id || id.length > 256 || /[\u0000-\u001f\u007f]/.test(id) || id === "." || id === "..") {
-      return "Every source needs a bounded identifier without control characters.";
+      return translate("RuntimeHubCatalogs.everySourceNeedsBoundedIdentifier");
     }
-    if (ids.has(id)) return `Source id “${id}” is duplicated.`;
+    if (ids.has(id)) return translate("RuntimeHubCatalogs.sourceIdDuplicated", { id });
     ids.add(id);
     try {
       const endpoint = new URL(source.endpoint);
       const loopback = endpoint.hostname === "localhost" || endpoint.hostname === "127.0.0.1" || endpoint.hostname === "[::1]";
       if (endpoint.username || endpoint.password || endpoint.hash || (endpoint.protocol !== "https:" && !(endpoint.protocol === "http:" && loopback))) {
-        return `Endpoint for “${id}” must use HTTPS; HTTP is accepted only on loopback.`;
+        return translate("RuntimeHubCatalogs.endpointMustUseHttpsHttp", { id });
       }
     } catch {
-      return `Endpoint for “${id}” is not a valid URL.`;
+      return translate("RuntimeHubCatalogs.endpointNotValidUrl", { id });
     }
   }
   return null;

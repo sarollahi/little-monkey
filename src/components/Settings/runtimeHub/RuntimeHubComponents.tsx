@@ -9,7 +9,7 @@ import type {
 } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { BusyButton, ErrorNotice, formatBytes, formatDate, labelize, SectionHeading } from "./RuntimeHubShared";
-import { useT } from "../../../lib/i18n";
+import { translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
 /** What a registry entry's "Install"/"Update" button should say and do,
@@ -292,7 +292,7 @@ export function parseCatalogText(text: string): M3ComponentCatalogEntry[] {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return raise("That file is not valid JSON.");
+    return raise(translate("RuntimeHubComponents.fileNotValidJson"));
   }
   // A catalog is a bare array. The registry file the app writes wraps entries in
   // `{schemaVersion, entries}`, so accept that shape too — it is what someone
@@ -301,7 +301,7 @@ export function parseCatalogText(text: string): M3ComponentCatalogEntry[] {
     ? parsed
     : (parsed as { entries?: unknown })?.entries;
   if (!Array.isArray(entries)) {
-    return raise("That file has no catalog entries in it.");
+    return raise(translate("RuntimeHubComponents.fileHasNoCatalogEntries"));
   }
   if (
     !entries.every(
@@ -313,7 +313,7 @@ export function parseCatalogText(text: string): M3ComponentCatalogEntry[] {
         typeof (entry as M3ComponentCatalogEntry).sha256 === "string",
     )
   ) {
-    return raise("That file is not a component catalog.");
+    return raise(translate("RuntimeHubComponents.fileNotComponentCatalog"));
   }
   return entries as M3ComponentCatalogEntry[];
 }
@@ -348,9 +348,9 @@ export async function withDeadline<T>(
           () =>
             reject(
               new Error(
-                `The catalog check did not finish within ${Math.round(
+                translate("RuntimeHubComponents.catalogCheckDidNotFinish", { ms: Math.round(
                   ms / 1000,
-                )} seconds. The versions already known to this machine are unchanged — try again.`,
+                ) }),
               ),
             ),
           ms,

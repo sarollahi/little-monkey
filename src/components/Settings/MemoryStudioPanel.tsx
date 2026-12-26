@@ -600,11 +600,11 @@ export function MemoryStudioPanel() {
     }
     const batch=[...groups.values()].filter(items=>items.length>=2)
       .sort((a,b)=>b.length-a.length)[0]?.slice(0,24);
-    if(!batch)throw Error("At least two eligible agent-owned memories in one scope are required.");
+    if(!batch)throw Error(t("MemoryStudioPanel.leastTwoEligibleAgentOwned"));
     const proposals=await requestSemanticMemoryReview(batch,verifierKey);
     setSemanticSuggestions(proposals);
     if(proposals.length)setQuality(recordSemanticReviewQuality('proposed',proposals.length));
-    if(!proposals.length)setSuccess("No confident semantic changes suggested for this scope.");
+    if(!proposals.length)setSuccess(t("MemoryStudioPanel.noConfidentSemanticChangesSuggested"));
   });
 
   const applySemanticSuggestion = (proposal:SemanticReviewProposal,keepId?:string)=>
@@ -617,19 +617,19 @@ export function MemoryStudioPanel() {
       if(originals.some((fact,i)=>!fact || fact.text!==proposal.expectedTexts[i]||
          reviewScopeKey(fact)!==proposal.scopeKey ||
          fact.source!=="agent" || !wouldReachPrompt(fact, new Date().toISOString()) ||
-         fact.pinned))throw Error("Memory facts changed since review; refresh and re-review.");
+         fact.pinned))throw Error(t("MemoryStudioPanel.memoryFactsChangedSinceReview"));
       if(proposal.kind==="merge"){
         await mergeMemoriesIfUnchanged(
           proposal.ids,originals[0]!.project_root,
           proposal.suggestedText,proposal.expectedTexts,
         );
-        setSuccess("Approved and reversibly merged semantic memory suggestion.");
+        setSuccess(t("MemoryStudioPanel.approvedReversiblyMergedSemanticMemory"));
       }else{
         if(!keepId || !proposal.ids.includes(keepId))
-          throw Error("Select which contradictory memory to retain.");
+          throw Error(t("MemoryStudioPanel.selectWhichContradictoryMemoryRetain"));
         const other=originals.find(f=>f?.id!==keepId)!;
         await setMemoryEnabled(other.id,other.project_root,false);
-        setSuccess("Resolved selected contradiction; the other memory is disabled, not deleted.");
+        setSuccess(t("MemoryStudioPanel.resolvedSelectedContradictionOtherMemory"));
       }
       setQuality(recordSemanticReviewQuality('approved'));
       setSemanticSuggestions(items=>items.filter(item=>item!==proposal));
@@ -797,7 +797,7 @@ export function MemoryStudioPanel() {
                     onClick={() => void run("conflict",async()=>{
                       await setMemoryEnabled(negative.id,negative.project_root,false);
                       await refresh();
-                      setSuccess("Kept the positive memory; disabled the contradictory one.");
+                      setSuccess(t("MemoryStudioPanel.keptPositiveMemoryDisabledContradictory"));
                     })}>
                     {t("MemoryStudioPanel.keepFirstStatement")}
                   </Button>
@@ -805,7 +805,7 @@ export function MemoryStudioPanel() {
                     onClick={() => void run("conflict",async()=>{
                       await setMemoryEnabled(positive.id,positive.project_root,false);
                       await refresh();
-                      setSuccess("Kept the negative memory; disabled the contradictory one.");
+                      setSuccess(t("MemoryStudioPanel.keptNegativeMemoryDisabledContradictory"));
                     })}>
                     {t("MemoryStudioPanel.keepSecondStatement")}
                   </Button>

@@ -4,7 +4,7 @@ import { StatusPill } from "../../ui";
 import type { RelevantPrEntry } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { BusyButton, ErrorNotice, formatDate, labelize, SectionHeading } from "./RuntimeHubShared";
-import { useT } from "../../../lib/i18n";
+import { translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
 /** Composes the one-line summary shown after a "Check now" run — a plain
@@ -12,14 +12,14 @@ import "../../../lib/i18n/settingsTexts";
  * (correctly, and usually) finds nothing new doesn't read as if it failed. */
 export function describeCheckResult(scannedCount: number, newlyRelevantCount: number): string {
   if (scannedCount === 0) {
-    return "GitHub returned no closed pull requests for this query.";
+    return translate("RuntimeHubUpstreamWatcher.githubReturnedNoClosedPull");
   }
   const plural = scannedCount === 1 ? "pull request" : "pull requests";
   const newPart =
     newlyRelevantCount === 0
       ? "none were newly relevant"
-      : `${newlyRelevantCount} ${newlyRelevantCount === 1 ? "was" : "were"} newly relevant`;
-  return `Scanned ${scannedCount} closed ${plural} — ${newPart}.`;
+      : translate(newlyRelevantCount === 1 ? "RuntimeHubUpstreamWatcher.wasNewlyRelevant" : "RuntimeHubUpstreamWatcher.wereNewlyRelevant", { newlyRelevantCount });
+  return translate("RuntimeHubUpstreamWatcher.scannedClosed", { scannedCount, plural, newPart });
 }
 
 function PrCard({ entry }: { entry: RelevantPrEntry }) {

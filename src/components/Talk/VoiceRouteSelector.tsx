@@ -14,7 +14,7 @@ import {
 } from '../../lib/daemonClient';
 import { errorMessage } from '../../lib/errors';
 import { IconButton } from '../ui';
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 const localId = (direction: 'input' | 'output', id: string | null | undefined) =>
@@ -52,7 +52,7 @@ async function localEndpoints(): Promise<AudioEndpointDescriptor[]> {
       const denied = permission === 'denied';
       return {
         id: localId(input ? 'input' : 'output', device.deviceId),
-        label: device.label || `${input ? 'Microphone' : 'Speaker'} ${index + 1}`,
+        label: device.label || translate(input ? "VoiceRouteSelector.microphone2" : "VoiceRouteSelector.speaker2", { index: index + 1 }),
         direction: input ? 'input' : 'output',
         locality: 'local',
         device_id: null,
@@ -70,8 +70,8 @@ async function localEndpoints(): Promise<AudioEndpointDescriptor[]> {
         blocked_code: permissionBlocked ? (denied ? 'permission_denied' : 'permission_required') : null,
         blocked_by: permissionBlocked
           ? denied
-            ? 'Microphone permission denied'
-            : 'Microphone permission will be requested when Talk starts'
+            ? translate("VoiceRouteSelector.microphonePermissionDenied")
+            : translate("VoiceRouteSelector.microphonePermissionWillRequestedWhen")
           : null,
       } satisfies AudioEndpointDescriptor;
     });
@@ -87,7 +87,7 @@ function localDefaultEndpoint(direction: 'input' | 'output'): AudioEndpointDescr
   const input = direction === 'input';
   return {
     id: `local:${direction}:default`,
-    label: input ? 'This computer — default microphone' : 'This computer — default speaker',
+    label: input ? translate("VoiceRouteSelector.computerDefaultMicrophone") : translate("VoiceRouteSelector.computerDefaultSpeaker"),
     direction,
     locality: 'local',
     device_id: null,
@@ -123,7 +123,7 @@ function missingEndpoint(id: string, direction: 'input' | 'output'): AudioEndpoi
     locality: id.startsWith('paired:') ? 'paired' : 'local',
     ready: false,
     blocked_code: 'unavailable',
-    blocked_by: 'This endpoint is no longer available',
+    blocked_by: translate("VoiceRouteSelector.endpointNoLongerAvailable"),
   };
 }
 
@@ -148,7 +148,7 @@ function endpointStatus(endpoint: AudioEndpointDescriptor): string | null {
   if (!endpoint.online) return 'offline';
   const noun = endpoint.direction === 'input' ? 'microphone' : 'audio';
   if (endpoint.blocked_code === 'permission_required') return `needs ${noun} permission`;
-  if (endpoint.blocked_code === 'permission_denied') return `${noun} permission denied`;
+  if (endpoint.blocked_code === 'permission_denied') return translate("VoiceRouteSelector.permissionDenied", { noun });
   return BLOCK_STATUS[endpoint.blocked_code ?? ''] ?? endpoint.blocked_by ?? 'not ready';
 }
 

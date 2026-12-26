@@ -5,16 +5,17 @@ import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
 import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 import { Check, Copy, Play, TerminalSquare } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { useAppliedTheme } from "../../lib/theme";
 import { readableTerminalOutput, useTerminalStore } from "../../store/terminalStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
+import "../../lib/i18n/settingsTexts";
 
 /** Fence language token -> display label shown in a `CodeBlock`'s header
  * (e.g. `bash` -> `Bash`). Falls back to capitalizing the raw token, and to
  * "Text" when a fence has no language at all. */
 function displayLangLabel(lang: string): string {
-  if (!lang) return "Text";
+  if (!lang) return translate("CodeBlock.text");
   return lang.charAt(0).toUpperCase() + lang.slice(1);
 }
 

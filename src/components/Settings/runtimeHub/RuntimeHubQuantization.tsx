@@ -144,14 +144,14 @@ function ConvertForm() {
       const selected = await open({
         directory,
         multiple: false,
-        ...(directory ? {} : { filters: [{ name: "GGUF model", extensions: ["gguf"] }] }),
+        ...(directory ? {} : { filters: [{ name: t("RuntimeHubQuantization.ggufModel"), extensions: ["gguf"] }] }),
       });
       if (typeof selected === "string") {
         setSourcePath(selected);
         setLocalError(null);
       }
     } catch {
-      setLocalError("Could not open the source picker.");
+      setLocalError(t("RuntimeHubQuantization.couldNotOpenSourcePicker"));
     }
   }
 
@@ -159,18 +159,18 @@ function ConvertForm() {
     event.preventDefault();
     setLocalError(null);
     if (!quantChoice) {
-      setLocalError("Choose a quantization type first.");
+      setLocalError(t("RuntimeHubQuantization.chooseQuantizationTypeFirst"));
       return;
     }
     if (mode === "installed") {
       if (!assetId) {
-        setLocalError("Choose an installed model to convert.");
+        setLocalError(t("RuntimeHubQuantization.chooseInstalledModelConvert"));
         return;
       }
       await convertInstalledModel(assetId, null, quantChoice, allowRequantize).catch(() => {});
     } else {
       if (!sourcePath.trim()) {
-        setLocalError("Enter an absolute path to a GGUF file or safetensors checkout.");
+        setLocalError(t("RuntimeHubQuantization.enterAbsolutePathGgufFile"));
         return;
       }
       await convertPath(sourcePath.trim(), quantChoice, allowRequantize).catch(() => {});

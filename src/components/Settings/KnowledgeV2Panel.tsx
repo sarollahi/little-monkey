@@ -33,7 +33,7 @@ import {
 } from "../../store/knowledgeV2Store";
 import type { KnowledgeStack } from "../../store/stackStore";
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
@@ -80,7 +80,7 @@ function toOrigin(value: string): string {
 }
 
 function formatWhen(value: number | null): string {
-  return value ? new Date(value).toLocaleString() : "Never";
+  return value ? new Date(value).toLocaleString() : translate("KnowledgeV2Panel.never");
 }
 
 function sourceDescription(source: KnowledgeSourceV2): string {
@@ -94,7 +94,7 @@ function sourceDescription(source: KnowledgeSourceV2): string {
     case "web_dav":
       return source.connector.url;
     case "selected_chats":
-      return `${source.connector.session_ids.length} conversation${source.connector.session_ids.length === 1 ? "" : "s"}`;
+      return translate(source.connector.session_ids.length === 1 ? "KnowledgeV2Panel.conversation" : "KnowledgeV2Panel.conversations", { count: source.connector.session_ids.length });
     case "git_hub_repo": {
       const { owner, repo, git_ref, path_prefix } = source.connector;
       const ref = git_ref ? `@${git_ref}` : "";
@@ -114,7 +114,7 @@ function sourceDescription(source: KnowledgeSourceV2): string {
     case "jira_project":
       return source.connector.project_key;
     case "connected_account":
-      return source.connector.query || "Latest changes";
+      return source.connector.query || translate("KnowledgeV2Panel.latestChanges");
   }
 }
 
@@ -855,7 +855,7 @@ export function KnowledgeV2Panel({
                   onToggle={() => setExpandedSource((id) => (id === source.id ? null : source.id))}
                   onEnabled={(enabled) => void updateSource(source.id, source.label, enabled, source.connector)}
                   onRemove={async () => {
-                    if (await confirmAction(`Remove “${source.label}”? Its chunks will be removed immediately in a new atomic index generation.`)) {
+                    if (await confirmAction(t("KnowledgeV2Panel.removeChunksWillRemovedImmediately", { label: source.label }))) {
                       void removeSource(source.id);
                     }
                   }}
@@ -1178,7 +1178,7 @@ function RetrievalInspector({
     if (!activeQueryId) return;
     try {
       const accepted = await onCancelQuery(activeQueryId);
-      if (!accepted) setError("The query already finished before cancellation arrived.");
+      if (!accepted) setError(t("KnowledgeV2Panel.queryAlreadyFinishedBeforeCancellation"));
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -1186,7 +1186,7 @@ function RetrievalInspector({
 
   const applyChunking = async () => {
     if (nextChunkChars < 1 || nextChunkOverlap < 0 || nextChunkOverlap >= nextChunkChars) {
-      setError("Chunk overlap must be zero or greater and smaller than the chunk size.");
+      setError(t("KnowledgeV2Panel.chunkOverlapMustZeroGreater"));
       return;
     }
     setChunkingBusy(true);

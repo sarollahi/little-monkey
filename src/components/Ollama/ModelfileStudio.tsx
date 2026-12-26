@@ -7,6 +7,7 @@ import { modelfileClient, type DetectedFormat, type ModelfileDryRunReport } from
 import { useT } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 import { formatBytes } from "../../lib/format";
+import "../../lib/i18n/settingsTexts";
 
 /** Mirrors Rust `modelfile::validate_short_name`'s accepted charset — used
  * only to suggest a short name from a picked file's basename, not to
@@ -128,7 +129,7 @@ export function ModelfileStudio() {
   const pickFromFile = useCallback(async () => {
     setPickError(null);
     try {
-      const selected = await open({ multiple: false, filters: [{ name: "GGUF model", extensions: ["gguf"] }] });
+      const selected = await open({ multiple: false, filters: [{ name: t("ModelfileStudio.ggufModel"), extensions: ["gguf"] }] });
       if (!selected || Array.isArray(selected)) return;
       setModelfileText((prev) => {
         const next = appendBlock(prev, `FROM ${selected}`);

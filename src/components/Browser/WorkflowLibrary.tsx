@@ -214,7 +214,7 @@ export function WorkflowLibrary() {
                   variant="danger"
                   aria-label={t("WorkflowLibrary.delete", { name: draft.name })}
                   onClick={async () => {
-                    if (await confirmAction(`Delete the saved workflow "${draft.name}"? This cannot be undone.`)) {
+                    if (await confirmAction(t("WorkflowLibrary.deleteSavedWorkflowCannotUndone", { name: draft.name }))) {
                       useWorkflowDraftStore.getState().deleteDraft(draft.id);
                     }
                   }}

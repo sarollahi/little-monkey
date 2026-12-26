@@ -116,11 +116,11 @@ export function RuntimeHubTelemetry() {
     try {
       const destination = await save({
         defaultPath: supportBundleFileName(supportBundle),
-        filters: [{ name: "Support bundle", extensions: ["json"] }],
+        filters: [{ name: t("RuntimeHubTelemetry.supportBundle"), extensions: ["json"] }],
       });
       if (!destination) return;
       await writeTextFile(destination, serializeSupportBundle(supportBundle));
-      setExportStatus({ tone: "success", message: "Support bundle exported." });
+      setExportStatus({ tone: "success", message: t("RuntimeHubTelemetry.supportBundleExported") });
     } catch (error) {
       setExportStatus({ tone: "danger", message: errorMessage(error) });
     } finally {

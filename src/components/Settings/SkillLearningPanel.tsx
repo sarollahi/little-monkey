@@ -31,7 +31,7 @@ import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
 import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 const POLICY_LABELS: Array<{ value: LearningPolicy; label: string; detail: string }> = [
@@ -105,9 +105,9 @@ function resourcePaths(resources: Array<{ path: string }> | undefined): string[]
 }
 
 function qualityLabel(state: SkillQualityState): string {
-  if (state === "needs_attention") return "Needs attention";
-  if (state === "healthy") return "Healthy";
-  return "Not enough data";
+  if (state === "needs_attention") return translate("SkillLearningPanel.needsAttention");
+  if (state === "healthy") return translate("SkillLearningPanel.healthy");
+  return translate("SkillLearningPanel.notEnoughData");
 }
 
 function qualityClass(state: SkillQualityState): string {
@@ -132,7 +132,7 @@ function boundedDiff(before: string, after: string): Array<{ kind: "context" | "
       if (j < right.length) lines.push({ kind: "added", text: right[j++] });
     }
     if (lines.length >= 240) {
-      lines.push({ kind: "context", text: "… diff truncated …" });
+      lines.push({ kind: "context", text: translate("SkillLearningPanel.diffTruncated") });
       break;
     }
   }
@@ -598,7 +598,7 @@ export function SkillLearningPanel() {
                           if (outcome.error) throw new Error(outcome.error);
                           if (outcome.declined) {
                             throw new Error(
-                              "The reflection pass found nothing reusable in this run and declined to draft a skill.",
+                              t("SkillLearningPanel.reflectionPassFoundNothingReusable"),
                             );
                           }
                           setExpanded(candidate.candidate_id);
@@ -667,7 +667,7 @@ export function SkillLearningPanel() {
                         const outcome = await skillLearningClient.promote(candidate.candidate_id);
                         if (outcome.kind !== "promoted") {
                           throw new Error(
-                            `${outcome.kind === "refused" ? "Refused" : "Awaiting approval"}: ${outcome.reasons.join("; ")}`,
+                            t(outcome.kind === "refused" ? "SkillLearningPanel.refused2" : "SkillLearningPanel.awaitingApproval", { reasons: outcome.reasons.join("; ") }),
                           );
                         }
                       })

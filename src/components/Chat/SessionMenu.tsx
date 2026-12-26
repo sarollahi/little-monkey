@@ -46,6 +46,7 @@ import {
   type ShortcutIdForScope,
 } from "../../lib/shortcuts";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 interface SessionMenuProps {
   session: ChatSession;
@@ -198,7 +199,7 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
       const path = await save({
         defaultPath: `${safeTitle}.${extension}`,
         filters: [{
-          name: format === "docx" ? "Word document" : format === "json" ? "JSON" : "Markdown",
+          name: format === "docx" ? t("SessionMenu.wordDocument") : format === "json" ? "JSON" : t("SessionMenu.markdown"),
           extensions: [extension],
         }],
       });

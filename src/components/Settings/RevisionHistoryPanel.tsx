@@ -145,7 +145,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
   async function handleBranch(revisionId: string) {
     const name = newBranchName.trim();
     if (!isValidBranchName(name)) {
-      setError("Branch names use lowercase letters, digits, '.', '-' and '_' (max 48).");
+      setError(t("RevisionHistoryPanel.branchNamesUseLowercaseLetters"));
       return;
     }
     setBusy(true);

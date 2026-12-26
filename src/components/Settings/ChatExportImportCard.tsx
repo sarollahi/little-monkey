@@ -20,9 +20,7 @@ export function ChatExportImportCard({ stackId }: { stackId: string }) {
     setContinuing(true);setContinueStatus(null);setContinueError(null);
     try {
       const created=await chooseAndContinueHarnessSession();
-      if(created) setContinueStatus('Opened a new, saved '+created.harness+' chat with '+
-        created.messages.length+' historical messages. Tool calls are read-only history and cannot be replayed automatically.'+
-        (created.truncated?' The import was bounded/truncated.':''));
+      if(created) setContinueStatus(t(created.truncated ? "ChatExportImportCard.openedNewSavedChatHistorical" : "ChatExportImportCard.openedNewSavedChatHistorical2", { harness: created.harness, count: created.messages.length }));
     }catch(e){setContinueError(errorMessage(e));}
     finally{setContinuing(false);}
   };
@@ -37,7 +35,7 @@ export function ChatExportImportCard({ stackId }: { stackId: string }) {
       const written = await writeChatImport(selected.sourceName, selected.conversations);
       await addSource(stackId, `${selected.sourceName} (${written.documentCount} chats)`, { kind: "local_folder", path: written.path });
       await refreshStack(stackId);
-      setStatus(`Imported and indexed ${written.documentCount} conversations.`);
+      setStatus(t("ChatExportImportCard.importedIndexedConversations", { documentCount: written.documentCount }));
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   };

@@ -5,7 +5,7 @@ import type { DraftWorkflow, DraftWorkflowInput, DraftWorkflowStep } from "../..
 import { useWorkflowDraftStore } from "../../store/workflowDraftStore";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 interface WorkflowDraftReviewProps {
@@ -39,7 +39,7 @@ function stepLabel(step: DraftWorkflowStep, inputs: DraftWorkflowInput[]): strin
   const action = step.action;
   switch (action.type) {
     case "navigate":
-      return `Navigate to ${action.url}`;
+      return translate("WorkflowDraftReview.navigate", { url: action.url });
     case "click":
       return action.description;
     case "type": {
@@ -47,9 +47,9 @@ function stepLabel(step: DraftWorkflowStep, inputs: DraftWorkflowInput[]): strin
       return `${action.description} → {{${input?.name ?? "value"}}}`;
     }
     case "scroll":
-      return `Scroll to (${action.x}, ${action.y})`;
+      return translate("WorkflowDraftReview.scroll", { x: action.x, y: action.y });
     case "waitForSelector":
-      return `Wait: ${action.reason}`;
+      return translate("WorkflowDraftReview.wait", { reason: action.reason });
     case "verify":
       return action.description;
   }

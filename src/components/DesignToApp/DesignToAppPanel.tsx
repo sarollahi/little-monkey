@@ -29,7 +29,7 @@ import {
   type DesignSourceKind,
 } from '../../lib/designToApp';
 import { artifactDataUrl, readDurableArtifact } from '../../lib/durableArtifacts';
-import { useT } from '../../lib/i18n';
+import { translate, useT } from '../../lib/i18n';
 import {
   useDesignToAppStore,
   type DesignToAppProject,
@@ -39,6 +39,7 @@ import { useVerifyStore } from '../../store/verifyStore';
 import { Button, IconButton, StatusPill, type PillTone } from '../ui';
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface DesignToAppPanelProps {
   onClose: () => void;
@@ -76,7 +77,7 @@ function fileDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error(`Could not read ${file.name}.`));
+    reader.onerror = () => reject(reader.error ?? new Error(translate("DesignToAppPanel.couldNotRead", { name: file.name })));
     reader.readAsDataURL(file);
   });
 }
@@ -315,7 +316,7 @@ export function DesignToAppPanel({ onClose, onOpenRunCapsule }: DesignToAppPanel
     }
     const source = createLocalDesignSource({
       kind: sourceKind,
-      name: payloadName.trim() || (sourceKind === 'figma_export' ? 'Figma export.json' : 'Design tokens.json'),
+      name: payloadName.trim() || (sourceKind === 'figma_export' ? t("DesignToAppPanel.figmaExportJson") : t("DesignToAppPanel.designTokensJson")),
       mediaType: 'application/json',
       sourceUri: `paste://${selected.id}/${Date.now()}`,
       textContent: payloadText,

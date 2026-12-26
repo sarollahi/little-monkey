@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 export interface ListboxOption {
   value: string;
@@ -47,6 +49,7 @@ export function matchTypeAhead(options: ListboxOption[], term: string): number {
  * focus return, and the listbox/option roles a screen reader needs.
  */
 export function Listbox({ value, options, onChange, placeholder, ariaLabel }: ListboxProps) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -96,7 +99,7 @@ export function Listbox({ value, options, onChange, placeholder, ariaLabel }: Li
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (!open) {
-      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
+      if (["ArrowDown", "ArrowUp", t("Listbox.enter"), " "].includes(event.key)) {
         event.preventDefault();
         setActive(Math.max(selectedIndex, 0));
         setOpen(true);

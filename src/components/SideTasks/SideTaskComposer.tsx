@@ -216,10 +216,10 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
   const showStop = !newTask && busy;
   const canSend = newTask ? text.trim().length > 0 || attachments.length > 0 : !busy && text.trim().length > 0;
   const placeholder = newTask
-    ? "Start a side task — what should it do?"
+    ? t("SideTaskComposer.startSideTaskWhatShould")
     : busy
-      ? "Running…"
-      : "Ask for follow-up changes";
+      ? t("SideTaskComposer.running")
+      : t("SideTaskComposer.askFollowUpChanges");
 
   return (
     <form onSubmit={send} className="shrink-0 px-3 pb-3 pt-2">

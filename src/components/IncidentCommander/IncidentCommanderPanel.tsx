@@ -48,6 +48,7 @@ import { useIncidentCommanderStore } from "../../store/incidentCommanderStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface IncidentCommanderPanelProps {
   onClose: () => void;
@@ -497,7 +498,7 @@ export function IncidentCommanderPanel({ onClose }: IncidentCommanderPanelProps)
     try {
       const destination = await save({
         defaultPath: `${fileStem(selected.title)}-${kind}.${extension}`,
-        filters: [{ name: kind === "bundle" ? "JSON" : "Markdown", extensions: [extension] }],
+        filters: [{ name: kind === "bundle" ? "JSON" : t("IncidentCommanderPanel.markdown"), extensions: [extension] }],
       });
       if (destination) await writeTextFile(destination, content);
     } catch (error) {

@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { artifactDataUrl, readDurableArtifact } from "../../lib/durableArtifacts";
 import type {
   MonitorAssertionType,
@@ -485,9 +485,9 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
 
 function statusSuffix(status: MonitorRun["status"]): string {
   switch (status) {
-    case "pass": return "Pass";
-    case "fail": return "Fail";
-    case "error": return "Error";
+    case "pass": return translate("SyntheticMonitoringPanel.pass");
+    case "fail": return translate("SyntheticMonitoringPanel.fail");
+    case "error": return translate("SyntheticMonitoringPanel.error");
   }
 }
 

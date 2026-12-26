@@ -21,7 +21,7 @@ export function CodingSessionImportCard() {
         setBusy(true); setError(""); setSuccess("");
         try {
           const count = await importCodingSessionFiles();
-          setSuccess(count ? `Imported ${count} sessions. Open them in Chat.` : "No new sessions imported.");
+          setSuccess(count ? t("CodingSessionImportCard.importedSessionsOpenThemChat", { count }) : t("CodingSessionImportCard.noNewSessionsImported"));
         } catch (cause) {
           setError(errorMessage(cause));
         } finally { setBusy(false); }

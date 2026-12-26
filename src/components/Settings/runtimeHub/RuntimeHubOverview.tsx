@@ -83,13 +83,13 @@ export function RuntimeHubOverview() {
   const accelerators = hardware?.platform.accelerators.filter((accelerator) => accelerator.available) ?? [];
   const matrix = [
     {
-      label: "Ollama",
+      label: t("RuntimeHubOverview.ollama"),
       platform: hardware?.platform.supported_runtimes.includes("ollama") ?? false,
       driver: runtimes.some((runtime) => runtime.descriptor.kind === "ollama"),
       backend: "OpenAI-compatible local adapter",
     },
     {
-      label: "Managed llama.cpp",
+      label: t("RuntimeHubOverview.managedLlamaCpp"),
       platform: hardware?.platform.supported_runtimes.includes("llama_cpp") ?? false,
       driver: runtimes.some((runtime) => runtime.descriptor.kind === "llama_cpp"),
       backend: "App-owned process and loopback port",

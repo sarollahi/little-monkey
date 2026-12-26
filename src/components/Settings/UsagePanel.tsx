@@ -812,7 +812,7 @@ export function UsagePanel() {
                             setCellHover({
                               x: cellRect.left - wrapRect.left + cellRect.width / 2,
                               y: cellRect.top - wrapRect.top,
-                              label: `${formatTokens(valueFor(cell, wi))} tokens on ${cell.date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
+                              label: t("UsagePanel.tokens", { cell: formatTokens(valueFor(cell, wi)), date: cell.date.toLocaleDateString(undefined, { month: "short", day: "numeric" }) }),
                             });
                           }}
                           onMouseLeave={() => setCellHover(null)}

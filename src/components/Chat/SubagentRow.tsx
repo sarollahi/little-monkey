@@ -9,7 +9,7 @@ import { useSessionStore, type SubagentWorktreeInfo } from "../../store/sessionS
 import { agentWorktreeClient } from "../../lib/agentWorktree";
 import { errorMessage } from "../../lib/errors";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import {
   activityCallCommandLine,
   activityCallCopyText,
@@ -58,14 +58,14 @@ export function parseTaskArgs(args: string): ParsedTaskArgs {
     if (parsed && typeof parsed === "object") {
       const candidate = parsed as Partial<ParsedTaskArgs>;
       return {
-        description: typeof candidate.description === "string" && candidate.description.trim().length > 0 ? candidate.description : "Subagent task",
+        description: typeof candidate.description === "string" && candidate.description.trim().length > 0 ? candidate.description : translate("SubagentRow.subagentTask"),
         profile: typeof candidate.profile === "string" && candidate.profile.trim().length > 0 ? candidate.profile.trim() : "explore",
       };
     }
   } catch {
     // fall through to the default below
   }
-  return { description: "Subagent task", profile: "explore" };
+  return { description: translate("SubagentRow.subagentTask"), profile: "explore" };
 }
 
 /** What the header's agent badge shows: the translated built-in profile

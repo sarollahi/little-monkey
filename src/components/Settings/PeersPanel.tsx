@@ -41,7 +41,7 @@ import {
   standingSummary,
 } from "../../lib/peersClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
 import "../../lib/i18n/settingsTexts";
 
@@ -61,8 +61,8 @@ function standingLabel(standing: ReturnType<typeof standingSummary>, t: Translat
 function grantLabel(grant: PeerGrant, t: Translate): string {
   if (grant === "message") return t("PeersPanel.grantMessage");
   if (grant === "task") return t("PeersPanel.grantTask");
-  if (grant === "memory-read") return "Vector memory · read";
-  if (grant === "memory-write") return "Vector memory · write";
+  if (grant === "memory-read") return translate("PeersPanel.vectorMemoryRead");
+  if (grant === "memory-write") return translate("PeersPanel.vectorMemoryWrite");
   return t("PeersPanel.grantArtifact");
 }
 

@@ -129,7 +129,7 @@ const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ 
   })();
   const sourcePreview = (() => {
     const redacted = redactPrivatePaths(redactSensitiveText(source));
-    return redacted.length > 4_000 ? `${redacted.slice(0, 4_000)}\n… truncated` : redacted;
+    return redacted.length > 4_000 ? t("ActivityRow.truncated", { redacted: redacted.slice(0, 4_000) }) : redacted;
   })();
   const nestedCalls = parsed?.nestedCalls ?? [];
   const failed = parsed?.status !== "succeeded" && parsed?.status !== undefined;

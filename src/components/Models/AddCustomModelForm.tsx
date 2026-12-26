@@ -8,6 +8,7 @@ import type { ModelInfo } from "../../lib/modelRegistry";
 import { formatBytes, formatSizeGb } from "../../lib/modelRegistry";
 import { useT } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * Three ways to add a model outside the curated catalog: pick an already-
@@ -51,7 +52,7 @@ export function AddCustomModelForm() {
     try {
       const selected = await open({
         multiple: false,
-        filters: [{ name: "GGUF model", extensions: ["gguf"] }],
+        filters: [{ name: t("AddCustomModelForm.ggufModel"), extensions: ["gguf"] }],
       });
       if (!selected || Array.isArray(selected)) return;
       const model = await addExternalModel(selected);

@@ -18,7 +18,7 @@ import type {
   SettingValue,
 } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore, type RuntimeDetail } from "../../../store/runtimeHubStore";
-import { useT } from "../../../lib/i18n";
+import { translate, useT } from "../../../lib/i18n";
 import {
   BusyButton,
   CompatibilityWarningBanner,
@@ -141,10 +141,10 @@ export function missingProjectorWarning(model: M3InstalledModel): string | null 
   const activeVersion = model.versions.find((version) => version.active);
   if (!activeVersion) return null;
   if (activeVersion.projectorVerification === "missing_reference") {
-    return `${model.displayName} is declared vision-capable but has no associated multimodal projector. Loading it will not provide working image understanding until a projector is added to its manifest.`;
+    return translate("RuntimeHubRuntimes.declaredVisionCapableButHas", { displayName: model.displayName });
   }
   if (activeVersion.projectorVerification === "unverified") {
-    return `${model.displayName}'s multimodal projector (${activeVersion.projector?.kind ?? "unknown"}) has not been verified locally yet. Verify it on the Models tab before relying on vision support.`;
+    return translate("RuntimeHubRuntimes.sMultimodalProjectorHasNot", { displayName: model.displayName, kind: activeVersion.projector?.kind ?? translate("RuntimeHubRuntimes.unknown") });
   }
   return null;
 }
@@ -212,7 +212,7 @@ function OffloadPlanPanel({
  * requested, and says so — never presents an estimate as a guaranteed fact. */
 export function contextCacheHeadline(view: ContextCacheView): string {
   const tokens = view.reportedContextTokens ?? view.configured.tokens;
-  if (tokens == null) return "Context size unavailable for this runtime.";
+  if (tokens == null) return translate("RuntimeHubRuntimes.contextSizeUnavailableRuntime");
   const sourceLabel =
     view.reportedContextTokens != null
       ? "confirmed live by the runtime"
@@ -221,7 +221,7 @@ export function contextCacheHeadline(view: ContextCacheView): string {
         : view.configured.source === "runtime_default"
           ? "the runtime's default"
           : "unavailable";
-  return `${tokens.toLocaleString()} tokens (${sourceLabel})`;
+  return translate("RuntimeHubRuntimes.tokens", { tokens: tokens.toLocaleString(), sourceLabel });
 }
 
 function ContextCachePanel({ view }: { view: ContextCacheView | undefined }) {
@@ -357,7 +357,7 @@ function EffectiveContextPanel({
  * note, and — when this control can't actually be enabled right now — the
  * reason why, so a disabled control is never left unexplained. */
 export function settingHint(capability: AdvancedSettingCapability, extra?: string): string {
-  const restartNote = capability.restart_required ? " Restart required." : "";
+  const restartNote = capability.restart_required ? translate("RuntimeHubRuntimes.restartRequired") : "";
   const unsupportedNote =
     !capability.supported && capability.unsupported_reason ? ` ${capability.unsupported_reason}` : "";
   return `${capability.description}${extra ?? ""}${restartNote}${unsupportedNote}`;
@@ -432,7 +432,7 @@ function SettingControl({
   }
   if (schema.type === "text" && value.type === "text") {
     return (
-      <Field label={label} hint={settingHint(capability, ` Up to ${schema.max_bytes} bytes.`)}>
+      <Field label={label} hint={settingHint(capability, t("RuntimeHubRuntimes.upBytes", { maxBytes: schema.max_bytes }))}>
         <input
           value={value.value}
           onChange={(event) => onChange({ type: "text", value: event.target.value })}
@@ -476,7 +476,7 @@ function SettingControl({
   }
   if (schema.type === "duration_ms" && value.type === "duration_ms") {
     return (
-      <Field label={label} hint={settingHint(capability, " Milliseconds.")}>
+      <Field label={label} hint={settingHint(capability, t("RuntimeHubRuntimes.milliseconds"))}>
         <input
           type="number"
           min={schema.min}

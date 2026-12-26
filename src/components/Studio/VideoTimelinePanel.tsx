@@ -76,13 +76,13 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
     try {
       const result = await open({
         multiple: false,
-        filters: [{ name: "Soundtrack", extensions: ["wav", "mp3", "m4a", "aac", "flac", "ogg"] }],
+        filters: [{ name: t("VideoTimelinePanel.soundtrack"), extensions: ["wav", "mp3", "m4a", "aac", "flac", "ogg"] }],
       });
       if (typeof result === "string") setMusic(result);
     } catch (e) { setError(String(e)); }
   };
   const submit = async () => {
-    if (parts.length < 2) { setError("Add at least two clips."); return; }
+    if (parts.length < 2) { setError(t("VideoTimelinePanel.addLeastTwoClips")); return; }
     setError(null);
     setBusy(true);
     try {

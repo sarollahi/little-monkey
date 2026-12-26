@@ -108,7 +108,7 @@ export function CompanionPanel() {
   const load = useCallback(async () => {
     const discover = (kind: "stt" | "tts" | "realtime_voice", label: string) =>
       executableExtensionsClient.activeCapabilities(kind).catch((reason) => {
-        setError(`Could not discover executable ${label} capabilities: ${errorText(reason)}`);
+        setError(t("CompanionPanel.couldNotDiscoverExecutableCapabilities", { label, reason: errorText(reason) }));
         return [];
       });
     const [nextConfig, nextGrants, nextStt, nextTts, nextRealtime] = await Promise.all([
@@ -129,7 +129,7 @@ export function CompanionPanel() {
     void load().catch((reason) => setError(errorText(reason)));
   }, [load]);
 
-  const saveConfig = useCallback(async (next: CompanionConfig, message = "Companion settings saved.") => {
+  const saveConfig = useCallback(async (next: CompanionConfig, message = t("CompanionPanel.companionSettingsSaved")) => {
     setBusy("save");
     setError(null);
     try {
@@ -147,7 +147,7 @@ export function CompanionPanel() {
     const selected = await open({
       multiple: false,
       directory: false,
-      filters: [{ name: "Audio", extensions: ["wav", "mp3", "m4a", "webm", "ogg", "flac"] }],
+      filters: [{ name: t("CompanionPanel.audio"), extensions: ["wav", "mp3", "m4a", "webm", "ogg", "flac"] }],
     });
     if (!selected || Array.isArray(selected)) return;
     const jobId = `transcribe-${crypto.randomUUID()}`;
@@ -160,8 +160,8 @@ export function CompanionPanel() {
       setTranscript(meetingMode ? formatSpeakerTranscript(result) : result.text);
       setStatus(
         meetingMode
-          ? `Meeting transcribed with ${result.backend}; ${result.segments.length > 0 ? `${result.segments.length} timed speaker segments returned` : "the selected backend returned no speaker labels"}.`
-          : `Transcribed with ${result.backend}.`,
+          ? (result.segments.length > 0 ? t("CompanionPanel.meetingTranscribedTimedSpeakerSegments", { backend: result.backend, count: result.segments.length }) : t("CompanionPanel.meetingTranscribedSelectedBackendReturne", { backend: result.backend }))
+          : t("CompanionPanel.transcribed", { backend: result.backend }),
       );
     } catch (reason) {
       setError(errorText(reason));
@@ -217,7 +217,7 @@ export function CompanionPanel() {
             size="sm"
             variant="primary"
             disabled={busy !== null || !config.overlayShortcut.trim()}
-            onClick={() => void saveConfig(config, "Companion shortcut updated and active.")}
+            onClick={() => void saveConfig(config, t("CompanionPanel.companionShortcutUpdatedActive"))}
           ><Save size={14} />{t("CompanionPanel.saveShortcut")}</Button>
         </div>
       </section>

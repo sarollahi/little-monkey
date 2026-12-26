@@ -71,6 +71,20 @@ function interpolate(template: string, vars?: TranslateVars): string {
   );
 }
 
+function lookUp(locale: LocaleCode, key: string, vars?: TranslateVars): string {
+  const fallback = TRANSLATIONS[DEFAULT_LOCALE] ?? en;
+  return interpolate(TRANSLATIONS[locale]?.[key] ?? fallback[key] ?? key, vars);
+}
+
+/**
+ * `t` for code that is no component: a helper that a component calls while it
+ * renders, or a message of a store. It gives the text in the language of this
+ * moment, so call it when the text is needed and keep the key, not the text.
+ */
+export function translate(key: string, vars?: TranslateVars): string {
+  return lookUp(useLocaleStore.getState().locale, key, vars);
+}
+
 /**
  * Translation hook: keys are `"ComponentName.thing"` namespaced per source
  * file so two files can never collide. Falls back to the English string

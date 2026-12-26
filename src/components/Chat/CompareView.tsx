@@ -9,7 +9,7 @@ import {
   stopComparisonBranch,
   stopComparisonSynthesis,
 } from "../../lib/compareRunner";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import type { ModelTargetSnapshot } from "../../lib/modelTargets";
 import {
   useSessionStore,
@@ -23,6 +23,7 @@ import Markdown from "./Markdown";
 import { PROSE_CLASSES } from "./MessageBubble";
 import MessageList from "./MessageList";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 interface CompareViewProps {
   groupId: string;
@@ -30,7 +31,7 @@ interface CompareViewProps {
 
 function formatDuration(durationMs: number | null): string | null {
   if (durationMs === null) return null;
-  if (durationMs < 1000) return `${durationMs} ms`;
+  if (durationMs < 1000) return translate("CompareView.ms", { durationMs });
   return `${(durationMs / 1000).toFixed(durationMs < 10_000 ? 1 : 0)} s`;
 }
 

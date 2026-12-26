@@ -135,7 +135,7 @@ export function EcosystemPackages({ view }: { view: "marketplace" | "installed" 
     const destination = await save({
       title: t("EcosystemPackages.exportTitle"),
       defaultPath: `${item.package_id.replace(/[^a-zA-Z0-9._-]/g, "-")}.little-monkey-package.json`,
-      filters: [{ name: "Little Monkey package", extensions: ["json"] }],
+      filters: [{ name: t("EcosystemPackages.littleMonkeyPackage"), extensions: ["json"] }],
     });
     if (!destination) return;
     const portable = await ecosystemClient.exportPackage(item.package_id);
@@ -148,7 +148,7 @@ export function EcosystemPackages({ view }: { view: "marketplace" | "installed" 
         title: t("EcosystemPackages.importTitle"),
         multiple: false,
         directory: false,
-        filters: [{ name: "Little Monkey package", extensions: ["json"] }],
+        filters: [{ name: t("EcosystemPackages.littleMonkeyPackage"), extensions: ["json"] }],
       });
       if (typeof selected !== "string") return;
       const fileInfo = await stat(selected);

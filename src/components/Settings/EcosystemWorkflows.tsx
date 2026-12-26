@@ -14,7 +14,7 @@ import {
   type WorkflowRunRequest,
   type WorkflowTrigger,
 } from "../../lib/ecosystemClient";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { workflowReleaseGate } from "../../lib/evalHarness";
 import { makeWorkflowNode, newWorkflowDefinition, useEcosystemStore } from "../../store/ecosystemStore";
 import { useEvalHarnessStore } from "../../store/evalHarnessStore";
@@ -160,7 +160,7 @@ function WorkflowDag({ definition, selectedNodeId, onSelect }: { definition: Wor
 function approvalSummary(node: WorkflowNode): string {
   const binding = node.inputs.summary;
   if (binding?.source === "literal" && binding.value.kind === "string") return binding.value.value;
-  return `Approve workflow node ${node.node_id}`;
+  return translate("EcosystemWorkflows.approveWorkflowNode", { nodeId: node.node_id });
 }
 
 export function EcosystemWorkflowDesigner() {
@@ -284,9 +284,9 @@ export function EcosystemWorkflowDesigner() {
       const index = next.nodes.findIndex((node) => node.node_id === selectedNodeId);
       if (index >= 0) {
         const nextNodeId = nodeIdText.trim();
-        if (!nextNodeId) throw new Error("Node ID cannot be empty.");
+        if (!nextNodeId) throw new Error(t("EcosystemWorkflows.nodeIdCannotEmpty"));
         if (nextNodeId !== selectedNodeId && next.nodes.some((node) => node.node_id === nextNodeId)) {
-          throw new Error(`Node ID ${nextNodeId} already exists.`);
+          throw new Error(t("EcosystemWorkflows.nodeIdAlreadyExists", { nextNodeId }));
         }
         const kind = JSON.parse(nodeKindText) as WorkflowNodeKind;
         const inputs = JSON.parse(nodeInputsText) as Record<string, InputBinding>;
@@ -359,7 +359,7 @@ export function EcosystemWorkflowDesigner() {
         while (current.nodes.some((node) => node.node_id === approval.node_id)) approval.node_id = `${approval.node_id}-next`;
         const summary = approval.inputs.summary;
         if (summary?.source === "literal" && summary.value.kind === "string") {
-          summary.value.value = `Approve ${kind}.${action} for ${selectedNode.node_id}`;
+          summary.value.value = t("EcosystemWorkflows.approve", { kind, action, nodeId: selectedNode.node_id });
         }
         approvalNodeId = approval.node_id;
         additions.push(approval);

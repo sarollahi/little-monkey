@@ -30,7 +30,7 @@ import { StatusPill } from "../../ui";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, Field, SectionHeading } from "./RuntimeHubShared";
 import { errorMessage } from "../../../lib/errors";
 import { formatBytes } from "../../../lib/format";
-import { useT } from "../../../lib/i18n";
+import { translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
 /** Mirrors `benchmark::MIN_OUTPUT_TOKENS` and friends. The backend refuses
@@ -89,7 +89,7 @@ export function measuredSpread(
   if (spread === null) return { measured: false, reason: unavailableReason(notes, field) };
   return {
     measured: true,
-    text: `${formatMeasurement(spread.median, unit)} (min ${formatMeasurement(spread.min, unit)}, max ${formatMeasurement(spread.max, unit)}, n=${spread.n})`,
+    text: translate("RuntimeHubBenchmark.minMaxN", { median: formatMeasurement(spread.median, unit), min: formatMeasurement(spread.min, unit), max: formatMeasurement(spread.max, unit), n: spread.n }),
   };
 }
 
@@ -119,7 +119,7 @@ export function measuredStddev(spread: BenchmarkSpread): Measured {
 export function measuredPeakMemory(peak: BenchmarkPeakMemory): Measured {
   const reason = unavailableReason(peak.unavailable, "runPeakRssBytes");
   if (peak.runPeakBytes !== null) {
-    return { measured: true, text: `${formatBytes(peak.runPeakBytes)} peak for this run` };
+    return { measured: true, text: translate("RuntimeHubBenchmark.peakRun", { runPeakBytes: formatBytes(peak.runPeakBytes) }) };
   }
   if (peak.processLifetimePeakBytes !== null) {
     return {
@@ -350,13 +350,13 @@ export function RuntimeHubBenchmark() {
   const tokens = Number.parseInt(maxOutputTokens, 10);
   const repeatCount = Number.parseInt(repeats, 10);
   const localError = !selectedRuntime
-    ? "No inference runtime is available to benchmark."
+    ? t("RuntimeHubBenchmark.noInferenceRuntimeAvailableBenchmark")
     : !model.trim()
-      ? "Pick the model to measure."
+      ? t("RuntimeHubBenchmark.pickModelMeasure")
       : !Number.isInteger(tokens) || tokens < MIN_OUTPUT_TOKENS || tokens > MAX_OUTPUT_TOKENS
-        ? `Max output tokens must be between ${MIN_OUTPUT_TOKENS} and ${MAX_OUTPUT_TOKENS}. Below ${MIN_OUTPUT_TOKENS} the decode rate is noise rather than a measurement.`
+        ? t("RuntimeHubBenchmark.maxOutputTokensMustBetween", { MINOUTPUTTOKENS: MIN_OUTPUT_TOKENS, MAXOUTPUTTOKENS: MAX_OUTPUT_TOKENS })
         : !Number.isInteger(repeatCount) || repeatCount < MIN_REPEATS || repeatCount > MAX_REPEATS
-          ? `Repeats must be between ${MIN_REPEATS} and ${MAX_REPEATS}. The first repeat is discarded as a warm-up, so ${MIN_REPEATS} is the floor that leaves anything counted.`
+          ? t("RuntimeHubBenchmark.repeatsMustBetweenFirstRepeat", { MINREPEATS: MIN_REPEATS, MAXREPEATS: MAX_REPEATS })
           : null;
 
   async function run(event: FormEvent) {

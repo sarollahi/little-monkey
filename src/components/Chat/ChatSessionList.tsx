@@ -40,6 +40,7 @@ import {
 } from "./sessionListView";
 import { sessionsAwaitingPermission, sessionStatus, type SessionStatus } from "./sessionStatus";
 import { useSidebarSessions } from "./sidebarSessions";
+import "../../lib/i18n/settingsTexts";
 
 interface GitStatusSnapshot {
   is_repo: boolean;
@@ -376,7 +377,7 @@ export default function ChatSessionList() {
 
   useEffect(() => {
     const platform = detectShortcutPlatform();
-    const primaryKey = platform === "macos" ? "Meta" : "Control";
+    const primaryKey = platform === "macos" ? t("ChatSessionList.meta") : t("ChatSessionList.control");
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === primaryKey || (platform === "macos" ? event.metaKey : event.ctrlKey)) {
         setShortcutModifierPressed(true);

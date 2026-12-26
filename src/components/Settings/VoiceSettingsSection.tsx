@@ -120,7 +120,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         .filter((device) => device.kind === kind)
         .map((device, index) => ({
           deviceId: device.deviceId,
-          label: device.label || `${kind === 'audioinput' ? 'Microphone' : 'Speaker'} ${index + 1}`,
+          label: device.label || t(kind === 'audioinput' ? "VoiceSettingsSection.microphone2" : "VoiceSettingsSection.speaker2", { index: index + 1 }),
         }));
     setInputs(named('audioinput'));
     setOutputs(named('audiooutput'));
@@ -203,8 +203,8 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       );
       setNote(
         result.text.trim()
-          ? `Heard: “${result.text.trim()}” (via ${result.backend}).`
-          : `The microphone recorded ${blob.size} bytes, but ${result.backend} found no words in it.`,
+          ? t("VoiceSettingsSection.heardVia", { text: result.text.trim(), backend: result.backend })
+          : t("VoiceSettingsSection.microphoneRecordedBytesButFound", { size: blob.size, backend: result.backend }),
       );
     } catch (reason) {
       setError(errorMessage(reason));
@@ -230,8 +230,8 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       const played = await player.play(base64AudioBlob(speech.audioBase64, speech.mediaType));
       setNote(
         played
-          ? 'Played a test phrase through the selected output.'
-          : 'The output refused to play the test phrase. Try another speaker.',
+          ? t("VoiceSettingsSection.playedTestPhraseThroughSelected")
+          : t("VoiceSettingsSection.outputRefusedPlayTestPhrase"),
       );
     } catch (reason) {
       setError(errorMessage(reason));
@@ -247,7 +247,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       const status = await talkClient.wakeWordReportFalseTrigger();
       setWakeStatus(status);
       setNote(
-        `Recorded. ${status.falseTriggerReports} false ${status.falseTriggerReports === 1 ? 'trigger' : 'triggers'} reported this session.`,
+        t(status.falseTriggerReports === 1 ? "VoiceSettingsSection.recordedFalseTriggerReportedSession" : "VoiceSettingsSection.recordedFalseTriggersReportedSession", { falseTriggerReports: status.falseTriggerReports }),
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -257,7 +257,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
   const testWakeWord = useCallback(async () => {
     setBusy('wake');
     setError(null);
-    setNote('Listening for the configured wake word…');
+    setNote(t("VoiceSettingsSection.listeningConfiguredWakeWord"));
     let stream: MediaStream | null = null;
     let context: AudioContext | null = null;
     let source: MediaStreamAudioSourceNode | null = null;
@@ -266,7 +266,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
     let grantId: string | null = null;
     let timeoutId: number | null = null;
     try {
-      await onSave(config, 'Wake word settings saved for the production-path test.');
+      await onSave(config, t("VoiceSettingsSection.wakeWordSettingsSavedProduction"));
       const grant = await companionClient.grant('microphone', 60_000, 'wake-word-test');
       grantId = grant.grantId;
       stream = await openMicrophone({
@@ -276,7 +276,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       context = new AudioContext();
       if (context.state === 'suspended') await context.resume();
       if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') {
-        throw new Error('This webview does not support the required AudioWorklet PCM path');
+        throw new Error(t("VoiceSettingsSection.webviewDoesNotSupportRequired"));
       }
       await context.audioWorklet.addModule(PCM_CAPTURE_WORKLET_URL);
       worklet = new AudioWorkletNode(context, 'little-monkey-pcm-capture', {
@@ -327,12 +327,12 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       };
       const timedOut = new Promise<never>((_, reject) => {
         timeoutId = window.setTimeout(
-          () => reject(new Error('No wake word was detected in 10 seconds')),
+          () => reject(new Error(t("VoiceSettingsSection.noWakeWordWasDetected"))),
           WAKE_TEST_MS,
         );
       });
       await Promise.race([detected, timedOut]);
-      setNote('Wake word detected by the production local KWS path.');
+      setNote(t("VoiceSettingsSection.wakeWordDetectedProductionLocal"));
     } catch (reason) {
       setError(errorMessage(reason));
       setNote(null);
@@ -357,7 +357,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
    * way out of this the whole configuration becomes unsaveable. */
   const armedElsewhere = !localOnly && (voice.wakePhraseEnabled || voice.alwaysListening);
   const [transcriptionLanguages, setTranscriptionLanguages] = useState<TranscriptionLanguage[]>([
-    { id: 'auto', label: 'Detect automatically' },
+    { id: 'auto', label: t("VoiceSettingsSection.detectAutomatically") },
   ]);
   const [models, setModels] = useState<TranscriptionModel[]>([]);
   const [installing, setInstalling] = useState<string | null>(null);
@@ -532,11 +532,11 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
           {latestRealtime && (
             <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
               {[
-                ['Connect', latestRealtime.connectionMs],
-                ['First recognized speech', latestRealtime.firstRecognizedSpeechMs],
-                ['First model event', latestRealtime.firstModelEventMs],
-                ['First output audio', latestRealtime.firstAudioMs],
-                ['End to end', latestRealtime.endToEndMs],
+                [t("VoiceSettingsSection.connect"), latestRealtime.connectionMs],
+                [t("VoiceSettingsSection.firstRecognizedSpeech"), latestRealtime.firstRecognizedSpeechMs],
+                [t("VoiceSettingsSection.firstModelEvent"), latestRealtime.firstModelEventMs],
+                [t("VoiceSettingsSection.firstOutputAudio"), latestRealtime.firstAudioMs],
+                [t("VoiceSettingsSection.endEnd"), latestRealtime.endToEndMs],
               ].map(([label, value]) => (
                 <div key={String(label)} className="flex justify-between gap-2">
                   <dt className="text-muted">{String(label)}</dt>
@@ -1032,10 +1032,10 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         </p>
         <dl className="mt-2 grid gap-2 text-[11px] sm:grid-cols-2">
           {[
-            ['Transcription', stt],
-            ['Model first token', firstToken],
-            ['First audio out', firstAudio],
-            ['End to end', endToEnd],
+            [t("VoiceSettingsSection.transcription"), stt],
+            [t("VoiceSettingsSection.modelFirstToken"), firstToken],
+            [t("VoiceSettingsSection.firstAudioOut"), firstAudio],
+            [t("VoiceSettingsSection.endEnd"), endToEnd],
           ].map(([label, summary]) => (
             <div key={String(label)} className="flex justify-between gap-2">
               <dt className="text-muted">{String(label)}</dt>
@@ -1072,7 +1072,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         variant="primary"
         disabled={busy !== null}
         onClick={() => {
-          void onSave(config, 'Talk settings saved.').then(() =>
+          void onSave(config, t("VoiceSettingsSection.talkSettingsSaved")).then(() =>
             talkClient.metrics().then(setMetrics).catch(() => undefined),
           );
         }}

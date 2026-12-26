@@ -4,7 +4,7 @@ import { FolderOpen, Trash2 } from "lucide-react";
 
 import { Button, IconButton } from "../ui";
 import { ModelFiles } from "./ModelFiles";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { describeWeightFile } from "../../lib/weightFileHints";
 import {
   ALL_TASKS,
@@ -91,7 +91,7 @@ function mfluxLicense(repo: string) {
   const normalized = repo.trim() || DEFAULT_MFLUX_REPOSITORY;
   return {
     id: `mflux:${normalized}`,
-    name: "MFLUX model terms",
+    name: translate("AddModelForm.mfluxModelTerms"),
     url: `https://huggingface.co/${normalized}`,
     excludedTerritories: [],
     acceptanceRequired: true,

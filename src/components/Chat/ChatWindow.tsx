@@ -53,7 +53,7 @@ import { useTalkSession } from "../Talk/useTalkSession";
 import { DictationButton, type DictationButtonHandle } from "./DictationButton";
 import { Tooltip } from "./MessageActions";
 import { WorkspaceBar } from "../Workspace/WorkspaceBar";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { detectShortcutPlatform, shortcutIdForEvent } from "../../lib/shortcuts";
 import {
   ecosystemClient,
@@ -252,7 +252,7 @@ function activeModelDescription(): string {
       : "cloud provider (no model selected)";
   }
   if (state.activeProvider === "ollama") {
-    return state.activeOllamaModel ? `ollama:${state.activeOllamaModel}` : "Ollama (no model selected)";
+    return state.activeOllamaModel ? `ollama:${state.activeOllamaModel}` : translate("ChatWindow.ollamaNoModelSelected");
   }
   return state.active ? `local:${state.active.name} (${state.llamaStatus})` : `local runtime (${state.llamaStatus}; no model selected)`;
 }
@@ -313,10 +313,10 @@ export async function switchModelFromSlash(selector: string): Promise<string> {
   );
   if (matches.length === 0) {
     const available = candidates.slice(0, 30).map((candidate) => candidate.canonical).join("\n");
-    throw new Error(`No configured model matches “${selector}”.${available ? `\n\nAvailable:\n${available}` : ""}`);
+    throw new Error((available ? translate("ChatWindow.noConfiguredModelMatchesAvailable", { selector, available }) : translate("ChatWindow.noConfiguredModelMatches", { selector })));
   }
   if (matches.length > 1) {
-    throw new Error(`“${selector}” is available from more than one runtime/provider. Choose one explicitly:\n${matches.map((entry) => entry.canonical).join("\n")}`);
+    throw new Error(translate("ChatWindow.availableMoreThanOneRuntime", { selector, matches: matches.map((entry) => entry.canonical).join("\n") }));
   }
   await matches[0].activate();
   return matches[0].canonical;
@@ -1046,12 +1046,12 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       if (!useSessionStore.getState().runningTurns[sessionId]) {
         appendCommandNotice(
           command,
-          stoppedSideQuestion ? "Cancelled the running side question." : "No model turn is currently running.",
+          stoppedSideQuestion ? t("ChatWindow.cancelledRunningSideQuestion") : t("ChatWindow.noModelTurnCurrentlyRunning"),
         );
         return;
       }
       stopTurn(sessionId);
-      appendCommandNotice(command, "Cancellation requested. The run will finish only after the active model/tool acknowledges cancellation.");
+      appendCommandNotice(command, t("ChatWindow.cancellationRequestedRunWillFinish"));
       return;
     }
     if (command === "btw") {
@@ -1063,24 +1063,24 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     if (command === "init") {
       requireNoArguments();
       if (!useWorkspaceStore.getState().roots.some((root) => root.is_primary)) {
-        throw new Error("Open a project folder first. /init writes the instructions for it.");
+        throw new Error(t("ChatWindow.openProjectFolderFirstInit"));
       }
       const { draftProjectInstructions } = await import("../../lib/projectInstructions");
       draftProjectInstructions(undefined, sessionId);
       return;
     }
     if (command === "pm-plan") {
-      if (!commandArguments) throw new Error("Use /pm-plan <product goal>.");
+      if (!commandArguments) throw new Error(t("ChatWindow.usePmPlanProductGoal"));
       onOpenPmCopilot?.();
       await usePmCopilotStore.getState().startFromGoal(commandArguments);
       const drafted = usePmCopilotStore.getState();
-      if (drafted.status === "error") throw new Error(drafted.error ?? "Plan generation failed.");
+      if (drafted.status === "error") throw new Error(drafted.error ?? t("ChatWindow.planGenerationFailed"));
       const plan = drafted.plan;
       appendCommandNotice(
         command,
         plan
-          ? `Drafted a plan with ${plan.userStories.length} user stories and ${plan.milestones.length} milestones. Review, edit, and save it in Product Manager Copilot.`
-          : "Product Manager Copilot is open. No plan was drafted.",
+          ? t("ChatWindow.draftedPlanUserStoriesMilestones", { count: plan.userStories.length, count2: plan.milestones.length })
+          : t("ChatWindow.productManagerCopilotOpenNo"),
       );
       return;
     }
@@ -1088,14 +1088,14 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       requireNoArguments();
       useSessionStore.getState().newSession();
       const newSessionId = useSessionStore.getState().activeSessionId;
-      appendCommandNotice(command, "Started a fresh local chat. No model request was made.", true, newSessionId);
+      appendCommandNotice(command, t("ChatWindow.startedFreshLocalChatNo"), true, newSessionId);
       return;
     }
     if (command === "clear") {
       requireNoArguments();
       const store = useSessionStore.getState();
-      if (store.runningTurns[sessionId]) throw new Error("A model turn is running. Wait for it to finish or /stop it first.");
-      if (store.clearSession(sessionId) === null) throw new Error("This chat can't be cleared. Use /new to start another one.");
+      if (store.runningTurns[sessionId]) throw new Error(t("ChatWindow.modelTurnRunningWaitFinish"));
+      if (store.clearSession(sessionId) === null) throw new Error(t("ChatWindow.chatCantClearedUseNew"));
       return;
     }
     if (command === "compact") {
@@ -1104,14 +1104,14 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       appendCommandNotice(
         command,
         result.changed
-          ? `Compacted ${result.removedMessages} older message${result.removedMessages === 1 ? "" : "s"}.`
-          : "Nothing was compacted. Keep at least two complete user turns before using /compact.",
+          ? t(result.removedMessages === 1 ? "ChatWindow.compactedOlderMessage" : "ChatWindow.compactedOlderMessages", { removedMessages: result.removedMessages })
+          : t("ChatWindow.nothingWasCompactedKeepLeast"),
       );
       return;
     }
     if (command === "model") {
       const selected = await switchModelFromSlash(commandArguments);
-      appendCommandNotice(command, commandArguments ? `Active model switched to ${selected}.` : `Active model: ${selected}`);
+      appendCommandNotice(command, commandArguments ? t("ChatWindow.activeModelSwitched", { selected }) : t("ChatWindow.activeModel", { selected }));
       return;
     }
     if (command === "usage") {
@@ -1123,11 +1123,11 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         usage
           ? [
               usage.context
-                ? `In the context window: ${usage.totalTokens.toLocaleString()} tokens`
-                : `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
-              `Context limit: ${(usage.context?.limit ?? usageState.contextLimit)?.toLocaleString() ?? "not reported by the active runtime"}`,
+                ? t("ChatWindow.contextWindowTokens", { totalTokens: usage.totalTokens.toLocaleString() })
+                : t("ChatWindow.lastCompletedTurnPromptCompletion", { promptTokens: usage.promptTokens.toLocaleString(), completionTokens: usage.completionTokens.toLocaleString(), totalTokens: usage.totalTokens.toLocaleString() }),
+              t("ChatWindow.contextLimit", { limit: (usage.context?.limit ?? usageState.contextLimit)?.toLocaleString() ?? t("ChatWindow.notReportedActiveRuntime") }),
             ].join("\n")
-          : "The active runtime has not reported token usage for a completed turn in this chat yet.",
+          : t("ChatWindow.activeRuntimeHasNotReported"),
       );
       return;
     }
@@ -1137,7 +1137,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         .slice()
         .sort((left, right) => left.command.localeCompare(right.command))
         .map((skill) => `/${skill.command} — ${skill.name} [${skill.source} ${skill.version}]`);
-      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : "No enabled skills are currently available.");
+      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : t("ChatWindow.noEnabledSkillsCurrentlyAvailable"));
       return;
     }
     if (command === "plugins") {
@@ -1154,7 +1154,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               : "disabled";
         return `${catalogById.get(plugin.package_id) ?? plugin.package_id} ${plugin.active_version ?? ""} — ${health}`.trim();
       });
-      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : "No declarative plugins are installed. Open Settings → Ecosystem to review signed packages.");
+      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : t("ChatWindow.noDeclarativePluginsInstalledOpen"));
       return;
     }
     if (command === "tools") {
@@ -1176,8 +1176,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       const lines = [...builtIns, ...mcp]
         .map((tool) => tool.function.name)
         .sort()
-        .map((name) => `${name.startsWith("mcp__") ? "MCP" : "host"} · ${name}`);
-      appendCommandNotice(command, `${lines.join("\n")}\n\nPermission mode: ${permissionMode}. Tool permissions remain authoritative.`);
+        .map((name) => t(name.startsWith("mcp__") ? "ChatWindow.mcp" : "ChatWindow.host", { name }));
+      appendCommandNotice(command, t("ChatWindow.permissionModeToolPermissionsRemain", { lines: lines.join("\n"), permissionMode }));
       return;
     }
     if (command === "status") {
@@ -1186,19 +1186,19 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       const mcp = useMcpStore.getState().servers;
       const pluginCount = useEcosystemStore.getState().installed.filter((entry) => entry.enabled && !entry.revoked && !entry.tombstoned).length;
       appendCommandNotice(command, [
-        `Model: ${activeModelDescription()}`,
-        `Turn: ${useSessionStore.getState().runningTurns[sessionId] ? "running" : "idle"}`,
-        `Permission mode: ${usePermissionStore.getState().mode}`,
-        `Workspace: ${roots.length > 0 ? roots.map((root) => root.path).join(", ") : "none attached"}`,
-        `MCP: ${mcp.filter((entry) => entry.status === "connected").length}/${mcp.length} connected`,
-        `Skills: ${availableSkills.length} enabled`,
-        `Plugins: ${pluginCount} enabled`,
+        t("ChatWindow.model", { activeModelDescription: activeModelDescription() }),
+        t(useSessionStore.getState().runningTurns[sessionId] ? "ChatWindow.turnRunning" : "ChatWindow.turnIdle"),
+        t("ChatWindow.permissionMode", { mode: usePermissionStore.getState().mode }),
+        (roots.length > 0 ? t("ChatWindow.workspace", { roots: roots.map((root) => root.path).join(", ") }) : t("ChatWindow.workspaceNoneAttached")),
+        t("ChatWindow.mcpConnected", { count: mcp.filter((entry) => entry.status === "connected").length, count2: mcp.length }),
+        t("ChatWindow.skillsEnabled", { count: availableSkills.length }),
+        t("ChatWindow.pluginsEnabled", { pluginCount }),
       ].join("\n"));
       return;
     }
     if (command === "learn") {
       const separator = commandArguments.indexOf("|");
-      if (separator < 1) throw new Error("Use /learn command | instructions. The proposal will remain quarantined until you review its digest.");
+      if (separator < 1) throw new Error(t("ChatWindow.useLearnCommandInstructionsProposal"));
       const proposedCommand = commandArguments.slice(0, separator).trim();
       const instructions = commandArguments.slice(separator + 1).trim();
       if (availableSkills.some((skill) => skill.command.toLowerCase() === proposedCommand.toLowerCase())) {
@@ -1207,7 +1207,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       const proposal = await useSkillProposalStore.getState().createProposal(proposedCommand, instructions);
       appendCommandNotice(
         command,
-        `Created quarantined /${proposal.command} proposal. Review the full instructions, warnings, and sha256:${proposal.contentSha256} in Settings → Prompts before approval.`,
+        t("ChatWindow.createdQuarantinedProposalReviewFull", { command: proposal.command, contentSha256: proposal.contentSha256 }),
       );
       onOpenSettingsTab("prompts");
     }
@@ -1291,7 +1291,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     try {
       skillInvocations = await prepareTurnInstructions(semanticText);
     } catch (skillError) {
-      setError(`No turn was sent because enabled plugin instructions could not be verified: ${errorMessage(skillError)}`);
+      setError(t("ChatWindow.noTurnWasSentBecause", { skillError: errorMessage(skillError) }));
       preparingTurnRef.current = false;
       setPreparingTurn(false);
       return;
@@ -1403,7 +1403,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       void prepareTurnInstructions(newText)
         .then((skillInvocations) => {
           if (useSessionStore.getState().runningTurns[sessionId]) {
-            throw new Error("This chat started another turn while plugin instructions were being verified.");
+            throw new Error(t("ChatWindow.chatStartedAnotherTurnWhile"));
           }
           useSessionStore.getState().truncateFromIndex(sessionId, index);
           sendTurn(newText, [], skillInvocations);
@@ -1425,7 +1425,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       if (!source) return;
       const text = textContent(source.content).trim();
       if (!text) return;
-      const roleLabel = source.role === "user" ? "Your message" : "Assistant message";
+      const roleLabel = source.role === "user" ? t("ChatWindow.message") : t("ChatWindow.assistantMessage");
       useSideTaskStore.getState().openComposer({
         title: text.length > 60 ? `${text.slice(0, 60)}…` : text,
         prompt: text,
@@ -1464,7 +1464,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     void prepareTurnInstructions(text)
       .then((skillInvocations) => {
         if (useSessionStore.getState().runningTurns[sessionId]) {
-          throw new Error("This chat started another turn while plugin instructions were being verified.");
+          throw new Error(t("ChatWindow.chatStartedAnotherTurnWhile"));
         }
         useSessionStore.getState().truncateFromIndex(sessionId, lastUserIndex);
         sendTurn(text, imageAttachments, skillInvocations, ultracodeMode);

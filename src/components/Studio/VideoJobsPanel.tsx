@@ -65,11 +65,11 @@ export function VideoJobsPanel() {
   const continueGallery = async () => {
     const prompt = galleryPrompt.trim();
     if (!prompt || !nativeModel || !selectedGalleryId) {
-      setError("Choose a published clip, a local image-to-video model, and a next-scene prompt.");
+      setError(t("VideoJobsPanel.choosePublishedClipLocalImage"));
       return;
     }
     if (targetImageId && nativeModel.engine !== "stable_diffusion_cpp") {
-      setError("First+last-frame conditioning requires a compatible local sd-server video model.");
+      setError(t("VideoJobsPanel.firstLastFrameConditioningRequires"));
       return;
     }
     const defaults = nativeModel.defaults;
@@ -117,7 +117,7 @@ export function VideoJobsPanel() {
   const continueFrom = async (job: VideoJob) => {
     const prompt = (nextPrompts[job.id] ?? job.prompt).trim();
     if (!prompt) {
-      setError("Describe the next scene");
+      setError(t("VideoJobsPanel.describeNextScene"));
       return;
     }
     setBusy(job.id);

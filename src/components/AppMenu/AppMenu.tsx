@@ -278,7 +278,7 @@ export function AppMenu({
         { key: "mcpGenerator", icon: <ServerCog size={14} className={iconClass} />, label: t("AppMenu.mcpGenerator"), onOpen: onOpenMcpGenerator },
         { key: "connectorBuilder", icon: <Plug size={14} className={iconClass} />, label: t("AppMenu.connectorBuilder"), onOpen: onOpenConnectorBuilder },
         { key: "incidentCommander", icon: <Siren size={14} className={iconClass} />, label: t("AppMenu.incidentCommander"), onOpen: onOpenIncidentCommander },
-        { key: "workflowTestHarness", icon: <FlaskConical size={14} className={iconClass} />, label: "Workflow & Agent Test Harness", onOpen: onOpenWorkflowTestHarness },
+        { key: "workflowTestHarness", icon: <FlaskConical size={14} className={iconClass} />, label: t("AppMenu.workflowAgentTestHarness"), onOpen: onOpenWorkflowTestHarness },
         { key: "syntheticMonitoring", icon: <Radar size={14} className={iconClass} />, label: t("AppMenu.syntheticMonitoring"), onOpen: onOpenSyntheticMonitoring },
         { key: "sideTasks", icon: <ListTodo size={14} className={iconClass} />, label: t("AppMenu.sideTasks"), onOpen: onOpenSideTasks },
         {

@@ -12,10 +12,11 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { useConnectorBuilderStore } from "../../store/connectorBuilderStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 interface ConnectorBuilderPanelProps {
   onClose: () => void;
@@ -30,7 +31,7 @@ function statusPill(ready: boolean, bridgeBlocked: boolean, t: (key: string) => 
   const label = ready
     ? t("ConnectorBuilder.statusReady")
     : bridgeBlocked
-      ? "Bridge required"
+      ? translate("ConnectorBuilderPanel.bridgeRequired")
       : t("ConnectorBuilder.statusNotSimulated");
   return <StatusPill tone={tone}>{label}</StatusPill>;
 }

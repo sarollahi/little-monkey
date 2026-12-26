@@ -1,5 +1,5 @@
 import type { IssueToPrRun } from "../../lib/issueToPr";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 type StageStatus = "complete" | "active" | "failed" | "pending";
@@ -16,15 +16,15 @@ export function issueToPrStages(run: IssueToPrRun): Stage[] {
     || (phase === "failed" && run.checks.length > 0);
   const ready = (phase === "ready" || phase === "done") && ciVerified && testsPassed && reviewed;
   return [
-    { name: "Issue", status: "complete", evidence: run.repositorySlug + "#" + run.issueNumber },
-    { name: "Planning", status: phase === "planning" ? "active" : phase === "failed" && run.checks.length === 0 ? "pending" : "complete", evidence: "Frozen base: " + run.baseRef },
-    { name: "Coding", status: phase === "implementing" ? "active" : codingComplete ? "complete" : "pending", evidence: run.branch },
-    { name: "Testing", status: testsPassed ? "complete" : testsFailed ? "failed" : phase === "checking" ? "active" : "pending", evidence: run.checks.length ? run.checks.filter((check) => check.passed && check.code === 0).length + "/" + run.checks.length + " checks passed" : "No authoritative local results" },
-    { name: "Review", status: reviewed ? "complete" : phase === "checking" && testsPassed ? "active" : "pending", evidence: reviewed ? run.reviewEvidence!.filesReviewed.length + " files reviewed at revision " + run.reviewEvidence!.revision.slice(0, 12) : "Diff coverage and acceptance review required" },
-    { name: "Draft PR", status: run.prNumber ? "complete" : phase === "opening_pr" ? "active" : "pending", evidence: run.prNumber ? "Draft PR #" + run.prNumber : "Requires typed delivery approval" },
-    { name: "CI", status: ciVerified ? "complete" : ci?.verdict === "failed" ? "failed" : phase === "monitoring_ci" ? "active" : "pending", evidence: ci ? ci.verdict + " / " + ci.headOid.slice(0, 12) + " / " + ci.checks.length + " checks" : "No verified GitHub checks" },
-    { name: "Repair", status: phase === "repairing" ? "active" : run.repairAttempts > 0 && ciVerified ? "complete" : "pending", evidence: run.repairAttempts + " / " + run.maxRepairAttempts + " attempts" },
-    { name: "Ready", status: ready ? "complete" : "pending", evidence: ready ? "Human approval before final publication" : "Awaiting local tests, independent review and CI" },
+    { name: translate("IssueToPrTimeline.issue"), status: "complete", evidence: run.repositorySlug + "#" + run.issueNumber },
+    { name: translate("IssueToPrTimeline.planning"), status: phase === "planning" ? "active" : phase === "failed" && run.checks.length === 0 ? "pending" : "complete", evidence: translate("IssueToPrTimeline.frozenBase", { baseRef: run.baseRef }) },
+    { name: translate("IssueToPrTimeline.coding"), status: phase === "implementing" ? "active" : codingComplete ? "complete" : "pending", evidence: run.branch },
+    { name: translate("IssueToPrTimeline.testing"), status: testsPassed ? "complete" : testsFailed ? "failed" : phase === "checking" ? "active" : "pending", evidence: run.checks.length ? translate("IssueToPrTimeline.checksPassed", { count: run.checks.filter((check) => check.passed && check.code === 0).length, count2: run.checks.length }) : translate("IssueToPrTimeline.noAuthoritativeLocalResults") },
+    { name: translate("IssueToPrTimeline.review"), status: reviewed ? "complete" : phase === "checking" && testsPassed ? "active" : "pending", evidence: reviewed ? translate("IssueToPrTimeline.filesReviewedRevision", { count: run.reviewEvidence!.filesReviewed.length, revision: run.reviewEvidence!.revision.slice(0, 12) }) : translate("IssueToPrTimeline.diffCoverageAcceptanceReviewRequired") },
+    { name: translate("IssueToPrTimeline.draftPr"), status: run.prNumber ? "complete" : phase === "opening_pr" ? "active" : "pending", evidence: run.prNumber ? translate("IssueToPrTimeline.draftPr2", { prNumber: run.prNumber }) : translate("IssueToPrTimeline.requiresTypedDeliveryApproval") },
+    { name: "CI", status: ciVerified ? "complete" : ci?.verdict === "failed" ? "failed" : phase === "monitoring_ci" ? "active" : "pending", evidence: ci ? translate("IssueToPrTimeline.checks", { verdict: ci.verdict, headOid: ci.headOid.slice(0, 12), count: ci.checks.length }) : translate("IssueToPrTimeline.noVerifiedGithubChecks") },
+    { name: translate("IssueToPrTimeline.repair"), status: phase === "repairing" ? "active" : run.repairAttempts > 0 && ciVerified ? "complete" : "pending", evidence: translate("IssueToPrTimeline.attempts", { repairAttempts: run.repairAttempts, maxRepairAttempts: run.maxRepairAttempts }) },
+    { name: translate("IssueToPrTimeline.ready"), status: ready ? "complete" : "pending", evidence: ready ? translate("IssueToPrTimeline.humanApprovalBeforeFinalPublication") : translate("IssueToPrTimeline.awaitingLocalTestsIndependentReview") },
   ];
 }
 

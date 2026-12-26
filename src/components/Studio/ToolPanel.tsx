@@ -38,6 +38,7 @@ import {
   runtimeHubClient,
   type M3ComponentCatalogEntry,
 } from "../../lib/runtimeHubClient";
+import "../../lib/i18n/settingsTexts";
 
 interface Props {
   /** Sidebar node to render this tool's settings into, shared with the
@@ -108,7 +109,7 @@ export function ToolPanel({ railSlot }: Props) {
     const picked = await open({
       directory: false,
       multiple: false,
-      filters: [{ name: "Tool catalog", extensions: ["json"] }],
+      filters: [{ name: t("ToolPanel.toolCatalog"), extensions: ["json"] }],
     });
     if (typeof picked !== "string") return;
     setError(null);
@@ -171,7 +172,7 @@ export function ToolPanel({ railSlot }: Props) {
       const active = component.versions.find(
         (version) => version.versionKey === component.activeVersionKey,
       );
-      if (!active) throw new Error("The installed tool has no active version");
+      if (!active) throw new Error(t("ToolPanel.installedToolHasNoActive"));
       setTools(
         await toolsClient.add({
           id: component.componentId,

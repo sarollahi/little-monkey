@@ -101,7 +101,7 @@ export function ExtensionMarketplacePanel() {
       const needsBinding = permission.kind === "workspace_read" || permission.kind === "workspace_write";
       const binding = needsBinding ? bindings[permission.permission_id]?.trim() ?? "" : "";
       if (needsBinding && !binding) {
-        setModalError(`Workspace binding is required for ${permission.permission_id}.`);
+        setModalError(t("ExtensionMarketplacePanel.workspaceBindingRequired", { permissionId: permission.permission_id }));
         return;
       }
       grants.push({ permission_id: permission.permission_id, binding: binding || null });

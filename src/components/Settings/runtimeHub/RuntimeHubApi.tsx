@@ -108,17 +108,17 @@ export function RuntimeHubApi() {
   function request(): M3DiagnosticDispatchRequest | null {
     setLocalError(null);
     if (!runtimeId || !modelId || !requestId.trim()) {
-      setLocalError("Runtime, model, and request id are required.");
+      setLocalError(t("RuntimeHubApi.runtimeModelRequestIdRequired"));
       return null;
     }
     try {
       const parsed = JSON.parse(body) as Record<string, unknown>;
       if (parsed.stream === true) {
-        setLocalError("The desktop diagnostics command is non-streaming. Set stream to false; SSE is served by the HTTP compatibility endpoint.");
+        setLocalError(t("RuntimeHubApi.desktopDiagnosticsCommandNonStreaming"));
         return null;
       }
     } catch (error) {
-      setLocalError(`Request body is not valid JSON: ${errorMessage(error)}`);
+      setLocalError(t("RuntimeHubApi.requestBodyNotValidJson", { error: errorMessage(error) }));
       return null;
     }
     return {
@@ -155,7 +155,7 @@ export function RuntimeHubApi() {
       setCopied(true);
       globalThis.setTimeout(() => setCopied(false), 1500);
     } catch (error) {
-      setLocalError(`Could not copy the response: ${errorMessage(error)}`);
+      setLocalError(t("RuntimeHubApi.couldNotCopyResponse", { error: errorMessage(error) }));
     }
   }
 

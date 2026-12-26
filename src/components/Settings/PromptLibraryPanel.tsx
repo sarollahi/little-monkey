@@ -361,7 +361,7 @@ export function PromptLibraryPanel() {
                       onClick={async () => {
                         if (
                           proposal.riskFlags.length > 0 &&
-                          !(await confirmAction(`This skill has ${proposal.riskFlags.length} risk warning(s). Approve the reviewed digest anyway?`))
+                          !(await confirmAction(t("PromptLibraryPanel.skillHasRiskWarningS", { count: proposal.riskFlags.length })))
                         ) return;
                         setProposalBusy(proposal.id);
                         setProposalError(null);
@@ -474,7 +474,7 @@ export function PromptLibraryPanel() {
                     onRestore={(content) => {
                       const patch = parseEntrySnapshot(content);
                       if (!patch) {
-                        setError("That revision isn't a prompt snapshot.");
+                        setError(t("PromptLibraryPanel.revisionIsntPromptSnapshot"));
                         return;
                       }
                       updateEntry(entry.id, patch);

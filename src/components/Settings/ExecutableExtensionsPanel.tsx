@@ -34,7 +34,7 @@ import {
   type TrustState,
 } from "../../lib/executableExtensionsClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
 import "../../lib/i18n/settingsTexts";
 
@@ -64,7 +64,7 @@ const RISK_TONE: Record<PermissionRisk, PillTone> = {
 function sourceLabel(source: InstallSource): string {
   if ("local_folder" in source) return source.local_folder.canonical_path;
   if ("git" in source) return `${source.git.remote} @ ${source.git.commit_sha.slice(0, 12)}`;
-  return `Registry: ${source.curated_registry.registry_id}`;
+  return translate("ExecutableExtensionsPanel.registry", { registryId: source.curated_registry.registry_id });
 }
 
 function configInputValue(value: unknown): string {

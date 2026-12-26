@@ -796,7 +796,7 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
     if (!entry) return;
     const recipe = recipes.find((candidate) => candidate.recipe?.name === entry.recipeName)?.recipe;
     if (!recipe) {
-      setActionError(`Recipe '${entry.recipeName}' is no longer available.`);
+      setActionError(t("AgentInbox.recipeNoLongerAvailable", { recipeName: entry.recipeName }));
       return;
     }
     void runAction("run-now", () => runRecipeNow(recipe).then(() => undefined));

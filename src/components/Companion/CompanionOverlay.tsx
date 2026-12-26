@@ -146,7 +146,7 @@ export function CompanionOverlay() {
     setError(null);
     try {
       const value = await navigator.clipboard.readText();
-      if (!value.trim()) throw new Error("The clipboard has no text.");
+      if (!value.trim()) throw new Error(t("CompanionOverlay.clipboardHasNoText"));
       setText((current) => current ? `${current}\n${value}` : value);
     } catch (reason) {
       setError(message(reason));
@@ -189,7 +189,7 @@ export function CompanionOverlay() {
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
-      recorder.onerror = () => setError("Microphone recording failed.");
+      recorder.onerror = () => setError(t("CompanionOverlay.microphoneRecordingFailed"));
       recorder.onstop = () => {
         const mediaType = recorder.mimeType || "audio/webm";
         const audio = new Blob(chunksRef.current, { type: mediaType });
@@ -206,7 +206,7 @@ export function CompanionOverlay() {
             if (kind === "meeting") {
               const transcript = wrapUntrustedContent("meeting transcript", formatSpeakerTranscript(result));
               const request = [
-                "Create concise meeting notes, decisions, open questions, and clearly assigned action items from this transcript. Do not invent speakers, owners, or deadlines.",
+                t("CompanionOverlay.createConciseMeetingNotesDecisions"),
                 transcript,
               ].join("\n\n");
               setText((current) => current ? `${current}\n\n${request}` : request);

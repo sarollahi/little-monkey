@@ -191,9 +191,7 @@ export function RuntimeHubStudioModels() {
 
   async function installWan22() {
     if (!(await confirmAction(
-      "Install native Wan 2.2 TI2V-5B? This downloads approximately 17.5 GB " +
-      "of Apache-2.0 diffusion, VAE and text-encoder weights from Hugging Face. " +
-      "It may require significant RAM, GPU memory, disk space and download time."
+      t("RuntimeHubStudioModels.installNativeWan22")
     ))) return;
     setInstallingWan(true);
     setWanProgress({});

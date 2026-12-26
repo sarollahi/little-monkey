@@ -37,7 +37,7 @@ import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 interface EvalHarnessPanelProps {
@@ -68,11 +68,11 @@ function formatTime(timestamp: number): string {
 }
 
 function formatTarget(target: EvalTarget): string {
-  if (target.kind === "model") return "Active model";
-  if (target.kind === "agent") return "Active agent";
-  if (target.kind === "skill") return `Skill /${target.command || "not selected"}`;
-  if (target.kind === "connector") return `Connector ${target.serverId || "?"}/${target.toolName || "?"}`;
-  return `Workflow ${target.workflowId || "not selected"}`;
+  if (target.kind === "model") return translate("EvalHarnessPanel.activeModel");
+  if (target.kind === "agent") return translate("EvalHarnessPanel.activeAgent");
+  if (target.kind === "skill") return translate("EvalHarnessPanel.skill", { command: target.command || translate("EvalHarnessPanel.notSelected") });
+  if (target.kind === "connector") return translate("EvalHarnessPanel.connector", { serverId: target.serverId || "?", toolName: target.toolName || "?" });
+  return translate("EvalHarnessPanel.workflow2", { workflowId: target.workflowId || translate("EvalHarnessPanel.notSelected") });
 }
 
 function gateTone(status: ReturnType<typeof releaseGateStatus>["status"]): PillTone {
@@ -105,7 +105,7 @@ function CaseEditor({ suiteId, testCase, target }: { suiteId: string; testCase: 
     }
     try {
       const parsed = JSON.parse(jsonText) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Expected a JSON object.");
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("EvalHarnessPanel.expectedJsonObject"));
       setJsonError(null);
       patchExpectations({ jsonSubset: parsed as Record<string, unknown> });
     } catch (error) {
@@ -354,17 +354,17 @@ export function EvalHarnessPanel({ onClose }: EvalHarnessPanelProps) {
     try {
       await refreshNativeSkills();
     } catch (error) {
-      errors.push(`Skills: ${errorMessage(error)}`);
+      errors.push(t("EvalHarnessPanel.skills", { error: errorMessage(error) }));
     }
     try {
       setWorkflows(await ecosystemClient.workflows());
     } catch (error) {
-      errors.push(`Workflows: ${errorMessage(error)}`);
+      errors.push(t("EvalHarnessPanel.workflows", { error: errorMessage(error) }));
     }
     try {
       await refreshMcp();
     } catch (error) {
-      errors.push(`Connectors: ${errorMessage(error)}`);
+      errors.push(t("EvalHarnessPanel.connectors", { error: errorMessage(error) }));
     }
     setTargetError(errors.length > 0 ? errors.join(" · ") : null);
     setTargetsBusy(false);

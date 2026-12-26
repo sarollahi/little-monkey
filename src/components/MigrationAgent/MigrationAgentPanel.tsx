@@ -24,7 +24,7 @@ import {
   type OwnedWorktreeRecord,
 } from "../../lib/gitDelivery";
 import type { MigrationRiskLevel } from "../../lib/migrationAgent";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import {
   isTerminalMigrationRunStatus,
   useMigrationAgentStore,
@@ -35,6 +35,7 @@ import { primaryRoot, useWorkspaceStore, type WorkspaceRootInfo } from "../../st
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface MigrationAgentPanelProps {
   onClose: () => void;
@@ -55,13 +56,13 @@ function statusTone(status: MigrationRunStatus): PillTone {
 
 function statusLabelSuffix(status: MigrationRunStatus): string {
   switch (status) {
-    case "drafting": return "Drafting";
-    case "planned": return "Planned";
-    case "implementing": return "Implementing";
+    case "drafting": return translate("MigrationAgentPanel.drafting");
+    case "planned": return translate("MigrationAgentPanel.planned");
+    case "implementing": return translate("MigrationAgentPanel.implementing");
     case "awaiting_push": return "AwaitingPush";
-    case "completed": return "Completed";
-    case "failed": return "Failed";
-    case "cancelled": return "Cancelled";
+    case "completed": return translate("MigrationAgentPanel.completed");
+    case "failed": return translate("MigrationAgentPanel.failed");
+    case "cancelled": return translate("MigrationAgentPanel.cancelled");
   }
 }
 
@@ -174,6 +175,7 @@ function useWorktreeCreateFlow(
  * PR — driven through the EXACT same confirm-and-type-the-phrase flow, same
  * shape as `IssueToPrPanel.tsx`'s own `usePrConfirmFlow`. */
 function usePrConfirmFlow(run: MigrationRun | null, onOpened: (prNumber: number, prUrl: string) => void) {
+  const { t } = useT();
   const [preview, setPreview] = useState<ConfirmationPreview | null>(null);
   const [pendingMutation, setPendingMutation] = useState<DeliveryMutation | null>(null);
   const [confirmation, setConfirmation] = useState("");
@@ -214,17 +216,17 @@ function usePrConfirmFlow(run: MigrationRun | null, onOpened: (prNumber: number,
         const title = `Migration: ${run.goal}`.slice(0, 512);
         const slice = run.plan?.slices[0] ?? null;
         const body = [
-          `Slice 1${slice ? ` — ${slice.title}` : ""} of the migration plan for: ${run.goal}`,
+          (slice ? t("MigrationAgentPanel.slice1MigrationPlan", { title: slice.title, goal: run.goal }) : t("MigrationAgentPanel.slice1MigrationPlan2", { goal: run.goal })),
           "",
           "## Checks",
-          run.sliceOutcome?.summary ?? "No slice outcome was recorded.",
+          run.sliceOutcome?.summary ?? t("MigrationAgentPanel.noSliceOutcomeWasRecorded"),
           "",
           "## Follow-up checklist",
           (run.plan?.slices.slice(1) ?? []).map((s) => `- [ ] Slice ${s.order}: ${s.title} (risk: ${s.riskLevel})`).join("\n") ||
             "- No further slices in this plan.",
           "",
           "## Non-goals",
-          "This draft was opened by Little Monkey's Migration and Upgrade Agent. Merge, force-push, and branch deletion are handled by a human reviewer, never by this flow.",
+          t("MigrationAgentPanel.draftWasOpenedLittleMonkeys"),
         ].join("\n");
         const nextMutation: DeliveryMutation = {
           kind: "create_draft_pr",

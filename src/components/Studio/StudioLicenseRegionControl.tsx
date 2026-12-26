@@ -61,7 +61,7 @@ export function StudioLicenseRegionControl({ onChanged }: { onChanged?: () => vo
     try {
       await studioClient.importMinimaxEntitlement(grantJson.trim());
       setGrantJson("");
-      setGrantResult("Signed entitlement verified for the declared territory.");
+      setGrantResult(t("StudioLicenseRegionControl.signedEntitlementVerifiedDeclaredTerrito"));
       onChanged?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -75,7 +75,7 @@ export function StudioLicenseRegionControl({ onChanged }: { onChanged?: () => vo
     setError(null);
     try {
       await studioClient.clearMinimaxEntitlement();
-      setGrantResult("Saved entitlement revoked for this profile.");
+      setGrantResult(t("StudioLicenseRegionControl.savedEntitlementRevokedProfile"));
       onChanged?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));

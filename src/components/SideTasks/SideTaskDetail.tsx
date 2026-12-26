@@ -32,7 +32,7 @@ import {
   retrySideTask,
 } from "../../lib/sideTaskRunner";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** Shared side-task lifecycle/evidence view. The side-task pane's Details
@@ -48,17 +48,17 @@ export function statusTone(status: SideTaskStatus): PillTone {
 export function statusLabel(status: SideTaskStatus): string {
   switch (status) {
     case "queued":
-      return "Queued";
+      return translate("SideTaskDetail.queued");
     case "running":
-      return "Running";
+      return translate("SideTaskDetail.running");
     case "paused":
-      return "Paused";
+      return translate("SideTaskDetail.paused");
     case "completed":
-      return "Completed";
+      return translate("SideTaskDetail.completed");
     case "error":
-      return "Failed";
+      return translate("SideTaskDetail.failed");
     case "cancelled":
-      return "Cancelled";
+      return translate("SideTaskDetail.cancelled");
     default:
       return status;
   }
@@ -67,17 +67,17 @@ export function statusLabel(status: SideTaskStatus): string {
 export function sourceKindLabel(kind: SideTaskRecord["source"]["kind"]): string {
   switch (kind) {
     case "chat_message":
-      return "Chat message";
+      return translate("SideTaskDetail.chatMessage");
     case "selected_files":
-      return "Selected files";
+      return translate("SideTaskDetail.selectedFiles");
     case "terminal_output":
-      return "Terminal output";
+      return translate("SideTaskDetail.terminalOutput");
     case "browser_evidence":
-      return "Browser evidence";
+      return translate("SideTaskDetail.browserEvidence");
     case "mcp_result":
-      return "MCP result";
+      return translate("SideTaskDetail.mcpResult");
     default:
-      return "Manual";
+      return translate("SideTaskDetail.manual");
   }
 }
 

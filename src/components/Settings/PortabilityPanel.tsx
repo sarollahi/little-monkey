@@ -174,9 +174,9 @@ export function PortabilityPanel() {
     if (outcome.status === "conflict_copy") {
       setSuccess(t("Portability.webdavConflict"));
     } else if (outcome.status === "busy") {
-      setSuccess(`The daemon or another app window is already uploading (${outcome.owner}).`);
+      setSuccess(t("PortabilityPanel.daemonAnotherAppWindowAlready", { owner: outcome.owner }));
     } else if (outcome.status === "missing_staged_source" || outcome.status === "disabled") {
-      throw new Error("Scheduled WebDAV backup is not ready.");
+      throw new Error(t("PortabilityPanel.scheduledWebdavBackupNotReady"));
     } else {
       setSuccess(t("Portability.webdavUploaded"));
     }

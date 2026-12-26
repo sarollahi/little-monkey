@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import {
   validateServerSpec,
   type GeneratedArtifactProbeReport,
@@ -419,12 +419,12 @@ export function McpGeneratorPanel({ onClose }: McpGeneratorPanelProps) {
 function readyPill(ready: boolean, simulated: boolean, artifactProbe: GeneratedArtifactProbeReport | null) {
   const tone: PillTone = ready ? "success" : simulated || artifactProbe ? "danger" : "warning";
   const label = ready
-    ? "Ready"
+    ? translate("McpGeneratorPanel.ready")
     : artifactProbe && !artifactProbe.clean
-      ? "Artifact failed"
+      ? translate("McpGeneratorPanel.artifactFailed")
       : simulated
-        ? "Verification incomplete"
-        : "Not verified";
+        ? translate("McpGeneratorPanel.verificationIncomplete")
+        : translate("McpGeneratorPanel.notVerified");
   return <StatusPill tone={tone}>{label}</StatusPill>;
 }
 

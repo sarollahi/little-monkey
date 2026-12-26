@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AlertCircle, CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Button } from "../../ui";
 import type { M3HardwareCompatibilityReport, M3LocalModelStalenessWarning } from "../../../lib/runtimeHubClient";
-import { useT } from "../../../lib/i18n";
+import { translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
 /** Re-exported so every Runtime Hub tab keeps its single import site
@@ -14,7 +14,7 @@ export const CONTROL_CLASS =
 
 
 export function formatDate(value: number | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : "Never";
+  return value ? new Date(value).toLocaleString() : translate("RuntimeHubShared.never");
 }
 
 export function labelize(value: string): string {

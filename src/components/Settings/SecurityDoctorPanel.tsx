@@ -124,7 +124,7 @@ export function SecurityDoctorPanel() {
 
   async function confirmFix() {
     const approved = await confirmAction(
-      "Apply Security Doctor safe fixes? This can restrict permissions on Little Monkey-owned files and disable clearly unsafe MCP or remote-host listeners. It will not delete data, rotate credentials, or change workspace files.",
+      t("SecurityDoctorPanel.applySecurityDoctorSafeFixes"),
     );
     if (approved) void run(true);
   }
@@ -198,11 +198,11 @@ export function SecurityDoctorPanel() {
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
               {[
-                ["Critical", report.summary.critical, "text-danger"],
-                ["Warnings", report.summary.warnings, "text-warning"],
-                ["Fixed", report.summary.fixed, "text-success"],
-                ["Passed", report.summary.passed, "text-success"],
-                ["Info", report.summary.informational, "text-muted"],
+                [t("SecurityDoctorPanel.critical"), report.summary.critical, "text-danger"],
+                [t("SecurityDoctorPanel.warnings"), report.summary.warnings, "text-warning"],
+                [t("SecurityDoctorPanel.fixed"), report.summary.fixed, "text-success"],
+                [t("SecurityDoctorPanel.passed"), report.summary.passed, "text-success"],
+                [t("SecurityDoctorPanel.info"), report.summary.informational, "text-muted"],
               ].map(([label, count, color]) => (
                 <div key={String(label)} className="rounded-md border border-border/70 bg-background/60 p-2">
                   <p className="text-[10px] uppercase tracking-wide text-faint">{label}</p>

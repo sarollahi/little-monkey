@@ -33,8 +33,8 @@ export function EcosystemPanel() {
   }, [refreshPackages, refreshWorkflows]);
 
   const tabs = [
-    { id: "discover", label: "Discover" },
-    { id: "packages", label: "Packages" },
+    { id: "discover", label: t("EcosystemPanel.discover") },
+    { id: "packages", label: t("EcosystemPanel.packages") },
     { id: "extensions", label: "WASM" },
     { id: "installed", label: t("EcosystemPanel.installed") },
     { id: "plugins", label: t("EcosystemPanel.plugins") },
