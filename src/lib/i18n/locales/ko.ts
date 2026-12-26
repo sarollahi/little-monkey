@@ -1540,6 +1540,8 @@ const translated: Record<string, string> = {
   "AutomationPanel.maxToolRoundsDescription": "한 채팅 턴이 사용할 수 있는 도구 호출 라운드 수입니다. 한도에 도달하면 이어서 진행할 수 있는 진행 보고서를 남기고 멈춥니다. 5에서 500 사이입니다.",
   "DevServers.heading": "개발 서버",
   "DevServers.description": "에이전트가 이 프로젝트의 서버가 필요할 때 추측하지 않고 시작하는 항목입니다. 시작하기 전에는 여전히 묻습니다. 프로젝트가 아니라 이 컴퓨터에 저장됩니다.",
+  "DevServers.pageCheck": "수정 후 페이지 확인",
+  "DevServers.pageCheckDescription": "이 프로젝트의 개발 서버가 실행 중일 때 에이전트가 파일을 변경하면 앱이 브라우저 패널에서 페이지를 다시 불러옵니다. 에이전트는 페이지가 보고한 오류와, 모델이 이미지를 볼 수 있으면 화면 이미지를 보고 고칠 수 있습니다. 페이지에 입력한 내용은 사라집니다.",
   "DevServers.empty": "이 프로젝트에 저장된 개발 서버가 아직 없습니다.",
   "DevServers.name": "이름",
   "DevServers.port": "포트",

@@ -90,6 +90,8 @@ interface FrozenToolProfileWire {
   chat_search_enabled?: true;
   /** Likewise. */
   pictures_enabled?: true;
+  /** Likewise. */
+  page_check_enabled?: true;
 }
 
 /** The context settings the runner follows for this turn. */
@@ -184,6 +186,8 @@ export interface BuildDaemonDesktopRecipeOptions {
   chatSearchEnabled: boolean;
   /** Whether the target sees pictures, so that a tool may show it one. */
   picturesEnabled?: boolean;
+  /** Whether the project's page is loaded again after the turn changed files. */
+  pageCheckEnabled?: boolean;
   effort: FrozenGenerationSettingsWire["effort"];
   generation?: Partial<Omit<FrozenGenerationSettingsWire, "effort">>;
   mcpServers: readonly McpServerInfo[];
@@ -420,6 +424,7 @@ export async function buildDaemonDesktopRecipe(
         subagents_enabled: options.subagentsEnabled,
         ...(options.chatSearchEnabled ? { chat_search_enabled: true } : {}),
         ...(options.picturesEnabled ? { pictures_enabled: true } : {}),
+        ...(options.pageCheckEnabled ? { page_check_enabled: true } : {}),
       },
       mcp_servers: await frozenMcpServers(options.mcpServers),
       attached_stack_ids: [...options.attachedStackIds],

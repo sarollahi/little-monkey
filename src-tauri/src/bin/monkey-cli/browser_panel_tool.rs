@@ -120,6 +120,7 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
         Action::Open { url } => format!("Open {url} in the browser panel"),
         Action::Read => format!("Read {place}"),
         Action::Look => format!("Look at {place}"),
+        Action::Check { url, .. } => format!("Check {url} in the browser panel"),
         Action::Click { element: wanted } => format!("Click {} on {place}", element(*wanted)),
         Action::Type {
             element: wanted,
@@ -147,7 +148,7 @@ fn kind(action: &Action, last: &Value) -> &'static str {
     };
     match action {
         _ if agent_browser::is_local_page(address) => "local",
-        Action::Open { .. } | Action::Read | Action::Look => "look",
+        Action::Open { .. } | Action::Read | Action::Look | Action::Check { .. } => "look",
         Action::Click { .. } | Action::Type { .. } => "act",
     }
 }
@@ -215,6 +216,13 @@ pub fn take_picture() -> Option<String> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take()
+}
+
+/// Where this run was last, if that is a page of this computer.
+pub fn last_local_page() -> Option<String> {
+    let page = LAST_PAGE.lock().unwrap_or_else(PoisonError::into_inner);
+    let address = page["url"].as_str()?;
+    agent_browser::is_local_page(address).then(|| address.to_string())
 }
 
 #[cfg(test)]

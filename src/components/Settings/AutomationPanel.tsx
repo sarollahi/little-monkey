@@ -1114,6 +1114,8 @@ export function AutomationPanel() {
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
   const suggestNextPrompt = useSettingsStore((s) => s.suggestNextPrompt);
   const setSuggestNextPrompt = useSettingsStore((s) => s.setSuggestNextPrompt);
+  const pageCheckEnabled = useSettingsStore((s) => s.pageCheckEnabled);
+  const setPageCheckEnabled = useSettingsStore((s) => s.setPageCheckEnabled);
   const nameChats = useSettingsStore((s) => s.nameChats);
   const setNameChats = useSettingsStore((s) => s.setNameChats);
   const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
@@ -1330,14 +1332,18 @@ export function AutomationPanel() {
         </div>
       </section>
 
-      {hasWorkspace && (
-        <section>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("DevServers.heading")}</h3>
-          <div className="rounded-lg border border-border bg-background px-3">
-            <DevServersSection rootsVersion={rootsVersion} />
-          </div>
-        </section>
-      )}
+      <section>
+        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("DevServers.heading")}</h3>
+        <div className="divide-y divide-border rounded-lg border border-border bg-background px-3">
+          <Toggle
+            checked={pageCheckEnabled}
+            onChange={setPageCheckEnabled}
+            label={t("DevServers.pageCheck")}
+            description={t("DevServers.pageCheckDescription")}
+          />
+          {hasWorkspace && <DevServersSection rootsVersion={rootsVersion} />}
+        </div>
+      </section>
 
       <section>
         <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("AutomationPanel.riskAnnotationsHeading")}</h3>

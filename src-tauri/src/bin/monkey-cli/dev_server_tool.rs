@@ -137,7 +137,7 @@ fn named(servers: Vec<DevServer>, name: &str) -> Result<DevServer, String> {
 }
 
 /// The folder may be missing here, or be a link that leaves the project.
-fn folder_of(root: &Path, server: &DevServer) -> Result<PathBuf, String> {
+pub fn folder_of(root: &Path, server: &DevServer) -> Result<PathBuf, String> {
     let folder = root
         .join(&server.folder)
         .canonicalize()
@@ -149,12 +149,12 @@ fn folder_of(root: &Path, server: &DevServer) -> Result<PathBuf, String> {
     }
 }
 
-fn is_same(task: &RunnerShell, server: &DevServer, folder: &Path) -> bool {
+pub fn is_same(task: &RunnerShell, server: &DevServer, folder: &Path) -> bool {
     task.is_running() && task.command == server.command && task.cwd == folder
 }
 
 /// Whether a program on this computer takes connections on `port`.
-fn answers(port: u16) -> bool {
+pub fn answers(port: u16) -> bool {
     [
         SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
         SocketAddr::from((Ipv6Addr::LOCALHOST, port)),

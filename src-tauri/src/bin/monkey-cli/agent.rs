@@ -38,6 +38,7 @@ use crate::durable_run::{
     zero_usage,
 };
 use crate::mcp_cli;
+use crate::page_check;
 use crate::permission::{self, PermissionMode, TerminalPermissions};
 use crate::stacks_cli;
 use crate::tool_pictures;
@@ -2359,6 +2360,7 @@ async fn run_tool_loop(
     let mut verify_round: u32 = 0;
     let mut verification_recheck_pending = false;
     let mut verification_index: u64 = 0;
+    let mut page_check = page_check::PageCheck::default();
     let permission_scope = workspace::primary_root_canon(state)
         .map(|root| root.to_string_lossy().to_string())
         .unwrap_or_else(|_| "workspace-unavailable".to_string());
@@ -2492,6 +2494,49 @@ async fn run_tool_loop(
                             .push(serde_json::json!({ "role": "assistant", "content": message }));
                         return Err(message);
                     }
+                }
+            }
+
+            if options.page_check
+                && options.beside_the_app
+                && options.remote_workspace.is_none()
+                && page_check.take_due()
+            {
+                statusln!(options, "\n[page check] looking at the page…");
+                let started = std::time::Instant::now();
+                match page_check::run(state, perms, &options.chat_id, options.pictures).await {
+                    Ok(Some(outcome)) => {
+                        statusln!(options, "[page check] {}", outcome.summary());
+                        verification_index = verification_index
+                            .checked_add(1)
+                            .ok_or_else(|| "verification event counter overflow".to_string())?;
+                        emit_run_event(
+                            perms,
+                            RunEvent::VerificationFinished {
+                                verification_id: format!("verification-{verification_index}"),
+                                name: "Page check".to_string(),
+                                passed: outcome.problems.is_empty(),
+                                summary: bounded_single_line(&outcome.summary(), 1_024),
+                                artifact_ids: Vec::new(),
+                                duration_ms: started.elapsed().as_millis() as u64,
+                            },
+                        )?;
+                        let may_go_on = round_index + 1 < max_iterations;
+                        if let Some(note) = page_check.note(&outcome, may_go_on) {
+                            history.push(serde_json::json!({ "role": "system", "content": note }));
+                            if let Some(picture) = outcome.picture {
+                                tool_pictures::attach(history, native, picture);
+                            }
+                            // The app shows a turn's answers as one text.
+                            observe_delta("\n\n")?;
+                            // Verified above. What changes from here on is new.
+                            mutated_files.clear();
+                            continue;
+                        }
+                    }
+                    Ok(None) => {}
+                    // The answer stands, whatever kept the page from loading.
+                    Err(error) => eprintln!("The page could not be checked: {error}"),
                 }
             }
 
@@ -2637,6 +2682,15 @@ async fn run_tool_loop(
             for path in &mutated_files {
                 observed.mutated_paths.insert(path.clone());
             }
+            page_check.after(
+                &call.name,
+                mutation_tool_failure_reason(&content).is_none(),
+                match call.name.as_str() {
+                    "write_file" | "edit_file" => is_successful_mutation_result(&content),
+                    "task" | "workflow" => !mutated_files.is_empty(),
+                    _ => false,
+                },
+            );
 
             let model_content = protect_tool_result(&call.name, &content);
             history.push(if native {

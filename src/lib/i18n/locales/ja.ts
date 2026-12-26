@@ -1540,6 +1540,8 @@ const translated: Record<string, string> = {
   "AutomationPanel.maxToolRoundsDescription": "1回のチャットターンで実行できるツール呼び出しのラウンド数です。上限に達すると、続きから再開できる進捗レポートを残して停止します。5〜500の範囲で指定します。",
   "DevServers.heading": "開発サーバー",
   "DevServers.description": "このプロジェクトのサーバーが必要なとき、エージェントは推測せずにこれを起動します。起動の前には必ず確認します。プロジェクトではなく、このコンピューターに保存されます。",
+  "DevServers.pageCheck": "編集後にページを確認",
+  "DevServers.pageCheckDescription": "このプロジェクトの開発サーバーが動いている間にエージェントがファイルを変更すると、アプリはブラウザーパネルでページを読み込み直します。エージェントはページが報告したエラーと、モデルが画像を見られる場合は画像を確認し、修正できます。ページに入力した内容は失われます。",
   "DevServers.empty": "このプロジェクトの開発サーバーはまだ保存されていません。",
   "DevServers.name": "名前",
   "DevServers.port": "ポート",
