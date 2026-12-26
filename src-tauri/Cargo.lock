@@ -4328,6 +4328,7 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "wat",
+ "webkit2gtk",
  "webpki-roots 0.26.11",
  "whisper-rs",
  "windows 0.61.3",

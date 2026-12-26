@@ -1,6 +1,12 @@
 /** The English texts that only the Settings window uses. They load with it: see `settingsTexts.ts`. */
 export const enSettings: Record<string, string> = {
   "ResourceLedgerPanel.title": "Resource ledger and scheduling decisions",
+  "DictateSettings.title": "Dictate into other apps",
+  "DictateSettings.enable": "Type what I say into the app in front",
+  "DictateSettings.enableDescription": "Press the key combination, speak, and press it again, or hold it while you speak. The text appears where your cursor is. Neither the recording nor the text is kept.",
+  "DictateSettings.shortcut": "Key combination",
+  "DictateSettings.saveShortcut": "Save",
+  "DictateSettings.command": "Only the system can reserve a key on this desktop. In its keyboard settings, bind one to this command:",
   "ResourceLedgerPanel.description": "What each process actually consumed, and why the scheduler chose what it chose. Every number here is either a real measurement or an explained gap — nothing unmeasured is reported as zero.",
   "ResourceLedgerPanel.tabUsage": "Per-process usage",
   "ResourceLedgerPanel.tabDecisions": "Scheduler decisions",

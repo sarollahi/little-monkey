@@ -34,8 +34,9 @@ describe("the script that runs before the app", () => {
     expect(boot({ stored })["data-theme"]).toBe("light");
   });
 
-  it("draws the empty layout, but not in the companion overlay", () => {
+  it("draws the empty layout, but not in the small floating windows", () => {
     expect(boot({ stored: null })).toHaveProperty("data-boot-shell");
     expect(boot({ stored: null, search: "?overlay=1" })).not.toHaveProperty("data-boot-shell");
+    expect(boot({ stored: null, search: "?dictate=1" })).not.toHaveProperty("data-boot-shell");
   });
 });

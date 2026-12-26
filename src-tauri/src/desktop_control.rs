@@ -978,6 +978,14 @@ fn is_wayland_session_from_env() -> bool {
     is_wayland_session(session_type.as_deref(), wayland_display.as_deref())
 }
 
+/// Whether the desktop is a Wayland one, where no app can reserve a key.
+pub(crate) fn on_wayland() -> bool {
+    #[cfg(target_os = "linux")]
+    return is_wayland_session_from_env();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 /// Selects the production input backend. Wayland gets its compositor-mediated
 /// portal implementation; macOS, Windows, and Linux/X11 use Enigo. A missing
 /// portal capability remains a clear fail-closed `UnsupportedBackend`, never an
@@ -3301,6 +3309,16 @@ impl DesktopControlState {
                 session
             })
             .collect())
+    }
+
+    /// Types what the user dictated into the app in front. The words are the
+    /// user's own, so this needs no session; but while an agent has one, its keys
+    /// and these would mix.
+    pub(crate) fn type_for_user(&self, text: &str) -> Result<(), String> {
+        if self.any_session_active()? {
+            return Err("An agent is controlling the desktop".to_string());
+        }
+        self.backend.type_text(text)
     }
 
     /// Returns whether any session is still active — used to decide whether

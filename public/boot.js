@@ -14,8 +14,9 @@
     theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
   root.setAttribute("data-theme", theme);
-  // The companion overlay is a small floating window without this layout.
-  if (new URLSearchParams(window.location.search).get("overlay") !== "1") {
+  // The companion and dictation are small floating windows without this layout.
+  const page = new URLSearchParams(window.location.search);
+  if (page.get("overlay") !== "1" && page.get("dictate") !== "1") {
     root.setAttribute("data-boot-shell", "");
   }
 })();
