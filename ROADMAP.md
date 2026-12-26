@@ -136,15 +136,31 @@ runner-only pairing can never reach them.
   behavior, per-OS pinned transport, signing, and store submission remain
   release gates needing real devices and publisher credentials.
 
-## 6. Fine-tuning, adapters, and distillation
-
-**Today:** nothing. No LoRA, adapter, or training code exists. Modelfile
-Studio can declare an `ADAPTER`, but the app cannot produce one.
+## 6. Fine-tuning, adapters, and distillation *(built on Apple Silicon)*
 
 **Acceptance:** a local LoRA/QLoRA run against an installed base model with
 dataset provenance, reproducible hyperparameters, a resource preflight that
 refuses to start a run this machine cannot finish, and an adapter that then
 loads through the normal runtime contract.
+
+**Shipped — Runtime Hub → Training.** `mlx_lm` out of the signed MLX runtime
+trains an installed MLX model on files and on the chats a person ticks, in the
+macOS sandbox and without a network. The check before the start marks every number
+as measured or estimated. A run records the digests of its data, model and
+adapter, all settings, the seed and the versions, and can be repeated from that
+record. The adapter goes through the MLX runtime contract and is switched on and
+off for its model.
+
+**Remaining:**
+
+- An MLX runtime package whose service loads adapters. The service in this
+  repository does, the published package does not yet.
+- A run through the window on a person's own Mac, with a model of several
+  gigabytes. Only very small runs on a hosted Mac have been made.
+- Windows, Linux and Intel Macs. No trainer has been verified there, and
+  adapters for GGUF models are missing with it: `llama.cpp` could load one
+  through `--lora`, but the app cannot make one.
+- Distillation. Nothing of it exists.
 
 ## 7. Multi-GPU orchestration
 
