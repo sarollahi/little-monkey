@@ -111,9 +111,10 @@ async fn offered(
 
     let app = crate::test_support::build_with(
         tauri::test::mock_builder().plugin(tauri_plugin_updater::Builder::new().build()),
-        |config| {
-            config.version = Some("1.0.0".into());
-            config
+        |context| {
+            context.package_info_mut().version = "1.0.0".parse().expect("a version");
+            context
+                .config_mut()
                 .plugins
                 .0
                 .insert("updater".into(), shipped_settings());
@@ -247,6 +248,11 @@ async fn an_older_or_the_same_version_is_no_update() {
         .await;
         assert!(matches!(got, Ok(None)), "{version}: {got:?}");
     }
+    // The next one is, so the refusals above are about the version.
+    let signature = encoded(&release.sign(UPDATE, "file:app"));
+    let key = Some(release.public_key());
+    let got = offered("1.0.1", signature, UPDATE.to_vec(), key).await;
+    assert!(matches!(got, Ok(Some(_))), "{got:?}");
 }
 
 /// Each of these would let somebody on the way put in another answer.
