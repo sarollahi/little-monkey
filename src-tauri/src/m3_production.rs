@@ -2832,6 +2832,30 @@ impl SystemManagedProcessController {
         .is_ok_and(|result| result.is_ok())
     }
 
+    /// Whether the engine on `port` has read its model and takes requests.
+    ///
+    /// An open port does not say so: llama.cpp opens it first and answers
+    /// `/health` with 503 until the model is in memory, and the Mac service for
+    /// Lily accepts connections without answering them. The plain MLX service
+    /// has no `/health` and opens its port last, so its "not implemented" counts
+    /// as an answer like any other.
+    async fn engine_answers(port: u16) -> bool {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let status = tokio::time::timeout(Duration::from_secs(2), async {
+            let mut stream =
+                tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+            stream
+                .write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                .await?;
+            // "HTTP/1.1 200": all that is needed, however the rest arrives.
+            let mut start = [0_u8; 12];
+            stream.read_exact(&mut start).await?;
+            Ok::<_, std::io::Error>(start)
+        })
+        .await;
+        matches!(status, Ok(Ok(start)) if start.starts_with(b"HTTP/1.") && &start[9..] != b"503")
+    }
+
     fn create_log_file(&self, process_id: &str) -> Result<(PathBuf, File), RuntimeAdapterError> {
         let path = self.log_root.join(format!("{process_id}.log"));
         let mut options = OpenOptions::new();
@@ -2940,6 +2964,114 @@ impl SystemManagedProcessController {
     }
 }
 
+/// An engine that has opened its port and still reads its model.
+///
+/// Dropping it ends the engine, so a load that fails, is cancelled or runs out of
+/// time leaves nothing behind. [`LoadingEngine::keep`] is the only way out.
+struct LoadingEngine<'a> {
+    controller: &'a SystemManagedProcessController,
+    process_id: Option<String>,
+}
+
+impl LoadingEngine<'_> {
+    /// How the engine ended, or `None` while it runs.
+    fn exit_status(&self) -> Result<Option<std::process::ExitStatus>, RuntimeAdapterError> {
+        let mut children = self.controller.runtime_lock()?;
+        let record = self
+            .process_id
+            .as_ref()
+            .and_then(|process_id| children.get_mut(process_id))
+            // Stopped from elsewhere, for example because the app quits.
+            .ok_or_else(|| RuntimeAdapterError::Cancelled {
+                operation: "wait for managed llama.cpp readiness".to_string(),
+            })?;
+        record
+            .child
+            .try_wait()
+            .map_err(|error| RuntimeAdapterError::Controller {
+                operation: "inspect launched llama.cpp".to_string(),
+                message: error.to_string(),
+            })
+    }
+
+    fn take(&mut self) -> Option<ManagedChildRecord> {
+        let process_id = self.process_id.take()?;
+        self.controller.children.lock().ok()?.remove(&process_id)
+    }
+
+    /// Ends the engine and waits until it is gone, so that its port is free.
+    async fn end(mut self) {
+        if let Some(mut record) = self.take() {
+            let _ = record.child.kill().await;
+        }
+    }
+
+    fn keep(mut self) {
+        self.process_id = None;
+    }
+}
+
+impl Drop for LoadingEngine<'_> {
+    fn drop(&mut self) {
+        // The child was started with `kill_on_drop`.
+        drop(self.take());
+    }
+}
+
+impl SystemManagedProcessController {
+    /// Waits until the engine has read its model. A large model on a slow disk
+    /// may take all the time the operation has, not only the minute in which the
+    /// port has to open.
+    async fn wait_until_loaded(
+        &self,
+        loading: LoadingEngine<'_>,
+        log_path: &Path,
+        started: tokio::time::Instant,
+        port: u16,
+        context: &RuntimeOperationContext,
+    ) -> Result<(), RuntimeAdapterError> {
+        const OPERATION: &str = "wait for managed llama.cpp readiness";
+        let timeout_ms = context.limits.timeout_ms;
+        // A little earlier than the caller gives up, whose own error could not
+        // say what the engine wrote last.
+        let deadline = started + Duration::from_millis(timeout_ms - (timeout_ms / 10).min(1_000));
+        loop {
+            let ready = tokio::select! {
+                _ = context.cancellation.cancelled() => {
+                    loading.end().await;
+                    return Err(RuntimeAdapterError::Cancelled { operation: OPERATION.to_string() });
+                }
+                ready = Self::engine_answers(port) => ready,
+            };
+            // Asked after the answer: something else could hold the port by now.
+            if let Some(status) = loading.exit_status()? {
+                return Err(RuntimeAdapterError::Controller {
+                    operation: OPERATION.to_string(),
+                    message: format!(
+                        "process exited before readiness: {status}{}",
+                        readiness_log_suffix(log_path)
+                    ),
+                });
+            }
+            if ready {
+                loading.keep();
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                loading.end().await;
+                return Err(RuntimeAdapterError::Timeout {
+                    operation: format!("{OPERATION}{}", readiness_log_suffix(log_path)),
+                    timeout_ms,
+                });
+            }
+            tokio::select! {
+                _ = context.cancellation.cancelled() => {}
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+            }
+        }
+    }
+}
+
 impl M3OwnedProcessShutdown for SystemManagedProcessController {
     fn shutdown_all_blocking(&self, timeout: Duration) -> Result<usize, String> {
         SystemManagedProcessController::shutdown_all_blocking(self, timeout)
@@ -2985,7 +3117,7 @@ impl ManagedProcessController for SystemManagedProcessController {
             context.preflight("launch managed llama.cpp")?;
             spec.validate(context.limits.max_config_bytes)?;
             verify_executable(&spec.program)?;
-            let _mutation = self.mutation.lock().await;
+            let mutation = self.mutation.lock().await;
             if let Some(owner) = self.port_owner(spec.port, context).await? {
                 return Err(RuntimeAdapterError::PortCollision {
                     port: spec.port,
@@ -3032,8 +3164,8 @@ impl ManagedProcessController for SystemManagedProcessController {
                     message: error.to_string(),
                 })?,
             };
-            let deadline = tokio::time::Instant::now()
-                + Duration::from_millis(context.limits.timeout_ms.min(60_000));
+            let started = tokio::time::Instant::now();
+            let deadline = started + Duration::from_millis(context.limits.timeout_ms.min(60_000));
             loop {
                 context.preflight("wait for managed llama.cpp readiness")?;
                 match child
@@ -3077,14 +3209,23 @@ impl ManagedProcessController for SystemManagedProcessController {
                     }
                 }
             }
+            // Registered before the model is read, which can take minutes: the app
+            // has to find this process when it quits in the meantime.
             self.runtime_lock()?.insert(
-                process_id,
+                process_id.clone(),
                 ManagedChildRecord {
                     handle: handle.clone(),
                     child,
-                    log_path,
+                    log_path: log_path.clone(),
                 },
             );
+            let loading = LoadingEngine {
+                controller: self,
+                process_id: Some(process_id),
+            };
+            drop(mutation);
+            self.wait_until_loaded(loading, &log_path, started, spec.port, context)
+                .await?;
             Ok(handle)
         })
     }
@@ -5272,6 +5413,191 @@ mod tests {
             .expect("probe occupied port")
             .expect("external owner");
         assert_eq!(owner.ownership, ResidencyOwnership::PreExisting);
+    }
+
+    const FAKE_ENGINE: &str = "m3_production::tests::fake_engine_process";
+
+    /// Not a test of its own: the tests below start this test program again as an
+    /// engine, which works on every system without another program. What it should
+    /// do comes in a `--skip` that names no test, because a launch passes only
+    /// arguments.
+    #[test]
+    #[ignore = "started by the tests of the engine launch"]
+    fn fake_engine_process() {
+        let Some(orders) = std::env::args()
+            .find_map(|argument| argument.strip_prefix("fake-engine:").map(str::to_string))
+        else {
+            return;
+        };
+        let (port, behaviour) = orders.split_once(':').expect("port and behaviour");
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap()))
+            .expect("the engine's port");
+        let started = std::time::Instant::now();
+        let reading = Duration::from_millis(700);
+        if behaviour == "out-of-memory" {
+            std::thread::spawn(move || {
+                std::thread::sleep(reading);
+                eprintln!("ggml_backend_alloc_ctx_tensors: failed to allocate buffer");
+                std::process::exit(1);
+            });
+        }
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = [0_u8; 512];
+            let _ = stream.read(&mut request);
+            let status = match behaviour {
+                "no-health-route" => "501 Not Implemented",
+                "slow" if started.elapsed() >= reading => "200 OK",
+                _ => "503 Service Unavailable",
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+        }
+    }
+
+    /// Starts the fake engine through the real controller.
+    async fn launch_fake_engine(
+        controller: &SystemManagedProcessController,
+        port: u16,
+        behaviour: &str,
+        context: &RuntimeOperationContext,
+    ) -> Result<ManagedProcessHandle, RuntimeAdapterError> {
+        let spec = ManagedProcessSpec {
+            runtime_id: "llama_cpp".to_string(),
+            program: std::env::current_exe().expect("this test program"),
+            args: [
+                "--ignored",
+                "--exact",
+                FAKE_ENGINE,
+                "--nocapture",
+                "--skip",
+                &format!("fake-engine:{port}:{behaviour}"),
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            port,
+        };
+        controller.launch(spec, context).await
+    }
+
+    async fn free_port() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        listener.local_addr().unwrap().port()
+    }
+
+    fn context_with(timeout_ms: u64) -> RuntimeOperationContext {
+        RuntimeOperationContext::new(
+            RuntimeOperationLimits::with_timeout_ms(timeout_ms),
+            CancellationToken::new(),
+        )
+    }
+
+    async fn assert_nothing_is_left(controller: &SystemManagedProcessController, port: u16) {
+        assert!(controller.runtime_lock().unwrap().is_empty());
+        assert!(!SystemManagedProcessController::loopback_port_reachable(port).await);
+    }
+
+    #[tokio::test]
+    async fn an_engine_counts_as_started_only_once_it_has_read_its_model() {
+        let root = TestRoot::new("engine-slow");
+        let controller = SystemManagedProcessController::new(root.0.join("logs")).unwrap();
+        let context = context_with(30_000);
+        let port = free_port().await;
+        let handle = launch_fake_engine(&controller, port, "slow", &context)
+            .await
+            .expect("the engine starts");
+        assert!(
+            SystemManagedProcessController::engine_answers(port).await,
+            "the launch returned while the engine was still reading its model"
+        );
+        controller.terminate(&handle, &context).await.unwrap();
+        assert_nothing_is_left(&controller, port).await;
+
+        // The MLX service knows no `/health` and must not wait for one.
+        let port = free_port().await;
+        let handle = launch_fake_engine(&controller, port, "no-health-route", &context)
+            .await
+            .expect("an engine without a health route starts");
+        controller.terminate(&handle, &context).await.unwrap();
+    }
+
+    /// The retry with less memory recognises the failure by this very text. While
+    /// an open port counted as loaded, it never got to see it.
+    #[tokio::test]
+    async fn memory_that_runs_out_while_the_model_is_read_fails_the_start() {
+        let root = TestRoot::new("engine-memory");
+        let controller = SystemManagedProcessController::new(root.0.join("logs")).unwrap();
+        let port = free_port().await;
+        let error = launch_fake_engine(&controller, port, "out-of-memory", &context_with(30_000))
+            .await
+            .expect_err("the engine ended while it read the model");
+        assert!(
+            crate::oom_recovery::classify_managed_llama_oom(&error.to_string()),
+            "not recognised as lack of memory: {error}"
+        );
+        assert_nothing_is_left(&controller, port).await;
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_never_finishes_is_ended_when_the_time_is_up() {
+        let root = TestRoot::new("engine-stuck");
+        let controller = SystemManagedProcessController::new(root.0.join("logs")).unwrap();
+        let port = free_port().await;
+        let error = launch_fake_engine(&controller, port, "stuck", &context_with(4_000))
+            .await
+            .expect_err("the engine never finished");
+        assert!(
+            matches!(
+                error,
+                RuntimeAdapterError::Timeout {
+                    timeout_ms: 4_000,
+                    ..
+                }
+            ),
+            "{error}"
+        );
+        assert_nothing_is_left(&controller, port).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelling_or_quitting_while_a_model_is_read_ends_the_engine() {
+        let root = TestRoot::new("engine-cancel");
+        let controller =
+            Arc::new(SystemManagedProcessController::new(root.0.join("logs")).unwrap());
+        for quit in [false, true] {
+            let port = free_port().await;
+            let context = context_with(30_000);
+            let launch = tokio::spawn({
+                let (controller, context) = (controller.clone(), context.clone());
+                async move { launch_fake_engine(&controller, port, "stuck", &context).await }
+            });
+            for _ in 0..200 {
+                if controller.owned_port(port).unwrap().is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert!(
+                controller.owned_port(port).unwrap().is_some(),
+                "an engine that still reads its model is unknown to the app"
+            );
+            if quit {
+                assert_eq!(
+                    controller.shutdown_all_blocking(Duration::from_secs(5)),
+                    Ok(1)
+                );
+            } else {
+                context.cancellation.cancel();
+            }
+            let error = launch.await.unwrap().expect_err("the start was ended");
+            assert!(
+                matches!(error, RuntimeAdapterError::Cancelled { .. }),
+                "{error}"
+            );
+            assert_nothing_is_left(&controller, port).await;
+        }
     }
 
     #[test]
