@@ -7,8 +7,8 @@
 //! opens must be allowed twice: to the user, and to one of the SIDs listed here.
 //! These are the groups that every user of the computer is in, which open Windows
 //! and the installed programs, and one SID that is made up for the workspace. That
-//! one stands in the ACL of the workspace, of the command's private folder, and,
-//! for reading, of tools in the user's folder.
+//! one stands in the ACL of the workspace and of the command's private folder. A
+//! second one, for reading, stands in the ACL of the tools in the user's folder.
 //!
 //! What it does not do: keep the server from the network, from what every user may
 //! read, or from making new files where every user may. That is why the person is
@@ -99,6 +99,12 @@ pub(crate) fn workspace_sid(workspace: &Path) -> io::Result<Vec<u32>> {
 /// share it, each with a desktop of its own.
 fn station_sid() -> Vec<u32> {
     own_sid(b"window station")
+}
+
+/// The same for every workspace: to open a tool means to go through each of its
+/// files, which takes a minute for a Rust toolchain.
+pub(crate) fn tools_sid() -> Vec<u32> {
+    own_sid(b"tools")
 }
 
 pub(crate) fn well_known_sid(kind: i32) -> io::Result<Vec<u32>> {
@@ -420,6 +426,7 @@ impl ServerLimit {
 
     fn new(sid: Vec<u32>, account: Option<InAccount<'_>>) -> io::Result<Self> {
         let user = own_user()?;
+        let tools = tools_sid();
         let station = station_sid();
         let everyone = well_known_sid(WinWorldSid)?;
         let users = well_known_sid(WinBuiltinUsersSid)?;
@@ -429,7 +436,7 @@ impl ServerLimit {
         // and the installed programs. An account of its own has nothing to lose,
         // and with its SID the pipes to child processes work.
         let last = if account.is_some() { &user } else { &station };
-        let also_allowed = [&sid, &everyone, &users, last].map(|sid| SID_AND_ATTRIBUTES {
+        let also_allowed = [&sid, &tools, &everyone, &users, last].map(|sid| SID_AND_ATTRIBUTES {
             Sid: as_psid(sid),
             Attributes: 0,
         });

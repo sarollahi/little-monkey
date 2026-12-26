@@ -132,9 +132,9 @@ fn question(server: &DevServer, account: ServerAccount) -> String {
     let names = match account {
         ServerAccount::NotNeeded => return start,
         ServerAccount::Missing => "",
-        ServerAccount::SetUp => " It sees the names of what is in the folders above the project.",
+        ServerAccount::SetUp => " In the folders above the project it sees names only.",
     };
-    format!("{start}. On Windows it can use the network, read what every user of this computer can read, and add new files where every user can. Your user folder stays closed to it, except this project and the tools it needs.{names}")
+    format!("{start}. On Windows it can use the network, read what every user of this computer can, and add files where every user can. Your user folder stays closed to it, except this project and the tools it needs.{names}")
 }
 
 /// What Node says when a tool talks to a child process through a pipe, which the
@@ -307,9 +307,9 @@ mod tests {
         let asked = question(&server, ServerAccount::Missing);
         assert!(asked.contains("user folder stays closed"), "{asked}");
         assert!(asked.contains("use the network"), "{asked}");
-        assert!(asked.contains("add new files"), "{asked}");
+        assert!(asked.contains("add files"), "{asked}");
         assert!(!asked.contains("names"), "{asked}");
-        assert!(question(&server, ServerAccount::SetUp).contains("sees the names"));
+        assert!(question(&server, ServerAccount::SetUp).contains("sees names only"));
         assert!(!question(&server, ServerAccount::NotNeeded).contains("Windows"));
     }
 
