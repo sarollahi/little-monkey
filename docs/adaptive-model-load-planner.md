@@ -22,6 +22,9 @@ to the backend unchanged. This change connects the same planner to real managed
    - For discrete accelerators, it may reduce **implicit** GPU layer count
      when the GGUF itself contains a nonzero, bounded `<architecture>.block_count`.
      The number of layers is never inferred from weights alone.
+   - With graphics cards chosen in Settings, the snapshot holds those cards only
+     and the layers are left to llama.cpp, which measures the cards and stops
+     doing so once a number is given.
    - It does **not** automatically change Metal's GPU layers (CPU and GPU share
      physical memory), nor inject unsupported runtime settings into MLX/Ollama.
    - A load replacing a resident model leaves defaults untouched: the outgoing

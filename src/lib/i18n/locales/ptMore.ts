@@ -3163,6 +3163,7 @@ export const ptMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "Indisponível aqui",
   "UpdatesPanel.componentApp": "Assinatura do aplicativo",
   "UpdatesPanel.componentLlama": "Runtime llama.cpp",
+  "UpdatesPanel.componentLlamaGpu": "Runtime llama.cpp para placas gráficas",
   "UpdatesPanel.componentLlamaTts": "Runtime de voz",
   "UpdatesPanel.componentSd": "Runtime de imagem e vídeo",
   "VoiceSettings.composerDictation": "Ditado no campo de mensagem",

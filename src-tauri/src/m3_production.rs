@@ -179,9 +179,14 @@ impl crate::m3_runtime_hub::M3HardwareProbe for SystemM3HardwareProbe {
                 total_memory_bytes: Some(total_ram_bytes),
                 available_memory_bytes: Some(available_ram_bytes),
             }],
+            chosen_shares: Vec::new(),
         }];
-        if let Some(cuda) = detect_nvidia_accelerator() {
-            accelerators.push(cuda);
+        // Cards someone chose replace what `nvidia-smi` lists: models run on
+        // those and no others, and they are numbered the way the engine does.
+        if let Some(chosen) =
+            crate::graphics_cards::chosen_capability().or_else(detect_nvidia_accelerator)
+        {
+            accelerators.push(chosen);
         }
         let snapshot = HardwareSnapshot {
             captured_at_ms: now_ms()?,
@@ -955,8 +960,9 @@ fn parse_nvidia_smi(output: &str) -> Option<crate::runtime_adapter::AcceleratorC
         // Kept per device as well as summed (roadmap K15). The sum alone is what
         // made two 24 GB cards read as one 48 GB pool — the exact figure that
         // makes a 40 GB model look like it fits when no single device can hold
-        // it. `nvidia-smi` lists devices in ordinal order, which is the same
-        // order `--main-gpu` and `--tensor-split` index by.
+        // it. The numbers are this list's own: `nvidia-smi` counts by bus
+        // address, a runtime may count otherwise, so they never become an
+        // argument (`graphics_cards.rs` asks the engine for those).
         devices.push(crate::runtime_adapter::AcceleratorDevice {
             index: u32::try_from(devices.len()).unwrap_or(u32::MAX),
             name: name.to_string(),
@@ -977,6 +983,7 @@ fn parse_nvidia_smi(output: &str) -> Option<crate::runtime_adapter::AcceleratorC
         total_memory_bytes: Some(total_memory_bytes),
         available_memory_bytes: Some(available_memory_bytes),
         devices,
+        chosen_shares: Vec::new(),
     })
 }
 
@@ -3841,7 +3848,8 @@ impl ProductionRuntimeFactory {
                     models,
                     platform,
                 )
-                .map_err(runtime_error)?,
+                .map_err(runtime_error)?
+                .on_chosen_cards(),
             );
             let inference: Arc<dyn M3InferenceEngine> =
                 Arc::new(CapabilityCheckedInferenceEngine {
@@ -5757,6 +5765,7 @@ GPU1:
                             total_memory_bytes: None,
                             available_memory_bytes: None,
                             devices: Vec::new(),
+                            chosen_shares: Vec::new(),
                         }],
                     ),
                 })

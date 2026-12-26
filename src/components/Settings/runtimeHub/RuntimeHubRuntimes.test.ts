@@ -6,6 +6,7 @@ import type {
   HardwareSnapshot,
   M3InstalledModel,
   M3RuntimeCapability,
+  OffloadPlan,
   RunningModel,
   RuntimeStatus,
 } from "../../../lib/runtimeHubClient";
@@ -13,6 +14,7 @@ import type { RuntimeDetail } from "../../../store/runtimeHubStore";
 import {
   buildOffloadPlanInput,
   contextCacheHeadline,
+  describeDeviceSplit,
   keepAliveForRuntime,
   missingProjectorWarning,
   settingHint,
@@ -375,5 +377,34 @@ describe("missingProjectorWarning", () => {
 
   it("returns null when there is no active version at all", () => {
     expect(missingProjectorWarning(installedModel({ versions: [] }))).toBeNull();
+  });
+});
+
+describe("describeDeviceSplit", () => {
+  const hardware = {
+    platform: {
+      accelerators: [
+        {
+          kind: "vulkan",
+          devices: [
+            { index: 0, name: "First" },
+            { index: 1, name: "Second" },
+          ],
+        },
+      ],
+    },
+  } as unknown as HardwareSnapshot;
+  const plan = (device_split: OffloadPlan["device_split"]) =>
+    ({ accelerator: "vulkan", device_split }) as unknown as OffloadPlan;
+
+  it("names the cards with their part of the model", () => {
+    const split = { mode: "across" as const, main: 0, weights: [0.75, 0.25] };
+    expect(describeDeviceSplit(plan(split), hardware)).toBe("First 75% · Second 25%");
+    expect(describeDeviceSplit(plan(split), null)).toBe("#0 75% · #1 25%");
+  });
+
+  it("says nothing about a model on one card, or a plan from before", () => {
+    expect(describeDeviceSplit(plan({ mode: "singleDevice", index: 1 }), hardware)).toBeNull();
+    expect(describeDeviceSplit(plan(undefined), hardware)).toBeNull();
   });
 });

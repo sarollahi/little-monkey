@@ -4592,9 +4592,9 @@ card can hold it. Two surfaces had drifted apart: the Driver Doctor enumerated
 multiple devices but carried no memory, and the snapshot the planner reads
 carried memory but had summed the devices away.
 
-- **`AcceleratorDevice`, one row per card**, with its own memory, in the ordinal
-  order `--main-gpu` and `--tensor-split` index by. The aggregate stays, marked
-  display-only in its own doc — it is not a budget.
+- **`AcceleratorDevice`, one row per card**, with its own memory, in the order
+  its detector lists them. The aggregate stays, marked display-only in its own
+  doc — it is not a budget.
 - **The budget asks the right question.** A runtime that cannot split gets the
   *largest single device*, never the sum. A capability that enumerated no
   devices keeps its aggregate, because with devices unenumerated the sum is
@@ -4605,12 +4605,19 @@ carried memory but had summed the devices away.
   across two: that buys cross-device traffic for nothing.
 - **Weights follow free memory**, so the smaller card is not handed a share it
   cannot hold, and only a real split may spend the sum as its budget.
-- **The refusal is per runtime, not per split.** `llama.cpp` takes
-  `--main-gpu`/`--tensor-split`; Ollama's HTTP surface has nothing that names a
-  device, so it errors with `UnsupportedCapability` rather than dropping the
-  split — a dropped split loads the model on one card with a budget computed for
-  several and dies at load time with an out-of-memory error that names nothing
-  about the cause.
+- **The split reaches the engine through a choice** (`graphics_cards.rs`). The
+  first version of this entry stopped at the plan: the function that turned a
+  split into arguments was called by its tests only, it counted cards the way
+  `nvidia-smi` does while llama.cpp counts its own way, and the bundled engine
+  for Linux and Windows had no graphics support to begin with. Now the engine
+  is asked for its cards (`--list-devices`), someone chooses among them, and
+  `--device` with an optional `--tensor-split` names exactly those. The planner
+  gets the same cards and shares, so plan, reservation and start agree. Ollama
+  and MLX offer nothing that names a card and are left alone.
+- **A second engine, not a replacement.** `llama-gpu` is the same llama.cpp
+  release built for Vulkan, in its own verified tree, started only after a
+  choice. The standard engine keeps starting on machines whose graphics driver
+  does not.
 
 **Shipped — "each device is a schedulable resource K7 reserves against
 independently."** `Resource` was `Ram | Vram`, so a second job was admitted
@@ -4620,8 +4627,8 @@ at load time with an out-of-memory error naming nothing about the cause. That is
 the same shape as the detection bug above, one layer down.
 
 - **`Resource::Accelerator(DeviceId)`.** A shortfall names the card, and the
-  `DeviceId` carries the runtime's own ordinal — what `--main-gpu` and a position
-  in `--tensor-split` mean, not an index into any local vector. `index: None` is
+  `DeviceId` carries the card's position in the snapshot: for chosen cards the
+  position in `--device` and `--tensor-split`. `index: None` is
   kept as a case for a machine that advertised accelerator memory without
   enumerating a device, on the same grounds `DeviceSplit::budget_bytes` gives:
   inventing device 0 would make a reservation no runtime flag could honour.
@@ -4687,13 +4694,12 @@ than inferred", which is a fact about the *probe*. Neither is a fact about
   to show. `execution_support(kind)` is exhaustive over the enum: a seventh
   backend cannot be added without answering the question for it, and a test
   asserts neither arm is ever empty.
-- **Three of the six do not execute, and each says why differently.** ROCm has no
+- **Those that do not execute each say why differently.** ROCm has no
   bundled archive. DirectML has no runtime targeting it, and Windows device
   enumeration can confirm a display adapter but not a working DirectML path.
-  Vulkan is the one that reads "yes" if you skim: the bundled `sd-server`
-  genuinely uses it — **for image and video** — while no chat or embedding
-  runtime targets it and it never enters the snapshot the planner reads, so a
-  model can never be placed there.
+  Vulkan depends on the package: x86_64 Linux and Windows carry a llama.cpp
+  build for it, and it enters the snapshot the planner reads once someone chose
+  graphics cards; elsewhere it stays detection-only.
 - **CUDA executes, with the qualification in the same breath**: no bundled
   archive is compiled for it, so it runs on a binary the user supplied.
 - **The Neural Engine is a variant that is never detected**, and that is the

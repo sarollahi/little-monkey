@@ -3163,6 +3163,7 @@ export const hiMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "यहाँ उपलब्ध नहीं है",
   "UpdatesPanel.componentApp": "ऐप का हस्ताक्षर",
   "UpdatesPanel.componentLlama": "llama.cpp रनटाइम",
+  "UpdatesPanel.componentLlamaGpu": "ग्राफ़िक्स कार्ड के लिए llama.cpp रनटाइम",
   "UpdatesPanel.componentLlamaTts": "आवाज़ का रनटाइम",
   "UpdatesPanel.componentSd": "चित्र और वीडियो का रनटाइम",
   "VoiceSettings.composerDictation": "संदेश बॉक्स में डिक्टेशन",

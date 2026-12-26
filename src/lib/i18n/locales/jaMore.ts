@@ -3162,6 +3162,7 @@ export const jaMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "ここでは利用できません",
   "UpdatesPanel.componentApp": "アプリケーションの署名",
   "UpdatesPanel.componentLlama": "llama.cpp ランタイム",
+  "UpdatesPanel.componentLlamaGpu": "グラフィックカード用 llama.cpp ランタイム",
   "UpdatesPanel.componentLlamaTts": "音声ランタイム",
   "UpdatesPanel.componentSd": "画像・動画ランタイム",
   "VoiceSettings.composerDictation": "入力欄への音声入力",

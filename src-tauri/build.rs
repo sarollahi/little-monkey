@@ -105,6 +105,10 @@ fn emit_managed_runtime_trust() {
         "LITTLE_MONKEY_TRUSTED_RUNTIME_MANIFEST_SHA256",
     );
     emit_runtime_digest(
+        "llama-gpu-b9637",
+        "LITTLE_MONKEY_TRUSTED_GPU_MANIFEST_SHA256",
+    );
+    emit_runtime_digest(
         "llama-tts-b10278",
         "LITTLE_MONKEY_TRUSTED_TTS_MANIFEST_SHA256",
     );

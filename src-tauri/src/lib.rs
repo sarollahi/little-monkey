@@ -227,6 +227,7 @@ mod git;
 // same AppHandle-free-core reasoning as `stacks`/`checkpoints`/`rules` below,
 // just exposing a few specific items rather than a `*_impl` set (the rest of
 // this module's Tauri-command surface stays desktop-app-only).
+pub mod graphics_cards;
 pub mod llama;
 pub mod mcp;
 // Installs MCP servers that come as one `.mcpb` file.
@@ -1221,11 +1222,17 @@ pub fn run() {
             // start still fails closed if a present bundle is invalid.
             if let Ok(runtime_app_data) = app.profile_data_dir() {
                 let resource_dir = app.path().resource_dir().ok();
-                for spec in [
+                let mut specs = vec![
                     &managed_runtime::LLAMA,
                     &managed_runtime::LLAMA_TTS,
                     &managed_runtime::STABLE_DIFFUSION,
-                ] {
+                ];
+                // Only for those who chose graphics cards; an app update brings
+                // a new version that `monkey` and the daemon could not find.
+                if graphics_cards::engine_wanted() {
+                    specs.push(&managed_runtime::LLAMA_GPU);
+                }
+                for spec in specs {
                     if let Err(error) = managed_runtime::materialize_bundled_runtime_for(
                         spec,
                         resource_dir.as_deref(),
@@ -1482,6 +1489,8 @@ pub fn run() {
             llama::llama_start,
             llama::llama_stop,
             llama::llama_status,
+            graphics_cards::graphics_cards_status,
+            graphics_cards::graphics_cards_choose,
             llama::embed_server_start,
             llama::embed_server_stop,
             llama::embed_server_status,

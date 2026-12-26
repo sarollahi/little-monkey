@@ -146,16 +146,22 @@ dataset provenance, reproducible hyperparameters, a resource preflight that
 refuses to start a run this machine cannot finish, and an adapter that then
 loads through the normal runtime contract.
 
-## 7. Multi-GPU orchestration
+## 7. Multi-GPU orchestration *(built, not yet tried on two real cards)*
 
-**Today:** a single `gpu_layers` count. Hybrid/multi-GPU hardware is
-*detected* by the Hardware Compatibility Matrix but never *used* as more than
-one device.
+**Shipped:** **Settings → Local models → Graphics cards** lists the cards the
+engine itself reports, with their memory, and lets one or several be chosen. A
+model is then spread over them, by free memory or by shares set by hand. Both
+ways of starting a model use the choice, the planner and the background
+service's reservations calculate with the same cards and shares, and a chosen
+card that is gone stops the start with its name instead of a memory error. For
+x86_64 Linux and Windows the app ships a second build of its llama.cpp release
+for this (Vulkan: NVIDIA, AMD and Intel); without a choice the standard engine
+runs on the processor as before.
 
-**Acceptance:** an explicit per-device split (tensor or layer) chosen from
-the real hardware snapshot, with the offload planner accounting for each
-device's own memory, and an honest refusal when a runtime does not support
-the requested split.
+**Remaining:** a run on a machine with two real cards. Splitting by rows or
+tensors instead of layers, the embeddings server, and Linux on ARM are left
+out. Ollama and MLX place models themselves and offer nothing to choose a card
+with.
 
 ## 8. Updater and release hardening
 

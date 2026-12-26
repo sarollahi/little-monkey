@@ -3167,6 +3167,7 @@ export const deMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "Hier nicht verfügbar",
   "UpdatesPanel.componentApp": "Signatur der Anwendung",
   "UpdatesPanel.componentLlama": "llama.cpp-Laufzeit",
+  "UpdatesPanel.componentLlamaGpu": "llama.cpp-Laufzeit für Grafikkarten",
   "UpdatesPanel.componentLlamaTts": "Laufzeit für Sprache",
   "UpdatesPanel.componentSd": "Laufzeit für Bilder und Videos",
   "VoiceSettings.composerDictation": "Diktat ins Eingabefeld",

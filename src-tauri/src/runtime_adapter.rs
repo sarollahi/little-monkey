@@ -774,10 +774,19 @@ pub fn execution_support(kind: AcceleratorKind) -> ExecutionSupport {
         AcceleratorKind::Cuda => ExecutionSupport::Executes {
             via: "a user-supplied llama.cpp or Ollama build; no bundled archive is compiled for CUDA".to_string(),
         },
-        // Real execution, wrong workload. Saying "yes" here would imply a chat
-        // model can be placed on it, which `HardwareSnapshot` never offers.
+        // Chat models only where the card engine ships, and only once someone
+        // chose cards: that is also what puts Vulkan into the snapshot.
+        AcceleratorKind::Vulkan
+            if crate::managed_runtime::runtime_supported_here(
+                &crate::managed_runtime::LLAMA_GPU,
+            ) =>
+        {
+            ExecutionSupport::Executes {
+                via: "the bundled llama.cpp build for graphics cards, once cards are chosen in Settings > Local models, and the bundled sd-server".to_string(),
+            }
+        }
         AcceleratorKind::Vulkan => ExecutionSupport::DetectionOnly {
-            reason: "the bundled sd-server uses Vulkan for image and video generation, but no chat or embedding runtime here targets it, and it never enters the hardware snapshot the planner reads".to_string(),
+            reason: "the llama.cpp build for graphics cards is bundled for x86_64 Linux and Windows only, so no chat or embedding runtime here targets Vulkan".to_string(),
         },
         AcceleratorKind::Rocm => ExecutionSupport::DetectionOnly {
             reason: "no bundled archive is compiled for ROCm and it never enters the hardware snapshot, so it is reported for diagnosis only".to_string(),
@@ -821,14 +830,21 @@ pub struct AcceleratorCapability {
     /// this empty has to refuse rather than divide the sum by a guess.
     #[serde(default)]
     pub devices: Vec<AcceleratorDevice>,
+    /// The part of a model each device gets, one number per device, when someone
+    /// chose the cards (`graphics_cards.rs`). Empty means nobody did, and the
+    /// planner decides whether to split at all.
+    #[serde(default)]
+    pub chosen_shares: Vec<u32>,
 }
 
 /// One physical accelerator, with the memory that is actually its own.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AcceleratorDevice {
-    /// The runtime's own device ordinal — what `--main-gpu` and the position in
-    /// `--tensor-split` mean. Not an index into any of this app's vectors.
+    /// The device's position in the list its detector read. For cards someone
+    /// chose that is the position in the engine's `--device` and
+    /// `--tensor-split`; `nvidia-smi` counts by bus address, which is not the
+    /// order a runtime has to count in.
     pub index: u32,
     pub name: String,
     pub total_memory_bytes: Option<u64>,
@@ -904,6 +920,7 @@ impl PlatformCapabilities {
                 // an empty list is right: `largest_device_memory` returns `None`
                 // for it, which is what "ask RAM, not VRAM" looks like here.
                 devices: Vec::new(),
+                chosen_shares: Vec::new(),
             },
         );
         for capability in detected {
@@ -2248,12 +2265,23 @@ pub struct ManagedLlamaCppAdapter {
     executable: PathBuf,
     port: u16,
     controller: Arc<dyn ManagedProcessController>,
+    /// Whether a start asks for the graphics cards someone chose. Off unless the
+    /// app's own hub turns it on, so that no other user of this adapter depends
+    /// on a stored choice.
+    chosen_cards: bool,
     models: Vec<RuntimeModel>,
     residency: Mutex<Option<ManagedLlamaResidency>>,
     mutation_lock: tokio::sync::Mutex<()>,
 }
 
 impl ManagedLlamaCppAdapter {
+    /// Starts models on the graphics cards someone chose, if anyone did.
+    #[must_use]
+    pub fn on_chosen_cards(mut self) -> Self {
+        self.chosen_cards = true;
+        self
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         runtime_id: impl Into<String>,
@@ -2337,6 +2365,7 @@ impl ManagedLlamaCppAdapter {
             executable,
             port,
             controller,
+            chosen_cards: false,
             models,
             residency: Mutex::new(None),
             mutation_lock: tokio::sync::Mutex::new(()),
@@ -2567,15 +2596,28 @@ impl ManagedLlamaCppAdapter {
         if model.capabilities.embeddings {
             effective_settings.insert("embeddings".into(), SettingValue::Boolean { value: true });
         }
-        let args = llama_args(
+        let mut args = llama_args(
             model_path,
             self.port,
             &effective_settings,
             draft_model_path.as_deref(),
         )?;
+        let mut program = self.executable.clone();
+        if self.chosen_cards {
+            let placement = crate::graphics_cards::placement_for_start(None)
+                .await
+                .map_err(|message| RuntimeAdapterError::Controller {
+                    operation: "use the chosen graphics cards".to_string(),
+                    message,
+                })?;
+            if let Some(placement) = placement {
+                args.extend(placement.args());
+                program = placement.binary;
+            }
+        }
         let spec = ManagedProcessSpec {
             runtime_id: self.descriptor.runtime_id.clone(),
-            program: self.executable.clone(),
+            program,
             args,
             port: self.port,
         };
@@ -3727,55 +3769,6 @@ fn default_device_split() -> DeviceSplit {
     DeviceSplit::SingleDevice { index: 0 }
 }
 
-/// The `llama.cpp` flags a split becomes, or a refusal naming the runtime that
-/// cannot take it (roadmap K15).
-///
-/// A free function rather than a method on [`DeviceSplit`], because whether a
-/// split can be honoured is a fact about the *runtime*, not about the split: the
-/// same placement is fine for `llama.cpp` and impossible for Ollama, whose HTTP
-/// surface exposes `num_gpu` and nothing that names a device.
-///
-/// Verified against the pinned build's own `--help`: `--tensor-split` takes a
-/// comma-separated proportion per device and `--main-gpu` an ordinal, which is
-/// exactly the shape [`DeviceSplit::Across`] carries.
-pub fn device_split_args(
-    runtime: RuntimeKind,
-    split: &DeviceSplit,
-) -> RuntimeAdapterResult<Vec<String>> {
-    match split {
-        // Every runtime can put a model on one device; only naming *which* one
-        // needs a flag, and only llama.cpp has it. An unsplit placement on a
-        // runtime without `--main-gpu` is not a refusal — it is the default that
-        // runtime would have picked anyway.
-        DeviceSplit::SingleDevice { index } => match runtime {
-            RuntimeKind::LlamaCpp if *index != 0 => {
-                Ok(vec!["--main-gpu".to_string(), index.to_string()])
-            }
-            _ => Ok(Vec::new()),
-        },
-        DeviceSplit::Across { main, weights } => match runtime {
-            RuntimeKind::LlamaCpp => Ok(vec![
-                "--main-gpu".to_string(),
-                main.to_string(),
-                "--tensor-split".to_string(),
-                weights
-                    .iter()
-                    .map(|weight| format!("{weight:.4}"))
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ]),
-            // Refused rather than silently dropped. Dropping it would load the
-            // model on one device with a budget computed for several, which
-            // fails at load time with an out-of-memory error that names nothing
-            // about the split that caused it.
-            RuntimeKind::Ollama => Err(RuntimeAdapterError::UnsupportedCapability {
-                runtime_id: "ollama".to_string(),
-                capability: "splitting one model across multiple devices".to_string(),
-            }),
-        },
-    }
-}
-
 /// How a model's weights are laid across the accelerator's devices (roadmap
 /// K15).
 ///
@@ -3790,9 +3783,9 @@ pub enum DeviceSplit {
     /// the sum across devices, which is the figure that makes a model too large
     /// for any single card look like it fits.
     SingleDevice { index: u32 },
-    /// Spread across devices in proportion to their free memory. `weights` is in
-    /// device-ordinal order and sums to 1.0, which is exactly what llama.cpp's
-    /// `--tensor-split` takes; `main` is its `--main-gpu`.
+    /// Spread across devices, by the chosen shares or in proportion to free
+    /// memory. `weights` is in device-ordinal order and sums to 1.0; `main` is
+    /// the device with the most room.
     Across { main: u32, weights: Vec<f32> },
 }
 
@@ -3822,11 +3815,24 @@ impl DeviceSplit {
                 // *are* enumerated, the largest one wins over their sum above.
                 .or(capability.available_memory_bytes)
                 .or(capability.total_memory_bytes),
-            // Only here is the sum a legitimate budget: the weights below are
-            // what make each device hold its own share of it.
-            DeviceSplit::Across { .. } => capability
-                .per_device_memory()
-                .map(|devices| devices.iter().map(|(_, bytes)| *bytes).sum()),
+            // Only here may the budget exceed one device: the weights make each
+            // hold its own share. The device that is full first sets the limit,
+            // which is the sum exactly when the weights follow free memory.
+            DeviceSplit::Across { weights, .. } => {
+                capability.per_device_memory().map(|devices| {
+                    let total: u64 = devices.iter().map(|(_, bytes)| *bytes).sum();
+                    devices
+                        .iter()
+                        .zip(weights)
+                        .filter(|(_, weight)| **weight > 0.0)
+                        .map(|((_, bytes), weight)| {
+                            (*bytes as f64 / f64::from(*weight)).round() as u64
+                        })
+                        .min()
+                        .unwrap_or(0)
+                        .min(total)
+                })
+            }
         }
     }
 
@@ -3839,8 +3845,9 @@ impl DeviceSplit {
 
 /// Picks the split for one model on one accelerator.
 ///
-/// Prefers a single device — it is the simpler placement and the one every
-/// runtime supports — and only spreads when no single device can hold the model
+/// Cards someone chose are used as chosen. Otherwise it prefers a single device
+/// — it is the simpler placement and the one every runtime supports — and only
+/// spreads when no single device can hold the model
 /// but the devices together can. Spreading when one card would do costs
 /// cross-device traffic for nothing.
 #[must_use]
@@ -3856,6 +3863,19 @@ fn plan_device_split(capability: &AcceleratorCapability, model_bytes: u64) -> De
         .max_by_key(|(_, bytes)| *bytes)
         .copied()
         .unwrap_or((0, 0));
+    let shares = &capability.chosen_shares;
+    if devices.len() > 1 && shares.len() == devices.len() {
+        let total: f64 = shares.iter().map(|share| f64::from(*share)).sum();
+        if total > 0.0 {
+            return DeviceSplit::Across {
+                main: largest.0,
+                weights: shares
+                    .iter()
+                    .map(|share| (f64::from(*share) / total) as f32)
+                    .collect(),
+            };
+        }
+    }
     if devices.len() < 2 || largest.1 >= model_bytes {
         return DeviceSplit::SingleDevice { index: largest.0 };
     }
@@ -4397,6 +4417,7 @@ mod tests {
                     available_memory_bytes: Some(8),
                 },
             ],
+            chosen_shares: Vec::new(),
         }
     }
 
@@ -4434,37 +4455,30 @@ mod tests {
         );
     }
 
-    /// llama.cpp takes the split; Ollama's HTTP surface has nothing that names a
-    /// device, so it refuses rather than dropping it. A dropped split loads the
-    /// model on one card with a budget computed for two, and fails at load time
-    /// with an out-of-memory error that names nothing about the cause.
+    /// Cards someone chose are all used, small model or not, because that is
+    /// what the engine does with them; the plan has to describe the same thing.
     #[test]
-    fn a_split_is_refused_by_a_runtime_that_cannot_place_per_device() {
-        let split = plan_device_split(&cuda_pair(), 30);
+    fn chosen_cards_are_all_used_with_their_shares() {
+        let mut capability = cuda_pair();
+        capability.chosen_shares = vec![1, 1];
+        let split = plan_device_split(&capability, 4);
         assert_eq!(
-            device_split_args(RuntimeKind::LlamaCpp, &split).unwrap(),
-            vec![
-                "--main-gpu".to_string(),
-                "0".to_string(),
-                "--tensor-split".to_string(),
-                "0.7500,0.2500".to_string(),
-            ]
+            split,
+            DeviceSplit::Across {
+                main: 0,
+                weights: vec![0.5, 0.5]
+            }
         );
-        let refused = device_split_args(RuntimeKind::Ollama, &split).unwrap_err();
-        assert!(
-            matches!(refused, RuntimeAdapterError::UnsupportedCapability { .. }),
-            "{refused:?}"
+        assert_eq!(
+            split.budget_bytes(&capability),
+            Some(16),
+            "half of the model on the 8 card means 16 at most, not the 32 of both"
         );
 
-        // A single-device placement on device 0 is every runtime's own default,
-        // so it is not a refusal and emits nothing.
-        let single = DeviceSplit::SingleDevice { index: 0 };
-        assert!(device_split_args(RuntimeKind::Ollama, &single)
-            .unwrap()
-            .is_empty());
-        assert!(device_split_args(RuntimeKind::LlamaCpp, &single)
-            .unwrap()
-            .is_empty());
+        capability.devices.truncate(1);
+        capability.chosen_shares.truncate(1);
+        let one = plan_device_split(&capability, 100);
+        assert_eq!(one, DeviceSplit::SingleDevice { index: 0 });
     }
 
     /// The regression this fallback exists for: a detector that reports only a
@@ -4479,6 +4493,7 @@ mod tests {
             total_memory_bytes: Some(16),
             available_memory_bytes: Some(12),
             devices: Vec::new(),
+            chosen_shares: Vec::new(),
         };
         let split = plan_device_split(&aggregate, 8);
         assert_eq!(split, DeviceSplit::SingleDevice { index: 0 });
@@ -4540,11 +4555,12 @@ mod tests {
                 "{kind:?} has no runtime here and must not claim one"
             );
         }
-        // Vulkan is the one that would be easy to get wrong in the other
-        // direction: sd-server really does execute on it, so a naive reading
-        // says "yes" — but no chat or embedding runtime targets it and it never
-        // reaches the planner, so a model can never be placed there.
-        assert!(!execution_support(AcceleratorKind::Vulkan).executes());
+        // Vulkan is the one that depends on the package: a chat model can run
+        // on it exactly where the engine for graphics cards is bundled.
+        assert_eq!(
+            execution_support(AcceleratorKind::Vulkan).executes(),
+            crate::managed_runtime::runtime_supported_here(&crate::managed_runtime::LLAMA_GPU)
+        );
         assert!(execution_support(AcceleratorKind::Metal).executes());
     }
 
@@ -4825,6 +4841,7 @@ mod tests {
             total_memory_bytes: None,
             available_memory_bytes: None,
             devices: Vec::new(),
+            chosen_shares: Vec::new(),
         }
     }
 
@@ -4956,6 +4973,7 @@ mod tests {
                 total_memory_bytes: None,
                 available_memory_bytes: None,
                 devices: Vec::new(),
+                chosen_shares: Vec::new(),
             }],
         );
         assert_eq!(mac.os, "macos");
@@ -4973,6 +4991,7 @@ mod tests {
                 total_memory_bytes: None,
                 available_memory_bytes: None,
                 devices: Vec::new(),
+                chosen_shares: Vec::new(),
             }],
         );
         assert!(windows.supports_accelerator(AcceleratorKind::DirectMl));
@@ -5844,6 +5863,7 @@ mod tests {
                         total_memory_bytes: Some(gib(total_ram_gib)),
                         available_memory_bytes: Some(gib(available_ram_gib)),
                         devices: Vec::new(),
+                        chosen_shares: Vec::new(),
                     },
                 ],
             ),

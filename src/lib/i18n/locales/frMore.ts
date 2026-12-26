@@ -3162,6 +3162,7 @@ export const frMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "Indisponible ici",
   "UpdatesPanel.componentApp": "Signature de l'application",
   "UpdatesPanel.componentLlama": "Moteur llama.cpp",
+  "UpdatesPanel.componentLlamaGpu": "Moteur llama.cpp pour cartes graphiques",
   "UpdatesPanel.componentLlamaTts": "Moteur vocal",
   "UpdatesPanel.componentSd": "Moteur d'images et de vidéos",
   "VoiceSettings.composerDictation": "Dictée dans la zone de saisie",
