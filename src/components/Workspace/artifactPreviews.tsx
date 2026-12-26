@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
-import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 
 import { containsScriptTag, type ArtifactBlock } from "../../lib/artifacts";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import { makePage, readyPage } from "../../lib/previewPage";
 import { parseCsv } from "../../lib/spreadsheetCopilot";
+import { codeThemeDark, codeThemeLight } from "../../lib/codeTheme";
 import { useAppliedTheme } from "../../lib/theme";
 import { usePublishedPage } from "../../lib/usePublishedPage";
 import { useSettingsStore } from "../../store/settingsStore";
@@ -19,7 +18,7 @@ export function ArtifactCode({ block }: { block: Pick<ArtifactBlock, "lang" | "c
   return (
     <SyntaxHighlighter
       language={block.lang === "mermaid" ? "text" : block.lang}
-      style={theme === "dark" ? oneDark : oneLight}
+      style={theme === "dark" ? codeThemeDark : codeThemeLight}
       customStyle={{ margin: 0, minHeight: "100%", fontSize: "12px" }}
       showLineNumbers
     >

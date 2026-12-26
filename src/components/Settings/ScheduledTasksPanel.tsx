@@ -335,6 +335,7 @@ export function ScheduledTasksPanel() {
             {editing.isNew ? t("ScheduledTasksPanel.newRecipeTitle") : t("ScheduledTasksPanel.editRecipeTitle", { name: editing.name })}
           </div>
           <textarea
+            aria-label={t("FieldName.recipe")}
             value={editing.content}
             onChange={(e) => setEditing({ ...editing, content: e.target.value })}
             spellCheck={false}

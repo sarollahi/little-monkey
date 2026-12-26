@@ -525,6 +525,7 @@ function AppConnectorCard({ template }: { template: AppConnectorTemplate }) {
                 <div className="flex items-center gap-1.5">
                   <span className="shrink-0 text-[11px] text-faint">{t("ConnectorsPanel.appRedirectUriLabel")}</span>
                   <input
+                    aria-label={t("ConnectorsPanel.appRedirectUriLabel")}
                     type="text"
                     value={redirectUri}
                     readOnly

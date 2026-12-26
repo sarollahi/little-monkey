@@ -701,7 +701,7 @@ function RunsSection() {
           <p className="mt-2 text-xs text-faint">{t("CompareLab.startRunPrereqState")}</p>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <select value={suiteId} onChange={(e) => setSuiteId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
+          <select aria-label={t("CompareLab.selectSuitePlaceholder")} value={suiteId} onChange={(e) => setSuiteId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
             <option value="">{t("CompareLab.selectSuitePlaceholder")}</option>
             {suites.map((suite) => (
               <option key={suite.id} value={suite.id}>
@@ -709,7 +709,7 @@ function RunsSection() {
               </option>
             ))}
           </select>
-          <select value={modelSetId} onChange={(e) => setModelSetId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
+          <select aria-label={t("CompareLab.selectModelSetPlaceholder")} value={modelSetId} onChange={(e) => setModelSetId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
             <option value="">{t("CompareLab.selectModelSetPlaceholder")}</option>
             {modelSets.map((set) => (
               <option key={set.id} value={set.id}>
