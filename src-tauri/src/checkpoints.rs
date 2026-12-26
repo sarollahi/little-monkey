@@ -545,7 +545,7 @@ impl CheckpointSummary {
 /// Summary of one checkpoint on disk, returned by `checkpoint_list` for the
 /// timeline UI. Lighter than [`CheckpointManifest`] (no per-file paths) —
 /// `files` is just a count, which is all "N files changed" rows need.
-#[derive(serde::Serialize, Clone)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct CheckpointInfo {
     pub id: String,
     #[serde(rename = "createdAtMs")]
