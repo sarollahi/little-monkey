@@ -13,6 +13,7 @@ import {
   Workflow,
   XCircle,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 
 import { confirmAction } from "../../lib/confirmAction";
 import { artifactDataUrl, readDurableArtifact } from "../../lib/durableArtifacts";
@@ -135,7 +136,7 @@ function RuntimeInputForm({
  */
 export function WorkflowLibrary() {
   const { t } = useT();
-  const drafts = useWorkflowDraftStore((state) => state.drafts.filter((draft) => draft.status !== "archived"));
+  const drafts = useWorkflowDraftStore(useShallow((state) => state.drafts.filter((draft) => draft.status !== "archived")));
   const [reviewing, setReviewing] = useState<DraftWorkflow | null>(null);
   const [promptingId, setPromptingId] = useState<string | null>(null);
   const [runByDraftId, setRunByDraftId] = useState<Record<string, ReplayRun>>({});

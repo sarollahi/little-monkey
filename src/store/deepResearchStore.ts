@@ -129,7 +129,8 @@ export const useDeepResearchStore = create<DeepResearchStoreState>((set, get) =>
     }),
 }));
 
-/** Selector: every run in display order (newest first). */
+/** Selector: every run in display order (newest first). A new array per call,
+ * so wrap it in `useShallow` in a component. */
 export function selectDeepResearchRuns(state: DeepResearchStoreState): DeepResearchRun[] {
   return state.order.map((id) => state.runs[id]).filter((run): run is DeepResearchRun => Boolean(run));
 }

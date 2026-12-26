@@ -3,6 +3,7 @@ import { Check, Download, Play, RefreshCw, Search, ShieldCheck, Upload, X } from
 
 import { useStandardsStore } from "../../store/standardsStore";
 import { useVerifyStore } from "../../store/verifyStore";
+import type { VerifyResult } from "../../store/verifyTypes";
 import type { EngineeringStandard, StandardStatus } from "../../lib/standards";
 import { Button, StatusPill, type PillTone } from "../ui";
 import { useT } from "../../lib/i18n";
@@ -18,6 +19,9 @@ const STATUS_TONE: Record<StandardStatus, PillTone> = {
   stale: "danger",
 };
 
+/** The same list every time: a new `[]` in the selector renders without end. */
+const NO_RESULTS: VerifyResult[] = [];
+
 function StandardCard({ standard }: { standard: EngineeringStandard }) {
   const { t } = useT();
   const approve = useStandardsStore((state) => state.approve);
@@ -26,7 +30,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
   const deprecate = useStandardsStore((state) => state.deprecate);
   const setCheckers = useStandardsStore((state) => state.setCheckers);
   const runCheckers = useStandardsStore((state) => state.runCheckers);
-  const checkerResults = useStandardsStore((state) => state.lastCheckerResults[standard.standard_id] ?? []);
+  const checkerResults = useStandardsStore((state) => state.lastCheckerResults[standard.standard_id] ?? NO_RESULTS);
   const verifyCommands = useVerifyStore((state) => state.config.commands).filter((command) => command.enabled);
   const [busy, setBusy] = useState(false);
   const [checkerError, setCheckerError] = useState<string | null>(null);
