@@ -101,11 +101,16 @@ describe("i18n key-lint", () => {
   });
 
   it("brings the texts that are not read at start with every module that uses them", () => {
-    const spaces = [...new Set(Object.keys(enSettings).map((key) => key.split(".")[0]))];
-    const used = new RegExp(`["'\`](?:${spaces.join("|")})\\.`);
+    const later = Object.keys(enSettings);
+    const known = new Set(later);
+    // A key in quotes, or the start of one before `${`: `"Foo.bar"`, `Foo.bar_${x}`.
+    const quoted = /["'`]([A-Za-z][A-Za-z0-9_]*\.[A-Za-z0-9_.]*)(["'`]|\$\{)/g;
     const without = files.filter((file) => {
       const content = fs.readFileSync(file, "utf8");
-      return !/\.test\.tsx?$/.test(file) && used.test(content) && !/i18n\/settingsTexts["']/.test(content);
+      if (/\.test\.tsx?$/.test(file) || /\/settingsTexts["']/.test(content)) return false;
+      return [...content.matchAll(quoted)].some(([, key, end]) =>
+        end === "${" ? later.some((candidate) => candidate.startsWith(key)) : known.has(key),
+      );
     });
     expect(without.map((file) => path.relative(SRC_ROOT, file))).toEqual([]);
   });

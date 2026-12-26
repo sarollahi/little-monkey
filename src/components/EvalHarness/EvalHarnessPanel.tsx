@@ -147,7 +147,7 @@ function CaseEditor({ suiteId, testCase, target }: { suiteId: string; testCase: 
         </label>
         <label className={LABEL_CLASS}>
           {t("EvalHarnessPanel.retrievalSourceLabels")}
-          <textarea rows={2} className={`${FIELD_CLASS} resize-y`} value={testCase.retrievalSources.join("\n")} onChange={(event) => updateCase(suiteId, testCase.id, { retrievalSources: stringList(event.target.value) })} placeholder={t("EvalHarnessPanel.repoIndexNcustomerDocs")} />
+          <textarea rows={2} className={`${FIELD_CLASS} resize-y`} value={testCase.retrievalSources.join("\n")} onChange={(event) => updateCase(suiteId, testCase.id, { retrievalSources: stringList(event.target.value) })} placeholder={"repo-index\ncustomer-docs"} />
           <span className="block font-normal text-faint">{t("EvalHarnessPanel.usedClusterFailuresSource")}</span>
         </label>
         <label className={LABEL_CLASS}>
