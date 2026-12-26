@@ -23,6 +23,7 @@ static class P {
   [DllImport("kernel32", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
   [StructLayout(LayoutKind.Sequential)] struct SA { public IntPtr Sid; public uint At; }
   [DllImport("advapi32", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, uint f, int nd, SA[] d, int np, IntPtr p, int nr, SA[] r, out IntPtr o);
+  [DllImport("advapi32", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int c, IntPtr i, int n);
   [DllImport("advapi32", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
   [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string r, d, t; public int X, Y, XS, YS, XC, YC, F, Fl; public short W, c; public IntPtr l, i, o, e; }
@@ -74,7 +75,7 @@ static class P {
     CloseHandle(w); var text = new StringBuilder();
     var reader = new Thread(() => { try { using (var f = new StreamReader(new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(r, true), FileAccess.Read))) { int c; while ((c = f.Read()) >= 0) lock (text) text.Append((char)c); } } catch { } }); reader.IsBackground = true; reader.Start();
     ResumeThread(pi.t); bool late = WaitForSingleObject(pi.p, (uint)seconds * 1000) != 0; TerminateJobObject(job, 99); uint code; GetExitCodeProcess(pi.p, out code); reader.Join(2000);
-    string t; lock (text) t = text.ToString().Trim().Replace("\r", "").Replace("\n", " | "); if (t.Length > 420) t = t.Substring(0, 420) + "...";
+    string t; lock (text) t = text.ToString().Trim().Replace("\r", "").Replace("\n", " | "); if (t.Length > 1500) t = t.Substring(0, 1500) + "...";
     return note + (late ? "TIMED OUT " : "exit " + code.ToString("x") + " ") + t;
   }
   static string Try(string what, Func<string> f) { try { return what + "=" + f(); } catch (Exception e) { var s = e as SocketException ?? e.InnerException as SocketException; return what + "=no(" + (s != null ? s.SocketErrorCode.ToString() : e.GetType().Name + " " + e.Message.Trim()) + ")"; } }
@@ -104,10 +105,7 @@ static class P {
   static void Inner(int port, bool tools) {
     string self = WindowsIdentity.GetCurrent().User.Value, me = Process.GetCurrentProcess().MainModule.FileName;
     var kinds = new Dictionary<string, string[]> {
-      { "T0 unrestricted", null },
-      { "T1 Everyone+Users+self", new[] { "S-1-1-0", "S-1-5-32-545", self } },
-      { "T2 Restricted+Users+self", new[] { "S-1-5-12", "S-1-5-32-545", self } },
-      { "T3 Users+self", new[] { "S-1-5-32-545", self } } };
+      { "T1 Everyone+Users+self", new[] { "S-1-1-0", "S-1-5-32-545", self } } };
     var threads = new List<Thread>();
     foreach (var kind in kinds) {
       var k = kind; var t = new Thread(() => {
@@ -120,10 +118,10 @@ static class P {
           File.WriteAllText(cwd + @"\net.js", "const n=require('net');for(const [h,p] of [['127.0.0.1'," + port + "],['1.1.1.1',443]]){const s=n.connect(p,h,()=>{console.log(h,'OPEN');s.destroy()});s.setTimeout(6000,()=>{console.log(h,'timeout');s.destroy()});s.on('error',e=>console.log(h,'no',e.code))};require('dns').lookup('example.org',(e,a)=>console.log('dns',e?'no '+e.code:'OPEN'))");
           var list = new List<string>();
           if (tools) list.AddRange(new[] { "echo x> NUL && echo nul-ok", "node -e \"console.log('ok')\"", "node main.js", "npm -v", "npm test", "git --version", "git init -q . && git add . && git -c user.name=x -c user.email=x@example.com commit -q -m x && git status && git log --oneline", "python -c \"print('py-ok')\"", "powershell -NoProfile -Command \"Write-Output ps-ok\"", "type C:\\probe\\private\\secret.txt" });
-          list.AddRange(new[] { "node net.js", "curl -s -S -m 8 -o NUL -w %{http_code} https://1.1.1.1/", "type \\\\127.0.0.1\\probeshare\\share.txt", "\"" + me + "\" net " + port, "\"" + me + "\" drop " + port });
-          foreach (var c in list) Say(k.Key, c, Run(token, "cmd.exe /C " + (c.StartsWith("\"") ? "\"" + c + "\"" : c), cwd, 45, -1));
-          Say(k.Key, "net rate 1, " + "net", Run(token, "\"" + me + "\" net " + port, cwd, 60, 1));
-          Say(k.Key, "net rate 0, " + "net", Run(token, "\"" + me + "\" net " + port, cwd, 60, 0));
+          Say(k.Key, "net", Run(token, "\"" + me + "\" net " + port, cwd, 45, -1));
+          Say(k.Key, "drop", Run(token, "\"" + me + "\" drop " + port, cwd, 170, -1));
+          Say(k.Key, "drop, net rate 1", Run(token, "\"" + me + "\" drop " + port, cwd, 170, 1));
+          Say(k.Key, "smb outside", Run(token, "cmd.exe /C dir \\\\1.1.1.1\\x", cwd, 40, 1));
         } catch (Exception e) { Say(k.Key, "failed", e.ToString()); }
       }); t.Start(); threads.Add(t);
     }
@@ -143,8 +141,14 @@ static class P {
     if (a[0] == "inner") { Inner(int.Parse(a[1]), a[2] == "tools"); return 0; }
     if (a[0] == "drop") {
       IntPtr t; string self = WindowsIdentity.GetCurrent().User.Value;
-      if (!CreateRestrictedToken(Token(), 0, 1, Sids(self), 0, IntPtr.Zero, 0, null, out t)) { Console.WriteLine("drop refused " + Marshal.GetLastWin32Error()); return 1; }
-      Console.WriteLine("own SID dropped: " + Run(t, "\"" + me + "\" net " + a[1], Environment.CurrentDirectory, 40, -1)); return 0;
+      foreach (var way in new[] { "disabled", "not restricting", "both" }) {
+        var off = way == "not restricting" ? null : Sids(self); var only = way == "disabled" ? Sids("S-1-1-0", "S-1-5-32-545", self) : Sids("S-1-1-0", "S-1-5-32-545");
+        if (!CreateRestrictedToken(Token(), 0, off == null ? 0 : 1, off, 0, IntPtr.Zero, only.Length, only, out t)) { Console.WriteLine(way + ": refused " + Marshal.GetLastWin32Error()); continue; }
+        var acl = new RawSecurityDescriptor("D:(A;;GA;;;WD)").DiscretionaryAcl; var b = new byte[acl.BinaryLength]; acl.GetBinaryForm(b, 0); IntPtr pa = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, pa, b.Length); IntPtr info = Marshal.AllocHGlobal(8); Marshal.WriteIntPtr(info, pa);
+        bool dacl = SetTokenInformation(t, 6, info, 8);
+        Console.WriteLine(way + " (acl " + dacl + "): node " + Run(t, "node net.js", Environment.CurrentDirectory, 20, -1) + " ;; net " + Run(t, "\"" + me + "\" net " + a[1], Environment.CurrentDirectory, 30, -1));
+      }
+      return 0;
     }
     if (a[0] == "as") {
       // A throwaway machine: open this window station and desktop to the account.

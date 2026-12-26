@@ -12,8 +12,10 @@ icacls C:\probe\work /grant "*${sid}:(OI)(CI)F" | Out-Null
 icacls C:\probe\home /grant "*${sid}:(OI)(CI)F" | Out-Null
 New-SmbShare -Name probeshare -Path C:\probe\share -ReadAccess Everyone | Out-Null
 node -v; git --version; [Environment]::OSVersion.VersionString
-Write-Host "=== ACLs"; C:\probe\bin\probe.exe acls
-Write-Host "=== no filter"; C:\probe\bin\probe.exe as probeacct tools
-Write-Host "=== filter for the account"; C:\probe\bin\probe.exe block $sid
-C:\probe\bin\probe.exe as probeacct net
+C:\probe\bin\probe.exe block $sid
+$watch = Start-Job { for ($i = 0; $i -lt 1500; $i++) { Get-NetTCPConnection -RemotePort 445, 139 -ErrorAction SilentlyContinue | Where-Object RemoteAddress -eq "1.1.1.1" | ForEach-Object { "$(Get-Date -Format HH:mm:ss) $($_.RemoteAddress):$($_.RemotePort) $($_.State) pid $($_.OwningProcess)" }; Start-Sleep -Milliseconds 150 } }
+C:\probe\bin\probe.exe as probeacct none
+Write-Host "SMB control as the runner"; cmd /c "dir \\1.1.1.1\x"
+Start-Sleep 2; Stop-Job $watch; "SMB connections seen by Windows:"; Receive-Job $watch
+netstat -ano | Select-String ":445 .*SYN"
 exit 0
