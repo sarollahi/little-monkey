@@ -10,5 +10,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - shell: pwsh
+    - if: runner.os == 'Windows'
+      shell: pwsh
       run: ./probe/run.ps1
+    # Signal 0 only asks whether a process is there, so this ends nothing.
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get install -y -q strace > /dev/null
+        kill --version || /usr/bin/kill --version
+        for group in 1234 45678; do strace -e trace=kill /usr/bin/kill -0 -$group 2>&1 | grep 'kill('; done
