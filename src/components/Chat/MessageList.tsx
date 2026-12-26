@@ -7,6 +7,7 @@ import {
   BookOpen,
   Bot,
   Brain,
+  CalendarDays,
   ChevronRight,
   ClipboardCheck,
   Eye,
@@ -28,11 +29,12 @@ import {
   Undo2,
   Wrench,
   type LucideIcon,
+  Sparkles,
 } from "lucide-react";
 
 import { textContent, type ChatMessage } from "../../lib/llamaClient";
 import { canContinue } from "../../lib/turnLimits";
-import { StatusPill } from "../ui";
+import { Button, StatusPill } from "../ui";
 import {
   checkpointAnchorValid,
   formatCheckpointNotice,
@@ -83,6 +85,7 @@ import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
 import { useCheckpointStore } from "../../store/checkpointStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useRulesStore } from "../../store/rulesStore";
+import { useWorkspaceStore } from "../../store/workspaceStore";
 import { SaveSkillRow } from "./SaveSkillRow";
 import { useLocalAppsStore } from "../../store/localAppsStore";
 import MessageBubble from "./MessageBubble";
@@ -396,6 +399,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   read_chat: MessagesSquare,
   search_accounts: Plug,
   read_account_item: Plug,
+  read_calendar: CalendarDays,
   // `task` (subagent delegation) is special-cased in `buildTimeline` to
   // render as a dedicated `SubagentRow` instead of a plain `ToolCallRow` —
   // kept here anyway as the icon for the "orphaned tool result" fallback
@@ -1073,14 +1077,37 @@ function VerifyRunningRow({ label }: { label: string }) {
   );
 }
 
-function EmptyState() {
+function EmptyState({ sessionId }: { sessionId: string }) {
   const { t } = useT();
+  const root = useWorkspaceStore((s) => s.roots.find((candidate) => candidate.is_primary)?.label);
+  // Null until the files were looked for: an offer must not flash by.
+  const [missing, setMissing] = useState<string | null>(null);
+  useEffect(() => {
+    if (root === undefined) return;
+    let current = true;
+    void useRulesStore.getState().refresh().then(() => {
+      const found = useRulesStore.getState().rules.some((rule) => rule.scope === "project" && rule.label === root);
+      if (current) setMissing(found ? null : root);
+    });
+    return () => { current = false; };
+  }, [root]);
   return (
     <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center">
       <p className="text-lg font-medium text-foreground">{t("MessageList.emptyStateTitle")}</p>
       <p className="max-w-xs text-sm text-faint">
         {t("MessageList.emptyStateDescription")}
       </p>
+      {root !== undefined && missing === root && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="mt-3"
+          title={t("MessageList.draftInstructionsHint")}
+          onClick={() => void import("../../lib/projectInstructions").then((module) => module.draftProjectInstructions(undefined, sessionId))}
+        >
+          <Sparkles size={13} /> {t("MessageList.draftInstructions")}
+        </Button>
+      )}
     </div>
   );
 }
@@ -1324,7 +1351,7 @@ function MessageList({
         className="min-h-0 flex-1 overflow-y-auto bg-background px-4 py-6 [overscroll-behavior:contain]"
       >
         {items.length === 0 ? (
-          <EmptyState />
+          <EmptyState sessionId={sessionId} />
         ) : (
           <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
             {items.slice(firstRow).map((item) => (

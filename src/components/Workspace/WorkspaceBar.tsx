@@ -120,6 +120,7 @@ function LocalWorkspaceBar({ sessionId }: { sessionId: string }) {
     null,
   );
   const actionMessageTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(true);
 
   const [primaryMenuOpen, setPrimaryMenuOpen] = useState(false);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
@@ -161,7 +162,7 @@ function LocalWorkspaceBar({ sessionId }: { sessionId: string }) {
       if (elapsed < MIN_SPIN_MS) {
         await new Promise((resolve) => setTimeout(resolve, MIN_SPIN_MS - elapsed));
       }
-      setRefreshing(false);
+      if (mounted.current) setRefreshing(false);
     }
   }, [primary]);
 
@@ -310,7 +311,9 @@ function LocalWorkspaceBar({ sessionId }: { sessionId: string }) {
   }, [rootsVersion, filesVersion, working, primary?.id]);
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
+      mounted.current = false;
       if (actionMessageTimer.current) clearTimeout(actionMessageTimer.current);
     };
   }, []);

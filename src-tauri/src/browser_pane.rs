@@ -10,9 +10,14 @@
 //! capabilities attached, so remote pages get no Tauri IPC surface. Only
 //! `http:`/`https:`/`about:` URLs are accepted, `window.open` requests are
 //! denied and surfaced to the frontend as a "new tab" event instead.
+//!
+//! What websites store here is kept apart from what the app's own window stores,
+//! so that the user can clear the one without the other.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -31,6 +36,12 @@ const TAB_EVENT: &str = "browser-pane://tab";
 /// Event asking the frontend to open a `window.open`/`target=_blank` URL as
 /// a new tab (the popup itself is denied).
 const NEW_WINDOW_EVENT: &str = "browser-pane://new-window";
+
+/// Below the profile's data directory: what websites in this panel store.
+#[cfg(not(target_os = "macos"))]
+const STORE: &str = "browser-panel-data";
+/// Between the steps of [`browser_pane_clear_data`], whose ends no system tells.
+const CLEAR_STEP: Duration = Duration::from_millis(700);
 
 /// Favicon fetches are capped so a hostile server can't feed us gigabytes.
 const MAX_FAVICON_BYTES: usize = 256 * 1024;
@@ -209,6 +220,82 @@ fn emit_tab_event<R: Runtime>(app: &AppHandle<R>, payload: TabEventPayload) {
     let _ = app.emit(TAB_EVENT, payload);
 }
 
+/// Has a tab keep its cookies and storage in the panel's own place, one for each
+/// profile.
+fn with_own_store<R: Runtime>(builder: WebviewBuilder<R>) -> Result<WebviewBuilder<R>, String> {
+    let data_dir = crate::app_paths::data_dir()
+        .ok_or_else(|| "Could not resolve the app data directory".to_string())?;
+    #[cfg(target_os = "macos")]
+    return Ok(builder.data_store_identifier(store_identifier(&data_dir)));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let store = data_dir.join(STORE);
+        create_private_dir(&store)
+            .map_err(|error| format!("Could not create {}: {error}", store.display()))?;
+        Ok(builder.data_directory(store))
+    }
+}
+
+/// Whoever can read the cookies in there is signed in as the user.
+#[cfg(not(target_os = "macos"))]
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
+/// On a Mac, WebKit keeps the places itself and knows them by a number.
+#[cfg(any(target_os = "macos", test))]
+fn store_identifier(data_dir: &Path) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+
+    let digest = Sha256::new()
+        .chain_update(b"browser panel\0")
+        .chain_update(data_dir.to_string_lossy().as_bytes())
+        .finalize();
+    let mut identifier = [0; 16];
+    identifier.copy_from_slice(&digest[..16]);
+    identifier
+}
+
+/// Whether [`with_own_store`] had an effect. Before macOS 14, WebKit has one
+/// place for everything, and clearing that would take the app's own settings.
+fn has_own_store() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos_version().is_some_and(|version| major(&version) >= Some(14));
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+#[cfg(target_os = "macos")]
+fn macos_version() -> Option<String> {
+    let mut version = [0u8; 32];
+    let mut length = version.len();
+    // SAFETY: the pointers are to `version` and to its length, both of which
+    // outlive the call, and the name ends with a zero.
+    let failed = unsafe {
+        libc::sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            version.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0;
+    if failed {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&version[..length.min(32)]).into_owned())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn major(version: &str) -> Option<u32> {
+    let number = version.split('.').next()?;
+    number.trim_matches(['\0', ' ']).parse().ok()
+}
+
 /// Create a new tab webview at `url`, make it the active (visible) tab and
 /// hide the previously active one. Returns the new tab's label.
 #[tauri::command]
@@ -242,7 +329,7 @@ pub async fn browser_pane_open_tab(
     let title_label = label.clone();
     let popup_app = app.clone();
 
-    let builder = WebviewBuilder::new(&label, WebviewUrl::External(parsed))
+    let builder = with_own_store(WebviewBuilder::new(&label, WebviewUrl::External(parsed)))?
         .initialization_script(crate::agent_browser::COLLECT_PROBLEMS)
         .on_navigation(move |url| {
             let allowed = matches!(url.scheme(), "http" | "https" | "about")
@@ -470,6 +557,81 @@ pub async fn browser_pane_reload(app: AppHandle, label: String) -> Result<(), St
         .map_err(|err| format!("reload failed: {err}"))
 }
 
+/// Forgets everything that websites stored in this panel, and closes its tabs,
+/// which are its only history. Nothing outside the panel changes.
+#[tauri::command]
+pub async fn browser_pane_clear_data(
+    app: AppHandle,
+    state: State<'_, BrowserPaneState>,
+) -> Result<(), String> {
+    if !has_own_store() {
+        return Err("Clearing the browser panel needs macOS 14 or later".to_string());
+    }
+    let window = main_window(&app)?;
+    let blank = parse_pane_url("about:blank")?;
+    let mut tabs = pane_webviews(&window);
+    if tabs.is_empty() {
+        // Only a web view can clear what web views stored.
+        let label = {
+            let mut inner = state
+                .inner
+                .lock()
+                .map_err(|_| "browser pane state poisoned")?;
+            inner.next_id += 1;
+            format!("{LABEL_PREFIX}{}", inner.next_id)
+        };
+        let tab = window
+            .add_child(
+                with_own_store(WebviewBuilder::new(&label, WebviewUrl::External(blank)))?,
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(1.0, 1.0),
+            )
+            .map_err(|err| format!("failed to create browser tab: {err}"))?;
+        let _ = tab.hide();
+        tabs.push(tab);
+    } else {
+        // A page that is still open would store its things again.
+        for tab in &tabs {
+            tab.navigate(blank.clone())
+                .map_err(|err| format!("failed to leave a page: {err}"))?;
+        }
+    }
+    tokio::time::sleep(CLEAR_STEP).await;
+    tabs[0]
+        .clear_all_browsing_data()
+        .map_err(|err| format!("failed to clear the browser panel: {err}"))?;
+    forget_older_sign_ins(&app);
+    tokio::time::sleep(CLEAR_STEP).await;
+
+    for tab in pane_webviews(&window) {
+        let _ = tab.close();
+    }
+    let mut inner = state
+        .inner
+        .lock()
+        .map_err(|_| "browser pane state poisoned")?;
+    inner.tabs.clear();
+    inner.active = None;
+    inner.favicons.clear();
+    Ok(())
+}
+
+/// Up to version 1.13 the panel's cookies were in the same place as the app's own
+/// data. The app itself has none, so all of them are from websites.
+fn forget_older_sign_ins<R: Runtime>(app: &AppHandle<R>) {
+    let Some(main) = app.get_webview("main") else {
+        return;
+    };
+    match main.cookies() {
+        Ok(cookies) => {
+            for cookie in cookies {
+                let _ = main.delete_cookie(cookie);
+            }
+        }
+        Err(error) => eprintln!("browser pane: could not read older cookies: {error}"),
+    }
+}
+
 /// Fetch a small favicon for the page's host and return it as a `data:` URL
 /// (the app webview's CSP allows `data:` images but no remote hosts).
 /// Cached per host; `Ok(None)` is a cached "this host has no favicon".
@@ -561,6 +723,45 @@ mod tests {
         assert!(parse_pane_url("javascript:alert(1)").is_err());
         assert!(parse_pane_url("data:text/html,<b>x</b>").is_err());
         assert!(parse_pane_url("not a url").is_err());
+    }
+
+    #[test]
+    fn each_profile_has_a_store_of_its_own() {
+        let first = store_identifier(Path::new("/data/com.littlemonkey.app"));
+        assert_eq!(
+            first,
+            store_identifier(Path::new("/data/com.littlemonkey.app"))
+        );
+        assert_ne!(
+            first,
+            store_identifier(Path::new("/data/com.littlemonkey.app/profiles/work"))
+        );
+        assert_ne!(first, [0; 16]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_the_user_can_read_what_websites_stored() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = std::env::temp_dir().join(format!("lm-pane-{}", uuid::Uuid::new_v4()));
+        let store = base.join(STORE);
+        create_private_dir(&store).unwrap();
+        // Every tab asks for it.
+        create_private_dir(&store).unwrap();
+        let mode = std::fs::metadata(&store).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_macos_version_is_compared_by_its_first_number() {
+        assert_eq!(major("14.5\0"), Some(14));
+        assert_eq!(major("26\0"), Some(26));
+        assert_eq!(major("9.3"), Some(9));
+        assert_eq!(major(""), None);
+        assert!(major("13.6.1") < Some(14));
+        assert!(major("") < Some(14));
     }
 
     #[test]

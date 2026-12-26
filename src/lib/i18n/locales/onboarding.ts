@@ -1,9 +1,8 @@
 /** English source of truth for the First-Run Onboarding wizard
  * (ROADMAP.md Phase 6, "First-Run Onboarding and Use-Case Templates") and
- * its "Restart onboarding" AppMenu row. Every other locale imports this
- * dictionary, spreads it first, then overrides every one of its keys with a
- * real, human-reviewed translation — see `de.ts`/`fr.ts` for the override
- * blocks immediately after their own `...onboardingLocale` spread. Reuses
+ * its "Restart onboarding" AppMenu row. Every other language has its
+ * own texts in this folder, and `localeSync.test.ts` fails when one is
+ * missing. Reuses
  * the pre-existing `ModeSelector.mode*Label`/`mode*Description` keys for the
  * Safety defaults step rather than duplicating that copy under a second
  * name — those are already translated for every locale. */

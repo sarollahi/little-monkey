@@ -1,8 +1,7 @@
 /**
- * Synthetic Monitoring Agent (ROADMAP.md Phase 7) — English source strings,
- * spread into every locale's dictionary below with a REAL translation per
- * locale (see `de.ts`/`fr.ts`/etc.), matching this app's normal per-locale
- * i18n convention (the same one `issueToPr.ts` established).
+ * Synthetic Monitoring Agent (ROADMAP.md Phase 7): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const syntheticMonitoringLocale: Record<string, string> = {
   "AppMenu.syntheticMonitoring": "Synthetic Monitoring",

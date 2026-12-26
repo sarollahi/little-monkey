@@ -13,6 +13,7 @@
 //!
 //! It only reads. No call here changes anything in an account.
 
+mod calendar;
 mod services;
 #[cfg(test)]
 pub(crate) mod stand_in;
@@ -45,6 +46,9 @@ const CHAT_RESULTS: usize = 8;
 const MAX_CHAT_RESULTS: usize = 25;
 const DEFAULT_MAX_CHARS: usize = 20_000;
 const MAX_CHARS: usize = 100_000;
+/// How many events a chat gets when it does not say.
+const CALENDAR_EVENTS: usize = 50;
+const MAX_CALENDAR_EVENTS: usize = 200;
 
 /// One thing a search found.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -89,6 +93,8 @@ fn permissions_to_read(provider: ConnectorProvider) -> &'static [&'static str] {
     match provider {
         ConnectorProvider::GoogleDrive => &["auth/drive.readonly"],
         ConnectorProvider::MicrosoftGraph => &["Files.Read"],
+        ConnectorProvider::GoogleCalendar => &["auth/calendar.readonly"],
+        ConnectorProvider::OutlookCalendar => &["Calendars.Read"],
         ConnectorProvider::Asana => &["tasks:read"],
         ConnectorProvider::Dropbox => &["files.content.read"],
         ConnectorProvider::Airtable => &["data.records:read"],
@@ -128,6 +134,8 @@ fn service_name(provider: ConnectorProvider) -> &'static str {
         ConnectorProvider::S3 => "S3",
         ConnectorProvider::GoogleDrive => "Google Drive",
         ConnectorProvider::MicrosoftGraph => "OneDrive and SharePoint",
+        ConnectorProvider::GoogleCalendar => "Google Calendar",
+        ConnectorProvider::OutlookCalendar => "Outlook Calendar",
         ConnectorProvider::Linear => "Linear",
         ConnectorProvider::Asana => "Asana",
         ConnectorProvider::Dropbox => "Dropbox",
@@ -320,8 +328,8 @@ fn refusal(answer: &PinnedAnswer) -> String {
     let status = answer.status;
     let advice = match status.as_u16() {
         401 | 403 => {
-            " (the account may lack the permission to read this; removing it and \
-             connecting it again in Settings → Connectors asks for it)"
+            " (the account may lack the permission to read this; Reconnect in \
+             Settings → Connectors asks for it)"
         }
         404 => " (it does not exist, or this account cannot see it)",
         429 => " (too many requests; wait a little)",
@@ -470,7 +478,7 @@ pub(crate) fn ensure_readable(account: &ConnectorAccount) -> Result<(), String> 
     match readable(account) {
         Readable::Yes => Ok(()),
         Readable::Reconnect => Err(format!(
-            "'{}' was connected before accounts could be read. Remove it and connect it again in Settings → Connectors.",
+            "'{}' was connected before accounts could be read. Choose Reconnect for it in Settings → Connectors.",
             account.label
         )),
         Readable::No => Err(format!(
@@ -494,15 +502,30 @@ fn accounts_to_read() -> Vec<ConnectorAccount> {
 }
 
 /// The two tools, naming the accounts there are, or nothing when there are none.
+/// A calendar among them brings a third.
 pub fn tool_defs() -> Vec<Value> {
-    let names: Vec<String> = accounts_to_read()
-        .iter()
-        .map(|account| format!("{} ({})", account.label, service_name(account.provider)))
-        .collect();
-    if names.is_empty() {
+    defs_for(&accounts_to_read())
+}
+
+fn defs_for(accounts: &[ConnectorAccount]) -> Vec<Value> {
+    let names = |which: &dyn Fn(&&ConnectorAccount) -> bool| -> Vec<String> {
+        accounts.iter().filter(which).map(named).collect()
+    };
+    let all = names(&|_| true);
+    if all.is_empty() {
         return Vec::new();
     }
-    crate::agent_tools::account_tool_defs(&names)
+    let mut defs = crate::agent_tools::account_tool_defs(&all);
+    let calendars = names(&|account| calendar::is_calendar(account.provider));
+    if !calendars.is_empty() {
+        defs.push(crate::agent_tools::calendar_tool_def(&calendars));
+    }
+    defs
+}
+
+/// The name a person gave an account, and the service it is at.
+fn named(account: &ConnectorAccount) -> String {
+    format!("{} ({})", account.label, service_name(account.provider))
 }
 
 /// Which accounts `wanted` means: an id, the name the person gave it, or a
@@ -556,13 +579,32 @@ static FOUND: LazyLock<Mutex<VecDeque<(String, String)>>> = LazyLock::new(Defaul
 const REMEMBERED_TITLES: usize = 500;
 
 fn remember_titles(account: &str, items: &[Item]) {
+    for item in items {
+        remember_title(account, &item.id, &item.title);
+    }
+}
+
+fn remember_title(account: &str, id: &str, title: &str) {
     let mut found = FOUND
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    for item in items {
-        found.push_front((format!("{account}/{}", item.id), item.title.clone()));
-    }
+    found.push_front((format!("{account}/{id}"), title.to_string()));
     found.truncate(REMEMBERED_TITLES);
+}
+
+/// A title as part of a question. It is somebody else's text, which must not look
+/// like a question of its own.
+fn one_line(title: &str) -> String {
+    const MOST: usize = 160;
+    let mut line: String = title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MOST)
+        .collect();
+    if title.chars().count() > MOST {
+        line.push('…');
+    }
+    line
 }
 
 fn title_of(account: &str, id: &str) -> Option<String> {
@@ -589,6 +631,12 @@ pub enum ChatRequest {
         id: String,
         start: usize,
         max_chars: usize,
+    },
+    Calendar {
+        accounts: Vec<ConnectorAccount>,
+        window: calendar::Window,
+        query: String,
+        limit: usize,
     },
 }
 
@@ -639,12 +687,64 @@ impl ChatRequest {
         })
     }
 
+    pub fn calendar(args: &Value) -> Result<Self, String> {
+        Self::calendar_in(accounts_to_read(), args)
+    }
+
+    fn calendar_in(mut accounts: Vec<ConnectorAccount>, args: &Value) -> Result<Self, String> {
+        accounts.retain(|account| calendar::is_calendar(account.provider));
+        if accounts.is_empty() {
+            return Err("No calendar is connected".to_string());
+        }
+        Ok(Self::Calendar {
+            accounts: choose(accounts, args["account"].as_str())?,
+            window: calendar::Window::new(
+                chrono::Local::now(),
+                args["from"].as_str(),
+                args["to"].as_str(),
+            )?,
+            query: args["query"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            limit: args["max_events"]
+                .as_u64()
+                .map_or(CALENDAR_EVENTS, |wanted| wanted as usize)
+                .clamp(1, MAX_CALENDAR_EVENTS),
+        })
+    }
+
+    /// The request that `tool` stands for.
+    pub fn from_tool(tool: &str, args: &Value) -> Result<Self, String> {
+        match tool {
+            "search_accounts" => Self::search(args),
+            "read_calendar" => Self::calendar(args),
+            _ => Self::read(args),
+        }
+    }
+
     /// What the person is asked to allow.
     pub fn summary(&self) -> String {
-        let named = |account: &ConnectorAccount| {
-            format!("{} ({})", account.label, service_name(account.provider))
-        };
         match self {
+            Self::Calendar {
+                accounts,
+                window,
+                query,
+                ..
+            } => {
+                let accounts: Vec<_> = accounts.iter().map(named).collect();
+                let about = if query.is_empty() {
+                    String::new()
+                } else {
+                    format!(", only events with: {}", one_line(query))
+                };
+                format!(
+                    "Read the calendar {}: {}{about}",
+                    accounts.join(", "),
+                    window.in_words()
+                )
+            }
             Self::Search {
                 accounts, query, ..
             } => format!(
@@ -658,13 +758,26 @@ impl ChatRequest {
             ),
             Self::Read { account, id, .. } => {
                 let title = title_of(&account.id, id).unwrap_or_else(|| id.clone());
-                format!("Read from {}: {title}", named(account))
+                format!("Read from {}: {}", named(account), one_line(&title))
             }
         }
     }
 
     pub async fn run(self) -> Result<Value, String> {
         match self {
+            Self::Calendar {
+                accounts,
+                window,
+                query,
+                limit,
+            } => {
+                let calls = accounts.iter().map(|account| async {
+                    let reader = Reader::open(account).await?;
+                    calendar::agenda(&reader.api, reader.provider, &window, &query, limit).await
+                });
+                let answers = futures_util::future::join_all(calls).await;
+                agenda_of(&accounts, answers, &window, limit)
+            }
             Self::Search {
                 accounts,
                 query,
@@ -689,6 +802,59 @@ impl ChatRequest {
     }
 }
 
+/// The name a person gave `account`, unless two of `accounts` share it.
+fn name_among<'a>(accounts: &'a [ConnectorAccount], account: &'a ConnectorAccount) -> &'a str {
+    let same = |other: &&ConnectorAccount| other.label.eq_ignore_ascii_case(&account.label);
+    if accounts.iter().filter(same).count() == 1 {
+        &account.label
+    } else {
+        &account.id
+    }
+}
+
+/// The events of all calendars in one list, in the order they happen.
+fn agenda_of(
+    accounts: &[ConnectorAccount],
+    answers: Vec<Result<(Vec<Value>, bool), String>>,
+    window: &calendar::Window,
+    limit: usize,
+) -> Result<Value, String> {
+    let mut events = Vec::new();
+    let mut problems = Vec::new();
+    let mut more = false;
+    for (account, answer) in accounts.iter().zip(answers) {
+        let name = name_among(accounts, account);
+        match answer {
+            Ok((found, cut)) => {
+                more |= cut;
+                for mut event in found {
+                    remember_title(&account.id, &text(&event, "/id"), &text(&event, "/title"));
+                    event["account"] = name.into();
+                    events.push(event);
+                }
+            }
+            Err(error) => problems.push(serde_json::json!({ "account": name, "error": error })),
+        }
+    }
+    if problems.len() == accounts.len() {
+        let first = problems[0]["error"].as_str().unwrap_or_default();
+        return Err(first.to_string());
+    }
+    // Days and times start with the date, and a day comes before its times.
+    events.sort_by_key(|event| text(event, "/start"));
+    more |= events.len() > limit;
+    events.truncate(limit);
+    let mut answer = window.described();
+    answer["events"] = events.into();
+    if more {
+        answer["more"] = "There are more events than this. Ask for a shorter time.".into();
+    }
+    if !problems.is_empty() {
+        answer["problems"] = problems.into();
+    }
+    Ok(answer)
+}
+
 fn combined(
     accounts: &[ConnectorAccount],
     answers: Vec<Result<Vec<Item>, String>>,
@@ -696,19 +862,13 @@ fn combined(
     let mut results = Vec::new();
     let mut problems = Vec::new();
     for (account, answer) in accounts.iter().zip(answers) {
-        // The name a person gave, unless two accounts share it.
-        let unique = accounts
-            .iter()
-            .filter(|other| other.label.eq_ignore_ascii_case(&account.label))
-            .count()
-            == 1;
-        let name = if unique { &account.label } else { &account.id };
+        let name = name_among(accounts, account);
         match answer {
             Ok(items) => {
                 remember_titles(&account.id, &items);
                 for item in items {
                     let mut item = serde_json::to_value(item).map_err(|e| e.to_string())?;
-                    item["account"] = name.as_str().into();
+                    item["account"] = name.into();
                     results.push(item);
                 }
             }
@@ -781,6 +941,33 @@ pub async fn tool_search_accounts(
     )?;
     let call = crate::web::NetworkCall {
         tool: "search_accounts",
+        summary: request.summary(),
+        turn_id,
+        tool_call_id,
+        checkpoint_id,
+    };
+    crate::web::run_network_tool(&app, state.inner(), call, request.run()).await
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command(rename_all = "snake_case")]
+pub async fn tool_read_calendar(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
+    account: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    query: Option<String>,
+    max_events: Option<usize>,
+    turn_id: Option<String>,
+    tool_call_id: Option<String>,
+    checkpoint_id: Option<String>,
+) -> Result<Value, String> {
+    let request = ChatRequest::calendar(&serde_json::json!({
+        "account": account, "from": from, "to": to, "query": query, "max_events": max_events,
+    }))?;
+    let call = crate::web::NetworkCall {
+        tool: "read_calendar",
         summary: request.summary(),
         turn_id,
         tool_call_id,

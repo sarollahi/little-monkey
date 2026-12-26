@@ -10,11 +10,13 @@
  * `obscured` and the active webview hides until the overlay goes away.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Eraser } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe2, Loader2, Plus, RotateCw, ShieldQuestion, X } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 import {
   MIN_PANE_WIDTH,
@@ -183,6 +185,8 @@ export function BrowserPane({
   const goBack = useBrowserPaneStore((state) => state.goBack);
   const goForward = useBrowserPaneStore((state) => state.goForward);
   const reload = useBrowserPaneStore((state) => state.reload);
+  const clearing = useBrowserPaneStore((state) => state.clearing);
+  const clearData = useBrowserPaneStore((state) => state.clearData);
 
   const active = tabs.find((tab) => tab.id === activeId) ?? null;
   const activeIsNative = active !== null && !active.id.startsWith("local-");
@@ -406,6 +410,17 @@ export function BrowserPane({
           title={t("BrowserPane.openExternal")}
         >
           <ExternalLink size={15} />
+        </IconButton>
+        <IconButton
+          size="sm"
+          disabled={clearing || !isTauri()}
+          onClick={async () => {
+            if (await confirmAction(t("BrowserPane.clearDataConfirm"))) await clearData();
+          }}
+          aria-label={t("BrowserPane.clearData")}
+          title={t("BrowserPane.clearData")}
+        >
+          {clearing ? <Loader2 size={15} className="animate-spin" /> : <Eraser size={15} />}
         </IconButton>
       </div>
 

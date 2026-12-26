@@ -199,16 +199,15 @@ use **Manual bearer token** in the same disclosure.
 **Disconnect** clears the first two together, so a later connect starts clean
 rather than silently reusing a client you may have revoked.
 
-Removing a connector account deletes its `connector-oauth:<account id>` entry,
-and deletes the shared `connector-oauth-client:<provider>` entry only once no
-account of that provider is left — otherwise disconnecting one Google account
-would send the others back to the Google console.
+Removing a connector account deletes its `connector-oauth:<account id>` entry.
+The shared `connector-oauth-client:<provider>` entry stays, so that connecting
+again needs no trip to the provider's console.
 
 ## Connector accounts
 
 Settings → Connectors → **Connect over OAuth** connects a work *account* (not
 an MCP server — that is the App connectors grid, a separate connection with its
-own keychain entry). None of these eleven providers supports dynamic client
+own keychain entry). None of these thirteen providers supports dynamic client
 registration, so each one needs an OAuth app you register yourself, once.
 
 The redirect URI is shown on the card **before** the client-id fields, because
@@ -220,6 +219,8 @@ so it is the same string for every account of that provider and never changes:
 | --- | --- | --- |
 | Google Drive | required | — |
 | Microsoft Graph | **never** — register a public "Mobile and desktop applications" client | tenant (defaults to `common`) |
+| Google Calendar | required, the same app as Google Drive | — |
+| Outlook Calendar | **never**, the same app as Microsoft Graph | tenant (defaults to `common`) |
 | Linear | required | — |
 | Asana | required | — |
 | Dropbox | optional | — |
@@ -239,6 +240,8 @@ one is missing.
 | --- | --- |
 | Google Drive | the Google Drive API, and the scope `https://www.googleapis.com/auth/drive.readonly`. Google counts it as restricted: keep the app in testing and add yourself as a test user |
 | Microsoft Graph | the delegated permissions `User.Read`, `Files.Read.All`, `Sites.Read.All` and `offline_access`. Some organizations let only an administrator agree to them |
+| Google Calendar | the Google Calendar API, and the scope `https://www.googleapis.com/auth/calendar.readonly` |
+| Outlook Calendar | the delegated permissions `User.Read`, `Calendars.Read` and `offline_access` |
 | Linear | nothing; the app asks for `read` |
 | Asana | `users:read`, `workspaces:read`, `workspaces.typeahead:read`, `tasks:read` and `stories:read` |
 | Dropbox | `account_info.read`, `files.metadata.read` and `files.content.read`, and access to the full Dropbox rather than an app folder |
@@ -251,7 +254,8 @@ one is missing.
 
 An account that was connected before reading existed was never asked for these.
 Settings → Connectors says so under its name: switch the permissions on, then
-remove the account and connect it again.
+choose **Reconnect**. It repeats the sign-in for the same account, which keeps
+its name, its instance and everything that uses it.
 
 Leave the secret blank for a public PKCE client — sending an empty secret is not
 the same request as sending none, and the app sends none. If a secret is already
@@ -260,12 +264,18 @@ it, since that one registration is what every existing account of the provider
 refreshes against. Microsoft Graph and Airtable are the two providers with no
 secret field at all; every other card shows one.
 
+Google Drive and Google Calendar are one app at Google, with one client id and
+one redirect URI, and so are Microsoft Graph and Outlook Calendar at Microsoft.
+Registering it for the one is enough for the other: switch the missing API or
+permission on, and the card uses the same app.
+
 The client id and secret are saved in your keychain per *provider*, so the second
-account of the same provider only needs a label: leave both fields blank and the
-card reuses the registration (blank with nothing saved comes back as "needs a
-client ID"). Because that one registration is what every account of the provider
+account of the same provider only needs a label: the card says that it uses the
+app you already registered, and shows the fields only if you choose **Use another
+app**. Because that one registration is what every account of the provider
 refreshes against, pasting a *different* client id while accounts registered
-against the old one still exist is refused — remove them first.
+against the old one still exist is refused — remove them first. If there is only
+one, **Reconnect** can move it to the other app.
 
 Consent is desktop-only: it opens your system browser and streams progress to
 the Settings window. `monkey connectors list|reverify|remove` manages accounts

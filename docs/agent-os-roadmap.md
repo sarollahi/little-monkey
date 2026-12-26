@@ -5367,13 +5367,19 @@ SBOM, attached to each release as an asset.
   genuinely translates, so coverage is an exact number rather than one inferred
   from "the string differs from English" — which plenty of real translations do
   not.
+- **The words are translated too.** That coverage number counted the texts which
+  a whole feature shared with English as translated, so the real gap was larger
+  than it said: about half of the app read as English in every language. Each
+  language now has its own text for every key, and `localeSync.test.ts` fails for
+  one that is missing, and for an English sentence copied into all of them.
 
 **Still open:** signing beyond macOS (Windows needs a code-signing certificate
 this project does not have; Linux has no OS-level binary signature to verify,
 which is why the integrity check reports the runtime digests as the whole of
-the evidence there), a release penetration test, and the translation of those
-1,468 keys per locale — the key sets are complete and enforced, the *words* are
-still English, and the coverage number says so.
+the evidence there), a release penetration test, the texts that are written
+directly in the components and so have no key to translate (some 2,200, most of
+them in the technical settings panels), and a read-through of the translations by
+native speakers.
 
 **Acceptance:** ROADMAP #8 in full, plus a startup self-integrity check that
 verifies the app's own binary signature and the digests of every managed

@@ -149,7 +149,7 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 
 | | |
 | :-- | :-- |
-| **Chat &amp; collaboration** | Queue the next message while the agent works, answer its questions with a click, start a chat in its own Git worktree, and use a group of chats as a project with its own instructions, folder and knowledge. Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, pick an answer style, set up models from the searchable picker itself, and work in a folder on another computer over SSH or in WSL |
+| **Chat &amp; collaboration** | Queue the next message while the agent works, answer its questions with a click, start a chat in its own Git worktree, and use a group of chats as a project with its own instructions, folder and knowledge. `/init` has the agent write the instructions of the project you work in. Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, step through a review's findings one by one, pick an answer style, set up models from the searchable picker itself, and work in a folder on another computer over SSH or in WSL |
 | **Long tasks** | Up to 500 rounds of tool calls in a turn, summaries that keep a long turn inside the context window, a breakdown of what fills that window, and chat turns that go on after a crash when no step can be half done |
 | **Artifacts** | Pages, React components, documents, tables, diagrams and long code open beside the chat, in a frame without network; one library lists everything your chats made |
 | **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary. Dictate into any other app with one key, if you turn it on |
@@ -163,7 +163,8 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 | **Standards** | Evidence-backed Standards Studio: deterministic discovery of the repository's own conventions, explicit approval, per-turn selection frozen into the run, executable checker gates, and drift tracking |
 | **Extensions** | Sandboxed WASM extensions with a full `monkey extensions` developer loop, a signed static-registry marketplace with fail-closed updates, MCP servers from a single `.mcpb` file, and one unified Ecosystem catalog |
 | **Runs &amp; limits** | Ten tracked process kinds, durable stop/suspend/resume from anywhere, and budgets that record *which* limit fired |
-| **On your desktop** | A tray or menu bar icon, a shortcut that starts a chat from anywhere, notifications when a chat is done or needs you, a computer that stays awake while an agent works, and a page that shows what the app keeps on disk |
+| **On your desktop** | A tray or menu bar icon, a shortcut that starts a chat from anywhere, notifications when a chat is done or needs you, a computer that stays awake while an agent works, a page that shows what the app keeps on disk, and a browser panel whose cookies, storage and history you can clear |
+| **Languages** | English, German, French, Italian, Spanish (Spain and Latin America), Brazilian Portuguese, Indonesian, Japanese, Korean and Hindi; some technical settings are in English only |
 
 Every one of these has its boundary written down: **[full feature list](docs/features.md)** · **[what each stops short of](docs/limitations.md)**
 
@@ -229,7 +230,7 @@ Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go
 | Arm a wake word that keeps passive audio on this machine | [Local wake-word detection](docs/local-wake-word.md) |
 | Hold a low-latency spoken conversation over WebRTC | [Realtime voice](docs/realtime-voice.md) |
 | Route a Talk microphone or speaker to another device | [Voice Everywhere](docs/voice-everywhere.md) |
-| Connect remote MCP servers and work accounts over OAuth | [BYO OAuth clients](docs/byo-oauth-clients.md) |
+| Connect remote MCP servers, work accounts and calendars over OAuth | [BYO OAuth clients](docs/byo-oauth-clients.md) |
 | Use a paired phone's camera, mic or location | [Paired devices](docs/paired-devices.md) |
 | Reach an agent by message, phone, device or peer | [Messaging, devices and phones](docs/messaging-devices-and-phones.md) |
 | Check the conformance suite | [Conformance suite](docs/conformance-suite.md) |

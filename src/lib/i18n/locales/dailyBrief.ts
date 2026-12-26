@@ -1,9 +1,7 @@
 /**
- * Daily Brief and Command Center (ROADMAP.md Phase 6) — English source of
- * truth for the `DailyBriefPanel.*` / `AppMenu.dailyBrief` key namespace.
- * Copied and spread into every other locale file, then every key below is
- * overridden there with a real translation (see de.ts/fr.ts/etc.) — mirrors
- * the structure every other feature locale slice in this directory uses.
+ * Daily Brief and Command Center (ROADMAP.md Phase 6): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const dailyBriefLocale: Record<string, string> = {
   "AppMenu.dailyBrief": "Daily Brief",
