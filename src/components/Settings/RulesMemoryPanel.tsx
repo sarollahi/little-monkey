@@ -10,6 +10,7 @@ import {
   rulesRevisionEntity,
 } from "../../store/configRevisionStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { useRulesStore, type MemoryFact } from "../../store/rulesStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { useSettingsStore } from "../../store/settingsStore";

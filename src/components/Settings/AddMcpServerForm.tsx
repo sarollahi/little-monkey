@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "../ui";
 import { useMcpStore, type McpTransport } from "../../store/mcpStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { errorMessage } from "../../lib/errors";
 
 /** One draft `env` row in the add-server form. `id` is a local React key

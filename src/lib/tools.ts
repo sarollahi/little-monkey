@@ -123,7 +123,7 @@ export const TOOLS: ToolDef[] = [
     function: {
       name: 'read_file',
       description:
-        'Read a text file in the workspace. Every line comes back as its line number, a tab, then the text; long files are returned in parts, ending with a note that names the next start_line. Pass start_line and end_line to read only the lines you need, for example around a grep match. Path is resolved relative to the workspace root and must not escape it.',
+        'Read a text file in the workspace. Every line comes back as its line number, a tab, then the text; long files are returned in parts, ending with a note that names the next start_line. Pass start_line and end_line to read only the lines you need, for example around a grep match. Word, Excel and PowerPoint files come as Markdown. Path is resolved relative to the workspace root and must not escape it.',
       parameters: {
         type: 'object',
         properties: {
@@ -151,7 +151,7 @@ export const TOOLS: ToolDef[] = [
     function: {
       name: 'write_file',
       description:
-        'Create or overwrite a file in the workspace with the given content, creating parent directories as needed. Requires user permission.',
+        'Create or overwrite a file in the workspace with the given content, creating parent directories as needed. A path ending in .docx, .pdf, .pptx or .xlsx makes a real document out of Markdown content. In a .pptx a line of --- starts the next slide. In an .xlsx each # heading starts a sheet that holds a Markdown table or CSV, and cells may hold formulas like =SUM(B2:B9). Requires user permission.',
       parameters: {
         type: 'object',
         properties: {

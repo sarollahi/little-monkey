@@ -3,6 +3,7 @@ import { Button, StatusPill } from "../ui";
 import type { PillTone } from "../ui/StatusPill";
 import { useApiServerStore, type TokenAuditEntry } from "../../store/apiServerStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { buildWidgetEmbedSnippet } from "../../lib/chatWidgetEmbed";
 import { errorMessage } from "../../lib/errors";
 

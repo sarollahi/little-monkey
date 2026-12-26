@@ -14,6 +14,7 @@ import {
 import { useT } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { errorMessage } from "../../lib/errors";
+import { usePublishedPage } from "../../lib/usePublishedPage";
 
 const FIELD = "h-9 w-full rounded-lg border border-border bg-surface-2 px-3 text-sm text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
 const AREA = "w-full rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-xs text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
@@ -272,7 +273,8 @@ export function EcosystemMcpApps() {
   const [permissionsText, setPermissionsText] = useState("clipboard.write");
   const [session, setSession] = useState<OpenedMcpUiSession | null>(null);
   const [activeManifest, setActiveManifest] = useState<McpUiManifest | null>(null);
-  const [srcDoc, setSrcDoc] = useState("");
+  const [page, setPage] = useState<string | null>(null);
+  const published = usePublishedPage(page, "mcp-app");
   const [pending, setPending] = useState<PendingMcpApproval | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -290,7 +292,7 @@ export function EcosystemMcpApps() {
     setSession(null);
     setPending(null);
     pendingRef.current = null;
-    setSrcDoc("");
+    setPage(null);
     if (current) await ecosystemClient.closeMcpUi(current.session_id);
   }
 
@@ -352,7 +354,7 @@ export function EcosystemMcpApps() {
       manifestRef.current = parsed;
       setSession(opened);
       sessionRef.current = opened;
-      setSrcDoc(`${csp}${resourceText}`);
+      setPage(`${csp}${resourceText}`);
       setManifestText(JSON.stringify(parsed, null, 2));
       setStatus(t("EcosystemMcpApps.sessionReady"));
     } catch (caught) {
@@ -420,13 +422,16 @@ export function EcosystemMcpApps() {
               <div className="grid grid-cols-2 gap-2 border-b border-border p-3">
                 {hostSummary.map((item) => <div key={item.label} className="flex items-center gap-1.5 text-[11px] text-muted">{item.safe ? <Check size={12} className="text-success" /> : <X size={12} className="text-danger" />}{item.label}</div>)}
               </div>
-              <iframe
-                ref={iframeRef}
-                title={t("EcosystemMcpApps.iframeTitle")}
-                sandbox="allow-scripts"
-                srcDoc={srcDoc}
-                className="h-[34rem] w-full border-0 bg-white"
-              />
+              {published.error && <p role="alert" className="p-3 text-xs text-danger">{published.error}</p>}
+              {published.url && (
+                <iframe
+                  ref={iframeRef}
+                  title={t("EcosystemMcpApps.iframeTitle")}
+                  sandbox="allow-scripts"
+                  src={published.url}
+                  className="h-[34rem] w-full border-0 bg-white"
+                />
+              )}
             </>
           ) : (
             <div className="flex h-[34rem] flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted"><ShieldAlert size={32} className="text-faint" /><p>{t("EcosystemMcpApps.emptySandbox")}</p></div>

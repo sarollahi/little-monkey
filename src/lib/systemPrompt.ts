@@ -207,6 +207,9 @@ export interface BuildSystemPromptOptions {
   /** Whether somebody is there to answer a question card (see `questions.ts`).
    * Off for turns nobody is watching, which would just end with a question. */
   questionsAvailable?: boolean;
+  /** The chat works on another computer. The runner says where, and which tools
+   * act there; what is open on this one would only mislead. */
+  remote?: boolean;
 }
 
 export function buildSystemPrompt(
@@ -227,6 +230,7 @@ export function buildSystemPrompt(
     subagentGuidanceAvailable = false,
     applicableStandardsSection = '',
     questionsAvailable = false,
+    remote = false,
   } = options;
 
   const primary = roots.find((r) => r.is_primary) ?? null;
@@ -243,7 +247,7 @@ export function buildSystemPrompt(
             ]
           : []),
       ]
-    : ['No workspace folder is open yet. File and shell tools will fail until the user opens one — say so instead of retrying.'];
+    : remote ? [] : ['No workspace folder is open yet. File and shell tools will fail until the user opens one — say so instead of retrying.'];
 
   // MONKEY.md files are plain markdown the user (or the repo) owns —
   // treated as instructions from the user, exactly like the workspace lines
@@ -307,6 +311,7 @@ export function buildSystemPrompt(
     ? [
         '',
         'When producing a complete HTML page, SVG image, or Mermaid diagram, put it in a single fenced code block tagged html/svg/mermaid so it can be previewed.',
+        'An interactive component can be previewed too: one block tagged jsx or tsx with a default export, importing only from react, lucide-react or d3, styled with Tailwind classes. So can a table of data, in a block tagged csv.',
       ]
     : [];
 
@@ -390,10 +395,14 @@ export function currentSystemPrompt(
   questionsAvailable: boolean = false,
   answerStyle: AnswerStyle | null = null,
   group: GroupInstructions | null = null,
+  remote: boolean = false,
 ): string {
-  const roots = useWorkspaceStore.getState().roots;
+  const roots = remote ? [] : useWorkspaceStore.getState().roots;
   const osLabel = detectOsLabel(typeof navigator !== 'undefined' ? navigator.platform : '');
-  const { rules, facts } = useRulesStore.getState();
+  const loaded = useRulesStore.getState();
+  // Both belong to the folder open here, apart from the global rules.
+  const rules = remote ? loaded.rules.filter((rule) => rule.scope === 'global') : loaded.rules;
+  const facts = remote ? [] : loaded.facts;
   // `facts` is exactly what `memory_list`/`list_impl` decided may reach a
   // prompt, already ordered (pinned first) — this is the one place all four
   // desktop prompt callers (agentLoop, crewRunner, compareRunner,
@@ -410,10 +419,10 @@ export function currentSystemPrompt(
     .servers.filter((server) => server.status === 'connected' && !!server.instructions?.trim())
     .map((server) => ({ label: server.label, instructions: server.instructions as string }));
   const webToolsAvailable = useSettingsStore.getState().webToolsEnabled;
-  const verifyGuidanceAvailable = standardsVerificationAvailable || (
+  const verifyGuidanceAvailable = !remote && (standardsVerificationAvailable || (
     useSettingsStore.getState().verifyEnabled
     && useVerifyStore.getState().config.commands.some((c) => c.enabled)
-  );
+  ));
   const mode = usePermissionStore.getState().mode;
   const subagentGuidanceAvailable = useSettingsStore.getState().subagentsEnabled;
   const base = buildSystemPrompt(roots, osLabel, {
@@ -429,6 +438,7 @@ export function currentSystemPrompt(
     subagentGuidanceAvailable,
     applicableStandardsSection,
     questionsAvailable,
+    remote,
   });
   const persona = resolvePersona(usePromptStore.getState().entries, personaId);
   return composeSystemPrompt(base, persona, answerStyle, group);

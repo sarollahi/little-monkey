@@ -134,8 +134,14 @@ export interface AddS3Params {
   secretKey: string;
 }
 
+/** Whether chats and Knowledge can read an account: `reconnect` means it was
+ * connected before they could, without the permission for it. */
+export type AccountReadable = "yes" | "reconnect" | "no";
+
 export interface ConnectorsStore {
   accounts: ConnectorAccount[];
+  /** By account id. */
+  readable: Record<string, AccountReadable>;
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
@@ -161,6 +167,15 @@ export interface ConnectorsStore {
   oauthCancel: (provider: ConnectorOAuthProvider) => Promise<void>;
 }
 
+/** Only a hint beside each account, so the list does not depend on it. */
+async function loadReadable(): Promise<Record<string, AccountReadable>> {
+  try {
+    return (await invoke<Record<string, AccountReadable>>("connectors_readable")) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 // Module-scoped (not store state) since it's purely an internal sequencing
 // counter, never rendered or persisted — same pattern as `rulesStore.ts`'s
 // `latestRefreshRequest`.
@@ -168,6 +183,7 @@ let latestRefreshRequest = 0;
 
 export const useConnectorsStore = create<ConnectorsStore>((set, get) => ({
   accounts: [],
+  readable: {},
   loading: false,
   error: null,
 
@@ -182,9 +198,12 @@ export const useConnectorsStore = create<ConnectorsStore>((set, get) => ({
     const requestId = ++latestRefreshRequest;
     set({ loading: true, error: null });
     try {
-      const accounts = await invoke<ConnectorAccount[]>("connectors_list");
+      const [accounts, readable] = await Promise.all([
+        invoke<ConnectorAccount[]>("connectors_list"),
+        loadReadable(),
+      ]);
       if (requestId !== latestRefreshRequest) return;
-      set({ accounts, loading: false });
+      set({ accounts, readable, loading: false });
     } catch (err) {
       if (requestId !== latestRefreshRequest) return;
       set({ error: errorMessage(err), loading: false });

@@ -10,6 +10,10 @@ export const CrewView = lazy(() =>
 export const GroupSettings = lazy(() =>
   import("../components/Chat/GroupSettings").then(({ GroupSettings }) => ({ default: GroupSettings })),
 );
+export const RemoteFolderDialog = lazy(() =>
+  import("../components/Workspace/RemoteFolderDialog").then(({ RemoteFolderDialog }) => ({ default: RemoteFolderDialog })),
+);
+export const CheckpointCompareModal = lazy(() => import("../components/Chat/CheckpointCompareModal"));
 export const CheckpointPreviewModal = lazy(() =>
   import("../components/Chat/CheckpointPreviewModal").then(({ CheckpointPreviewModal }) => ({
     default: CheckpointPreviewModal,
@@ -95,6 +99,9 @@ export const ProcessesPanel = lazy(() =>
   import("../components/Processes/ProcessesPanel").then(({ ProcessesPanel }) => ({
     default: ProcessesPanel,
   })),
+);
+export const SimulatorPanel = lazy(() =>
+  import("../components/Simulator/SimulatorPanel").then(({ SimulatorPanel }) => ({ default: SimulatorPanel })),
 );
 export const GlobalSearch = lazy(() =>
   import("../components/Search/GlobalSearch").then(({ GlobalSearch }) => ({ default: GlobalSearch })),

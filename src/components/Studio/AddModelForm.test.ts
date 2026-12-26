@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DIRECTORY_FLAGS, ENGINE_TOGGLES } from "./AddModelForm";
-import { en } from "../../lib/i18n/locales/en";
+import { en } from "../../lib/i18n/locales/enAll";
 
 const ALL = [...DIRECTORY_FLAGS, ...ENGINE_TOGGLES];
 

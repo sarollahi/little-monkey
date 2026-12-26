@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="color-scheme" content="light dark">
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header>
+      <img src="icons/32.png" alt="" width="20" height="20">
+      <h1>Little Monkey</h1>
+      <span id="state" role="status"></span>
+    </header>
+    <p id="missing" data-text="missing" hidden></p>
+    <section id="wanted" hidden>
+      <p id="wantedText"></p>
+      <div class="buttons">
+        <button id="refuse" data-text="notNow"></button>
+        <button id="allowWanted" class="primary" data-text="allow"></button>
+      </div>
+    </section>
+    <form id="ask" hidden>
+      <label for="question" data-text="askLabel"></label>
+      <textarea id="question" rows="3" autofocus></textarea>
+      <p id="scope" class="hint"></p>
+      <button class="primary" data-text="ask"></button>
+      <p id="answer" role="status"></p>
+    </form>
+    <label id="site" class="site" hidden>
+      <input id="allowed" type="checkbox">
+      <span><b id="siteText"></b><span class="hint" data-text="siteHint"></span></span>
+    </label>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

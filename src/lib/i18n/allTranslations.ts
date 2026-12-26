@@ -1,5 +1,5 @@
 import type { LocaleCode } from "./locales";
-import { en } from "./locales/en";
+import { en } from "./locales/enAll";
 import { fr } from "./locales/fr";
 import { de } from "./locales/de";
 import { hi } from "./locales/hi";

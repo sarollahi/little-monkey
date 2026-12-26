@@ -17,6 +17,7 @@ use globset::GlobBuilder;
 use regex::Regex;
 use walkdir::WalkDir;
 
+use crate::document_writer;
 use crate::output_cap::CappedStream;
 use crate::workspace::display_relative_path;
 use crate::{
@@ -387,7 +388,21 @@ pub async fn tool_write_file<R: tauri::Runtime>(
     )?;
     let risk = permissions::compute_risk(Some((&resolved, &root)), risk_level, risk_reason);
 
-    let detail = format!("Write {} bytes to {}", content.len(), path);
+    // Made before the prompt too, so that a document that cannot be made
+    // fails without asking and the prompt can say what it will be.
+    let document = document_writer::prepare(std::path::Path::new(&path), &content, &|picture| {
+        crate::agent_worktrees::resolve_with_override(
+            state.inner(),
+            picture,
+            workspace_root_override.as_deref(),
+        )
+        .map(|(resolved, _)| resolved)
+    })?;
+
+    let detail = match &document {
+        Some(document) => document.describe_for_permission(&path, resolved.exists()),
+        None => format!("Write {} bytes to {}", content.len(), path),
+    };
     permissions::request_permission(
         &app,
         state.inner(),
@@ -417,10 +432,16 @@ pub async fn tool_write_file<R: tauri::Runtime>(
             .map_err(|e| format!("Failed to create parent directories for '{}': {}", path, e))?;
     }
 
-    std::fs::write(&resolved, &content)
+    let bytes = document
+        .as_ref()
+        .map_or(content.as_bytes(), |document| &document.bytes);
+    std::fs::write(&resolved, bytes)
         .map_err(|e| format!("Failed to write '{}': {}", path, e))?;
 
-    Ok(format!("Wrote {} bytes to {}", content.len(), path))
+    Ok(match &document {
+        Some(document) => document.describe_result(&path),
+        None => format!("Wrote {} bytes to {}", content.len(), path),
+    })
 }
 
 /// Extension → IANA media type for the image formats the chat's inline

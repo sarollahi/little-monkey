@@ -57,6 +57,32 @@ user, port, and jump host are supported. Private key bytes never enter app
 JSON. A missing or incompatible runner returns a protocol/install error; the
 app never uses `curl | sh`.
 
+## Chats on another computer
+
+A chat can work in a folder of an SSH runner, or of a WSL system on Windows. This
+is not a placed run: the turn runs here as always, with its model, keys and
+transcript, and only seven tools (`read_file`, `list_dir`, `glob`, `grep`,
+`write_file`, `edit_file`, `run_shell`) act on the other side. No workspace is
+transferred.
+
+For each turn that uses them, the app starts `monkey runner tools` there, over
+the same SSH options as a runner or with `wsl.exe -d <distribution>`, and
+exchanges one line of JSON per call. The folder travels in the first line, never
+in the command, which a remote shell would interpret. The permission question is
+asked here before anything is sent. The other side acts for whoever signed in,
+inside the chosen folder, and runs commands in its own workspace confinement.
+When the connection ends, it stops the running command and exits.
+
+The `monkey` command must be installed there in a version that has `runner
+tools`, and be found by a shell that is not a login shell, for example as
+`/usr/local/bin/monkey`; `~/.local/bin` often is not. Sign-in must work without a
+question, as for a runner. To try a connection from a terminal:
+
+```sh
+monkey runner computers
+monkey runner check-folder ssh:<target-id> /home/me/project
+```
+
 ## CLI and UI
 
 ```sh

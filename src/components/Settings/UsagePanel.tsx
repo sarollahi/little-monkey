@@ -15,6 +15,7 @@ import { useResourceLedgerStore } from "../../store/resourceLedgerStore";
 import { useModelStore } from "../../store/modelStore";
 import { providerModelTargetKey } from "../../lib/modelTargets";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { formatDuration } from "../../lib/format";
 import { renderTotal, type UsageTotalField } from "../../lib/processUsage";
 import {

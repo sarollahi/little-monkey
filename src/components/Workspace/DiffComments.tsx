@@ -10,7 +10,7 @@ import { Button, IconButton } from "../ui";
 import type { DiffLine } from "./DiffViewer";
 
 /** The chat comments go to: the one that is open, if it takes messages. */
-function useOpenChat() {
+export function useOpenChat() {
   const { t } = useT();
   // Only its id and title: the chat itself changes with every word of an answer.
   const session = useSessionStore(useShallow((s) => {
@@ -25,7 +25,7 @@ function useOpenChat() {
   };
 }
 
-const useRoot = () => useWorkspaceStore((s) => primaryRoot(s.roots)?.path ?? "");
+export const useRoot = () => useWorkspaceStore((s) => primaryRoot(s.roots)?.path ?? "");
 
 function Editor({ initial = "", onSave, onCancel }: { initial?: string; onSave: (text: string) => void; onCancel: () => void }) {
   const { t } = useT();
@@ -75,7 +75,7 @@ function Comment({ comment, moved = false }: { comment: DiffComment; moved?: boo
   }
   const label = moved ? t("DiffComments.moved", { line: comment.line }) : comment.by === "review" ? t("ReviewChanges.finding") : null;
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div data-comment={comment.id} className="flex flex-wrap items-center gap-1 rounded-md aria-[current=true]:outline-2 aria-[current=true]:outline-offset-4 aria-[current=true]:outline-accent">
       {/* With a label, the text gets the full width below it: the panel can be narrow. */}
       <p className={`min-w-0 whitespace-pre-wrap break-words text-sm text-foreground ${label ? "order-last basis-full" : "flex-1"}`}>{comment.text}</p>
       {label && <p className="min-w-0 flex-1 truncate text-[11px] text-faint" title={label}>{label}</p>}

@@ -217,7 +217,7 @@ describe('applyContextCompaction', () => {
 
   it('keeps an earlier summary and the newest messages when a summary request is cut short', () => {
     const rendered = renderForSummary([
-      { role: 'system', content: `${COMPACTION_MARKER_PREFIX} EARLIER SUMMARY` },
+      { role: 'system', content: `${COMPACTION_MARKER_PREFIX} ${'x'.repeat(5900)} EARLIER SUMMARY` },
       ...Array.from({ length: 100 }, (_, index) => assistantMsg(`message ${index} ${'x'.repeat(1000)}`)),
     ]);
     expect(rendered.length).toBeLessThanOrEqual(16000);

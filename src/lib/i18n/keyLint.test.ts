@@ -18,7 +18,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { en } from "./locales/en";
+import { en } from "./locales/enAll";
+import { enSettings } from "./locales/enSettings";
 import { ALL_TRANSLATIONS } from "./allTranslations";
 import { LOCALES, DEFAULT_LOCALE } from "./locales";
 
@@ -101,6 +102,16 @@ describe("i18n key-lint", () => {
       const detail = missing.map(([prefix, sites]) => `  "${prefix}*" used in ${sites.join(", ")}`).join("\n");
       expect.fail(`${missing.length} dynamic i18n key prefix(es) have no matching key in en.ts:\n${detail}`);
     }
+  });
+
+  it("brings the texts that are not read at start with every module that uses them", () => {
+    const spaces = [...new Set(Object.keys(enSettings).map((key) => key.split(".")[0]))];
+    const used = new RegExp(`["'\`](?:${spaces.join("|")})\\.`);
+    const without = files.filter((file) => {
+      const content = fs.readFileSync(file, "utf8");
+      return !/\.test\.tsx?$/.test(file) && used.test(content) && !/i18n\/settingsTexts["']/.test(content);
+    });
+    expect(without.map((file) => path.relative(SRC_ROOT, file))).toEqual([]);
   });
 
   it("no non-English locale carries a key that en.ts, the source of truth, lacks", () => {

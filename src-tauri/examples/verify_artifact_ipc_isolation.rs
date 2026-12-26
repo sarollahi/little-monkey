@@ -1,5 +1,5 @@
-//! Real, runnable, exit-code-driven verification that a tier-2 `artifact://`
-//! frame has no reachable Tauri IPC bridge — the exact property
+//! Real, runnable, exit-code-driven verification that an interactive preview's
+//! frame runs its scripts and has no reachable Tauri IPC bridge — the exact property
 //! `src/artifacts.rs`'s module doc calls out as phase 2's explicit security
 //! gate, and which the review finding this file addresses correctly pointed
 //! out had no automated check, only a manual per-OS checklist.
@@ -20,21 +20,22 @@
 //! verified by hand" note into an actual reproducible tool, which is what
 //! the design doc's phase-2 gate asked for.
 //!
-//! WHAT IT CHECKS: builds a real (non-mock) Tauri app with the exact same
-//! `artifact://` protocol handler `lib.rs` registers PLUS a canary command
+//! WHAT IT CHECKS: builds a real (non-mock) Tauri app with the app's own content
+//! policy (read from `tauri.conf.json`) PLUS a canary command
 //! ([`verify_canary_command`]) standing in for the privileged commands the
 //! real app grants its trusted windows. It publishes a tiny artifact whose
 //! inline `<script>` doesn't merely *observe* the Tauri bridge — it tries to
 //! USE it, calling the canary command through `__TAURI_INTERNALS__.invoke`.
-//! The artifact is loaded exactly as `ArtifactPane.tsx` now loads it: the
-//! host page fetches the published document from `artifact://` and re-serves
-//! it to a `sandbox="allow-scripts"` (no `allow-same-origin`) iframe from a
-//! `blob:` URL. The probe reports its outcome up via `postMessage` → the host
-//! page's `document.title` → Rust's `on_document_title_changed` handler (no
-//! IPC in the reporting path). The VERDICT, though, is not the report: it is
-//! whether the canary command actually ran ([`CANARY_FIRED`]). A frame that
-//! can run a command has escaped the sandbox; one that cannot, has not —
-//! regardless of whether the bridge OBJECT happens to be visible to it.
+//! The artifact is loaded exactly as `artifactPreviews.tsx` loads it: a
+//! `sandbox="allow-scripts"` (no `allow-same-origin`) iframe pointed at the
+//! address `artifacts::serve` gives it. The probe reports its outcome up via
+//! `postMessage` → the host page's `document.title` → Rust's
+//! `on_document_title_changed` handler (no IPC in the reporting path). Two
+//! things have to hold. The report must arrive, which shows that the app's
+//! policy lets a preview run its scripts at all; and the canary command must
+//! not have run ([`CANARY_FIRED`]). A frame that can run a command has escaped
+//! the sandbox; one that cannot, has not — regardless of whether the bridge
+//! OBJECT happens to be visible to it.
 //!
 //! (The title relay is used because Tauri never mirrors `document.title` into
 //! the native window title on its own — that mirror is exactly what the opt-in
@@ -48,20 +49,18 @@
 //! received before the timeout (treated as a failure, not a pass — see
 //! `main`'s timeout branch).
 //!
-//! WHY `blob:` AND WHY WINDOWS IS THE CASE THAT MATTERS: on Windows, `wry`'s
-//! WebView2 backend injects Tauri's IPC bridge (invoke key included) into
-//! EVERY subframe regardless of the `for_main_frame_only` flag Tauri sets
-//! (its own Windows-specific doc comment says so), and Tauri's `is_local_url`
-//! treats any registered custom-protocol response (`http://artifact.localhost`
-//! there) as a trusted *local* origin. An artifact frame pointed straight at
-//! `artifact://` therefore CAN invoke privileged commands on Windows — an
+//! WHY WINDOWS IS THE CASE THAT MATTERS: there, `wry`'s WebView2 backend injects
+//! Tauri's IPC bridge (invoke key included) into EVERY subframe regardless of
+//! the `for_main_frame_only` flag Tauri sets (its own Windows-specific doc
+//! comment says so), and Tauri's `is_local_url` treats any registered
+//! custom-protocol response as a trusted *local* origin. A frame pointed at a
+//! custom protocol therefore CAN invoke privileged commands on Windows — an
 //! earlier version of this check, which only asserted the bridge object was
-//! absent, correctly caught exactly that. The fix (see `ArtifactPane.tsx` and
-//! `artifacts.rs`) re-serves the document from a `blob:` URL, a *remote*
-//! origin Tauri's ACL grants nothing, so the bridge is inert even where the
-//! Windows leak still plants it. This check loads via `blob:` to verify that
-//! fix on the platform it matters for; a pass on macOS/Linux (where the leak
-//! never existed) does not by itself establish the Windows property.
+//! absent, correctly caught exactly that. `artifacts.rs` serves the document
+//! from `http://127.0.0.1:<port>` instead, a *remote* origin Tauri's ACL grants
+//! nothing, so the bridge is inert even where the Windows leak still plants
+//! it. A pass on macOS/Linux (where the leak never existed) does not by itself
+//! establish the Windows property.
 //!
 //! REQUIRES A REAL, BOUND GUI SESSION: this creates an actual native window
 //! and webview, which on macOS needs a logged-in Aqua/WindowServer session
@@ -79,7 +78,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use little_monkey_lib::{artifacts, AppState};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 /// Flipped to `true` iff the [`verify_canary_command`] below is ever actually
 /// executed — i.e. iff the sandboxed artifact frame managed to get a Tauri
@@ -99,21 +98,29 @@ fn verify_canary_command() -> Result<(), String> {
     Ok(())
 }
 
-/// Serves exactly one path ("" / the window's start URL) with our inline host
-/// document — just enough `Assets` impl to avoid depending on the real
-/// frontend build (`../dist`) or a running `pnpm dev` server, neither of
-/// which this check needs or should require.
-struct HostPageAsset(Vec<u8>);
+/// Serves our own host page and its script — just enough `Assets` impl to avoid
+/// depending on the real frontend build (`../dist`) or a running `pnpm dev`
+/// server, neither of which this check needs or should require. The script is a
+/// file of its own because the app's policy allows no other.
+struct HostPage(String);
 
-impl<R: tauri::Runtime> tauri::Assets<R> for HostPageAsset {
-    fn get(&self, _key: &tauri::utils::assets::AssetKey) -> Option<std::borrow::Cow<'_, [u8]>> {
-        Some(std::borrow::Cow::Borrowed(&self.0))
+const HOST_HTML: &str =
+    r#"<!doctype html><html><body><script src="/host.js"></script></body></html>"#;
+
+impl<R: tauri::Runtime> tauri::Assets<R> for HostPage {
+    fn get(&self, key: &tauri::utils::assets::AssetKey) -> Option<std::borrow::Cow<'_, [u8]>> {
+        let file = if key.as_ref().ends_with("host.js") {
+            &self.0
+        } else {
+            HOST_HTML
+        };
+        Some(std::borrow::Cow::Borrowed(file.as_bytes()))
     }
 
     fn iter(&self) -> Box<tauri::utils::assets::AssetsIter<'_>> {
         Box::new(std::iter::once((
             std::borrow::Cow::Borrowed("index.html"),
-            std::borrow::Cow::Borrowed(self.0.as_slice()),
+            std::borrow::Cow::Borrowed(HOST_HTML.as_bytes()),
         )))
     }
 
@@ -125,19 +132,14 @@ impl<R: tauri::Runtime> tauri::Assets<R> for HostPageAsset {
     }
 }
 
-/// Same platform split `@tauri-apps/api/core`'s `convertFileSrc` performs on
-/// the frontend (see `ArtifactPane.tsx`) — Windows serves custom protocols as
-/// `http://<scheme>.localhost/...`, every other desktop platform as
-/// `<scheme>://localhost/...`.
-fn artifact_url(id: &str) -> String {
-    #[cfg(windows)]
-    {
-        format!("http://artifact.localhost/{id}")
-    }
-    #[cfg(not(windows))]
-    {
-        format!("artifact://localhost/{id}")
-    }
+/// The content policy the released app gives its windows.
+fn app_policy() -> String {
+    let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+        .expect("tauri.conf.json must be valid JSON");
+    config["app"]["security"]["csp"]
+        .as_str()
+        .expect("tauri.conf.json must set a content policy")
+        .to_string()
 }
 
 fn main() {
@@ -183,54 +185,35 @@ fn main() {
 })();
 </script></body></html>"#;
 
-    // Publish the probe artifact BEFORE building the host document so the
-    // host page's fetch can carry the real artifact URL from the very first
-    // parse. `publish_impl` only needs the map, not a built app.
-    let state = AppState::default();
+    let state = std::sync::Arc::new(AppState::default());
     let id = {
         let mut store = state.artifacts.lock().unwrap();
         artifacts::publish_impl(&mut store, artifact_html.to_string(), "html")
             .expect("publishing the probe artifact must succeed")
     };
+    let port =
+        tauri::async_runtime::block_on(artifacts::serve(move |id| artifacts::page(&state, id)))
+            .expect("the preview server must start");
 
-    // The host page loads the artifact EXACTLY as `ArtifactPane.tsx` now does:
-    // it fetches the published document from the `artifact://` protocol and
-    // re-serves it to a `sandbox="allow-scripts"` iframe from a `blob:` object
-    // URL — not by pointing the iframe straight at `artifact://`. That blob
-    // origin is what makes the frame *remote* to Tauri's ACL (see this file's
-    // header), so the check exercises the real app's isolation, not a shape
-    // the app no longer uses.
-    let host_html = format!(
-        r#"<!doctype html><html><body><iframe id="probe" sandbox="allow-scripts"></iframe>
-<script>
-document.title = 'BOOT:host-script-ran';
+    // The host page shows the artifact EXACTLY as `artifactPreviews.tsx` does, so
+    // the check exercises the real app's isolation, not a shape the app does
+    // not use.
+    let host_script = format!(
+        r#"document.title = 'BOOT:host-script-ran';
 window.addEventListener('message', function (e) {{
   document.title = 'RESULT:' + e.data;
 }});
-(function () {{
-  fetch({artifact_url})
-    .then(function (r) {{ return r.text(); }})
-    .then(function (html) {{
-      var url = URL.createObjectURL(new Blob([html], {{ type: 'text/html' }}));
-      document.getElementById('probe').src = url;
-    }})
-    .catch(function (e) {{
-      document.title = 'RESULT:' + JSON.stringify({{ outcome: 'host-fetch-error:' + String(e) }});
-    }});
-}})();
-</script></body></html>"#,
-        artifact_url = serde_json::to_string(&artifact_url(&id)).unwrap()
+var frame = document.createElement('iframe');
+frame.setAttribute('sandbox', 'allow-scripts');
+frame.src = 'http://127.0.0.1:{port}/{id}';
+document.body.appendChild(frame);"#
     );
 
+    let mut context = tauri::test::mock_context(HostPage(host_script));
+    context.config_mut().app.security.csp = Some(tauri::utils::config::Csp::Policy(app_policy()));
     let app = tauri::Builder::default()
-        .manage(state)
         .invoke_handler(tauri::generate_handler![verify_canary_command])
-        .register_uri_scheme_protocol("artifact", |ctx, request| {
-            artifacts::handle_request(ctx.app_handle().state::<AppState>().inner(), &request)
-        })
-        .build(tauri::test::mock_context(HostPageAsset(
-            host_html.into_bytes(),
-        )))
+        .build(context)
         .expect("failed to build the verification app");
 
     // The verdict arrives through `on_document_title_changed` — the opt-in

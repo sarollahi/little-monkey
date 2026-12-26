@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
+use crate::connector_reader;
 use crate::connectors;
 use crate::knowledge_adapters::{
     media_type_for_path, source_object_from_bytes, HtmlPdfExtractor, OfficeOpenXmlExtractor,
@@ -375,7 +376,7 @@ pub enum ConnectorConfig {
         connector_account_id: String,
         channel_ids: Vec<String>,
     },
-    /// A Jira project, read via the REST `/search` (JQL) endpoint with a
+    /// A Jira project, read via the REST `/search/jql` endpoint with a
     /// catalog-stored API token + account email. Cursor = a JQL
     /// `updated >= <cursor>` bound (the maximum `updated` timestamp
     /// observed).
@@ -398,24 +399,27 @@ pub enum ConnectorConfig {
         #[serde(default)]
         scope: Option<String>,
     },
+    /// What a connected account has for `query`, or what was changed last in
+    /// it: files, pages, issues, tickets, records — read by
+    /// `connector_reader.rs`, which also serves chats. At most
+    /// [`connector_reader::MAX_RESULTS`] things. No cursor: a refresh searches
+    /// again, and reads only what the service says has changed.
+    ConnectedAccount {
+        connector_account_id: String,
+        #[serde(default)]
+        query: Option<String>,
+    },
 }
 
 // --- Non-goals (see the ROADMAP "External Knowledge Sync Pipelines" entry
 // and this build's own Non-Goals convention) ---------------------------------
 //
-// SharePoint and Google Drive connectors are NOT implemented here, and never
-// will be through this token-based catalog: both only expose their
-// documents through Microsoft Graph / Google Workspace APIs that require a
-// **registered OAuth application** (a real client id/secret and an approved
-// redirect URI with the respective platform), which is explicitly out of
-// scope for this build (see this build's constraints). There is no
-// token/PAT-based fallback that reaches a user's actual SharePoint/Drive
-// document set, so faking either with, say, a WebDAV-style endpoint would
-// misrepresent what's actually connected. GitLab is a stretch, same-shaped
-// as `GitHubRepo` (a `glab`-CLI or PAT bridge) — not implemented in this
-// pass either; unlike SharePoint/Drive it needs no OAuth app and could be
-// added later without an architecture change, so it is a plain scheduling
-// non-goal rather than an OAuth-blocked one.
+// A complete copy of a Google Drive, OneDrive, SharePoint, Dropbox or Box is
+// not one of these. `ConnectedAccount` reads the best matches of a search in
+// them, through the account the user connected; walking and mirroring whole
+// drives needs each provider's own change feed, and none is implemented.
+// GitLab is the same: its issues and merge requests can be read that way, a
+// repository's files cannot (that would be a `GitHubRepo` of its own).
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ConnectorObjectState {
@@ -1103,6 +1107,16 @@ fn validate_connector(connector: &ConnectorConfig) -> Result<(), String> {
             // account whose extension has since been uninstalled, rather than
             // letting the first refresh be where that is discovered.
             connectors::extension_connector_target(&account)?;
+        }
+        ConnectorConfig::ConnectedAccount {
+            connector_account_id,
+            query,
+        } => {
+            if query.as_ref().is_some_and(|query| query.len() > 1_000) {
+                return Err("The search is too long".to_string());
+            }
+            let account = connectors::account_by_id(connector_account_id)?;
+            connector_reader::ensure_readable(&account)?;
         }
     }
     Ok(())
@@ -2653,6 +2667,17 @@ async fn collect_source_objects(
             )
             .await
         }
+        ConnectorConfig::ConnectedAccount {
+            connector_account_id,
+            query,
+        } => {
+            let account = connectors::account_by_id(connector_account_id)?;
+            let reader = connector_reader::Reader::open(&account).await?;
+            let query = query.as_deref().unwrap_or_default();
+            collect_connected_account(app_data, source, &reader, query, limits, cancel)
+                .await
+                .map(|objects| (objects, None))
+        }
         ConnectorConfig::Url {
             url,
             allowed_origin,
@@ -4143,15 +4168,21 @@ async fn collect_jira_project(
     let credential = base64::engine::general_purpose::STANDARD.encode(format!("{email}:{token}"));
     let mut objects = Vec::new();
     let mut max_updated_display: Option<String> = None;
-    let mut start_at = 0u32;
+    let mut next_page = String::new();
     loop {
         if cancel.is_cancelled() {
             return Err(PipelineError::Cancelled.to_string());
         }
-        let url = format!(
-            "{base_str}/rest/api/3/search?jql={}&fields=summary,description,updated,status&startAt={start_at}&maxResults=50",
+        let mut url = format!(
+            "{base_str}/rest/api/3/search/jql?jql={}&fields=summary,description,updated,status&maxResults=50",
             percent_encode_query(&jql)
         );
+        if !next_page.is_empty() {
+            url.push_str(&format!(
+                "&nextPageToken={}",
+                percent_encode_query(&next_page)
+            ));
+        }
         let headers = vec![
             ("accept", "application/json".to_string()),
             ("authorization", format!("Basic {credential}")),
@@ -4220,11 +4251,18 @@ async fn collect_jira_project(
                 updated_ms,
             ));
         }
-        start_at += issues.len() as u32;
-        let total = json.get("total").and_then(Value::as_u64).unwrap_or(0) as u32;
-        if start_at >= total || issues.len() < 50 || objects.len() > limits.max_objects_per_source {
+        let following = json
+            .get("nextPageToken")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        // The same page again would go on forever.
+        if following.is_empty()
+            || following == next_page
+            || objects.len() > limits.max_objects_per_source
+        {
             break;
         }
+        next_page = following.to_string();
     }
 
     let refreshed_ids: BTreeSet<String> = objects
@@ -4249,6 +4287,87 @@ async fn collect_jira_project(
     }
     let cursor = max_updated_display.or_else(|| source.cursor.clone());
     Ok((objects, cursor))
+}
+
+// --- ConnectedAccount --------------------------------------------------------
+
+/// How many things are read from one account at the same time. The strictest
+/// provider allows five requests a second.
+const ACCOUNT_READS_AT_ONCE: usize = 4;
+
+async fn collect_connected_account(
+    app_data: &Path,
+    source: &KnowledgeSource,
+    reader: &connector_reader::Reader,
+    query: &str,
+    limits: &PipelineLimits,
+    cancel: &CancellationToken,
+) -> Result<Vec<SourceObject>, String> {
+    let cache_dir = connector_cache_dir(app_data, &source.id)?;
+    let cache_dir = cache_dir.as_path();
+    let mut reads = Vec::new();
+    for item in reader.search(query, limits.max_objects_per_source).await? {
+        reads.push(async move {
+            if cancel.is_cancelled() {
+                return Err(PipelineError::Cancelled.to_string());
+            }
+            let object_id = format!("item-{}", &sha256(item.id.as_bytes())[..32]);
+            let changed_at = item.updated_at.as_deref().and_then(parse_iso8601_ms);
+            let known = source
+                .objects
+                .iter()
+                .find(|object| object.object_id == object_id);
+            let object = |uri: String, bytes: Vec<u8>| {
+                source_object_from_bytes(
+                    &source.id,
+                    &object_id,
+                    uri,
+                    "text/markdown".to_string(),
+                    bytes,
+                    None,
+                    changed_at,
+                )
+            };
+            if let Some(known) =
+                known.filter(|known| changed_at.is_some() && known.modified_unix_ms == changed_at)
+            {
+                if let Some(bytes) = connector_cache_read(cache_dir, &object_id) {
+                    return Ok(object(known.canonical_uri.clone(), bytes));
+                }
+            }
+            let reading = reader.read(&item.id).await?;
+            // The text of a file does not say what the file is called.
+            let text = if reading.text.starts_with("# ") {
+                reading.text
+            } else {
+                format!("# {}\n\n{}", item.title, reading.text)
+            };
+            if text.len() as u64 > limits.max_file_bytes {
+                return Err(format!("'{}' is too large", item.title));
+            }
+            connector_cache_write(cache_dir, &object_id, text.as_bytes())?;
+            let uri = if reading.url.is_empty() {
+                item.url
+            } else {
+                reading.url
+            };
+            Ok(object(uri, text.into_bytes()))
+        });
+    }
+    let answers: Vec<Result<SourceObject, String>> = futures_util::stream::iter(reads)
+        .buffered(ACCOUNT_READS_AT_ONCE)
+        .collect()
+        .await;
+    if cancel.is_cancelled() {
+        return Err(PipelineError::Cancelled.to_string());
+    }
+    // A picture has no text, and one file may be damaged: the rest still
+    // counts. Only when nothing could be read is that an error.
+    let error = answers.iter().find_map(|answer| answer.as_ref().err());
+    match error {
+        Some(error) if answers.iter().all(Result::is_err) => Err(error.clone()),
+        _ => Ok(answers.into_iter().flatten().collect()),
+    }
 }
 
 // --- WatchedFolder: filesystem-watcher-driven automatic refresh -----------------
@@ -6596,6 +6715,109 @@ mod tests {
         assert!(validate_relative_prefix("prefix", "../secrets").is_err());
     }
 
+    #[tokio::test]
+    async fn a_connected_account_is_read_again_only_where_it_changed() {
+        use crate::connector_reader::stand_in::{Answer, Service};
+
+        let root = temporary_root("connected-account");
+        // The second search says that one of the two pages is newer.
+        let searches = std::sync::atomic::AtomicU32::new(0);
+        let service = Service::start(move |request| {
+            let page = |id: &str, edited: &str| {
+                serde_json::json!({ "id": id, "url": format!("https://notion.so/{id}"), "last_edited_time": edited,
+                    "properties": { "Name": { "type": "title", "title": [{ "plain_text": id }] } } })
+            };
+            if request.path.ends_with("/v1/search") {
+                let first = searches.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+                let edited = if first {
+                    "2026-12-01T00:00:00Z"
+                } else {
+                    "2026-12-09T00:00:00Z"
+                };
+                return Answer::Json(serde_json::json!({ "results": [
+                    page("same", "2026-12-01T00:00:00Z"), page("edited", edited), page("broken", "2026-12-01T00:00:00Z") ] }));
+            }
+            if request.path.contains("broken") {
+                return Answer::Refused(500, "sorry");
+            }
+            Answer::Json(if request.path.ends_with("/markdown") {
+                serde_json::json!({ "markdown": "Words." })
+            } else {
+                page(
+                    request.path.rsplit('/').next().unwrap(),
+                    "2026-12-01T00:00:00Z",
+                )
+            })
+        });
+        let reader = connector_reader::Reader::of_stand_in(
+            connectors::ConnectorProvider::Notion,
+            &service.address,
+        );
+        let mut source = KnowledgeSource {
+            id: "src-account".to_string(),
+            stack_id: "stack".to_string(),
+            label: "Work".to_string(),
+            connector: ConnectorConfig::ConnectedAccount {
+                connector_account_id: "a".to_string(),
+                query: Some("plans".to_string()),
+            },
+            enabled: true,
+            cursor: None,
+            checkpoint: None,
+            last_refresh_at_ms: None,
+            last_error: None,
+            objects: Vec::new(),
+            retries: Vec::new(),
+        };
+        let limits = PipelineLimits::default();
+        let cancel = CancellationToken::new();
+        let asked_for_text = || {
+            let mut seen = service.seen.lock().unwrap();
+            let count = seen
+                .iter()
+                .filter(|request| request.path.ends_with("/markdown"))
+                .count();
+            seen.clear();
+            count
+        };
+
+        let first = collect_connected_account(&root, &source, &reader, "plans", &limits, &cancel)
+            .await
+            .unwrap();
+        // The page that could not be read does not keep out the others.
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].bytes, b"# same\n\nWords.\n");
+        assert_eq!(first[0].metadata.canonical_uri, "https://notion.so/same");
+        assert_eq!(asked_for_text(), 3);
+
+        source.objects = first
+            .iter()
+            .map(|object| ConnectorObjectState {
+                object_id: object.metadata.object_id.clone(),
+                canonical_uri: object.metadata.canonical_uri.clone(),
+                content_sha256: object.metadata.content_sha256.clone(),
+                etag: None,
+                modified_unix_ms: object.metadata.modified_unix_ms,
+                chunk_ids: Vec::new(),
+            })
+            .collect();
+        let second = collect_connected_account(&root, &source, &reader, "plans", &limits, &cancel)
+            .await
+            .unwrap();
+        assert_eq!(second.len(), 2);
+        assert_eq!(second[0].bytes, first[0].bytes);
+        // Only the edited one and the broken one.
+        assert_eq!(asked_for_text(), 2);
+
+        cancel.cancel();
+        assert!(
+            collect_connected_account(&root, &source, &reader, "plans", &limits, &cancel)
+                .await
+                .is_err()
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn connector_config_serde_tags_match_the_frontend_knowledge_connector_union() {
         let cases: Vec<(ConnectorConfig, &str)> = vec![
@@ -6646,6 +6868,13 @@ mod tests {
                     project_key: "PROJ".into(),
                 },
                 "jira_project",
+            ),
+            (
+                ConnectorConfig::ConnectedAccount {
+                    connector_account_id: "a".into(),
+                    query: None,
+                },
+                "connected_account",
             ),
         ];
         for (config, expected_tag) in cases {

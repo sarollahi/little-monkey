@@ -114,7 +114,8 @@ function renderForSummary(messages: ChatMessage[]): string {
       return `[tool result] ${result}`;
     }
     const toolCalls = message.tool_calls ?? [];
-    const text = textContent(message.content).slice(0, MAX_SUMMARY_SOURCE_CHARS);
+    // An earlier summary was cut to its own length when it was made.
+    const text = textContent(message.content).slice(0, isCompactionMarker(message) ? 2 * MAX_SUMMARY_CHARS : MAX_SUMMARY_SOURCE_CHARS);
     const hasImage = typeof message.content !== 'string' && message.content.some((part) => part.type === 'image_url');
     const parts = [text, hasImage ? '[image attached]' : '', ...toolCalls.map((tc) => `[called tool ${tc.function.name}(${(tc.function.arguments ?? '').slice(0, MAX_SUMMARY_SOURCE_CHARS)})]`)];
     return `${message.role}: ${parts.filter(Boolean).join(' ')}`;

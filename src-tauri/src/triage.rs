@@ -515,7 +515,7 @@ async fn fetch_jira_issues(
     let origin = crate::connectors::origin_of(&base)?;
     let url = base
         .join(&format!(
-            "/rest/api/3/search?jql={}&fields=summary,status,priority,updated&maxResults=25",
+            "/rest/api/3/search/jql?jql={}&fields=summary,status,priority,updated&maxResults=25",
             percent_encode_query(jql)
         ))
         .map_err(|e| format!("Invalid Jira site URL: {e}"))?;

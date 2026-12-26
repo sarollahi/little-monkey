@@ -1,0 +1,57 @@
+{
+  "description": {
+    "message": "Tanyakan kepada aplikasi Little Monkey tentang halaman yang sedang Anda buka, dan izinkan agennya memakai situs yang Anda setujui."
+  },
+  "connected": {
+    "message": "Terhubung"
+  },
+  "notConnected": {
+    "message": "Tidak terhubung"
+  },
+  "missing": {
+    "message": "Little Monkey tidak ditemukan di komputer ini. Buka aplikasinya dan siapkan Chrome di Pengaturan → Chrome."
+  },
+  "wanted": {
+    "message": "Agen meminta untuk memakai $SITE$. Di sana ia akan bertindak atas nama Anda, dengan login Anda.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "Izinkan"
+  },
+  "notNow": {
+    "message": "Jangan sekarang"
+  },
+  "askLabel": {
+    "message": "Tanyakan tentang halaman ini"
+  },
+  "scopePage": {
+    "message": "Pertanyaan Anda dikirim ke Little Monkey bersama teks halaman ini."
+  },
+  "scopeSelection": {
+    "message": "Pertanyaan Anda dikirim ke Little Monkey bersama teks yang Anda pilih."
+  },
+  "ask": {
+    "message": "Tanya"
+  },
+  "asked": {
+    "message": "Terkirim. Jawabannya ada di Little Monkey."
+  },
+  "askFailed": {
+    "message": "Little Monkey tidak menerima pertanyaan itu. Apakah aplikasinya terbuka?"
+  },
+  "allowSite": {
+    "message": "Izinkan agen memakai $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "Di sana ia bertindak atas nama Anda, dengan login Anda. Aplikasi tetap menanyakan langkah-langkahnya kepada Anda."
+  }
+}

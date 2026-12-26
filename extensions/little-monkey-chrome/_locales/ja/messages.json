@@ -1,0 +1,57 @@
+{
+  "description": {
+    "message": "開いているページについて Little Monkey アプリに質問し、許可したサイトをエージェントに使わせることができます。"
+  },
+  "connected": {
+    "message": "接続済み"
+  },
+  "notConnected": {
+    "message": "未接続"
+  },
+  "missing": {
+    "message": "このコンピューターに Little Monkey が見つかりません。アプリを開き、設定 → Chrome で Chrome を設定してください。"
+  },
+  "wanted": {
+    "message": "エージェントが $SITE$ の使用を求めています。サインイン済みのあなたとして操作します。",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "許可"
+  },
+  "notNow": {
+    "message": "今はしない"
+  },
+  "askLabel": {
+    "message": "このページについて質問"
+  },
+  "scopePage": {
+    "message": "質問は、このページのテキストと一緒に Little Monkey に送られます。"
+  },
+  "scopeSelection": {
+    "message": "質問は、選択したテキストと一緒に Little Monkey に送られます。"
+  },
+  "ask": {
+    "message": "質問する"
+  },
+  "asked": {
+    "message": "送信しました。回答は Little Monkey に表示されます。"
+  },
+  "askFailed": {
+    "message": "Little Monkey が質問を受け取れませんでした。アプリは開いていますか?"
+  },
+  "allowSite": {
+    "message": "エージェントに $SITE$ の使用を許可",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "サインイン済みのあなたとして操作します。操作の確認は引き続きアプリで行われます。"
+  }
+}

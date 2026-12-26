@@ -258,6 +258,37 @@ pub struct DesktopTurnSnapshot {
     /// runtime's own defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_policy: Option<DesktopContextPolicySnapshot>,
+    /// Set instead of `workspace` when the chat works on another computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_workspace: Option<RemoteWorkspaceSnapshot>,
+}
+
+/// A folder on another computer, or in WSL, that a chat works in.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteWorkspaceSnapshot {
+    /// `ssh:` and the id of an execution target, or `wsl:` and a distribution.
+    /// How to reach it is looked up when the turn runs.
+    pub computer: String,
+    pub label: String,
+    pub path: String,
+}
+
+impl RemoteWorkspaceSnapshot {
+    pub fn validate(&self) -> Result<(), String> {
+        let usable = |text: &str, max: usize| {
+            !text.trim().is_empty() && text.len() <= max && !text.chars().any(char::is_control)
+        };
+        if !["ssh:", "wsl:"].iter().any(|kind| self.computer.starts_with(kind))
+            || !usable(&self.computer, 256)
+        {
+            return Err("the chat's other computer is not named correctly".to_string());
+        }
+        if !usable(&self.label, 512) || !usable(&self.path, 4_096) {
+            return Err("the chat's folder on another computer is not named correctly".to_string());
+        }
+        Ok(())
+    }
 }
 
 fn sha256_hex(value: &[u8]) -> String {
@@ -468,6 +499,12 @@ impl DesktopTurnSnapshot {
             return Err(
                 "desktop chat-only turns must not carry a workspace or execution roots".to_string(),
             );
+        }
+        if let Some(remote) = &self.remote_workspace {
+            remote.validate()?;
+            if self.workspace.is_some() {
+                return Err("a desktop turn works either here or on another computer".to_string());
+            }
         }
         if self.workspace.is_none() && self.workspace_mutation_required {
             return Err("desktop workspace mutation requires an open workspace".to_string());
@@ -2374,6 +2411,7 @@ mod tests {
             }],
             workspace_mutation_required: true,
             context_policy: None,
+            remote_workspace: None,
         });
         recipe
     }

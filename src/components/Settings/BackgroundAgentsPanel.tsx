@@ -52,6 +52,7 @@ import { Button, Tabs } from "../ui";
 const SwarmPanel = lazy(() => import("./SwarmPanel").then(mod => ({ default: mod.SwarmPanel })));
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 function errorText(error: unknown) { return errorMessage(error); }
 

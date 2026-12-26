@@ -827,6 +827,72 @@ describe("following the durable correction of an unmet contract", () => {
     expect(final.error).toBeNull();
   });
 
+  /** A run per entry: what it says, the step it takes, and how it ends. */
+  function runs(entries: Record<string, { says: string; status: RunRecord["status"] }>): void {
+    mocks.loadRunEvents.mockImplementation(async (runId: string, after: number) =>
+      after > 0
+        ? []
+        : [
+            { type: "model_delta", payload: { message_id: runId, channel: "assistant", text: entries[runId].says } },
+            { type: "tool_proposed", payload: { tool_call_id: "call-1", tool_name: "read_file", arguments: { value: { path: runId } } } },
+            { type: "tool_finished", payload: { tool_call_id: "call-1", outcome: "succeeded" } },
+          ].map((event, index) => ({ sequence: index + 1, event }) as unknown as RunEventEnvelopeWire),
+    );
+    mocks.getRun.mockImplementation(async (runId: string) => ({ status: entries[runId].status }) as RunRecord);
+  }
+  const rest = (run: string, created: number): IngressTurn => contracted({
+    ingress_id: `ingr-${run}`, parent_ingress_id: "ingr-1", continuation_kind: "resume",
+    mutation_required: false, run_id: run, created_at_ms: created,
+  });
+  const watch = (runId = "r"): Promise<DaemonTurnProjection> => watchDaemonDesktopTurn(
+    { sessionId: "s", turnId: "t", runId, assistantIndex: 1, lastSequence: 0, output: "", source: "desktop" },
+    new AbortController().signal,
+    { onProjection: () => {} },
+  );
+
+  it("adds the rest of a cut-off turn to what the turn had shown, over several interruptions", async () => {
+    runs({
+      r: { says: "I look.", status: "failed" },
+      r2: { says: "Then I write.", status: "failed" },
+      r3: { says: "Done.", status: "succeeded" },
+    });
+    mocks.ingressTurnShow.mockResolvedValue({
+      turn: contracted({ mutation_required: false }),
+      continuations: [rest("r2", 2), rest("r3", 3)],
+    });
+
+    const final = await watch();
+
+    expect(final.output).toBe("I look.\n\nThen I write.\n\nDone.");
+    expect(final.terminalStatus).toBe("succeeded");
+    expect(final.error).toBeNull();
+    // Each run calls its first step "call-1", and each step keeps its place.
+    expect(final.steps.map((step) => [step.id, step.outcome, step.at])).toEqual([
+      ["r2/r/call-1", "succeeded", "I look.".length],
+      ["r2/call-1", "succeeded", "I look.\n\nThen I write.".length],
+      ["call-1", "succeeded", final.output.length],
+    ]);
+    expect(loadActiveDaemonTurns()).toEqual([expect.objectContaining({ runId: "r3", turnId: "t" })]);
+  });
+
+  it("follows no resumed run after one that was not cut off", async () => {
+    runs({ r: { says: "Answer.", status: "cancelled" } });
+    mocks.ingressTurnShow.mockResolvedValue({
+      turn: contracted({ mutation_required: false }),
+      continuations: [rest("r2", 2)],
+    });
+    expect((await watch()).output).toBe("Answer.");
+  });
+
+  it("does not go back from the last run to an earlier one", async () => {
+    runs({ r3: { says: "Last.", status: "failed" } });
+    mocks.ingressTurnShow.mockResolvedValue({
+      turn: contracted({ mutation_required: false }),
+      continuations: [rest("r2", 2), rest("r3", 3)],
+    });
+    expect((await watch("r3")).output).toBe("Last.");
+  });
+
   it("does not chase a correction for a turn the operator stopped", async () => {
     terminalRuns({ r: "partial" });
     const controller = new AbortController();

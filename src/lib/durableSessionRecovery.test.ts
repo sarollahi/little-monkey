@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from './llamaClient';
 import { toWireMessages } from './llamaClient';
 import type { IngressTurn } from './ingressClient';
-import { durableAssistantIndex, latestRecoverableTurns, newestTurnPerSession } from './durableSessionRecovery';
+import { durableAssistantIndex, latestRecoverableTurns, newestTurnPerSession, runsOfTurn } from './durableSessionRecovery';
 
 const turn = (overrides: Partial<IngressTurn>): IngressTurn => ({
   ingress_id: 'ingress-1', source: 'desktop', source_account_id: 'session-a',
@@ -64,6 +64,23 @@ describe('authoritative session recovery selection', () => {
     expect(latestRecoverableTurns([
       turn({ ingress_id: 'ambiguous', run_state: 'needs_reconciliation' }),
     ],new Set(['session-a']))[0].ingress_id).toBe('ambiguous');
+  });
+
+  it('starts a cut-off turn from its first run, and nothing else', () => {
+    const first = turn({ run_state: 'failed' });
+    const rest = (run: string, created: number) => turn({
+      ingress_id: `ingress-${run}`, parent_ingress_id: 'ingress-1', continuation_kind: 'resume',
+      source_event_id: `turn-1#${run}`, run_id: run, created_at_ms: created,
+    });
+    const [second, third] = [rest('run-2', 200), rest('run-3', 300)];
+    const all = [third, first, second, turn({ ingress_id: 'other', run_state: 'failed' })];
+    expect(latestRecoverableTurns(all, new Set(['session-a']))).toEqual([third]);
+    expect(runsOfTurn(third, all)).toEqual([first, second, third]);
+    expect(runsOfTurn(second, all)).toEqual([first, second]);
+    expect(runsOfTurn(first, all)).toEqual([first]);
+    // Resumed by the person after it was frozen, or its first run is unknown.
+    expect(runsOfTurn(third, [turn({ run_state: 'cancelled' }), third])).toEqual([third]);
+    expect(runsOfTurn(third, [third])).toEqual([third]);
   });
 
   it('requires exact stored provenance; never deduplicates using displayed content', () => {

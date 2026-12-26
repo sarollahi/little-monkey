@@ -4,6 +4,7 @@ import { ArrowRight, RefreshCw } from "lucide-react";
 
 import { Button, StatusPill, Tabs } from "../ui";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { formatTimestamp } from "../../lib/format";
 import type { SchedulerDecision } from "../../lib/daemonClient";
 import {

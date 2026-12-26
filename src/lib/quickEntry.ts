@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { useExternalConversationStore } from "../store/externalConversationStore";
+import type { ComposerDraft } from "../store/messageQueueStore";
 import { useSessionStore } from "../store/sessionStore";
 import { companionClient, type CompanionComposePayload } from "./companionClient";
 import { keepDraft } from "./composerDrafts";
@@ -9,16 +10,25 @@ import { keepDraft } from "./composerDrafts";
 /** Starts a chat with what was typed in the companion window. The composer of
  * the new chat sends it, so that it is treated like any other message, and
  * still has the text if it could not be sent. */
-export function startQuickEntry({ text, imageDataUrl, source }: CompanionComposePayload): void {
+export function startQuickEntry({ text, imageDataUrl, source, page }: CompanionComposePayload): void {
   useSessionStore.getState().newSession();
-  keepDraft(useSessionStore.getState().activeSessionId, {
-    input: text,
-    attachments: imageDataUrl
-      ? [{ path: `companion://${source}/${Date.now()}.png`, isDir: false, kind: "image", dataUrl: imageDataUrl }]
-      : [],
-    pastedPlacements: [],
-    send: true,
-  });
+  const attachments: ComposerDraft["attachments"] = [];
+  if (imageDataUrl) {
+    attachments.push({ path: `companion://${source}/${Date.now()}.png`, isDir: false, kind: "image", dataUrl: imageDataUrl });
+  }
+  if (page) {
+    const part = page.selection ? "Only the text that the user selected" : "The page's text";
+    attachments.push({
+      path: page.url,
+      isDir: false,
+      kind: "inline_text",
+      label: page.title.trim() || page.url,
+      content: `Title: ${page.title}\n${part}:\n\n${page.selection || page.text}`,
+    });
+  }
+  // The page itself is not shown with a sent message, so its address is.
+  const input = page ? `${text}\n\n${page.url}` : text;
+  keepDraft(useSessionStore.getState().activeSessionId, { input, attachments, pastedPlacements: [], send: true });
 }
 
 /** Listens for quick entries. `showChat` brings the chat area on screen, which

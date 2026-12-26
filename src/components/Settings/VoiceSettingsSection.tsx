@@ -27,6 +27,7 @@ import {
 import { dictationClient, type DictationCapabilities } from '../../lib/dictationClient';
 import { errorMessage } from '../../lib/errors';
 import { useT } from '../../lib/i18n';
+import '../../lib/i18n/settingsTexts';
 import {
   BoundedPcmQueue,
   PCM_CAPTURE_WORKLET_URL,

@@ -3013,11 +3013,54 @@ impl<P: ProcessAdapter, N: NotificationAdapter, C: Clock> DaemonEngine<P, N, C> 
             } else {
                 ""
             };
-            self.fail_run(run_id, "daemon_interrupted", &format!("{reason}{suffix}"))?;
+            // Something outside this computer may have changed already, so the
+            // person decides about such a turn.
+            let message = if mutations.is_empty() {
+                self.continue_interrupted(&job.job_id, run_id, now)
+            } else {
+                None
+            }
+            .unwrap_or_else(|| format!("{reason}{suffix}"));
+            self.fail_run(run_id, "daemon_interrupted", &message)?;
             self.store
                 .transition(&job.job_id, JobState::Failed, now, None, Some(reason))?;
         }
         Ok(())
+    }
+
+    /// Lets a chat turn go on whose run was cut off, and returns what its run
+    /// should say about that. Fail-soft: a turn that cannot go on is a cut-off
+    /// turn like any other.
+    fn continue_interrupted(&mut self, job_id: &str, run_id: &str, now: u64) -> Option<String> {
+        use super::interrupted_turns::{continue_turn, Decision, Progress};
+
+        let mut progress = Progress::default();
+        let mut after_sequence = 0;
+        let decision = loop {
+            let page = match self.shared.events(run_id, after_sequence, OUTCOME_EVENT_PAGE) {
+                Ok(page) => page,
+                Err(error) => break Err(error),
+            };
+            page.iter().for_each(|envelope| progress.add(envelope));
+            match page.last() {
+                Some(last) if page.len() == OUTCOME_EVENT_PAGE => after_sequence = last.sequence,
+                _ => {
+                    let queue = super::DaemonChannelQueue::new(self.paths.clone());
+                    break continue_turn(&mut self.store, &queue, job_id, run_id, &progress, now);
+                }
+            }
+        };
+        match decision {
+            Ok(Decision::GoesOn) => {
+                Some("The background runner was interrupted. The turn goes on in a new run.".into())
+            }
+            Ok(Decision::Stays(message)) => Some(message),
+            Ok(Decision::NotAChat) => None,
+            Err(error) => {
+                eprintln!("monkey daemon: a cut-off turn could not go on: {error}");
+                None
+            }
+        }
     }
 
     fn validate_worktree(&self, job: &DaemonJob) -> Result<(), String> {

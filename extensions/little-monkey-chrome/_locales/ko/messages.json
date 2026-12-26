@@ -1,0 +1,57 @@
+{
+  "description": {
+    "message": "보고 있는 페이지에 대해 Little Monkey 앱에 질문하고, 허용한 사이트를 에이전트가 사용하게 하세요."
+  },
+  "connected": {
+    "message": "연결됨"
+  },
+  "notConnected": {
+    "message": "연결 안 됨"
+  },
+  "missing": {
+    "message": "이 컴퓨터에서 Little Monkey를 찾을 수 없습니다. 앱을 열고 설정 → Chrome에서 Chrome을 설정하세요."
+  },
+  "wanted": {
+    "message": "에이전트가 $SITE$ 사용을 요청합니다. 그곳에서 내 로그인 상태로 나를 대신해 동작합니다.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "허용"
+  },
+  "notNow": {
+    "message": "나중에"
+  },
+  "askLabel": {
+    "message": "이 페이지에 대해 질문"
+  },
+  "scopePage": {
+    "message": "질문이 이 페이지의 텍스트와 함께 Little Monkey로 전송됩니다."
+  },
+  "scopeSelection": {
+    "message": "질문이 선택한 텍스트와 함께 Little Monkey로 전송됩니다."
+  },
+  "ask": {
+    "message": "질문하기"
+  },
+  "asked": {
+    "message": "보냈습니다. 답변은 Little Monkey에 있습니다."
+  },
+  "askFailed": {
+    "message": "Little Monkey가 질문을 받지 못했습니다. 앱이 열려 있나요?"
+  },
+  "allowSite": {
+    "message": "에이전트가 $SITE$을(를) 사용하도록 허용",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "그곳에서 내 로그인 상태로 나를 대신해 동작합니다. 앱은 여전히 단계마다 사용자에게 확인합니다."
+  }
+}

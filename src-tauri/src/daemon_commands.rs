@@ -30,6 +30,19 @@ fn execution_target_registry_path() -> Result<PathBuf, String> {
         .ok_or_else(|| "Could not resolve the Little Monkey app data directory".to_string())
 }
 
+/// The computers a chat can work on, besides this one.
+#[tauri::command]
+pub async fn remote_computers() -> Result<Value, String> {
+    parse_json(&command(vec!["runner".into(), "computers".into()]).await?)
+}
+
+/// Connects to `computer` and opens `path` there, to see whether a chat could.
+#[tauri::command]
+pub async fn remote_folder_check(computer: String, path: String) -> Result<Value, String> {
+    let args = ["runner", "check-folder", "--", &computer, &path];
+    parse_json(&command(args.map(str::to_string).to_vec()).await?)
+}
+
 #[tauri::command]
 pub async fn execution_targets_list() -> Result<Value, String> {
     let registry =

@@ -21,6 +21,9 @@ pub(crate) mod channel_tool;
 #[cfg(test)]
 mod channel_webhook_tests;
 pub(crate) mod channel_worker;
+/// Whole chat turns of the desktop app: cut off, and on another computer.
+#[cfg(all(test, unix))]
+mod desktop_turn_e2e;
 mod engine;
 #[cfg(test)]
 mod extension_provider_tests;
@@ -29,6 +32,7 @@ pub(crate) mod fail_points;
 #[cfg(test)]
 mod ingress_contract;
 pub(crate) mod ingress_store;
+mod interrupted_turns;
 mod issue_to_pr_monitor;
 mod ledger;
 /// The whole path against a real provider account, agent included.

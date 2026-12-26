@@ -161,6 +161,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the bundled llama.cpp server, supervised by its own health and restart policy",
     ),
     (
+        "runner_shell.rs",
+        Class::ManagedService,
+        "this program again, as the supervisor of one background command; the command itself \
+         goes through `workspace_shell` and its controller",
+    ),
+    (
         "ollama.rs",
         Class::ManagedService,
         "a host-installed Ollama server this app starts and probes",
@@ -169,6 +175,13 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "m3_production.rs",
         Class::ManagedService,
         "runtime process management for the production model service",
+    ),
+    (
+        "ios_simulator.rs",
+        Class::HostUtility,
+        "Apple's `simctl` and `plutil` and the user's own AXe, with an argument list this \
+         module composes; the model picks a device, an app folder or a text, each checked \
+         or passed as one argument, and every step but reading asks the user first",
     ),
     (
         "mlx_chat.rs",
@@ -390,9 +403,10 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
     (
         "pull_request.rs",
         Class::HostUtility,
-        "`gh` and read-only `git` for the pull request of the open branch. Argument vectors \
-         are fixed here; the only variable values are a github.com pull-request address and \
-         a commit hash, both checked first. Merging starts from the user's own click",
+        "`gh` and `git` for the pull request of the open branch. Argument vectors are fixed \
+         here; the variable values are a github.com pull-request address, a commit hash and \
+         branch names, all checked first, and the title and description, which only ever \
+         follow their own option. Creating, pushing and merging start from the user's own click",
     ),
     (
         "m5_delivery/reviewer.rs",
@@ -439,6 +453,14 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         "launcher.rs",
         Class::HostUtility,
         "re-execs this binary to attach a terminal session",
+    ),
+    (
+        "remote_tools.rs",
+        Class::ManagedService,
+        "`ssh` to a configured execution target or `wsl.exe` to an installed system, to run \
+         the fixed command `monkey runner tools` there. Nothing a model or a person wrote is \
+         in the arguments: the folder and the tool calls travel over stdin. The child ends \
+         with the turn",
     ),
     (
         "providers_cli.rs",
@@ -537,6 +559,12 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         Class::ResourceInfrastructure,
         "the channels end-to-end acceptance test; spawns only under `cfg(test)`, to locate \
          the CLI binary and re-exec itself as the agent under test",
+    ),
+    (
+        "daemon/desktop_turn_e2e.rs",
+        Class::ResourceInfrastructure,
+        "the desktop chats' end-to-end acceptance test; spawns only under `cfg(test)`, to run \
+         the CLI binary's own commands and to end the process of a turn",
     ),
 ];
 
