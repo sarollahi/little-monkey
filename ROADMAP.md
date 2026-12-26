@@ -171,13 +171,17 @@ file against its trusted manifest before anything native is executed, and a
 mismatch refuses to launch rather than warning. CI runs dependency review, a
 Rust and npm advisory audit, and publishes a CycloneDX SBOM, which is also
 attached to every release. What is missing: signing beyond macOS (Windows needs
-a code-signing certificate; Linux has no OS-level signature to produce),
-clean-machine install/upgrade tests, an accessibility audit in CI, and a release
-penetration test. All ten non-English languages have their own text for every
+a code-signing certificate; Linux has no OS-level signature to produce), an
+accessibility audit in CI, and a release penetration test. All ten non-English languages have their own text for every
 key, and a build with one missing fails, as does one with a text written straight
 into a component. Still open there: error details, the notes a run keeps in its
 record, and everything the native core and the command line report are in English
 everywhere; and no native speaker has read the translations through yet.
+
+Every release is also installed the way a user does it before it is published, with
+apt, the Windows setup and the macOS disk image: over the previous release, started
+from the start menu, and uninstalled again, with the user's data still there. The
+MSI, the RPM and the AppImage are not part of that.
 
 Every release is [attacked from outside](docs/security.md#attacks-before-every-release)
 before it is published, with the program from its installers. The first run got

@@ -15,9 +15,9 @@
  * # The contract, and it is the whole point
  *
  * **Every leg reports `PASS`, `FAIL`, or `SKIPPED(reason)`. There is no silent
- * pass.** A hosted runner cannot exercise every installer — a Windows MSI needs
- * elevation, a `.deb` install needs a package database, and the first release
- * ever has nothing to upgrade from — so the honest answer is often "not covered
+ * pass.** Not every installer is exercised — the Windows MSI is not, and the first
+ * release ever has nothing to upgrade from — and nothing is installed into the
+ * system (`system-install.mjs` does that), so the honest answer is often "not covered
  * here", and this says that out loud, in the log and in the job summary. A
  * release gate that goes green because it found nothing to install is worse
  * than no gate.

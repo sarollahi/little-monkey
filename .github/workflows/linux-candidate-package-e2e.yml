@@ -9,6 +9,9 @@ on:
       - "scripts/lib/installSmoke.mjs"
       - "scripts/lib/installSmoke.test.mjs"
       - "scripts/lib/unpackInstaller.mjs"
+      - "scripts/system-install.mjs"
+      - "scripts/lib/systemInstall.mjs"
+      - "src-tauri/linux-entry.desktop"
       - "scripts/attack-release.mjs"
       - "scripts/with-fresh-keyring.sh"
       - "scripts/release-asset-integrity.mjs"
@@ -197,6 +200,19 @@ jobs:
           echo "VERIFIED: detached GPG signature matches pinned v1.12.0 release key; independent publisher identity NOT VERIFIED" \
             > evidence/previous-gpg-verdict.txt
 
+      - name: Install, upgrade, use and uninstall it like a user
+        # As release.yml does before it publishes. It leaves nothing behind.
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring xvfb x11-utils xdg-utils \
+            desktop-file-utils libgtk-3-bin
+          scripts/with-fresh-keyring.sh xvfb-run -a --server-args='-screen 0 1600x1000x24' \
+            node scripts/system-install.mjs --confirm-disposable --artifacts artifacts \
+            --previous previous --previous-version "$PREVIOUS_VERSION" \
+            2>&1 | tee evidence/system-install.txt
+
       - name: Actually install previous published version through apt
         shell: bash
         run: |
@@ -271,7 +287,7 @@ jobs:
           dpkg --verify "$package_name" > evidence/dpkg-verify-after-rollback.txt
           test ! -s evidence/dpkg-verify-after-rollback.txt
           sha256sum -c evidence/data-canary-before.txt | tee evidence/rollback-canary-check.txt
-          echo "PASS: real apt install, cross-version upgrade and apt downgrade; GUI and in-app updater rollback remain UNVERIFIED" | tee evidence/install-result.txt
+          echo "PASS: real apt install, cross-version upgrade and apt downgrade; what the window shows and in-app updater rollback remain UNVERIFIED" | tee evidence/install-result.txt
 
       - name: Preserve exact candidate evidence, even after failure
         if: always()
@@ -286,4 +302,4 @@ jobs:
       # This hosted-runner test proves a Debian package-manager install,
       # version upgrade and apt downgrade only if all commands pass.
       # It does NOT prove the signed in-app updater's rollback script,
-      # application DB migration, real GUI first run or other OSes.
+      # application DB migration, what the window shows, or other OSes.

@@ -3,13 +3,11 @@
  * the install test and by the attacks on a release, so that both run the program
  * that a user gets and not one that was built beside it.
  *
- * Extraction rather than a real system install, deliberately and with the cost
- * stated: a `dpkg -i` would need root and would leave the runner modified, and
- * `msiexec` needs elevation. What extraction *does* cover is the packaging
- * itself — the control archive, the payload layout, the file modes — which is
- * where a release actually breaks. What it does not cover is the post-install
- * scripts and registry/desktop entries, and that is named here rather than
- * implied to be tested.
+ * Extraction rather than a real system install, so that it needs no root and can
+ * run anywhere. It covers the packaging itself: the control archive, the payload
+ * layout, the file modes. What the system does with it afterwards (scripts,
+ * registry, start menu, links) is what `scripts/system-install.mjs` looks at, on a
+ * computer that is thrown away.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";

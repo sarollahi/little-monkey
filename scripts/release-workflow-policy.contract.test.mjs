@@ -21,6 +21,7 @@ test("preflight accepts only main and binds automatic releases to their CI revis
 test("publication is downstream of installer smoke and guarded preflight", () => {
   assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, attack, ide-extensions\]/);
   assert.match(workflow, /install-smoke:[\s\S]*?--require-clean/);
+  assert.match(workflow, /install-smoke:[\s\S]*?scripts\/system-install\.mjs --confirm-disposable/);
   assert.match(workflow, /Refuse overwriting an already published release/);
   assert.match(workflow, /Refuse incomplete or unsigned draft release asset inventory/);
   assert.match(workflow, /release-manifest-gate.mjs/);

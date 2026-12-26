@@ -1,0 +1,71 @@
+name: Install, upgrade and uninstall (published releases)
+
+# Tests the test. release.yml installs every new release on all three systems
+# before it is published, and that is too late to find a mistake in the script. So
+# a change to it installs the newest published release over the one before. Linux
+# is in linux-candidate-package-e2e.yml, with a package built from the change.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/system-install.yml"
+      - "scripts/system-install.mjs"
+      - "scripts/lib/systemInstall.mjs"
+      - "scripts/lib/installSmoke.mjs"
+      - "scripts/lib/unpackInstaller.mjs"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: system-install-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: install and uninstall (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            label: macOS
+            installer: "*.dmg"
+          - platform: windows-latest
+            label: Windows
+            installer: "*-setup.exe"
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          package-manager-cache: false
+          node-version: 24
+
+      - name: Download the two newest releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INSTALLER: ${{ matrix.installer }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Other packages are published here too, so only versions of the app.
+          gh release list --limit 40 --json tagName,isDraft,isPrerelease --jq \
+            '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' \
+            | sort -rV | head -2 > versions.txt
+          { read -r CURRENT; read -r PREVIOUS; } < versions.txt
+          gh release download "$CURRENT" --dir artifacts --pattern "$INSTALLER"
+          gh release download "$PREVIOUS" --dir previous --pattern "$INSTALLER"
+          { echo "CURRENT=$CURRENT"; echo "PREVIOUS=$PREVIOUS"; } >> "$GITHUB_ENV"
+
+      - name: Install, upgrade and uninstall
+        shell: bash
+        run: |
+          node scripts/system-install.mjs --confirm-disposable \
+            --artifacts artifacts --version "$CURRENT" \
+            --previous previous --previous-version "$PREVIOUS"

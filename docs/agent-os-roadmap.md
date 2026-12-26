@@ -5352,6 +5352,16 @@ SBOM, attached to each release as an asset.
   to the job summary rather than left as silence. Only a real failure is fatal.
   What extraction does *not* cover — post-install scripts, registry and desktop
   entries — is named in the runner rather than implied to be tested.
+- **The same with the system's own installer** (`scripts/system-install.mjs`), which
+  covers what extraction cannot. In release CI it installs the previous release with
+  apt, `setup.exe` or into Applications, starts it from the start menu, puts the new
+  one over it and uninstalls it. In between it asks the system: the list of programs,
+  the start menu entry with its program and icon, `littlemonkey://` links,
+  notarization on macOS, whether a window appears and stays, and whether the user's
+  data are still there. Reading a real package for it showed that a link started the
+  app on Linux without telling it which link; the entry now passes it on
+  (`src-tauri/linux-entry.desktop`). Not covered: what the window shows, the MSI, the
+  RPM and the AppImage, and the update from inside the app.
 - **The locale key sets are equal, and now enforced.** The gap was not ~650: it
   had grown to **1,468 keys per locale across ten locales** while `keyLint`'s
   warning printed on every run, because a warning is not a gate. Each locale now
