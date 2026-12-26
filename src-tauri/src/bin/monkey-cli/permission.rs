@@ -61,6 +61,11 @@ impl PermissionMode {
     }
 }
 
+/// The name under which "allow for this run" is kept for a part of a tool.
+fn kind_of_step(tool: &str, kind: &str) -> String {
+    format!("{tool}:{kind}")
+}
+
 /// A page can call its button anything, at any length.
 const MAX_QUESTION_CHARS: usize = 600;
 
@@ -297,20 +302,26 @@ impl TerminalPermissions {
     ///
     /// [`request_with_path`]: TerminalPermissions::request_with_path
     pub async fn request(&mut self, tool: &str, detail: &str) -> Result<(), String> {
-        self.request_inner(tool, detail, None, None).await
+        self.request_inner(tool, tool, detail, None, None).await
     }
 
     /// Same as [`request`](TerminalPermissions::request), for a tool whose
     /// question says nothing secret. The app shows `question` to the user and the
     /// run's log keeps it, where they otherwise only name the tool: "Click \"Buy
     /// now\" on shop.example" is what a yes has to be about.
+    ///
+    /// `kind` is what "allow for this run" covers. A tool that both looks and
+    /// acts gives two, so that a yes to the one is none to the other.
     pub async fn request_openly(
         &mut self,
         tool: &str,
+        kind: &str,
         detail: &str,
         question: &str,
     ) -> Result<(), String> {
-        self.request_inner(tool, detail, None, Some(question)).await
+        let kind = kind_of_step(tool, kind);
+        self.request_inner(tool, &kind, detail, None, Some(question))
+            .await
     }
 
     /// Same as [`request`](TerminalPermissions::request), but additionally
@@ -326,13 +337,28 @@ impl TerminalPermissions {
         path: &Path,
         root: &Path,
     ) -> Result<(), String> {
-        self.request_inner(tool, detail, Some((path, root)), None)
+        self.request_inner(tool, tool, detail, Some((path, root)), None)
             .await
     }
 
+    /// `run_shell` is never remembered for the session — its blast radius
+    /// (arbitrary shell execution) is too large to silently pre-authorize off the
+    /// back of a single approval. Same rule as the GUI's `NO_SESSION_REMEMBER`.
+    fn is_allowed_for_run(&self, tool: &str, remembered: &str) -> bool {
+        tool != "run_shell" && self.session_allow.contains(remembered)
+    }
+
+    fn allow_for_run(&mut self, tool: &str, remembered: &str) {
+        if tool != "run_shell" {
+            self.session_allow.insert(remembered.to_string());
+        }
+    }
+
+    /// `remembered` is the name under which "allow for this run" is kept.
     async fn request_inner(
         &mut self,
         tool: &str,
+        remembered: &str,
         detail: &str,
         path: Option<(&Path, &Path)>,
         question: Option<&str>,
@@ -344,11 +370,7 @@ impl TerminalPermissions {
             return decision;
         }
 
-        // `run_shell` is never remembered for the session — its blast
-        // radius (arbitrary shell execution) is too large to silently
-        // pre-authorize off the back of a single approval. Same rule as
-        // the GUI's `NO_SESSION_REMEMBER`.
-        if tool != "run_shell" && self.session_allow.contains(tool) {
+        if self.is_allowed_for_run(tool, remembered) {
             return Ok(());
         }
 
@@ -371,9 +393,7 @@ impl TerminalPermissions {
                 return match decision {
                     PermissionDecision::AllowOnce => Ok(()),
                     PermissionDecision::AllowForRun => {
-                        if tool != "run_shell" {
-                            self.session_allow.insert(tool.to_string());
-                        }
+                        self.allow_for_run(tool, remembered);
                         Ok(())
                     }
                     PermissionDecision::Deny => Err("Permission denied".to_string()),
@@ -413,7 +433,7 @@ impl TerminalPermissions {
         let (result, decision) = match answer.as_str() {
             "y" | "yes" => (Ok(()), PermissionDecision::AllowOnce),
             "s" | "session" if tool != "run_shell" => {
-                self.session_allow.insert(tool.to_string());
+                self.allow_for_run(tool, remembered);
                 (Ok(()), PermissionDecision::AllowForRun)
             }
             _ => (
@@ -857,6 +877,20 @@ mod tests {
         assert!(details[0].contains("is redacted"));
         assert_eq!(details[1], "Click \"Buy now\" on shop.example");
         assert_eq!(details[2].chars().count(), MAX_QUESTION_CHARS);
+    }
+
+    #[test]
+    fn a_yes_to_looking_for_the_whole_run_is_none_to_acting() {
+        let mut permissions = TerminalPermissions::new(PermissionMode::Manual);
+        let look = kind_of_step("chrome_browser", "look");
+        let act = kind_of_step("chrome_browser", "act");
+        permissions.allow_for_run("chrome_browser", &look);
+        assert!(permissions.is_allowed_for_run("chrome_browser", &look));
+        assert!(!permissions.is_allowed_for_run("chrome_browser", &act));
+        assert!(!permissions.is_allowed_for_run("chrome_browser", "chrome_browser"));
+
+        permissions.allow_for_run("run_shell", "run_shell");
+        assert!(!permissions.is_allowed_for_run("run_shell", "run_shell"));
     }
 
     #[test]

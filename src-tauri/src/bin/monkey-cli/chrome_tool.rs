@@ -175,13 +175,22 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
     }
 }
 
+/// Whether a step can do something on a website, rather than only look at it.
+fn changes_something(action: &Action) -> bool {
+    match action {
+        Action::Tabs | Action::Open { .. } | Action::Read { .. } | Action::Scroll { .. } => false,
+        Action::Click { .. } | Action::Type { .. } => true,
+    }
+}
+
 pub async fn run(perms: &mut TerminalPermissions, args: &Value) -> Result<Value, String> {
     let action = parse(args)?;
     if !perms.allow_network() {
         return Err("This run's permissions do not allow network access".to_string());
     }
     // Not a matter of `allow_external_mutations`: that is for runs nobody watches,
-    // and off in every chat. Here somebody is asked, and sees Chrome do it.
+    // and off in every chat. Here the user is asked, unless they chose the mode
+    // that never asks, and they see Chrome do it.
     let (action, detail, question) = {
         let last = LAST_PAGE.lock().unwrap_or_else(PoisonError::into_inner);
         let action = on_own_page(action, &last)?;
@@ -189,7 +198,12 @@ pub async fn run(perms: &mut TerminalPermissions, args: &Value) -> Result<Value,
         let question = describe(&action, &last, false);
         (action, detail, question)
     };
-    perms.request_openly(NAME, &detail, &question).await?;
+    let kind = if changes_something(&action) {
+        "act"
+    } else {
+        "look"
+    };
+    perms.request_openly(NAME, kind, &detail, &question).await?;
     let page = tokio::task::spawn_blocking(move || chrome_bridge::request(&action))
         .await
         .map_err(|error| error.to_string())??;
@@ -269,6 +283,27 @@ mod tests {
             describe(&typing, &last, false),
             "Type a text into \"Buy now\" (button) on shop.example in your Chrome and press Enter"
         );
+    }
+
+    #[test]
+    fn clicking_and_typing_are_more_than_looking() {
+        for (action, changes) in [
+            (json!({ "action": "tabs" }), false),
+            (
+                json!({ "action": "open", "url": "https://a.example" }),
+                false,
+            ),
+            (json!({ "action": "read" }), false),
+            (json!({ "action": "scroll" }), false),
+            (json!({ "action": "click", "element": 1 }), true),
+            (json!({ "action": "type", "element": 1, "text": "" }), true),
+        ] {
+            assert_eq!(
+                changes_something(&parse(&action).unwrap()),
+                changes,
+                "{action}"
+            );
+        }
     }
 
     #[test]
