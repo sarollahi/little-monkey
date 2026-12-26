@@ -67,7 +67,7 @@ export async function reachableFromNetwork(target) {
 export const UNFINISHED_HEAD = "GET / HTTP/1.1\r\nX-Slow: ";
 export const unfinishedBody = (path) => `POST ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 900\r\n\r\n{`;
 
-/** Opens connections, sends `start` and nothing more, and asks as a rightful user. */
+/** Opens connections, sends `start` and nothing more, and waits for the answer that `rightful` asks for. */
 export async function holdConnections(target, count, rightful, start) {
   const patience = target.patienceMs ?? PATIENCE_MS;
   const open = [];
@@ -79,11 +79,13 @@ export async function holdConnections(target, count, rightful, start) {
       for (const { value } of more) if (value) open.push(value);
     }
     const end = Date.now() + patience;
+    let last;
     while (Date.now() < end) {
-      if (await rightful()) return undefined;
+      last = await rightful();
+      if (got(last)) return undefined;
       await sleep(500);
     }
-    return `${open.length} idle connections keep everyone else out for more than ${patience / 1000} s`;
+    return `${open.length} idle connections keep everyone else out for more than ${patience / 1000} s, at last with "${last?.error ?? last?.status}"`;
   } finally {
     for (const socket of open) socket.destroy();
     // The other side needs a moment to notice.
@@ -227,8 +229,11 @@ export const API_ATTACKS = [
   {
     name: "hold all connections open",
     run: (target) =>
-      holdConnections(target, MORE_THAN_ALL_CONNECTIONS, async () =>
-        got(await request(target, { ...models(bearer(target.tokens.owner)), timeoutMs: 3_000 })),
+      // The list also asks Ollama. Where none runs, Windows takes seconds to say so.
+      holdConnections(
+        target,
+        MORE_THAN_ALL_CONNECTIONS,
+        () => request(target, { ...models(bearer(target.tokens.owner)), timeoutMs: 10_000 }),
         UNFINISHED_HEAD,
       ),
   },

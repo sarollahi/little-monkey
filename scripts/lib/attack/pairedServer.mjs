@@ -221,7 +221,7 @@ export const PAIRED_ATTACKS = [
 ];
 
 const holdPaired = (target, start) =>
-  holdConnections(target, OPEN_FILES + 60, async () => got(await request({ ...target, tls: true }, { path: "/remote", timeoutMs: 4_000 })), start);
+  holdConnections(target, OPEN_FILES + 60, () => request({ ...target, tls: true }, { path: "/remote", timeoutMs: 4_000 }), start);
 
 const triggerHeaders = (secret, body, { timestamp = Date.now(), nonce = random(18), delivery = random(12), signature } = {}) => ({
   "Content-Type": "application/json",
@@ -284,7 +284,7 @@ export const WEBHOOK_ATTACKS = [
 ];
 
 const holdWebhooks = (target, start) =>
-  holdConnections(target.webhooks, OPEN_FILES + 60, () => webhookControl(target, 4_000).then(() => true, () => false), start);
+  holdConnections(target.webhooks, OPEN_FILES + 60, () => webhookControl(target, 4_000).then(() => ({ status: 200 }), (error) => ({ status: 0, error: error.message })), start);
 
 /** The rightful device sees its runs, and a rightful message is accepted. */
 export async function pairedControl(target) {
