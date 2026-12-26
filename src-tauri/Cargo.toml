@@ -393,6 +393,9 @@ seccompiler = "0.5.0"
 # raise the window on Wayland. Both are the versions Tauri already builds.
 gtk = "0.18"
 gdkwayland-sys = "0.18"
+# linux_microphone.rs: WebKit gives the app's own windows no microphone unless
+# asked to. The version Tauri already builds.
+webkit2gtk = "=2.0.2"
 
 # cli_install.rs (Windows only — macOS/Linux use a plain symlink via
 # `std::os::unix::fs::symlink`, no extra dependency needed): adds the CLI

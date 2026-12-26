@@ -703,6 +703,103 @@ impl M7CompanionState {
         Ok(grant.clone())
     }
 
+    /// What was said in a recording, which is gone afterwards. Silence is an
+    /// empty text. See [`m7_talk_transcribe`] for why nothing is published.
+    pub(crate) async fn transcribe_and_forget(
+        &self,
+        grant_id: &str,
+        job_id: &str,
+        audio_base64: &str,
+        media_type: &str,
+        context: Option<&str>,
+    ) -> Result<String, String> {
+        let grant = self.require_grant(
+            grant_id,
+            &BTreeSet::from([CaptureKind::Microphone, CaptureKind::Meeting]),
+        )?;
+        if !media_type.starts_with("audio/")
+            || audio_base64.len() as u64 > MAX_MEDIA_BYTES.saturating_mul(2)
+        {
+            return Err("Recorded audio media type or size is invalid".to_string());
+        }
+        let bytes = STANDARD
+            .decode(audio_base64)
+            .map_err(|_| "Recorded audio is not valid base64")?;
+        if bytes.is_empty() || bytes.len() as u64 > MAX_MEDIA_BYTES {
+            return Err("Recorded audio is empty or exceeds its limit".to_string());
+        }
+        let extension = recorded_audio_extension(media_type);
+        let path =
+            self.root
+                .join("tmp")
+                .join(format!("talk-{}.{}", Uuid::new_v4().simple(), extension));
+        fs::write(&path, &bytes).map_err(|error| error.to_string())?;
+        let cancellation = self.begin_job(job_id)?;
+        let result = transcribe_path(
+            self,
+            job_id,
+            &path,
+            &cancellation,
+            grant.kind == CaptureKind::Meeting,
+            context,
+        )
+        .await;
+        self.finish_job(job_id);
+        // On every exit: success, provider failure, cancellation and timeout all
+        // come through here, because the utterance's audio outliving the utterance
+        // is the one thing this path must never do.
+        let _ = fs::remove_file(&path);
+        match result {
+            Ok((text, _backend, _segments)) => Ok(text),
+            // A fragment the model decoded but heard no speech in — a fan, a door,
+            // a room — is silence, and silence is not an error here. Reporting it
+            // as one puts a failure banner on the call every time the microphone
+            // picks up the room; the caller already knows what to do with an empty
+            // transcript, which is nothing.
+            Err(error) if error == crate::local_whisper::NO_SPEECH => Ok(String::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The microphone for a recording that a key press of the user starts.
+    pub(crate) fn grant_microphone(
+        &self,
+        application_id: &str,
+        lifetime_ms: u64,
+    ) -> Result<CaptureGrant, String> {
+        self.grant(
+            CaptureKind::Microphone,
+            Some(application_id.to_string()),
+            lifetime_ms,
+        )
+    }
+
+    fn grant(
+        &self,
+        kind: CaptureKind,
+        application_id: Option<String>,
+        lifetime_ms: u64,
+    ) -> Result<CaptureGrant, String> {
+        let created_at_ms = now_ms();
+        let grant = CaptureGrant {
+            grant_id: format!("capture-{}", Uuid::new_v4()),
+            kind,
+            application_id,
+            created_at_ms,
+            expires_at_ms: created_at_ms.saturating_add(lifetime_ms),
+            active: true,
+        };
+        lock(&self.grants, "capture grants")?.insert(grant.grant_id.clone(), grant.clone());
+        Ok(grant)
+    }
+
+    /// Whether the grant was still active.
+    pub(crate) fn revoke_grant(&self, grant_id: &str) -> Result<bool, String> {
+        Ok(lock(&self.grants, "capture grants")?
+            .get_mut(grant_id)
+            .is_some_and(|grant| std::mem::replace(&mut grant.active, false)))
+    }
+
     fn begin_job(&self, job_id: &str) -> Result<CancellationToken, String> {
         validate_id("jobId", job_id)?;
         let token = CancellationToken::new();
@@ -1137,6 +1234,7 @@ pub fn show_overlay(app: &tauri::AppHandle) -> Result<(), String> {
     .skip_taskbar(true)
     .build()
     .map_err(|error| error.to_string())?;
+    crate::linux_microphone::allow(window.as_ref());
 
     if let Some(main) = app.get_webview_window("main") {
         if let Ok(Some(monitor)) = main.current_monitor() {
@@ -1562,17 +1660,7 @@ pub fn m7_capture_grant(
     {
         return Err("Application scope is invalid".to_string());
     }
-    let created_at_ms = now_ms();
-    let grant = CaptureGrant {
-        grant_id: format!("capture-{}", Uuid::new_v4()),
-        kind,
-        application_id,
-        created_at_ms,
-        expires_at_ms: created_at_ms.saturating_add(lifetime_ms),
-        active: true,
-    };
-    lock(&state.grants, "capture grants")?.insert(grant.grant_id.clone(), grant.clone());
-    Ok(grant)
+    state.grant(kind, application_id, lifetime_ms)
 }
 
 #[tauri::command]
@@ -1583,14 +1671,7 @@ pub fn m7_capture_revoke(
 ) -> Result<bool, String> {
     ensure_companion_control_window(&window)?;
     validate_id("grantId", &grant_id)?;
-    Ok(lock(&state.grants, "capture grants")?
-        .get_mut(&grant_id)
-        .map(|grant| {
-            let was_active = grant.active;
-            grant.active = false;
-            was_active
-        })
-        .unwrap_or(false))
+    state.revoke_grant(&grant_id)
 }
 
 #[tauri::command]
@@ -2101,58 +2182,15 @@ pub async fn m7_talk_transcribe(
     context: Option<String>,
 ) -> Result<TalkTranscript, String> {
     ensure_main_window(&window)?;
-    let grant = state.require_grant(
-        &grant_id,
-        &BTreeSet::from([CaptureKind::Microphone, CaptureKind::Meeting]),
-    )?;
-    if !media_type.starts_with("audio/")
-        || audio_base64.len() as u64 > MAX_MEDIA_BYTES.saturating_mul(2)
-    {
-        return Err("Recorded audio media type or size is invalid".to_string());
-    }
-    let bytes = STANDARD
-        .decode(audio_base64)
-        .map_err(|_| "Recorded audio is not valid base64")?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_MEDIA_BYTES {
-        return Err("Recorded audio is empty or exceeds its limit".to_string());
-    }
-    let extension = recorded_audio_extension(&media_type);
-    let path =
-        state
-            .root
-            .join("tmp")
-            .join(format!("talk-{}.{}", Uuid::new_v4().simple(), extension));
-    fs::write(&path, &bytes).map_err(|error| error.to_string())?;
-    let cancellation = state.begin_job(&job_id)?;
-    let result = transcribe_path(
-        &state,
-        &job_id,
-        &path,
-        &cancellation,
-        grant.kind == CaptureKind::Meeting,
-        context.as_deref(),
-    )
-    .await;
-    state.finish_job(&job_id);
-    // On every exit: success, provider failure, cancellation and timeout all
-    // come through here, because the utterance's audio outliving the utterance
-    // is the one thing this path must never do.
-    let _ = fs::remove_file(&path);
-    let (text, _backend, _segments) = match result {
-        Ok(transcript) => transcript,
-        // A fragment the model decoded but heard no speech in — a fan, a door,
-        // a room — is silence, and silence is not an error here. Reporting it
-        // as one puts a failure banner on the call every time the microphone
-        // picks up the room; the engine already knows what to do with an empty
-        // transcript, which is nothing.
-        Err(error) if error == crate::local_whisper::NO_SPEECH => {
-            return Ok(TalkTranscript {
-                job_id,
-                text: String::new(),
-            });
-        }
-        Err(error) => return Err(error),
-    };
+    let text = state
+        .transcribe_and_forget(
+            &grant_id,
+            &job_id,
+            &audio_base64,
+            &media_type,
+            context.as_deref(),
+        )
+        .await?;
     Ok(TalkTranscript { job_id, text })
 }
 
@@ -3136,6 +3174,7 @@ pub fn m7_emergency_stop(
     state: tauri::State<'_, M7CompanionState>,
 ) -> Result<Value, String> {
     let (revoked_grants, cancelled_jobs) = state.emergency_stop()?;
+    crate::dictate_anywhere::close(&app);
     let _ = app.emit(
         "m7://emergency-stop",
         json!({"revokedGrants": revoked_grants, "cancelledJobs": cancelled_jobs}),
@@ -3433,10 +3472,10 @@ mod tests {
     fn talk_transcription_publishes_nothing_whatever_the_artifact_setting_says() {
         const SOURCE: &str = include_str!("m7_companion.rs");
         let body = SOURCE
-            .split_once("pub async fn m7_talk_transcribe(")
-            .expect("Talk has its own transcription command")
+            .split_once("async fn transcribe_and_forget(")
+            .expect("Talk and dictation have a transcription of their own")
             .1
-            .split_once("\n}\n")
+            .split_once("\n    }\n")
             .expect("its body ends")
             .0;
         assert!(
@@ -3454,6 +3493,13 @@ mod tests {
         assert!(
             body.contains("require_grant("),
             "the microphone is still gated on a capture grant"
+        );
+        assert!(
+            SOURCE
+                .split_once("pub async fn m7_talk_transcribe(")
+                .and_then(|(_, rest)| rest.split_once("\n}\n"))
+                .is_some_and(|(command, _)| command.contains(".transcribe_and_forget(")),
+            "Talk uses it"
         );
     }
 

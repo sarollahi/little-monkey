@@ -161,6 +161,9 @@ pub mod runtime_telemetry;
 // endpoints. The module owns its media jobs so normal app shutdown can revoke
 // every grant and cancel every child/network task before Tauri exits.
 pub mod dictation;
+// Dictation into whatever app is in front, from a key for the whole computer.
+pub mod dictate_anywhere;
+mod linux_microphone;
 pub mod local_wake_word;
 pub mod local_whisper;
 pub mod m7_companion;
@@ -1006,6 +1009,8 @@ pub fn run() {
     let configured_companion_shortcut = m7_state
         .overlay_shortcut()
         .expect("failed to load the configured companion shortcut");
+    let dictate_anywhere_state =
+        dictate_anywhere::DictateAnywhereState::production(&app_data_dir);
     let palette_state = command_palette::CommandPaletteState::production(&app_data_dir)
         .expect("failed to initialize the command palette");
     let configured_palette_shortcut = palette_state
@@ -1036,15 +1041,11 @@ pub fn run() {
             DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT
                 .parse()
                 .expect("the desktop control emergency-stop hotkey must be valid");
-        // All three global OS-level shortcuts share one plugin registration and
-        // one dispatching handler that tells them apart by comparing the fired
-        // Shortcut against each feature's configured value.
-        let companion_shortcut_parsed = configured_companion_shortcut
-            .parse::<tauri_plugin_global_shortcut::Shortcut>()
-            .expect("the configured companion shortcut must be valid");
-        let palette_shortcut_parsed = configured_palette_shortcut
-            .parse::<tauri_plugin_global_shortcut::Shortcut>()
-            .expect("the configured command palette shortcut must be valid");
+        // All global OS-level shortcuts share one plugin registration and one
+        // dispatching handler that tells them apart by comparing the fired
+        // Shortcut against each feature's value. That is read each time, because
+        // Settings can change it while the app runs. Dictation's is registered
+        // later, see `dictate_anywhere::register`.
         tauri_plugin_global_shortcut::Builder::new()
             .with_shortcut(configured_companion_shortcut.as_str())
             .expect("the configured companion shortcut must be valid")
@@ -1053,18 +1054,44 @@ pub fn run() {
             .with_shortcut(DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT)
             .expect("the desktop control emergency-stop hotkey must be valid")
             .with_handler(move |app, shortcut, event| {
-                if event.state != tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
+                if app
+                    .state::<dictate_anywhere::DictateAnywhereState>()
+                    .is_shortcut(shortcut)
+                {
+                    if pressed {
+                        dictate_anywhere::pressed(app);
+                    } else {
+                        dictate_anywhere::released(app);
+                    }
                     return;
                 }
+                if !pressed {
+                    return;
+                }
+                let is = |configured: Result<String, String>| {
+                    configured
+                        .ok()
+                        .and_then(|keys| {
+                            keys.parse::<tauri_plugin_global_shortcut::Shortcut>().ok()
+                        })
+                        .is_some_and(|keys| keys == *shortcut)
+                };
                 if *shortcut == desktop_control_emergency_stop_shortcut {
                     let state = app.state::<desktop_control::DesktopControlState>();
                     let _ = state.emergency_stop();
                     if let Some(overlay) = app.get_webview_window("companion-overlay") {
                         let _ = overlay.hide();
                     }
-                } else if *shortcut == companion_shortcut_parsed {
+                } else if is(app
+                    .state::<m7_companion::M7CompanionState>()
+                    .overlay_shortcut())
+                {
                     let _ = m7_companion::toggle_overlay(app);
-                } else if *shortcut == palette_shortcut_parsed {
+                } else if is(app
+                    .state::<command_palette::CommandPaletteState>()
+                    .shortcut())
+                {
                     let _ = command_palette::show_palette(app);
                 }
             })
@@ -1087,6 +1114,9 @@ pub fn run() {
                 // webview would block.
                 let app = app.clone();
                 std::thread::spawn(move || m7_companion::toggle_overlay(&app));
+            } else if dictate_anywhere::asked_for_dictation(&argv) {
+                let app = app.clone();
+                std::thread::spawn(move || dictate_anywhere::toggle(&app));
             } else {
                 // Started again: the window may be hidden, see `tray.rs`.
                 tray::open_main_window(app);
@@ -1099,7 +1129,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .on_webview_event(system::allow_reading_dropped_files)
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                // It gives a new window the focus, which dictation must not take.
+                .with_denylist(&[dictate_anywhere::WINDOW])
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(global_shortcuts)
@@ -1119,6 +1154,7 @@ pub fn run() {
         .manage(dictation::DictationRuntime::default())
         .manage(turn_notifications::TurnNotificationState::default())
         .manage(palette_state)
+        .manage(dictate_anywhere_state)
         .manage(desktop_control_state)
         .manage(keep_awake::KeepAwakeState::default())
         .setup(move |app| {
@@ -1319,6 +1355,10 @@ pub fn run() {
             keep_awake::start(app.handle().clone());
             background_shell::follow_runner_shells(app.handle().clone());
             agent_browser::serve(app.handle().clone());
+            dictate_anywhere::register(app.handle());
+            if let Some(main) = app.get_webview("main") {
+                linux_microphone::allow(&main);
+            }
 
             // Move destinations for egress that belongs to no run onto the
             // ledger. Attributed destinations ride their run's own drain, which
@@ -2164,6 +2204,13 @@ pub fn run() {
             tray::tray_configure,
             m7_companion::m7_overlay_show,
             m7_companion::m7_overlay_hide,
+            dictate_anywhere::dictate_anywhere_view,
+            dictate_anywhere::dictate_anywhere_finish,
+            dictate_anywhere::dictate_anywhere_close,
+            dictate_anywhere::dictate_anywhere_show,
+            dictate_anywhere::dictate_anywhere_write,
+            dictate_anywhere::dictate_anywhere_settings,
+            dictate_anywhere::dictate_anywhere_save,
             m7_companion::m7_overlay_submit,
             m7_companion::m7_config_get,
             m7_companion::m7_config_save,
