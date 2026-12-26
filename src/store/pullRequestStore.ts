@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
+import type { ChatSession } from "./sessionStore";
 import { primaryRoot, useWorkspaceStore } from "./workspaceStore";
 
 /** Mirrors `PullRequest` in `src-tauri/src/pull_request.rs`. */
@@ -54,6 +55,17 @@ interface PullRequestState {
    * nothing to show. */
   refresh: () => Promise<void>;
   setAutoFix: (url: string, autoFix: AutoFix | null) => void;
+}
+
+/** Whether a chat is about the folder that is open here. One about another
+ * folder has nothing to do with its pull requests, here or on another
+ * computer. One without messages will be about the open folder. */
+export function isAboutFolder(
+  session: Pick<ChatSession, "messages" | "workspacePath" | "remoteWorkspace" | "recoveryOnly"> | undefined,
+  root: string | null,
+): boolean {
+  return Boolean(session && !session.recoveryOnly && !session.remoteWorkspace
+    && (session.messages.length === 0 || session.workspacePath === root));
 }
 
 const openRoot = () => primaryRoot(useWorkspaceStore.getState().roots)?.path ?? null;

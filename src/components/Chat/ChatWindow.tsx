@@ -98,7 +98,7 @@ import {
 } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
-import { usePullRequestStore } from "../../store/pullRequestStore";
+import { isAboutFolder, usePullRequestStore } from "../../store/pullRequestStore";
 import { useSideChatStore } from "../../store/sideChatStore";
 import SideChatPanel from "./SideChatPanel";
 import { TASK_TOOL, PRESENT_PLAN_TOOL, buildTools, toolsForWorkspace } from "../../lib/tools";
@@ -412,13 +412,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   const openPullRequest = usePullRequestStore((state) => state.pullRequest);
   const hasUnpublishedWork = usePullRequestStore((state) => state.unpublished !== null);
   const pullRequestRoot = usePullRequestStore((state) => state.root);
-  // A chat about another folder has nothing to do with it. One without
-  // messages will be about the open folder.
-  const isAboutOpenFolder = useSessionStore((state) => {
-    const session = state.sessions.find(({ id }) => id === sessionId);
-    return Boolean(session && !session.recoveryOnly
-      && (session.messages.length === 0 || session.workspacePath === pullRequestRoot));
-  });
+  const isAboutOpenFolder = useSessionStore((state) =>
+    isAboutFolder(state.sessions.find(({ id }) => id === sessionId), pullRequestRoot));
   const pullRequest = isAboutOpenFolder && showPullRequest ? openPullRequest : null;
   const sessionCollaborationEnabled=useSettingsStore((state)=>state.sessionCollaborationEnabled);
   // Read persisted SQLite inbox rows while this chat is idle and visible.
