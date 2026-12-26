@@ -33,10 +33,14 @@ rejected model and the reason it lost. Policies only ever select among models
 already configured, and routing runs before the Privacy Firewall, which still
 overrides it.
 
-**Remaining:** subagent task classes (blocked on lifting target resolution out
-of `agentLoop.ts`, which the import direction forbids today), routing to managed llama.cpp
-rather than only Ollama for local-only policies, and recording the decision in
-the durable run ledger so "why this target" survives a restart.
+Subagents are routed too, as two task classes of their own: `explore` reads and
+reports, `code` changes files. A model pinned by hand for a subagent still wins.
+Every decision is recorded in the durable run ledger, so "why this target"
+survives a restart.
+
+**Settled:** local-only policies are served by Ollama, not by the managed
+llama.cpp, which no automatic switch starts unattended (K9 in
+[docs/agent-os-roadmap.md](docs/agent-os-roadmap.md)).
 
 ## 2. Real benchmarking *(built)*
 
@@ -69,9 +73,9 @@ a separate change.
 
 ## 3. Prompt and workflow version control *(built)*
 
-**Shipped:** personas, snippets, skills, and workflow definitions keep an
-append-only local revision history (`config-revisions/` in the app data
-directory). **Settings → Prompts** gives every entry a History button and the
+**Shipped:** personas, snippets, skills, workflow definitions, rules files, MCP
+servers, and what the app learned about a project keep an append-only local
+revision history (`config-revisions/` in the app data directory). **Settings → Prompts** gives every entry a History button and the
 workflow editor gives every saved workflow one: list revisions, select any two
 — including two on different branches — to diff, restore an older snapshot
 back into the editor, and fork a named branch to keep a variant instead of
@@ -79,9 +83,10 @@ overwriting it. A save that would clobber another window's (or the CLI's) is
 refused and surfaced with a choice — take theirs, or knowingly overwrite —
 rather than silently winning.
 
-**Remaining:** rules/memory files and MCP server definitions are not versioned
-yet; the history is per-entity, with no cross-entity "what did this release
-change" view.
+Rules files, MCP servers and Memory Studio have the same History button. A
+forgotten memory can be brought back from there until its history is cleared.
+**Settings → Change history** and `monkey revisions` list every change across
+all of them, newest first, and show together what one save touched.
 
 ## 4. Cost attribution and budget enforcement *(built)*
 
