@@ -215,12 +215,12 @@ export function contextCacheHeadline(view: ContextCacheView): string {
   if (tokens == null) return translate("RuntimeHubRuntimes.contextSizeUnavailableRuntime");
   const sourceLabel =
     view.reportedContextTokens != null
-      ? "confirmed live by the runtime"
+      ? translate("RuntimeHubRuntimes.contextConfirmedLive")
       : view.configured.source === "runtime_configured"
-        ? "configured by this app"
+        ? translate("RuntimeHubRuntimes.contextConfigured")
         : view.configured.source === "runtime_default"
-          ? "the runtime's default"
-          : "unavailable";
+          ? translate("RuntimeHubRuntimes.contextDefault")
+          : translate("RuntimeHubRuntimes.contextUnknown");
   return translate("RuntimeHubRuntimes.tokens", { tokens: tokens.toLocaleString(), sourceLabel });
 }
 

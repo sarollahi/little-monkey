@@ -14,12 +14,11 @@ export function describeCheckResult(scannedCount: number, newlyRelevantCount: nu
   if (scannedCount === 0) {
     return translate("RuntimeHubUpstreamWatcher.githubReturnedNoClosedPull");
   }
-  const plural = scannedCount === 1 ? "pull request" : "pull requests";
   const newPart =
     newlyRelevantCount === 0
-      ? "none were newly relevant"
+      ? translate("RuntimeHubUpstreamWatcher.noneNewlyRelevant")
       : translate(newlyRelevantCount === 1 ? "RuntimeHubUpstreamWatcher.wasNewlyRelevant" : "RuntimeHubUpstreamWatcher.wereNewlyRelevant", { newlyRelevantCount });
-  return translate("RuntimeHubUpstreamWatcher.scannedClosed", { scannedCount, plural, newPart });
+  return translate(scannedCount === 1 ? "RuntimeHubUpstreamWatcher.scannedClosedOne" : "RuntimeHubUpstreamWatcher.scannedClosed", { scannedCount, newPart });
 }
 
 function PrCard({ entry }: { entry: RelevantPrEntry }) {

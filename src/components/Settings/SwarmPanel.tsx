@@ -568,7 +568,7 @@ export function SwarmPanel() {
         setNotice(t("SwarmPanel.noSupportedCommandHooksFound", { unsupported: preview.unsupported.slice(0, 5).join('; ') }));
         return;
       }
-      const examples = preview.supported.slice(0, 12).map(hook => hook.event + ': ' + hook.command.slice(0, 90)).join('\\n');
+      const examples = preview.supported.slice(0, 12).map(hook => hook.event + ': ' + hook.command.slice(0, 90)).join('\n');
       if (!(await confirmAction(t(preview.supported.length > 12 ? "SwarmPanel.enableExecutableHookCommandsThese" : "SwarmPanel.enableExecutableHookCommandsThese2", { count: preview.supported.length, examples, count2: preview.unsupported.length })))) return;
       const store = useUserHooksStore.getState();
       const existing = new Set(store.hooks.map(hook => [hook.event, hook.command, hook.matcher ?? ''].join('\\u0000')));
@@ -1068,7 +1068,7 @@ export function SwarmPanel() {
         {mcpServers.map(server => <div key={server.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
           <div className="text-xs">
             <p className="font-medium text-foreground">{server.label} <span className="text-faint">({wordFor(server.status)})</span></p>
-            <p className="text-faint">{t("SwarmPanel.discoveredTools", { count: server.tools.length })} · {t("SwarmPanel.allowlistEntries", { count: server.toolAllowlist?.length ?? t("SwarmPanel.no") })} · {server.transport.type}</p>
+            <p className="text-faint">{t("SwarmPanel.discoveredTools", { count: server.tools.length })} · {t("SwarmPanel.allowlistEntries", { count: server.toolAllowlist?.length ?? 0 })} · {server.transport.type}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={pluginBusy !== null} onClick={() => void operatePlugin(server.id, server.enabled ? 'disable' : 'enable')}>{server.enabled ? t("SwarmPanel.disable") : t("SwarmPanel.enable")}</Button>

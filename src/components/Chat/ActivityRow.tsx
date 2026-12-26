@@ -19,7 +19,7 @@ import {
 } from "./activityTimeline";
 import { samePlainData } from "./samePlainData";
 import { StepCopyButton, ToolStepRow, TOOL_STEP_LIST_CLASSES } from "./ToolStepRow";
-import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 export function formatJson(raw: string): string {
   try {
@@ -138,7 +138,7 @@ const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-        <span className={failed ? "text-danger" : "text-muted"}>{t("ActivityRow.status", { status })}</span>
+        <span className={failed ? "text-danger" : "text-muted"}>{t("ActivityRow.status", { status: wordFor(status) })}</span>
         {parsed && <span>{t("ActivityRow.durationMs", { durationMs: parsed.durationMs })}</span>}
         <span>{t("ActivityRow.nestedCalls", { count: nestedCalls.length })}</span>
       </div>
