@@ -32,6 +32,7 @@ use crate::remote_tools;
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
 use crate::compaction::{self, Compacted, ContextBudget};
+use crate::dev_server_tool;
 use crate::durable_run::{
     bounded_single_line, model_delta_chunks, redacted_tool_arguments, safe_protocol_id, sha256_hex,
     zero_usage,
@@ -56,7 +57,7 @@ macro_rules! statusln {
     };
 }
 
-const WORKSPACE_TOOL_NAMES: [&str; 11] = [
+const WORKSPACE_TOOL_NAMES: [&str; 12] = [
     "read_file",
     "write_file",
     "edit_file",
@@ -66,6 +67,7 @@ const WORKSPACE_TOOL_NAMES: [&str; 11] = [
     "run_shell",
     "shell_output",
     "shell_kill",
+    "start_dev_server",
     "task",
     "workflow",
 ];
@@ -120,6 +122,7 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "grep"
             | "run_shell"
             | "shell_output"
+            | "start_dev_server"
             | "browser_panel"
             | "chrome_browser"
             | "ios_simulator"
@@ -296,8 +299,10 @@ fn account_for_compaction(
 }
 
 fn is_mutating_tool(name: &str) -> bool {
-    matches!(name, "write_file" | "edit_file" | "run_shell" | "remember")
-        || name.starts_with("mcp__")
+    matches!(
+        name,
+        "write_file" | "edit_file" | "run_shell" | "start_dev_server" | "remember"
+    ) || name.starts_with("mcp__")
 }
 
 fn tool_outcome(content: &str) -> ToolOutcome {
@@ -1597,6 +1602,9 @@ async fn execute_tool_call(
             )
             .await
         }
+        dev_server_tool::NAME if options.beside_the_app => {
+            dev_server_tool::start(state, perms, &args, checkpoint_id).await
+        }
         "shell_output" if options.beside_the_app => {
             background_shell_tool::output(state, &args).await
         }
@@ -2283,6 +2291,7 @@ async fn run_tool_loop(
     if options.beside_the_app {
         if options.remote_workspace.is_none() {
             background_shell_tool::offer(&mut tools_vec, state, perms);
+            tools_vec.extend(dev_server_tool::definition(state, perms));
         }
         tools_vec.extend(browser_panel_tool::definition());
         tools_vec.extend(chrome_tool::definition(perms));

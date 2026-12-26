@@ -28,6 +28,7 @@ mod connectors_cli;
 mod contract_cli;
 mod conversations_cli;
 mod daemon;
+mod dev_server_tool;
 mod durable_run;
 mod embed_cli;
 mod execution_cli;

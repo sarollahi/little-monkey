@@ -129,12 +129,61 @@ pub async fn start(
     listens: bool,
     checkpoint_id: Option<&str>,
 ) -> Result<Value, String> {
-    let question = if listens {
-        format!("{command}  # may accept network connections")
-    } else {
-        command.to_string()
+    let launch = Launch {
+        command,
+        cwd,
+        listens,
+        open_question: None,
     };
-    perms.request("run_shell", &question).await?;
+    let task = self::launch(state, perms, launch, checkpoint_id).await?;
+    Ok(json!({ "id": task.id, "command": task.command, "status": task.status }))
+}
+
+pub struct Launch<'a> {
+    pub command: &'a str,
+    pub cwd: Option<&'a str>,
+    pub listens: bool,
+    /// What the user is asked, for a command that is no secret: see
+    /// [`TerminalPermissions::request_openly`].
+    pub open_question: Option<&'a str>,
+}
+
+/// `text` with what else the user should know about the command.
+pub fn with_note(text: &str, listens: bool) -> String {
+    if listens {
+        format!("{text}  # may accept network connections")
+    } else {
+        text.to_string()
+    }
+}
+
+/// Asks for a command as `run_shell` does, and starts it.
+pub async fn launch(
+    state: &AppState,
+    perms: &mut TerminalPermissions,
+    launch: Launch<'_>,
+    checkpoint_id: Option<&str>,
+) -> Result<RunnerShell, String> {
+    let Launch {
+        command,
+        cwd,
+        listens,
+        open_question,
+    } = launch;
+    let with_note = |text: &str| with_note(text, listens);
+    match open_question {
+        Some(question) => {
+            perms
+                .request_openly(
+                    "run_shell",
+                    "saved",
+                    &with_note(command),
+                    &with_note(question),
+                )
+                .await?;
+        }
+        None => perms.request("run_shell", &with_note(command)).await?,
+    }
     checkpoints::record_shell(state, checkpoint_id)?;
     let (cwd, root) = match cwd {
         Some(cwd) => workspace::resolve_path_and_root(state, cwd)?,
@@ -146,12 +195,11 @@ pub async fn start(
     let program = crate::daemon::monkey_executable()?;
     let data_dir = data_dir()?;
     let command = command.to_string();
-    let task = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         runner_shell::start(&data_dir, &program, &command, &root, &cwd, listens)
     })
     .await
-    .map_err(|error| error.to_string())??;
-    Ok(json!({ "id": task.id, "command": task.command, "status": task.status }))
+    .map_err(|error| error.to_string())?
 }
 
 pub async fn output(state: &AppState, args: &Value) -> Result<Value, String> {

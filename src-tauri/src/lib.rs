@@ -384,6 +384,8 @@ pub mod web;
 // call `server::handle_request` directly for headless use, the same
 // AppHandle-free-core reasoning as `web`/`rules`/`memory` above.
 pub mod server;
+// The dev servers a user saved for a project, for the runner to start by name.
+pub mod dev_servers;
 // `pub` so `monkey-cli` (a later slice) can call `verify::run_command_impl`
 // directly, the same AppHandle-free-core reasoning as `web`/`rules`/`memory`
 // above.
@@ -1750,6 +1752,8 @@ pub fn run() {
             system::open_in_editor,
             system::open_session_window,
             system::system_memory_info,
+            dev_servers::dev_servers_get,
+            dev_servers::dev_servers_save,
             verify::verify_get_config,
             verify::verify_set_config,
             verify::verify_run,
