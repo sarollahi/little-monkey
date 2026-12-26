@@ -106,7 +106,7 @@ pub async fn start(
             "note": format!("Something already answers on port {}, which this chat did not start. It may be the user's own dev server, or that of another chat. Look at the page before you rely on it.", server.port),
         }));
     }
-    let question = question(&server, cfg!(windows));
+    let question = question(&server, dev_servers::server_account()?);
     let task = background_shell_tool::launch(
         state,
         perms,
@@ -123,28 +123,30 @@ pub async fn start(
     wait(data_dir, task, server, false).await
 }
 
-fn question(server: &DevServer, windows: bool) -> String {
+fn question(server: &DevServer, account: ServerAccount) -> String {
     let start = format!(
         "Start the dev server \"{}\": {}",
         server.name,
         place(server)
     );
-    if windows {
-        format!("{start}. On Windows it can use the network, read what every user of this computer can read, and add new files where every user can. Your user folder stays closed to it, except this project and the tools it needs.")
-    } else {
-        start
-    }
+    let names = match account {
+        ServerAccount::NotNeeded => return start,
+        ServerAccount::Missing => "",
+        ServerAccount::SetUp => " It sees the names of what is in the folders above the project.",
+    };
+    format!("{start}. On Windows it can use the network, read what every user of this computer can read, and add new files where every user can. Your user folder stays closed to it, except this project and the tools it needs.{names}")
 }
 
 /// What Node says when a tool talks to a child process through a pipe, which the
-/// confinement of Windows refuses. See `little_monkey_lib::windows_server_limit`.
-fn needs_a_terminal(output: &str, windows: bool) -> bool {
-    windows && output.contains("spawn EPERM")
+/// confinement of Windows refuses as long as dev servers have no account of their
+/// own. See `little_monkey_lib::windows_server_limit`.
+fn needs_an_account(output: &str, account: ServerAccount) -> bool {
+    account == ServerAccount::Missing && output.contains("spawn EPERM")
 }
 
-fn in_a_terminal(server: &DevServer) -> String {
+fn without_an_account(server: &DevServer) -> String {
     format!(
-        "\"{}\" starts a helper process in a way that the agent's confinement on Windows does not allow, so it was stopped. Do not start it again. Ask the user to run {} in the Terminal panel, then use {}.",
+        "\"{}\" needs helper processes, which Windows only allows once dev servers have a Windows account of their own, so it was stopped. Do not start it again yet. Ask the user to choose \"Set up\" in Settings → Automation → Dev servers, which Windows asks an administrator for, and start it again after that. Without that, they can run {} in the Terminal panel, and you use {}.",
         server.name,
         place(server),
         server.address()
@@ -198,6 +200,7 @@ async fn wait(
     was_running: bool,
 ) -> Result<Value, String> {
     tokio::task::spawn_blocking(move || {
+        let account = dev_servers::server_account()?;
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
             let task = runner_shell::get(&data_dir, &task.id)?;
@@ -209,18 +212,18 @@ async fn wait(
             }
             let read = || runner_shell::output(&data_dir, &task, 0).map(|output| output.text);
             let mut output = read()?;
-            if cfg!(windows) && !was_running {
+            if account == ServerAccount::Missing && !was_running {
                 let deadline = Instant::now() + FIRST_WORDS;
-                while !over && !needs_a_terminal(&output, true) && Instant::now() < deadline {
+                while !over && !needs_an_account(&output, account) && Instant::now() < deadline {
                     std::thread::sleep(LOOK_AGAIN);
                     output = read()?;
                 }
             }
-            if needs_a_terminal(&output, cfg!(windows)) {
+            if needs_an_account(&output, account) {
                 if !over {
                     runner_shell::stop(&data_dir, &task.id)?;
                 }
-                return Err(in_a_terminal(&server));
+                return Err(without_an_account(&server));
             }
             return Ok(outcome(&task, &server, was_running, answering, output));
         }
@@ -275,12 +278,17 @@ mod tests {
     }
 
     #[test]
-    fn a_server_that_windows_cannot_confine_goes_to_the_terminal() {
+    fn a_server_that_needs_the_account_says_where_to_set_it_up() {
         let said = "Error: spawn EPERM\n    at ChildProcess.spawn";
-        assert!(needs_a_terminal(said, true));
-        assert!(!needs_a_terminal(said, false));
-        assert!(!needs_a_terminal("ready on port 5173", true));
-        let told = in_a_terminal(&server("Web", "app", 5173));
+        assert!(needs_an_account(said, ServerAccount::Missing));
+        assert!(!needs_an_account(said, ServerAccount::SetUp));
+        assert!(!needs_an_account(said, ServerAccount::NotNeeded));
+        assert!(!needs_an_account(
+            "ready on port 5173",
+            ServerAccount::Missing
+        ));
+        let told = without_an_account(&server("Web", "app", 5173));
+        assert!(told.contains("Dev servers"), "{told}");
         assert!(told.contains("`npm run dev` in app"), "{told}");
         assert!(told.contains(":5173"), "{told}");
     }
@@ -288,11 +296,13 @@ mod tests {
     #[test]
     fn on_windows_the_question_says_what_it_opens() {
         let server = server("Web", "", 5173);
-        let asked = question(&server, true);
+        let asked = question(&server, ServerAccount::Missing);
         assert!(asked.contains("user folder stays closed"), "{asked}");
         assert!(asked.contains("use the network"), "{asked}");
         assert!(asked.contains("add new files"), "{asked}");
-        assert!(!question(&server, false).contains("Windows"));
+        assert!(!asked.contains("names"), "{asked}");
+        assert!(question(&server, ServerAccount::SetUp).contains("sees the names"));
+        assert!(!question(&server, ServerAccount::NotNeeded).contains("Windows"));
     }
 
     #[test]
@@ -304,8 +314,8 @@ mod tests {
             port: 1,
         };
         for asked in [
-            background_shell_tool::with_note(&question(&longest, false), true),
-            question(&longest, true),
+            background_shell_tool::with_note(&question(&longest, ServerAccount::NotNeeded), true),
+            question(&longest, ServerAccount::SetUp),
         ] {
             assert!(asked.chars().count() <= crate::permission::MAX_QUESTION_CHARS);
         }

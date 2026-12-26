@@ -675,6 +675,19 @@ fn spawn_windows_server(
         fs::create_dir_all(&folder)?;
         env.push((key.to_string(), folder.to_string_lossy().into_owned()));
     }
+    if let Some(account) = crate::windows_server_account::saved().map_err(io::Error::other)? {
+        let program = crate::cli_install::bundled_cli_path()
+            .ok_or_else(|| io::Error::other("Could not find monkey-cli, which starts the server"))?;
+        let server = crate::windows_server_account::Server {
+            workspace: &runtime.workspace_root,
+            command: shell_command,
+            cwd: &runtime.cwd,
+            env: &env,
+            private: &runtime.root,
+            readable: &runtime.readable_roots,
+        };
+        return account.start(&program, &server, controller.windows_job_for_spawn()?);
+    }
     let limit = crate::windows_server_limit::ServerLimit::for_workspace(&runtime.workspace_root)?;
     let home = dirs::home_dir().and_then(|home| crate::sandbox::plain_canonical(&home).ok());
     for tree in [&runtime.workspace_root, &runtime.root] {
