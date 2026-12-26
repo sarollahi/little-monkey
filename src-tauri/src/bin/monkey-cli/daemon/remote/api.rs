@@ -7618,6 +7618,7 @@ mod tests {
             }],
             remembered_facts: vec![],
             staged_task_suggestions: vec![],
+            elsewhere: None,
             resume: Some(ResumeState {
                 process_id: "turn-origin-01".to_string(),
                 frozen_at_ms: 1_500,

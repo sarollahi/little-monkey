@@ -44,7 +44,7 @@ fn kind_of(name: &str) -> StorageKind {
         "models" | "m3" | "m3-quantization" | "local-whisper-v1" => Models,
         "runtimes" | "mlx" | "m3-components" | "studio-tools" => Engines,
         "content-v1" | "browser-v1" | "m7-companion-v1" => Chats,
-        "checkpoints" => UndoHistory,
+        "checkpoints" | crate::remote_checkpoints::FOLDER => UndoHistory,
         "agent-worktrees"
         | "chat-worktrees"
         | "workspace-snapshots"
@@ -296,7 +296,12 @@ pub async fn storage_clear_undo_history(app: tauri::AppHandle) -> Result<Storage
         if !locks.is_empty() {
             return Err("An undo is running. Try again when it is done.".to_string());
         }
-        let (removed, kept) = crate::checkpoints::clear_finished(&folder);
+        let (mut removed, mut kept) = crate::checkpoints::clear_finished(&folder);
+        // Those of chats on other computers that work here.
+        let remote = folder.with_file_name(crate::remote_checkpoints::FOLDER);
+        let (removed_remote, kept_remote) = crate::checkpoints::clear_finished(&remote);
+        removed += removed_remote;
+        kept += kept_remote;
         Ok(StorageCleanup { removed, kept })
     })
     .await

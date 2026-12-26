@@ -397,6 +397,7 @@ pub mod verify;
 // directly, the same AppHandle-free-core reasoning as every other module
 // above.
 pub mod recipes;
+pub mod remote_checkpoints;
 // Platform-neutral execution contracts shared by every current and future
 // client. Keep this module free of Tauri types so the desktop app, CLI, ACP
 // bridge, daemon, workflows, and user-owned remote runners serialize the same

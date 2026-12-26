@@ -1665,7 +1665,7 @@ export const en: Record<string, string> = {
   "RemoteFolder.noComputers": "No other computer is set up yet. Add one of the kind “SSH runner” in Settings, under Execution targets. On Windows, installed WSL systems appear here by themselves.",
   "RemoteFolder.computer": "Computer",
   "RemoteFolder.folder": "Folder",
-  "RemoteFolder.hint": "The chat’s files and commands are then on that computer; the model and the conversation stay here. Little Monkey’s command line program must be installed there. Changes cannot be reverted from the chat.",
+  "RemoteFolder.hint": "The chat’s files and commands are then on that computer; the model and the conversation stay here. Little Monkey’s command line program must be installed there.",
   "RemoteFolder.connecting": "Connecting…",
   "RemoteFolder.use": "Use this folder",
   "WorkspaceBar.openFolderEllipsis": "Open folder…",

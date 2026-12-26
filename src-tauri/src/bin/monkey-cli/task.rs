@@ -5456,7 +5456,8 @@ async fn run_inner(
             options.checkpoint = snapshot.checkpoint.clone();
         }
         if let Some(remote) = &snapshot.remote_workspace {
-            let remote = crate::remote_tools::RemoteWorkspace::new(remote.clone());
+            let keep = options.checkpoint.as_ref().map(|turn| turn.max_keep);
+            let remote = crate::remote_tools::RemoteWorkspace::new(remote.clone(), keep);
             let instruction = remote.instruction();
             options.system = Some(match options.system.take() {
                 Some(system) => format!("{system}\n\n{instruction}"),

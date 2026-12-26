@@ -52,6 +52,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::profiles::ProfileScopedPaths;
+use crate::recipes::RemoteWorkspaceSnapshot;
+use crate::remote_checkpoints::{self, Elsewhere};
 use crate::AppState;
 
 /// How many finished checkpoints to keep on disk before pruning the oldest,
@@ -205,6 +207,10 @@ pub struct CheckpointManifest {
     /// absent must not read as "resumable with nothing to restore".
     #[serde(default)]
     pub resume: Option<ResumeState>,
+    /// Set for a turn that worked in a folder on another computer. `entries` stays
+    /// empty then, also because a path there may exist here and mean another file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<Elsewhere>,
 }
 
 /// One fact a turn remembered, enough to take it back and to put it back.
@@ -432,6 +438,14 @@ impl ExternalEffectKind {
     }
 }
 
+impl CheckpointManifest {
+    /// The paths of everything the turn changed, here or on another computer.
+    fn files(&self) -> impl Iterator<Item = &String> {
+        let there = self.elsewhere.iter().flat_map(|there| &there.files);
+        self.entries.iter().map(|entry| &entry.path).chain(there)
+    }
+}
+
 /// An open checkpoint for one in-flight turn. Lives in `AppState::checkpoints`
 /// keyed by its id until the turn's `checkpoint_end` removes it.
 pub struct ActiveCheckpoint {
@@ -458,6 +472,8 @@ pub struct ActiveCheckpoint {
     pub committed_effects: std::collections::BTreeSet<ExternalEffectKind>,
     /// Captured at `checkpoint_begin` time — see `CheckpointManifest::prev_id`.
     pub prev_id: Option<String>,
+    /// See [`CheckpointManifest::elsewhere`].
+    pub elsewhere: Option<Elsewhere>,
 }
 
 impl ActiveCheckpoint {
@@ -479,13 +495,21 @@ impl ActiveCheckpoint {
             remembered_facts: self.remembered_facts.clone(),
             staged_task_suggestions: self.staged_task_suggestions.clone(),
             resume,
+            elsewhere: self.elsewhere.clone(),
         }
+    }
+
+    fn changed_a_file(&self) -> bool {
+        let there = self.elsewhere.as_ref();
+        !self.entries.is_empty() || there.is_some_and(|there| !there.files.is_empty())
     }
 
     /// Best-effort: a turn that ends in an orderly way does not need the file.
     fn note(&self) {
-        if !self.entries.is_empty() {
+        if self.changed_a_file() {
             let _ = write_manifest_as(&self.dir, OPEN_FILE, &self.manifest(None));
+        } else {
+            let _ = std::fs::remove_file(self.dir.join(OPEN_FILE));
         }
     }
 }
@@ -510,7 +534,7 @@ impl CheckpointSummary {
     fn from_manifest(id: &str, manifest: &CheckpointManifest) -> Self {
         CheckpointSummary {
             id: id.to_string(),
-            files: manifest.entries.iter().map(|e| e.path.clone()).collect(),
+            files: manifest.files().cloned().collect(),
             anchor_index: manifest.anchor_index,
             label: manifest.label.clone(),
             shell_ran: manifest.shell_ran,
@@ -557,14 +581,16 @@ pub struct CheckpointInfo {
 
 impl CheckpointInfo {
     fn from_manifest(id: String, manifest: &CheckpointManifest) -> Self {
-        let reapplyable = manifest.reverted && manifest.entries.iter().any(|e| e.redo.is_some());
+        let kept =
+            manifest.elsewhere.is_some() || manifest.entries.iter().any(|e| e.redo.is_some());
+        let reapplyable = manifest.reverted && kept;
         CheckpointInfo {
             id,
             created_at_ms: manifest.created_at_ms,
             session_id: manifest.session_id.clone(),
             anchor_index: manifest.anchor_index,
             label: manifest.label.clone(),
-            files: manifest.entries.len(),
+            files: manifest.files().count(),
             shell_ran: manifest.shell_ran,
             reverted: manifest.reverted,
             reapplyable,
@@ -768,6 +794,7 @@ pub fn begin_impl(
                 external_effects: std::collections::BTreeSet::new(),
                 committed_effects: std::collections::BTreeSet::new(),
                 prev_id,
+                elsewhere: None,
             },
         );
 
@@ -819,6 +846,95 @@ pub fn record_original(state: &AppState, id: Option<&str>, resolved: &Path) -> R
     });
     active.note();
     Ok(())
+}
+
+/// Notes that checkpoint `id`'s turn is about to change `file` in `workspace`, where
+/// `checkpoint` keeps it as it is now. Returns whether this is the first change to it.
+pub fn record_elsewhere(
+    state: &AppState,
+    id: Option<&str>,
+    workspace: &RemoteWorkspaceSnapshot,
+    checkpoint: &str,
+    file: &str,
+) -> Result<bool, String> {
+    change_elsewhere(state, id, |known| {
+        let there = known.get_or_insert_with(|| Elsewhere {
+            workspace: workspace.clone(),
+            checkpoints: Vec::new(),
+            files: Vec::new(),
+        });
+        if !there.checkpoints.iter().any(|known| known == checkpoint) {
+            there.checkpoints.push(checkpoint.to_string());
+        }
+        let first = !there.files.iter().any(|known| known == file);
+        if first {
+            there.files.push(file.to_string());
+        }
+        first
+    })
+}
+
+/// The other computer said that it did not change `file` after all.
+pub fn forget_elsewhere(state: &AppState, id: Option<&str>, file: &str) -> Result<(), String> {
+    change_elsewhere(state, id, |known| {
+        if let Some(there) = known {
+            there.files.retain(|known| known != file);
+        }
+        false
+    })
+    .map(|_| ())
+}
+
+fn change_elsewhere(
+    state: &AppState,
+    id: Option<&str>,
+    change: impl FnOnce(&mut Option<Elsewhere>) -> bool,
+) -> Result<bool, String> {
+    let mut guard = state
+        .checkpoints
+        .lock()
+        .map_err(|_| "Checkpoint lock poisoned".to_string())?;
+    let Some(active) = id.and_then(|id| guard.get_mut(id)) else {
+        return Ok(false);
+    };
+    let first = change(&mut active.elsewhere);
+    active.note();
+    Ok(first)
+}
+
+/// Where the turn of checkpoint `id` worked, if that was another computer.
+pub fn elsewhere(base_dir: &Path, id: &str) -> Result<Option<Elsewhere>, String> {
+    validate_id(id)?;
+    Ok(read_manifest(base_dir, id)?.elsewhere)
+}
+
+/// Says that the other computer reverted, or reapplied, what checkpoint `id` names.
+pub fn set_reverted(base_dir: &Path, id: &str, reverted: bool) -> Result<(), String> {
+    validate_id(id)?;
+    let mut manifest = read_manifest(base_dir, id)?;
+    manifest.reverted = reverted;
+    write_manifest(&base_dir.join(id), &manifest)
+}
+
+/// Whether checkpoint `id`'s turn has changed `resolved`, or tried to.
+pub fn recorded(state: &AppState, id: Option<&str>, resolved: &Path) -> Result<bool, String> {
+    let guard = state
+        .checkpoints
+        .lock()
+        .map_err(|_| "Checkpoint lock poisoned".to_string())?;
+    let active = id.and_then(|id| guard.get(id));
+    let path = resolved.to_string_lossy();
+    Ok(active.is_some_and(|active| active.entries.iter().any(|entry| entry.path == path)))
+}
+
+fn only_here(manifest: &CheckpointManifest) -> Result<(), String> {
+    match &manifest.elsewhere {
+        None => Ok(()),
+        Some(there) => Err(format!(
+            "That turn worked on {}. Revert it in the chat.",
+            there.workspace.label
+        )),
+    }
 }
 
 /// Marks checkpoint `id`'s turn as having run `tool_run_shell` (no-op if `id`
@@ -1368,6 +1484,7 @@ fn parse_manifest(raw: &str, dir: &Path, id: &str) -> Result<CheckpointManifest,
         remembered_facts: Vec::new(),
         staged_task_suggestions: Vec::new(),
         resume: None,
+        elsewhere: None,
         reverted: false,
         prev_id: None,
         entries,
@@ -1426,7 +1543,7 @@ pub fn end_impl(state: &AppState, id: &str) -> Result<CheckpointSummary, String>
         });
     };
 
-    if active.entries.is_empty() {
+    if !active.changed_a_file() {
         let _ = std::fs::remove_dir_all(&active.dir);
         return Ok(CheckpointSummary {
             id: id.to_string(),
@@ -1517,6 +1634,7 @@ pub fn revert_impl(base_dir: &Path, id: &str) -> Result<u32, String> {
 
     let dir = base_dir.join(id);
     let mut manifest = read_manifest(base_dir, id)?;
+    only_here(&manifest)?;
     if manifest.reverted {
         return Ok(0);
     }
@@ -1591,6 +1709,7 @@ pub fn reapply_impl(base_dir: &Path, id: &str) -> Result<u32, String> {
 
     let dir = base_dir.join(id);
     let mut manifest = read_manifest(base_dir, id)?;
+    only_here(&manifest)?;
     if !manifest.reverted {
         return Ok(0);
     }
@@ -2019,8 +2138,13 @@ pub fn preview_impl(base_dir: &Path, id: &str) -> Result<CheckpointPreview, Stri
 /// `Live` fallback source. Read-only UI plumbing, like `checkpoint_list` —
 /// intentionally NOT routed through the permission system.
 #[tauri::command]
-pub fn checkpoint_preview(app: tauri::AppHandle, id: String) -> Result<CheckpointPreview, String> {
-    preview_impl(&checkpoints_base_dir(&app)?, &id)
+pub async fn checkpoint_preview(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    let base_dir = checkpoints_base_dir(&app)?;
+    let preview = preview_impl(&base_dir, &id)?;
+    remote_checkpoints::with_files(&base_dir, &id, "preview", preview).await
 }
 
 /// One file's side-by-side comparison across two checkpoints (which need not
@@ -2131,12 +2255,12 @@ pub fn compare_impl(
 /// Compares checkpoints `id_a` and `id_b` without restoring either one. Like
 /// `checkpoint_preview`, read-only UI plumbing, not permission-gated.
 #[tauri::command]
-pub fn checkpoint_compare(
+pub async fn checkpoint_compare(
     app: tauri::AppHandle,
     id_a: String,
     id_b: String,
-) -> Result<CheckpointCompareResult, String> {
-    compare_impl(&checkpoints_base_dir(&app)?, &id_a, &id_b)
+) -> Result<serde_json::Value, String> {
+    remote_checkpoints::compare(&checkpoints_base_dir(&app)?, &id_a, &id_b).await
 }
 
 /// What reverting one file entry will actually do to the live workspace,
@@ -2339,11 +2463,16 @@ pub fn simulate_restore_impl(base_dir: &Path, id: &str) -> Result<RestoreSimulat
 /// rollback-simulation step the UI runs before `checkpoint_revert`. Like
 /// `checkpoint_preview`, read-only and not permission-gated.
 #[tauri::command]
-pub fn checkpoint_simulate_restore(
+pub async fn checkpoint_simulate_restore(
     app: tauri::AppHandle,
     id: String,
-) -> Result<RestoreSimulation, String> {
-    simulate_restore_impl(&checkpoints_base_dir(&app)?, &id)
+) -> Result<serde_json::Value, String> {
+    let base_dir = checkpoints_base_dir(&app)?;
+    let simulation = simulate_restore_impl(&base_dir, &id)?;
+    if simulation.already_reverted {
+        return serde_json::to_value(simulation).map_err(|error| error.to_string());
+    }
+    remote_checkpoints::with_files(&base_dir, &id, "simulate", simulation).await
 }
 
 /// Core list logic, parameterized by base dir for testability: scans every
@@ -2473,7 +2602,7 @@ fn acquire_revert_lock<'a>(state: &'a AppState, id: &str) -> Result<RevertLockGu
 /// A direct, human-initiated UI action (the transcript's "Revert" button) —
 /// like `git_commit`, intentionally NOT routed through the permission system.
 #[tauri::command]
-pub fn checkpoint_revert(
+pub async fn checkpoint_revert(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
@@ -2484,7 +2613,10 @@ pub fn checkpoint_revert(
     let remembered = read_manifest(&base_dir, &id)
         .map(|manifest| manifest.remembered_facts)
         .unwrap_or_default();
-    let reverted = revert_impl(&base_dir, &id)?;
+    let reverted = match remote_checkpoints::switch(&base_dir, &id, true).await? {
+        Some(reverted) => reverted,
+        None => revert_impl(&base_dir, &id)?,
+    };
     forget_remembered(&app, state.inner(), &remembered)?;
     Ok(reverted)
 }
@@ -2524,7 +2656,7 @@ fn forget_remembered(
 /// over the files revert touched, restoring the turn's own changes. Like
 /// `checkpoint_revert`, a direct human-initiated UI action, not permission-gated.
 #[tauri::command]
-pub fn checkpoint_reapply(
+pub async fn checkpoint_reapply(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
@@ -2534,7 +2666,10 @@ pub fn checkpoint_reapply(
     let remembered = read_manifest(&base_dir, &id)
         .map(|manifest| manifest.remembered_facts)
         .unwrap_or_default();
-    let reapplied = reapply_impl(&base_dir, &id)?;
+    let reapplied = match remote_checkpoints::switch(&base_dir, &id, false).await? {
+        Some(reapplied) => reapplied,
+        None => reapply_impl(&base_dir, &id)?,
+    };
     // The other half of the compensator, and the reason the manifest keeps each
     // fact's text: revert deleted them, so reapply has to be able to put them
     // back. An undo that cannot be undone is data loss with a friendly name.
@@ -2702,6 +2837,7 @@ mod tests {
             prev_id: None,
             entries: Vec::new(),
             resume,
+            elsewhere: None,
         }
     }
 
@@ -2878,6 +3014,7 @@ mod tests {
                 external_effects: Default::default(),
                 committed_effects: Default::default(),
                 prev_id: None,
+                elsewhere: None,
                 remembered_facts: Vec::new(),
                 staged_task_suggestions: Vec::new(),
             },
@@ -3530,6 +3667,60 @@ mod tests {
 
         assert!(finished_impl(&base.path, "../elsewhere").is_err());
         assert!(finished_impl(&base.path, "unknown").unwrap().is_none());
+    }
+
+    /// The files are on the other computer; here is only where they are.
+    #[test]
+    fn a_turn_on_another_computer_is_listed_here_and_touches_no_file_here() {
+        let base = TempDir::new("base");
+        let state = AppState::default();
+        let place = RemoteWorkspaceSnapshot {
+            computer: "ssh:box".to_string(),
+            label: "The box".to_string(),
+            path: "/home/me".to_string(),
+        };
+        // A file of the same name exists here.
+        let same = base.path.join("same.txt");
+        std::fs::write(&same, "of this computer").unwrap();
+        let file = same.to_string_lossy().into_owned();
+
+        let id = begin(&state, &base.path);
+        let note = |there: &str, file: &str| {
+            record_elsewhere(&state, Some(&id), &place, there, file).unwrap()
+        };
+        assert!(note("c-1", "/home/me/refused.txt"));
+        forget_elsewhere(&state, Some(&id), "/home/me/refused.txt").unwrap();
+        assert!(note("c-1", &file));
+        assert!(!note("c-2", &file));
+        // Also if this program ends here: see `finished_impl`.
+        let summary = finished_impl(&base.path, &id).unwrap().unwrap();
+        assert_eq!(summary.files, [file.clone()]);
+        end_impl(&state, &id).unwrap();
+
+        let there = elsewhere(&base.path, &id).unwrap().unwrap();
+        assert_eq!(there.workspace, place);
+        assert_eq!(there.checkpoints, ["c-1", "c-2"]);
+        let told = revert_impl(&base.path, &id).unwrap_err();
+        assert!(told.contains("The box"), "{told}");
+        assert!(reapply_impl(&base.path, &id).is_err());
+        assert_eq!(std::fs::read_to_string(&same).unwrap(), "of this computer");
+
+        let listed = |reverted: bool| {
+            let all = list_impl(&base.path, Some("test-session")).unwrap();
+            assert_eq!((all.len(), all[0].files), (1, 1));
+            assert_eq!((all[0].reverted, all[0].reapplyable), (reverted, reverted));
+        };
+        listed(false);
+        set_reverted(&base.path, &id, true).unwrap();
+        listed(true);
+
+        // A turn there that changed nothing leaves nothing behind.
+        let id = begin(&state, &base.path);
+        record_elsewhere(&state, Some(&id), &place, "c-3", &file).unwrap();
+        forget_elsewhere(&state, Some(&id), &file).unwrap();
+        assert!(finished_impl(&base.path, &id).unwrap().is_none());
+        assert!(end_impl(&state, &id).unwrap().files.is_empty());
+        assert!(!base.path.join(&id).exists());
     }
 
     #[test]

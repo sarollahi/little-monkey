@@ -1592,7 +1592,7 @@ const translated: Record<string, string> = {
   "RemoteFolder.noComputers": "別のコンピューターはまだ設定されていません。設定の Execution targets で種類「SSH runner」のものを追加してください。Windows では、インストール済みの WSL がここに自動的に表示されます。",
   "RemoteFolder.computer": "コンピューター",
   "RemoteFolder.folder": "フォルダー",
-  "RemoteFolder.hint": "チャットのファイルとコマンドはそのコンピューター上のものになり、モデルと会話はこのコンピューターに残ります。そこに Little Monkey のコマンドラインプログラムがインストールされている必要があります。変更をチャットから元に戻すことはできません。",
+  "RemoteFolder.hint": "チャットのファイルとコマンドはそのコンピューター上のものになり、モデルと会話はこのコンピューターに残ります。そこに Little Monkey のコマンドラインプログラムがインストールされている必要があります。",
   "RemoteFolder.connecting": "接続中…",
   "RemoteFolder.use": "このフォルダーを使う",
   "WorkspaceBar.openFolderEllipsis": "フォルダを開く…",

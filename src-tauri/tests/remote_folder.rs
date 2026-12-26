@@ -142,8 +142,25 @@ struct Served {
 
 impl Served {
     fn start(world: &World) -> Self {
+        let (served, opened) = Self::open(world, json!({ "folder": world.project() }));
+        assert!(opened["folder"].is_string());
+        assert!(opened.get("checkpoint").is_none());
+        served
+    }
+
+    /// As for a turn that can be taken back; says where the files are kept.
+    fn keeping(world: &World) -> (Self, String) {
+        let open = json!({ "folder": world.project(), "keep": 5 });
+        let (served, opened) = Self::open(world, open);
+        let kept = opened["checkpoint"].as_str().unwrap().to_string();
+        (served, kept)
+    }
+
+    fn open(world: &World, open: Value) -> (Self, Value) {
         let mut child = world
             .command(&["runner", "tools"])
+            .env("HOME", world.root.join("there/home"))
+            .env("XDG_DATA_HOME", world.root.join("there/data"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -153,9 +170,9 @@ impl Served {
             stdout: BufReader::new(child.stdout.take().unwrap()),
             child,
         };
-        served.send(json!({ "folder": world.project() }));
-        assert!(served.answer()["Ok"]["folder"].is_string());
-        served
+        served.send(open);
+        let opened = served.answer()["Ok"].take();
+        (served, opened)
     }
 
     fn send(&mut self, line: Value) {
@@ -236,4 +253,93 @@ fn a_command_ends_with_the_connection_that_asked_for_it() {
         served.child.try_wait().unwrap().is_some()
     });
     wait_for("the command to end", || !alive(&pid));
+}
+
+#[test]
+fn a_turn_on_another_computer_is_taken_back_there() {
+    let world = World::new();
+    let project = world.project();
+    let read = |name: &str| std::fs::read_to_string(project.join(name)).ok();
+    let texts = || (read("a.txt"), read("new/b.txt"));
+    std::fs::write(project.join("a.txt"), "one\n").unwrap();
+    // As the app asks for it.
+    let ask = |action: &str, kept: &[&str]| -> Result<Value, String> {
+        let mut args = vec!["runner", "turn", action, "--", "ssh:box", "~/project"];
+        args.extend(kept);
+        let output = world.monkey(&args);
+        if output.status.success() {
+            Ok(serde_json::from_slice(&output.stdout).unwrap())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    };
+    let edit =
+        |old: &str, new: &str| json!({ "path": "a.txt", "old_string": old, "new_string": new });
+
+    // The other side is ended in the middle of the turn, so it closes nothing.
+    let (mut served, first) = Served::keeping(&world);
+    let place = json!({ "path": "a.txt" });
+    let full = project.join("a.txt");
+    assert_eq!(
+        served.call("locate", place.clone())["Ok"],
+        json!({ "file": full, "changed": false })
+    );
+    assert!(served.call("edit_file", edit("no such text", "x"))["Err"].is_string());
+    assert_eq!(served.call("locate", place.clone())["Ok"]["changed"], false);
+    assert!(served.call("edit_file", edit("one", "two"))["Ok"].is_string());
+    assert_eq!(served.call("locate", place)["Ok"]["changed"], true);
+    drop(served);
+
+    // The turn goes on over a second connection, which ends in an orderly way.
+    let (mut served, second) = Served::keeping(&world);
+    assert!(served.call("edit_file", edit("two", "three"))["Ok"].is_string());
+    let new = json!({ "path": "new/b.txt", "content": "new\n" });
+    assert!(served.call("write_file", new)["Ok"].is_string());
+    drop(served.stdin.take());
+    wait_for("the other side to exit", || {
+        served.child.try_wait().unwrap().is_some()
+    });
+
+    let (first, second) = (first.as_str(), second.as_str());
+    let turn = [first, second];
+    let changed = (Some("three\n".to_string()), Some("new\n".to_string()));
+    let before = (Some("one\n".to_string()), None);
+    assert_eq!(texts(), changed);
+
+    let shown = ask("preview", &turn).unwrap();
+    assert_eq!(shown.as_array().unwrap().len(), 3, "{shown}");
+    assert_eq!(shown[0]["path"], full.to_str().unwrap());
+    let planned = ask("simulate", &turn).unwrap();
+    assert_eq!(planned[2]["action"], "delete", "{planned}");
+    let compared = ask("compare", &turn).unwrap();
+    assert_eq!(compared["files"].as_array().unwrap().len(), 2, "{compared}");
+    assert_eq!(texts(), changed);
+
+    assert_eq!(ask("revert", &turn).unwrap(), 3);
+    assert_eq!(texts(), before);
+    assert_eq!(ask("reapply", &turn).unwrap(), 3);
+    assert_eq!(texts(), changed);
+
+    for (action, kept) in [
+        ("revert", "00000000-0000-4000-8000-000000000000"),
+        ("revert", "../elsewhere"),
+        ("delete", first),
+    ] {
+        assert!(ask(action, &[kept]).is_err(), "{action} {kept}");
+    }
+    // A connection that changed nothing leaves nothing behind.
+    let (mut served, third) = Served::keeping(&world);
+    drop(served.stdin.take());
+    wait_for("the other side to exit", || {
+        served.child.try_wait().unwrap().is_some()
+    });
+    let kept = world.root.join("there/data");
+    let folders = |name: &str| {
+        let output = Command::new("find")
+            .arg(&kept)
+            .args(["-name", name])
+            .output();
+        !output.unwrap().stdout.is_empty()
+    };
+    assert!(folders(first) && !folders(&third));
 }

@@ -2199,6 +2199,7 @@ mod tests {
                 external_effects: std::collections::BTreeSet::new(),
                 committed_effects: std::collections::BTreeSet::new(),
                 prev_id: None,
+                elsewhere: None,
             },
         );
 
