@@ -477,7 +477,10 @@ fn google_event<Z: TimeZone>(
     event: &Value,
     calendar: &(String, String),
     zone: &Z,
-) -> Option<Event<Z>> {
+) -> Option<Event<Z>>
+where
+    Z::Offset: std::fmt::Display,
+{
     let (calendar_id, calendar) = calendar;
     let name = |person: &Value| {
         some(text(person, "/displayName")).unwrap_or_else(|| text(person, "/email"))
