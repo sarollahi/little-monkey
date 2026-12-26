@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import {
   useConnectorsStore,
   type ConnectorAccount,
