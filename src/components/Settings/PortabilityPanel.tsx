@@ -14,7 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { daemonStatus, type DaemonStatus } from "../../lib/daemonClient";
 import {
   createEncryptedSnapshot,
@@ -37,7 +37,7 @@ import {
 import { errorMessage } from "../../lib/errors";
 import "../../lib/i18n/settingsTexts";
 
-const BUNDLE_FILTER = [{ name: "Little Monkey bundle", extensions: ["lmbundle"] }];
+const bundleFilter = () => [{ name: translate("PortabilityPanel.littleMonkeyBundle"), extensions: ["lmbundle"] }];
 
 interface PendingImport {
   label: string;
@@ -114,14 +114,14 @@ export function PortabilityPanel() {
   };
 
   const exportAll = () => run("export", async () => {
-    const path = await save({ defaultPath: "little-monkey-profile.lmbundle", filters: BUNDLE_FILTER });
+    const path = await save({ defaultPath: "little-monkey-profile.lmbundle", filters: bundleFilter() });
     if (!path) return;
     await exportPortableBundle(path);
     setSuccess(t("Portability.exportComplete"));
   });
 
   const inspectBundle = () => run("import", async () => {
-    const path = await open({ multiple: false, directory: false, filters: BUNDLE_FILTER });
+    const path = await open({ multiple: false, directory: false, filters: bundleFilter() });
     if (!path) return;
     setPending({ label: path, outcome: await readPortableBundle(path) });
   });

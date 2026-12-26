@@ -354,9 +354,9 @@ export function RuntimeHubBenchmark() {
     : !model.trim()
       ? t("RuntimeHubBenchmark.pickModelMeasure")
       : !Number.isInteger(tokens) || tokens < MIN_OUTPUT_TOKENS || tokens > MAX_OUTPUT_TOKENS
-        ? t("RuntimeHubBenchmark.maxOutputTokensMustBetween", { MINOUTPUTTOKENS: MIN_OUTPUT_TOKENS, MAXOUTPUTTOKENS: MAX_OUTPUT_TOKENS })
+        ? t("RuntimeHubBenchmark.maxOutputTokensMustBetween", { min: MIN_OUTPUT_TOKENS, max: MAX_OUTPUT_TOKENS })
         : !Number.isInteger(repeatCount) || repeatCount < MIN_REPEATS || repeatCount > MAX_REPEATS
-          ? t("RuntimeHubBenchmark.repeatsMustBetweenFirstRepeat", { MINREPEATS: MIN_REPEATS, MAXREPEATS: MAX_REPEATS })
+          ? t("RuntimeHubBenchmark.repeatsMustBetweenFirstRepeat", { min: MIN_REPEATS, max: MAX_REPEATS })
           : null;
 
   async function run(event: FormEvent) {
@@ -438,7 +438,7 @@ export function RuntimeHubBenchmark() {
               ))}
             </datalist>
           </Field>
-          <Field label={t("RuntimeHubBenchmark.maxOutputTokens")} hint={t("RuntimeHubBenchmark.perRepeat", { MINOUTPUTTOKENS: MIN_OUTPUT_TOKENS, MAXOUTPUTTOKENS: MAX_OUTPUT_TOKENS })}>
+          <Field label={t("RuntimeHubBenchmark.maxOutputTokens")} hint={t("RuntimeHubBenchmark.perRepeat", { min: MIN_OUTPUT_TOKENS, max: MAX_OUTPUT_TOKENS })}>
             <input
               type="number"
               inputMode="numeric"
@@ -451,7 +451,7 @@ export function RuntimeHubBenchmark() {
           </Field>
           <Field
             label={t("RuntimeHubBenchmark.repeats")}
-            hint={t("RuntimeHubBenchmark.firstRepeatWarmUpExcluded", { MINREPEATS: MIN_REPEATS, MAXREPEATS: MAX_REPEATS })}
+            hint={t("RuntimeHubBenchmark.firstRepeatWarmUpExcluded", { min: MIN_REPEATS, max: MAX_REPEATS })}
           >
             <input
               type="number"

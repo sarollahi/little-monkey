@@ -14,10 +14,10 @@ const STATUS_TONE: Record<M3CompatibilityStatus, PillTone> = {
   fail: "danger",
 };
 
-const STATUS_LABEL: Record<M3CompatibilityStatus, string> = {
-  pass: "Pass",
-  unsupported: "Unsupported",
-  fail: "Fail",
+const STATUS_LABEL_KEYS: Record<M3CompatibilityStatus, string> = {
+  pass: "RuntimeHubCompatibilityMatrix.pass2",
+  unsupported: "RuntimeHubCompatibilityMatrix.unsupported2",
+  fail: "RuntimeHubCompatibilityMatrix.fail2",
 };
 
 export function groupByRuntime(rows: M3CompatibilityMatrixRow[]): Map<string, M3CompatibilityMatrixRow[]> {
@@ -100,7 +100,7 @@ export function RuntimeHubCompatibilityMatrix() {
                     <td className="py-1.5 pr-3 font-mono text-foreground">{row.route}</td>
                     <td className="py-1.5 pr-3 text-muted">{row.modelId ?? "—"}</td>
                     <td className="py-1.5 pr-3">
-                      <StatusPill tone={STATUS_TONE[row.status]}>{STATUS_LABEL[row.status]}</StatusPill>
+                      <StatusPill tone={STATUS_TONE[row.status]}>{t(STATUS_LABEL_KEYS[row.status])}</StatusPill>
                     </td>
                     <td className="py-1.5 text-muted">{row.reason}</td>
                   </tr>

@@ -185,7 +185,7 @@ function OffloadPlanPanel({
             <span>{t(plan.cpu_spill_layers === 1 ? "RuntimeHubRuntimes.cpuSpillLayer" : "RuntimeHubRuntimes.cpuSpillLayers", { cpuSpillLayers: plan.cpu_spill_layers })}</span>
             <span>{t("RuntimeHubRuntimes.parallelSequences", { parallelSequences: plan.parallel_sequences })}</span>
             {plan.projector_placement !== "not_applicable" && (
-              <span>{t("RuntimeHubRuntimes.projector", { PROJECTORPLACEMENTLABEL: PROJECTOR_PLACEMENT_LABEL[plan.projector_placement] })}</span>
+              <span>{t("RuntimeHubRuntimes.projector", { placement: PROJECTOR_PLACEMENT_LABEL[plan.projector_placement] })}</span>
             )}
           </div>
           {plan.rationale.length > 0 && (

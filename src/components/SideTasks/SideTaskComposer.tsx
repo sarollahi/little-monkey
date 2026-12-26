@@ -20,10 +20,10 @@ import {
   deriveSideTaskTitle,
   type SideTaskAttachment,
 } from "./composerPrompt";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
-const MANUAL_SOURCE: SideTaskSource = { kind: "manual", label: "Manual", excerpt: "" };
+const manualSource = (): SideTaskSource => ({ kind: "manual", label: translate("SideTaskComposer.manual"), excerpt: "" });
 
 // Same auto-grow cap as the main chat composer (`ChatWindow.tsx`) — both
 // textareas share the `max-h-40` class, so the JS clamp must match 160px too.
@@ -96,7 +96,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
   // already wrote, which session it belongs to) has to live here.
   const [seedTitle, setSeedTitle] = useState<string | null>(null);
   const [seedSessionId, setSeedSessionId] = useState<string | null>(null);
-  const [source, setSource] = useState<SideTaskSource>(MANUAL_SOURCE);
+  const [source, setSource] = useState<SideTaskSource>(manualSource);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Mirrors ChatWindow's resizeTextarea exactly: grow with content, clamp at
@@ -141,7 +141,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
     setAttachments([]);
     setSeedTitle(null);
     setSeedSessionId(null);
-    setSource(MANUAL_SOURCE);
+    setSource(manualSource());
     requestAnimationFrame(resizeTextarea);
   };
 
@@ -231,7 +231,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
           </div>
           <button
             type="button"
-            onClick={() => setSource(MANUAL_SOURCE)}
+            onClick={() => setSource(manualSource())}
             aria-label={t("SideTaskComposer.dropCapturedContext")}
             className="shrink-0 cursor-pointer text-faint hover:text-danger"
           >

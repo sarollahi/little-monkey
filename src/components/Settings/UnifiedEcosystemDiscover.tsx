@@ -18,10 +18,10 @@ interface UnifiedEcosystemDiscoverProps {
   onOpenMcp: () => void;
 }
 
-const KIND_LABEL: Record<UnifiedCatalogKind, string> = {
-  package: "Package",
-  wasm: "WASM",
-  mcp: "MCP",
+const KIND_LABEL_KEYS: Record<UnifiedCatalogKind, string> = {
+  package: "UnifiedEcosystemDiscover.package",
+  wasm: "UnifiedEcosystemDiscover.wasm",
+  mcp: "UnifiedEcosystemDiscover.mcp",
 };
 
 function routeLabel(entry: UnifiedCatalogEntry): string {
@@ -158,7 +158,7 @@ export function UnifiedEcosystemDiscover({
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="truncate text-sm font-semibold text-foreground">{entry.name}</h4>
                     <StatusPill tone={entry.kind === "wasm" ? "warning" : entry.kind === "mcp" ? "neutral" : "success"}>
-                      {KIND_LABEL[entry.kind]}
+                      {t(KIND_LABEL_KEYS[entry.kind])}
                     </StatusPill>
                     {entry.updateState === "revoked" && <StatusPill tone="danger">{t("UnifiedEcosystemDiscover.revoked")}</StatusPill>}
                     {entry.updateState === "update_available" && <StatusPill tone="warning">{t("UnifiedEcosystemDiscover.update")}</StatusPill>}

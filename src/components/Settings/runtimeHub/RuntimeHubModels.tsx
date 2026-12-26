@@ -341,11 +341,11 @@ const PROJECTOR_VERIFICATION_TONE: Record<M3InstalledVersion["projectorVerificat
   verified: "success",
 };
 
-const PROJECTOR_VERIFICATION_LABEL: Record<M3InstalledVersion["projectorVerification"], string> = {
-  not_required: "No projector required",
-  missing_reference: "Missing projector",
-  unverified: "Projector unverified",
-  verified: "Projector verified",
+const PROJECTOR_VERIFICATION_LABEL_KEYS: Record<M3InstalledVersion["projectorVerification"], string> = {
+  not_required: "RuntimeHubModels.noProjectorRequired",
+  missing_reference: "RuntimeHubModels.missingProjector",
+  unverified: "RuntimeHubModels.projectorUnverified",
+  verified: "RuntimeHubModels.projectorVerified",
 };
 
 /** Inline provenance/placement/capability evidence for one installed
@@ -370,7 +370,7 @@ function ProjectorEvidence({ assetId, version }: { assetId: string; version: M3I
       <div className="flex flex-wrap items-center gap-2">
         {version.projectorVerification !== "not_required" && (
           <StatusPill tone={PROJECTOR_VERIFICATION_TONE[version.projectorVerification]}>
-            {PROJECTOR_VERIFICATION_LABEL[version.projectorVerification]}
+            {t(PROJECTOR_VERIFICATION_LABEL_KEYS[version.projectorVerification])}
           </StatusPill>
         )}
         {version.visionReady && <StatusPill tone="success">{t("RuntimeHubModels.visionReady")}</StatusPill>}
@@ -688,21 +688,21 @@ function InterruptedStorageCleanup() {
   );
 }
 
-const KNOWN_TEMPLATE_FAMILIES: Array<{ value: string; label: string; family: TemplateFamily }> = [
-  { value: "chatml", label: "ChatML (Qwen and similar)", family: "chatml" },
-  { value: "llama3", label: "Llama 3", family: "llama3" },
-  { value: "mistral", label: "Mistral", family: "mistral" },
-  { value: "gemma", label: "Gemma", family: "gemma" },
-  { value: "generic", label: "Generic / unrecognized template", family: "generic" },
+const KNOWN_TEMPLATE_FAMILIES: Array<{ value: string; labelKey: string; family: TemplateFamily }> = [
+  { value: "chatml", labelKey: "RuntimeHubModels.chatmlQwenAndSimilar", family: "chatml" },
+  { value: "llama3", labelKey: "RuntimeHubModels.llama3", family: "llama3" },
+  { value: "mistral", labelKey: "RuntimeHubModels.mistral", family: "mistral" },
+  { value: "gemma", labelKey: "RuntimeHubModels.gemma", family: "gemma" },
+  { value: "generic", labelKey: "RuntimeHubModels.genericUnrecognizedTemplate", family: "generic" },
 ];
 
-const CAPABILITY_AREA_HINT: Record<CapabilityArea, string> = {
-  tool_calling: "Gates the tool_calling capability.",
-  system_prompt: "Gates the chat capability.",
-  stop_token: "Gates the chat capability.",
-  structured_output: "Gates the structured_output capability.",
-  vision: "Gates the vision capability.",
-  thinking: "Informational only — no M3ModelCapabilities flag represents thinking mode yet.",
+const CAPABILITY_AREA_HINT_KEYS: Record<CapabilityArea, string> = {
+  tool_calling: "RuntimeHubModels.gatesTheToolCallingCapability",
+  system_prompt: "RuntimeHubModels.gatesTheChatCapability",
+  stop_token: "RuntimeHubModels.gatesTheChatCapability",
+  structured_output: "RuntimeHubModels.gatesTheStructuredOutputCapability",
+  vision: "RuntimeHubModels.gatesTheVisionCapability",
+  thinking: "RuntimeHubModels.informationalOnlyNoM3modelcapabilitiesFlag",
 };
 
 /**
@@ -744,7 +744,7 @@ function ChatTemplateLabSection() {
           className={`${CONTROL_CLASS} w-auto`}
         >
           {KNOWN_TEMPLATE_FAMILIES.map((family) => (
-            <option key={family.value} value={family.value}>{family.label}</option>
+            <option key={family.value} value={family.value}>{t(family.labelKey)}</option>
           ))}
         </select>
       </label>
@@ -764,7 +764,7 @@ function ChatTemplateLabSection() {
                 <StatusPill tone={result.passed ? "success" : "warning"}>{result.passed ? t("RuntimeHubModels.pass") : t("RuntimeHubModels.notVerified")}</StatusPill>
               </div>
               <p className="mt-1 text-muted">{result.detail}</p>
-              <p className="mt-1 text-[11px] italic text-faint">{CAPABILITY_AREA_HINT[result.area]}</p>
+              <p className="mt-1 text-[11px] italic text-faint">{t(CAPABILITY_AREA_HINT_KEYS[result.area])}</p>
             </li>
           ))}
         </ul>

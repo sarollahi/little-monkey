@@ -4,12 +4,12 @@ import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 type Region = "eu" | "uk" | "us" | "kr" | "other";
-const choices: { value: Region; label: string }[] = [
-  { value: "eu", label: "European Union" },
-  { value: "uk", label: "United Kingdom" },
-  { value: "us", label: "United States" },
-  { value: "kr", label: "South Korea" },
-  { value: "other", label: "Outside all four excluded territories" },
+const choices: { value: Region; labelKey: string }[] = [
+  { value: "eu", labelKey: "StudioLicenseRegionControl.europeanUnion" },
+  { value: "uk", labelKey: "StudioLicenseRegionControl.unitedKingdom" },
+  { value: "us", labelKey: "StudioLicenseRegionControl.unitedStates" },
+  { value: "kr", labelKey: "StudioLicenseRegionControl.southKorea" },
+  { value: "other", labelKey: "StudioLicenseRegionControl.outsideAllFourExcludedTerritories" },
 ];
 
 /** Jurisdiction must be consciously declared; no IP, timezone or UI language
@@ -103,7 +103,7 @@ export function StudioLicenseRegionControl({ onChanged }: { onChanged?: () => vo
           disabled={busy}
         >
           <option value="">{t("StudioLicenseRegionControl.notDeclared")}</option>
-          {choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+          {choices.map((choice) => <option key={choice.value} value={choice.value}>{t(choice.labelKey)}</option>)}
         </select>
       </label>
       <label className="flex items-start gap-2 text-muted">
@@ -117,7 +117,7 @@ export function StudioLicenseRegionControl({ onChanged }: { onChanged?: () => vo
           onClick={() => void save()}>
           {busy ? t("StudioLicenseRegionControl.saving") : t("StudioLicenseRegionControl.saveModelJurisdiction")}
         </button>
-        {saved && <span className="text-muted">{t("StudioLicenseRegionControl.saved", { label: choices.find((item) => item.value === saved)?.label ?? "" })}</span>}
+        {saved && <span className="text-muted">{t("StudioLicenseRegionControl.saved", { label: t(choices.find((item) => item.value === saved)?.labelKey ?? "") })}</span>}
       </div>
       <p className="text-muted">
         {t("StudioLicenseRegionControl.minimaxH3DeploymentInsideExcluded")}<a className="underline" target="_blank" rel="noreferrer"

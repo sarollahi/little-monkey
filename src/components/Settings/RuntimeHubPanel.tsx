@@ -18,20 +18,20 @@ import { RuntimeHubUpstreamWatcher } from "./runtimeHub/RuntimeHubUpstreamWatche
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
-const SECTIONS: Array<{ id: RuntimeHubSection; label: string }> = [
-  { id: "overview", label: "Overview" },
-  { id: "models", label: "Models" },
-  { id: "components", label: "Components" },
-  { id: "catalogs", label: "Catalogs" },
-  { id: "runtimes", label: "Runtimes" },
-  { id: "quantization", label: "Quantization" },
-  { id: "api", label: "API" },
-  { id: "compatibility", label: "Compatibility" },
-  { id: "lan", label: "LAN" },
-  { id: "telemetry", label: "Telemetry" },
-  { id: "benchmark", label: "Benchmark" },
-  { id: "agents", label: "Agents" },
-  { id: "upstream-watcher", label: "Upstream Watcher" },
+const SECTIONS: Array<{ id: RuntimeHubSection; labelKey: string }> = [
+  { id: "overview", labelKey: "RuntimeHubPanel.overview" },
+  { id: "models", labelKey: "RuntimeHubPanel.models" },
+  { id: "components", labelKey: "RuntimeHubPanel.components" },
+  { id: "catalogs", labelKey: "RuntimeHubPanel.catalogs" },
+  { id: "runtimes", labelKey: "RuntimeHubPanel.runtimes" },
+  { id: "quantization", labelKey: "RuntimeHubPanel.quantization" },
+  { id: "api", labelKey: "RuntimeHubPanel.api" },
+  { id: "compatibility", labelKey: "RuntimeHubPanel.compatibility" },
+  { id: "lan", labelKey: "RuntimeHubPanel.lan" },
+  { id: "telemetry", labelKey: "RuntimeHubPanel.telemetry" },
+  { id: "benchmark", labelKey: "RuntimeHubPanel.benchmark" },
+  { id: "agents", labelKey: "RuntimeHubPanel.agents" },
+  { id: "upstream-watcher", labelKey: "RuntimeHubPanel.upstreamWatcher" },
 ];
 
 export function RuntimeHubPanel() {
@@ -101,7 +101,7 @@ export function RuntimeHubPanel() {
                 active ? "bg-surface-2 text-foreground shadow-sm" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
-              {entry.label}
+              {t(entry.labelKey)}
             </button>
           );
         })}

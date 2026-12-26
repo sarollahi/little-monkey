@@ -37,10 +37,10 @@ function repoDisplayName(url: string): string {
   return url.replace(/^https?:\/\//, "").replace(/\.git$/, "");
 }
 
-const ACTIVATION_POLICIES: Array<{ value: SkillActivationPolicy; label: string }> = [
-  { value: "automatic", label: "Automatic" },
-  { value: "ask", label: "Ask" },
-  { value: "manual", label: "Manual" },
+const ACTIVATION_POLICIES: Array<{ value: SkillActivationPolicy; labelKey: string }> = [
+  { value: "automatic", labelKey: "NativeSkillsManager.automatic" },
+  { value: "ask", labelKey: "NativeSkillsManager.ask" },
+  { value: "manual", labelKey: "NativeSkillsManager.manual" },
 ];
 
 function SkillPolicySelect({ command, identity, defaultPolicy = "automatic" }: { command: string; identity: string; defaultPolicy?: SkillActivationPolicy }) {
@@ -62,7 +62,7 @@ function SkillPolicySelect({ command, identity, defaultPolicy = "automatic" }: {
           }}
           className="h-6 rounded border border-border bg-background px-1 text-[10px] text-foreground"
         >
-          {ACTIVATION_POLICIES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          {ACTIVATION_POLICIES.map((option) => <option key={option.value} value={option.value}>{t(option.labelKey)}</option>)}
         </select>
       </label>
       <label className="ml-1 inline-flex items-center gap-0.5" title={t("NativeSkillsManager.pinSkillHigherRankedDiscovery")}>

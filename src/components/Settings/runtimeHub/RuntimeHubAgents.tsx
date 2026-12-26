@@ -15,10 +15,10 @@ import {
 import { useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
-export const AGENT_TOOLS: Array<{ value: AgentTool; label: string; filename: string }> = [
-  { value: "continue_dev", label: "Continue.dev", filename: ".continue/config.yaml" },
-  { value: "aider", label: "aider", filename: ".aider.conf.yml" },
-  { value: "openai_env", label: "Generic OpenAI-compatible CLI (.env)", filename: ".env" },
+export const AGENT_TOOLS: Array<{ value: AgentTool; labelKey: string; filename: string }> = [
+  { value: "continue_dev", labelKey: "RuntimeHubAgents.continueDev", filename: ".continue/config.yaml" },
+  { value: "aider", labelKey: "RuntimeHubAgents.aider", filename: ".aider.conf.yml" },
+  { value: "openai_env", labelKey: "RuntimeHubAgents.genericCli", filename: ".env" },
 ];
 
 /**
@@ -123,7 +123,7 @@ function GeneratePanel() {
           <Field label={t("RuntimeHubAgents.targetTool")}>
             <select value={tool} onChange={(event) => changeTool(event.target.value as AgentTool)} className={CONTROL_CLASS}>
               {AGENT_TOOLS.map((entry) => (
-                <option key={entry.value} value={entry.value}>{entry.label}</option>
+                <option key={entry.value} value={entry.value}>{t(entry.labelKey)}</option>
               ))}
             </select>
           </Field>
@@ -220,7 +220,7 @@ function DriftPanel() {
         <Field label={t("RuntimeHubAgents.configFormat")}>
           <select value={tool} onChange={(event) => changeTool(event.target.value as AgentTool)} className={CONTROL_CLASS}>
             {AGENT_TOOLS.map((entry) => (
-              <option key={entry.value} value={entry.value}>{entry.label}</option>
+              <option key={entry.value} value={entry.value}>{t(entry.labelKey)}</option>
             ))}
           </select>
         </Field>

@@ -34,34 +34,34 @@ import { errorMessage } from "../../lib/errors";
 import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
-const POLICY_LABELS: Array<{ value: LearningPolicy; label: string; detail: string }> = [
+const POLICY_LABELS: Array<{ value: LearningPolicy; labelKey: string; detailKey: string }> = [
   {
     value: "manual",
-    label: "Manual",
-    detail: "Automatic candidates are disabled. You can still explicitly save a completed run as a skill.",
+    labelKey: "SkillLearningPanel.manual",
+    detailKey: "SkillLearningPanel.automaticCandidatesAreDisabledYou",
   },
   {
     value: "ask",
-    label: "Ask",
-    detail:
-      "Signals are recorded and listed below. A draft is written when you ask for one — or straight away when you explicitly asked the agent to learn a procedure. Nothing installs without your approval.",
+    labelKey: "SkillLearningPanel.ask",
+    detailKey:
+      "SkillLearningPanel.signalsAreRecordedAndListed",
   },
   {
     value: "automatic",
-    label: "Automatic",
-    detail:
-      "Additionally installs a candidate that passed a real isolated evaluation, adds no tool access, and declares no new executables or environment variables. Anything else still waits for you.",
+    labelKey: "SkillLearningPanel.automatic",
+    detailKey:
+      "SkillLearningPanel.additionallyInstallsACandidateThat",
   },
 ];
 
-const SOURCE_LABELS: Record<LearningSourceKind, string> = {
-  explicit_user_instruction: "you asked for it",
-  manual_run_capture: "you saved the run",
-  manual_improvement: "you requested an evidence-backed improvement",
-  user_correction: "your correction verified",
-  verification_repair: "verification repair",
-  successful_novel_procedure: "verified procedure",
-  repeated_failure_resolution: "recurring failure resolved",
+const SOURCE_LABEL_KEYS: Record<LearningSourceKind, string> = {
+  explicit_user_instruction: "SkillLearningPanel.youAskedForIt",
+  manual_run_capture: "SkillLearningPanel.youSavedTheRun",
+  manual_improvement: "SkillLearningPanel.youRequestedAnEvidenceBacked",
+  user_correction: "SkillLearningPanel.yourCorrectionVerified",
+  verification_repair: "SkillLearningPanel.verificationRepair",
+  successful_novel_procedure: "SkillLearningPanel.verifiedProcedure",
+  repeated_failure_resolution: "SkillLearningPanel.recurringFailureResolved",
 };
 
 function shortHash(value: string | null | undefined): string {
@@ -305,11 +305,11 @@ export function SkillLearningPanel() {
         >
           {POLICY_LABELS.map((entry) => (
             <option key={entry.value} value={entry.value}>
-              {entry.label}
+              {t(entry.labelKey)}
             </option>
           ))}
         </select>
-        <span className="text-faint">{POLICY_LABELS.find((entry) => entry.value === settings.policy)?.detail}</span>
+        <span className="text-faint">{t(POLICY_LABELS.find((entry) => entry.value === settings.policy)?.detailKey ?? "")}</span>
       </label>
 
       <label className="flex items-start gap-2 text-xs">
@@ -350,7 +350,7 @@ export function SkillLearningPanel() {
                   <span className="text-muted">{candidate.title || candidate.signal_summary}</span>
                   <span className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning">{candidate.status}</span>
                   <span className="rounded border border-border px-1 py-0.5 text-[10px] text-faint">{candidate.scope}</span>
-                  <span className="text-[10px] text-faint">{SOURCE_LABELS[candidate.source_kind]}</span>
+                  <span className="text-[10px] text-faint">{t(SOURCE_LABEL_KEYS[candidate.source_kind])}</span>
                   <Button
                     variant="ghost"
                     size="sm"

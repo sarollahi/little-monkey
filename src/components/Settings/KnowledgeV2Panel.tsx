@@ -56,21 +56,6 @@ const CONNECTOR_KIND_PROVIDER: Record<
   jira_project: "jira",
 };
 
-// English fallback/legacy labels for the connector kinds this panel already
-// supported before i18n coverage was added (see this file's top-level
-// pre-existing-gap note) — left as-is rather than retrofitted. The six new
-// External Knowledge Sync connector kinds are labeled through `t()` instead,
-// inside the component (see `connectorLabels` below).
-const LEGACY_CONNECTOR_LABELS = {
-  local_file: "Local file",
-  local_folder: "Local folder",
-  project: "Project",
-  url: "Website / URL",
-  sitemap: "Sitemap",
-  selected_chats: "Selected conversations",
-  web_dav: "WebDAV file",
-} as const satisfies Partial<Record<ConnectorKind, string>>;
-
 function toOrigin(value: string): string {
   try {
     return new URL(value).origin;
@@ -197,7 +182,13 @@ export function KnowledgeV2Panel({
   const [accountQuery, setAccountQuery] = useState("");
 
   const connectorLabels: Record<ConnectorKind, string> = {
-    ...LEGACY_CONNECTOR_LABELS,
+    local_file: t("KnowledgeV2Panel.localFile"),
+    local_folder: t("KnowledgeV2Panel.localFolder"),
+    project: t("KnowledgeV2Panel.project"),
+    url: t("KnowledgeV2Panel.websiteUrl"),
+    sitemap: t("KnowledgeV2Panel.sitemap"),
+    selected_chats: t("KnowledgeV2Panel.selectedConversations"),
+    web_dav: t("KnowledgeV2Panel.webdavFile"),
     git_hub_repo: t("KnowledgeV2Panel.connectorGitHubRepo"),
     s3_bucket: t("KnowledgeV2Panel.connectorS3Bucket"),
     watched_folder: t("KnowledgeV2Panel.connectorWatchedFolder"),

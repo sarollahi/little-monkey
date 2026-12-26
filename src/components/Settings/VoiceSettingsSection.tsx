@@ -66,10 +66,10 @@ const WAKE_TEST_MS = 10_000;
  * section has to be able to say which one is selected instead of asking the
  * operator to go and find out.
  */
-const BACKEND_LABEL: Record<TranscriptionBackendKind, string> = {
-  local_whisper: 'local whisper.cpp on this machine',
-  provider: 'a BYOK provider',
-  executable_extension: 'a sandboxed executable extension',
+const BACKEND_LABEL_KEYS: Record<TranscriptionBackendKind, string> = {
+  local_whisper: 'VoiceSettingsSection.localWhisperCppOnThis',
+  provider: 'VoiceSettingsSection.aByokProvider',
+  executable_extension: 'VoiceSettingsSection.aSandboxedExecutableExtension',
 };
 
 export interface VoiceSettingsSectionProps {
@@ -420,7 +420,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       </p>
       <p className="mt-1 text-[11px] text-faint">
         {(voice.engineKind ?? 'pipeline') === 'pipeline'
-          ? <>{t("VoiceSettingsSection.transcriptionRunsThroughChosenUnder", { BACKENDLABEL: BACKEND_LABEL[voice.backend] })}</>
+          ? <>{t("VoiceSettingsSection.transcriptionRunsThroughChosenUnder", { backend: t(BACKEND_LABEL_KEYS[voice.backend]) })}</>
           : <>{t("VoiceSettingsSection.realtimeUsesNativeAudioAudio")}</>}
       </p>
 
@@ -867,7 +867,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
           <div className="mt-2 flex items-start gap-2 rounded border border-warning/40 bg-warning/10 p-2 text-[11px]">
             <AlertTriangle size={12} className="mt-0.5 shrink-0" />
             <div>
-              {t("VoiceSettingsSection.wakeDetectionLocalOnlyTranscription", { BACKENDLABEL: BACKEND_LABEL[voice.backend] })}
+              {t("VoiceSettingsSection.wakeDetectionLocalOnlyTranscription", { backend: t(BACKEND_LABEL_KEYS[voice.backend]) })}
               {armedElsewhere && (
                 <>
                   {t("VoiceSettingsSection.untilThenPairCannotSaved")}

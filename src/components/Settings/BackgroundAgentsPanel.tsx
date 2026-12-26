@@ -51,7 +51,7 @@ import { Button, Tabs, Phrase } from "../ui";
 // of the SettingsModal chunk to respect the production bundle budget.
 const SwarmPanel = lazy(() => import("./SwarmPanel").then(mod => ({ default: mod.SwarmPanel })));
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 function errorText(error: unknown) { return errorMessage(error); }
@@ -59,22 +59,28 @@ function errorText(error: unknown) { return errorMessage(error); }
 // The wire tokens in the operator's words. Kept as a lookup rather than
 // prettified from the token, because "promptable" reads as jargon and
 // "not_required" reads as a bug.
-const PERMISSION_WORDS: Record<string, string> = {
-  granted: "Granted",
-  denied: "Denied",
-  promptable: "Needs permission",
-  undetermined: "Needs permission",
-  not_required: "Not required",
-  unsupported: "Unsupported",
+const PERMISSION_WORD_KEYS: Record<string, string> = {
+  granted: "BackgroundAgentsPanel.granted",
+  denied: "BackgroundAgentsPanel.denied",
+  promptable: "BackgroundAgentsPanel.needsPermission",
+  undetermined: "BackgroundAgentsPanel.needsPermission",
+  not_required: "BackgroundAgentsPanel.notRequired",
+  unsupported: "BackgroundAgentsPanel.unsupported",
 };
 
-const READINESS_WORDS: Record<string, string> = {
-  ready: "Ready",
-  foreground_required: "Needs the device in front",
-  interaction_required: "Needs user interaction",
-  armed_required: "Needs screen sharing armed",
-  unavailable: "Unavailable",
+const READINESS_WORD_KEYS: Record<string, string> = {
+  ready: "BackgroundAgentsPanel.ready",
+  foreground_required: "BackgroundAgentsPanel.needsTheDeviceInFront",
+  interaction_required: "BackgroundAgentsPanel.needsUserInteraction",
+  armed_required: "BackgroundAgentsPanel.needsScreenSharingArmed",
+  unavailable: "BackgroundAgentsPanel.unavailable",
 };
+
+/** A token this list does not know yet is shown as it came. */
+function worded(keys: Record<string, string>, token: string | null | undefined): string {
+  if (!token) return translate("BackgroundAgentsPanel.notReported");
+  return keys[token] ? translate(keys[token]) : token;
+}
 
 /** What a command is actually doing, in words that do not overclaim.
  *
@@ -438,7 +444,7 @@ export function BackgroundAgentsPanel() {
                   {row.physical.filter((entry) => entry.granted).length > 0 && <ul className="mt-2 space-y-1">
                     {row.physical.filter((entry) => entry.granted).map((entry) => <li key={entry.capability} className="rounded-md border border-border px-2 py-1 text-[11px]">
                       <span className="text-foreground">{entry.capability.replace(/_/g, " ")}</span>
-                      <span className="ml-2 text-muted">{t("BackgroundAgentsPanel.grantedYes")} · {t(entry.supported ? "BackgroundAgentsPanel.supportedYes" : "BackgroundAgentsPanel.supportedNo")} · {t("BackgroundAgentsPanel.permission", { PERMISSIONWORDS: PERMISSION_WORDS[entry.permission ?? ""] ?? entry.permission ?? t("BackgroundAgentsPanel.notReported") })} · {t("BackgroundAgentsPanel.readiness", { READINESSWORDS: READINESS_WORDS[entry.readiness ?? ""] ?? entry.readiness ?? t("BackgroundAgentsPanel.notReported") })} · {t(entry.effective ? "BackgroundAgentsPanel.effectiveYes" : "BackgroundAgentsPanel.effectiveNo")}</span>
+                      <span className="ml-2 text-muted">{t("BackgroundAgentsPanel.grantedYes")} · {t(entry.supported ? "BackgroundAgentsPanel.supportedYes" : "BackgroundAgentsPanel.supportedNo")} · {t("BackgroundAgentsPanel.permission", { permission: worded(PERMISSION_WORD_KEYS, entry.permission) })} · {t("BackgroundAgentsPanel.readiness", { readiness: worded(READINESS_WORD_KEYS, entry.readiness) })} · {t(entry.effective ? "BackgroundAgentsPanel.effectiveYes" : "BackgroundAgentsPanel.effectiveNo")}</span>
                       {entry.reason && <p className="mt-0.5 text-[10px] leading-4 text-faint">{entry.reason}</p>}
                     </li>)}
                   </ul>}

@@ -17,12 +17,12 @@ const COMPATIBILITY_TONE: Record<M3AcceleratorStatus, "success" | "warning" | "d
   unsupported: "neutral",
 };
 
-const COMPATIBILITY_LABEL: Record<M3AcceleratorStatus, string> = {
-  available: "Available",
-  not_detected: "Not detected",
-  driver_too_old: "Driver too old",
-  tool_missing: "Tool missing",
-  unsupported: "Unsupported here",
+const COMPATIBILITY_LABEL_KEYS: Record<M3AcceleratorStatus, string> = {
+  available: "RuntimeHubOverview.available",
+  not_detected: "RuntimeHubOverview.notDetected",
+  driver_too_old: "RuntimeHubOverview.driverTooOld",
+  tool_missing: "RuntimeHubOverview.toolMissing",
+  unsupported: "RuntimeHubOverview.unsupportedHere",
 };
 
 function MetricCard({
@@ -273,7 +273,7 @@ export function RuntimeHubOverview() {
                     <td className="px-2 py-3 font-medium text-foreground">{labelize(accelerator.kind)}</td>
                     <td className="px-2 py-3">
                       <StatusPill tone={COMPATIBILITY_TONE[accelerator.status]}>
-                        {COMPATIBILITY_LABEL[accelerator.status]}
+                        {t(COMPATIBILITY_LABEL_KEYS[accelerator.status])}
                         {!accelerator.confirmed ? t("RuntimeHubOverview.unconfirmed") : ""}
                       </StatusPill>
                     </td>

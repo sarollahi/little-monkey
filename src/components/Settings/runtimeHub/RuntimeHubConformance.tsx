@@ -14,11 +14,11 @@ import "../../../lib/i18n/settingsTexts";
 /** Mirrors `http_policy::DEFAULT_HTTP_PORT`. */
 const DEFAULT_TARGET = "http://127.0.0.1:1234";
 
-const SECTIONS: { id: ConformanceSectionId; label: string; covers: string }[] = [
-  { id: "contract", label: "Contract", covers: "K19" },
-  { id: "isolation", label: "Isolation", covers: "K3" },
-  { id: "limits", label: "Limits", covers: "K4/K5" },
-  { id: "ledger", label: "Ledger", covers: "K12" },
+const SECTIONS: { id: ConformanceSectionId; labelKey: string; covers: string }[] = [
+  { id: "contract", labelKey: "RuntimeHubConformance.contract", covers: "K19" },
+  { id: "isolation", labelKey: "RuntimeHubConformance.isolation", covers: "K3" },
+  { id: "limits", labelKey: "RuntimeHubConformance.limits", covers: "K4/K5" },
+  { id: "ledger", labelKey: "RuntimeHubConformance.ledger", covers: "K12" },
 ];
 
 const SECTION_TONE: Record<ConformanceSectionStatus, PillTone> = {
@@ -28,11 +28,11 @@ const SECTION_TONE: Record<ConformanceSectionStatus, PillTone> = {
   skipped: "neutral",
 };
 
-const SECTION_LABEL: Record<ConformanceSectionStatus, string> = {
-  passed: "Pass",
-  failed: "Fail",
-  incomplete: "Incomplete",
-  skipped: "Skipped",
+const SECTION_LABEL_KEYS: Record<ConformanceSectionStatus, string> = {
+  passed: "RuntimeHubConformance.pass",
+  failed: "RuntimeHubConformance.fail",
+  incomplete: "RuntimeHubConformance.incomplete",
+  skipped: "RuntimeHubConformance.skipped",
 };
 
 const CHECK_TONE: Record<ConformanceCheckStatus, PillTone> = {
@@ -95,7 +95,7 @@ export function RuntimeHubConformance() {
               onChange={() => toggle(section.id)}
               className="size-4"
             />
-            {section.label} <span className="text-faint">({section.covers})</span>
+            {t(section.labelKey)} <span className="text-faint">({section.covers})</span>
           </label>
         ))}
       </fieldset>
@@ -152,7 +152,7 @@ export function RuntimeHubConformance() {
                   {section.requirement} · {section.covers}
                 </span>
                 <StatusPill tone={SECTION_TONE[section.status]}>
-                  {SECTION_LABEL[section.status]}
+                  {t(SECTION_LABEL_KEYS[section.status])}
                 </StatusPill>
               </h4>
               {section.skipReason && <p className="text-xs text-muted">{section.skipReason}</p>}

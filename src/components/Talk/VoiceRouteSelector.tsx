@@ -132,24 +132,29 @@ function missingEndpoint(id: string, direction: 'input' | 'output'): AudioEndpoi
  * the fix rather than of the protocol. `blocked_by` carries the daemon's full
  * sentence and stands in for anything this list does not know yet.
  */
-const BLOCK_STATUS: Record<string, string> = {
-  offline: 'offline',
-  not_granted: 'capability not granted',
-  no_surface: 'device has not said what it can do',
-  unsupported: 'not supported by this device',
-  foreground_required: 'bring device to foreground',
-  interaction_required: 'tap device to enable audio',
-  screen_capture_not_armed: 'screen capture not armed',
-  unavailable: 'unavailable',
+const BLOCK_STATUS_KEYS: Record<string, string> = {
+  offline: 'VoiceRouteSelector.offline',
+  not_granted: 'VoiceRouteSelector.capabilityNotGranted',
+  no_surface: 'VoiceRouteSelector.deviceHasNotSaidWhat',
+  unsupported: 'VoiceRouteSelector.notSupportedByThisDevice',
+  foreground_required: 'VoiceRouteSelector.bringDeviceToForeground',
+  interaction_required: 'VoiceRouteSelector.tapDeviceToEnableAudio',
+  screen_capture_not_armed: 'VoiceRouteSelector.screenCaptureNotArmed',
+  unavailable: 'VoiceRouteSelector.unavailable',
 };
 
 function endpointStatus(endpoint: AudioEndpointDescriptor): string | null {
   if (endpoint.ready) return null;
-  if (!endpoint.online) return 'offline';
-  const noun = endpoint.direction === 'input' ? 'microphone' : 'audio';
-  if (endpoint.blocked_code === 'permission_required') return `needs ${noun} permission`;
-  if (endpoint.blocked_code === 'permission_denied') return translate("VoiceRouteSelector.permissionDenied", { noun });
-  return BLOCK_STATUS[endpoint.blocked_code ?? ''] ?? endpoint.blocked_by ?? 'not ready';
+  if (!endpoint.online) return translate('VoiceRouteSelector.offline');
+  const microphone = endpoint.direction === 'input';
+  if (endpoint.blocked_code === 'permission_required') {
+    return translate(microphone ? 'VoiceRouteSelector.needsMicrophonePermission' : 'VoiceRouteSelector.needsAudioPermission');
+  }
+  if (endpoint.blocked_code === 'permission_denied') {
+    return translate(microphone ? 'VoiceRouteSelector.microphonePermissionDenied2' : 'VoiceRouteSelector.audioPermissionDenied');
+  }
+  const known = BLOCK_STATUS_KEYS[endpoint.blocked_code ?? ''];
+  return known ? translate(known) : endpoint.blocked_by ?? translate('VoiceRouteSelector.notReady');
 }
 
 /** The options for one direction, always including whatever is selected. */
