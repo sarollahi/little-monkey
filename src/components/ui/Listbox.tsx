@@ -99,7 +99,7 @@ export function Listbox({ value, options, onChange, placeholder, ariaLabel }: Li
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (!open) {
-      if (["ArrowDown", "ArrowUp", t("Listbox.enter"), " "].includes(event.key)) {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
         event.preventDefault();
         setActive(Math.max(selectedIndex, 0));
         setOpen(true);

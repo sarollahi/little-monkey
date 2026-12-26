@@ -216,17 +216,17 @@ function usePrConfirmFlow(run: MigrationRun | null, onOpened: (prNumber: number,
         const title = `Migration: ${run.goal}`.slice(0, 512);
         const slice = run.plan?.slices[0] ?? null;
         const body = [
-          (slice ? t("MigrationAgentPanel.slice1MigrationPlan", { title: slice.title, goal: run.goal }) : t("MigrationAgentPanel.slice1MigrationPlan2", { goal: run.goal })),
+          (slice ? `Slice 1 — ${slice.title} of the migration plan for: ${run.goal}` : `Slice 1 of the migration plan for: ${run.goal}`),
           "",
           "## Checks",
-          run.sliceOutcome?.summary ?? t("MigrationAgentPanel.noSliceOutcomeWasRecorded"),
+          run.sliceOutcome?.summary ?? "No slice outcome was recorded.",
           "",
           "## Follow-up checklist",
           (run.plan?.slices.slice(1) ?? []).map((s) => `- [ ] Slice ${s.order}: ${s.title} (risk: ${s.riskLevel})`).join("\n") ||
             "- No further slices in this plan.",
           "",
           "## Non-goals",
-          t("MigrationAgentPanel.draftWasOpenedLittleMonkeys"),
+          "This draft was opened by Little Monkey's Migration and Upgrade Agent. Merge, force-push, and branch deletion are handled by a human reviewer, never by this flow.",
         ].join("\n");
         const nextMutation: DeliveryMutation = {
           kind: "create_draft_pr",

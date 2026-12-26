@@ -151,7 +151,7 @@ function CaseEditor({ suiteId, testCase, target }: { suiteId: string; testCase: 
         </label>
         <label className={LABEL_CLASS}>
           {t("EvalHarnessPanel.allowedTools")}
-          <textarea rows={2} className={`${FIELD_CLASS} resize-y font-mono text-xs`} value={testCase.allowedTools.join("\n")} onChange={(event) => updateCase(suiteId, testCase.id, { allowedTools: stringList(event.target.value) })} placeholder={connectorCall ?? t("EvalHarnessPanel.searchReadFile")} />
+          <textarea rows={2} className={`${FIELD_CLASS} resize-y font-mono text-xs`} value={testCase.allowedTools.join("\n")} onChange={(event) => updateCase(suiteId, testCase.id, { allowedTools: stringList(event.target.value) })} placeholder={connectorCall ?? "search\nread_file"} />
           <span className="block font-normal text-faint">{t("EvalHarnessPanel.modelToolsCapturedWithoutExecution")}</span>
         </label>
       </section>

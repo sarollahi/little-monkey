@@ -316,7 +316,7 @@ export function DesignToAppPanel({ onClose, onOpenRunCapsule }: DesignToAppPanel
     }
     const source = createLocalDesignSource({
       kind: sourceKind,
-      name: payloadName.trim() || (sourceKind === 'figma_export' ? t("DesignToAppPanel.figmaExportJson") : t("DesignToAppPanel.designTokensJson")),
+      name: payloadName.trim() || (sourceKind === 'figma_export' ? "Figma export.json" : "Design tokens.json"),
       mediaType: 'application/json',
       sourceUri: `paste://${selected.id}/${Date.now()}`,
       textContent: payloadText,

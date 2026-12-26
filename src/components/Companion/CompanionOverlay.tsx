@@ -206,7 +206,7 @@ export function CompanionOverlay() {
             if (kind === "meeting") {
               const transcript = wrapUntrustedContent("meeting transcript", formatSpeakerTranscript(result));
               const request = [
-                t("CompanionOverlay.createConciseMeetingNotesDecisions"),
+                "Create concise meeting notes, decisions, open questions, and clearly assigned action items from this transcript. Do not invent speakers, owners, or deadlines.",
                 transcript,
               ].join("\n\n");
               setText((current) => current ? `${current}\n\n${request}` : request);

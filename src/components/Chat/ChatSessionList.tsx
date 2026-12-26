@@ -377,7 +377,7 @@ export default function ChatSessionList() {
 
   useEffect(() => {
     const platform = detectShortcutPlatform();
-    const primaryKey = platform === "macos" ? t("ChatSessionList.meta") : t("ChatSessionList.control");
+    const primaryKey = platform === "macos" ? "Meta" : "Control";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === primaryKey || (platform === "macos" ? event.metaKey : event.ctrlKey)) {
         setShortcutModifierPressed(true);

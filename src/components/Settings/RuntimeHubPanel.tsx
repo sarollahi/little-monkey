@@ -48,7 +48,7 @@ export function RuntimeHubPanel() {
   }, [loaded, refresh]);
 
   function handleTabKey(event: KeyboardEvent<HTMLButtonElement>, current: number) {
-    if (!(["ArrowLeft", "ArrowRight", t("RuntimeHubPanel.home"), t("RuntimeHubPanel.end")] as string[]).includes(event.key)) return;
+    if (!(["ArrowLeft", "ArrowRight", "Home", "End"] as string[]).includes(event.key)) return;
     event.preventDefault();
     const next = event.key === "Home"
       ? 0

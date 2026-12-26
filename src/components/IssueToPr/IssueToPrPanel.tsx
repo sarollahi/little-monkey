@@ -136,17 +136,17 @@ function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number,
           "- " + (check.passed ? "PASS" : "FAIL") + " " + check.label + ": " + check.command
           + " (exit " + (check.code ?? "unknown") + ")").join("\n");
         const body = [
-          t("IssueToPrPanel.resolves", { issueNumber: run.issueNumber }),
+          `Resolves #${run.issueNumber}.`,
           "",
           "## Changes",
-          changedFiles.length ? changedFiles.map((file) => "- " + file).join("\n") : t("IssueToPrPanel.seeOwnedBranchPrDiff"),
+          changedFiles.length ? changedFiles.map((file) => "- " + file).join("\n") : "See the owned-branch PR diff.",
           "",
           "## Authoritative local verification",
           checksSummary,
           "",
           "## Independent review and limitations",
-          run.reviewEvidence ? t("IssueToPrPanel.reviewedChangedFiles", { filesReviewed: run.reviewEvidence.filesReviewed.join(", ") }) : t("IssueToPrPanel.noReviewEvidence"),
-          t("IssueToPrPanel.reviewEvidenceRetainedAutonomousTask"),
+          run.reviewEvidence ? `Reviewed changed files: ${run.reviewEvidence.filesReviewed.join(", ")}` : "No review evidence",
+          "Review evidence is retained in the autonomous task run ledger and tied to the exact tested diff. CI checks are observed against the PR head. Human approval is required before publication. No automatic merge or force-push.",
         ].join("\n");
         const mutation: DeliveryMutation = run.prNumber
           ? { kind: "update_draft_pr", payload: { worktreeId: run.worktreeId, prNumber: run.prNumber, title, body } }

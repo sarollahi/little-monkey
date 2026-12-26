@@ -488,12 +488,12 @@ export function SwarmPanel() {
   function prepare() {
     if (!config.spec || !config.args) return;
     const prompt = mode === 'implement'
-      ? t("SwarmPanel.iExplicitlyRequestFollowingCode")
-      : t("SwarmPanel.runNativeReadOnlyAgent");
+      ? "I explicitly request the following code implementation. Use the workflow tool with these exact arguments, obey every permission prompt, and report real test results:"
+      : "Run a native, read-only agent swarm using the workflow tool with these exact arguments. Independently verify findings and report supporting paths:";
     window.dispatchEvent(new CustomEvent('little-monkey:swarm-draft', {
       detail: {
         sessionId,
-        text: t("SwarmPanel.json", { prompt, args: JSON.stringify(config.args, null, 2) }),
+        text: `${prompt}\n\n\`\`\`json\n${JSON.stringify(config.args, null, 2)}\n\`\`\``,
       },
     }));
     setNotice(t("SwarmPanel.preparedActiveChatComposerClose"));
