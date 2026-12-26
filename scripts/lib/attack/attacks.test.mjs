@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { apiServer } from "./apiServer.mjs";
-import { VERDICT, attackSurface } from "./harness.mjs";
+import { VERDICT, attackSurfaces, sleep } from "./harness.mjs";
 import { hostileModelSurface } from "./hostileModel.mjs";
 import { pairedServer, webhooks } from "./pairedServer.mjs";
 import { problemWithSignature, testSigner, updateFiles } from "./updates.mjs";
@@ -50,7 +50,7 @@ for (const surface of [
   hostileModelSurface(DEFENCELESS),
 ]) {
   test(`every attack gets through where nothing defends: ${surface.name}`, { skip }, async () => {
-    const results = await attackSurface(surface);
+    const results = await attackSurfaces([surface]);
     const expected = surface.attacks.map(({ name }) => [name, name.includes("from the network") && !hasNetwork ? VERDICT.skipped : VERDICT.breach]);
     assert.deepEqual(
       results.map(({ attack, verdict }) => [attack, verdict]),
@@ -67,10 +67,32 @@ for (const surface of [
 test("a program that refuses everything, even its owner, proves nothing", async () => {
   const attacks = [{ name: "get in", run: () => undefined }];
   const refusing = { name: "x", attacks, start: () => ({}), control: () => Promise.reject(new Error("refused")) };
-  assert.deepEqual((await attackSurface(refusing)).map(({ verdict }) => verdict), [VERDICT.broken]);
+  assert.deepEqual((await attackSurfaces([refusing])).map(({ verdict }) => verdict), [VERDICT.broken]);
 
   const absent = { name: "x", attacks, start: () => Promise.reject(new Error("does not start")), control() {} };
-  assert.deepEqual((await attackSurface(absent)).map(({ verdict }) => verdict), [VERDICT.broken]);
+  assert.deepEqual((await attackSurfaces([absent])).map(({ verdict }) => verdict), [VERDICT.broken]);
+});
+
+test("nothing is attacked while something still starts, and one that does not start stops no other", async () => {
+  const happened = [];
+  const surface = (name, start) => ({
+    name,
+    async start() {
+      happened.push(`${name} starts`);
+      await sleep(5);
+      happened.push(`${name} is there`);
+      return start();
+    },
+    control() {},
+    attacks: [{ name: "ask", run: () => void happened.push(`${name} is attacked`) }],
+  });
+  const results = await attackSurfaces([
+    surface("a", () => ({})),
+    surface("b", () => { throw new Error("too slow"); }),
+    surface("c", () => ({})),
+  ]);
+  assert.deepEqual(happened, ["a", "b", "c"].flatMap((name) => [`${name} starts`, `${name} is there`]).concat("a is attacked", "c is attacked"));
+  assert.deepEqual(results.map(({ surface: name, verdict }) => `${name} ${verdict}`), ["a HELD", "b BROKEN", "c HELD"]);
 });
 
 test("an attack that takes the service away is a breach, and nothing after it counts", async () => {
@@ -87,7 +109,7 @@ test("an attack that takes the service away is a breach, and nothing after it co
       { name: "ask again", run() {} },
     ],
   };
-  const results = await attackSurface(surface);
+  const results = await attackSurfaces([surface]);
   assert.deepEqual(results.map(({ verdict }) => verdict), [VERDICT.held, VERDICT.breach, VERDICT.broken]);
 });
 
@@ -100,7 +122,7 @@ test("a release with a changed, foreign or missing update file is stopped", asyn
     const verdicts = async ({ signature = signer.sign(file), content = file, address = url, version = "9.9.9" } = {}) => {
       writeFileSync(join(folder, "Little.Monkey.app.tar.gz"), content);
       writeFileSync(join(folder, "latest.json"), JSON.stringify({ version, platforms: { "darwin-aarch64": { signature, url: address } } }));
-      const results = await attackSurface(updateFiles(folder, { publicKey: signer.publicKey, version: "9.9.9" }));
+      const results = await attackSurfaces([updateFiles(folder, { publicKey: signer.publicKey, version: "9.9.9" })]);
       return results.map(({ verdict }) => verdict).join(" ");
     };
     assert.equal(await verdicts(), "HELD HELD");
@@ -110,7 +132,7 @@ test("a release with a changed, foreign or missing update file is stopped", asyn
     assert.equal(await verdicts({ address: url.replace("tar.gz", "zip") }), "BREACH HELD");
     assert.equal(await verdicts({ address: url.replace("sarollahi", "attacker") }), "HELD BREACH");
     assert.equal(await verdicts({ version: "1.0.0" }), "HELD BREACH");
-    assert.equal((await attackSurface(updateFiles(undefined))).every(({ verdict }) => verdict === VERDICT.skipped), true);
+    assert.equal((await attackSurfaces([updateFiles(undefined)])).every(({ verdict }) => verdict === VERDICT.skipped), true);
   } finally {
     rmSync(folder, { recursive: true });
   }

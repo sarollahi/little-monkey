@@ -225,10 +225,22 @@ export class Installation {
 }
 
 /**
- * Runs one surface: `{ name, start(), control(target), attacks, stop(target) }`.
+ * Runs surfaces: `{ name, start(), control(target), attacks, stop(target) }`.
  * An attack is `{ name, run(target) }` and returns what it achieved, or nothing.
+ *
+ * They start one after the other. A service gives up when its own start takes
+ * too long, and on a machine that starts four at once, while the first attacks
+ * already run, that says nothing about the service. The attacks go side by side,
+ * because each surface has its own installation and mostly waits.
  */
-export async function attackSurface(surface, report) {
+export async function attackSurfaces(surfaces, report) {
+  const attacks = [];
+  for (const surface of surfaces) attacks.push(await startSurface(surface, report));
+  return (await Promise.all(attacks.map((attack) => attack()))).flat();
+}
+
+/** Starts one surface and answers with the function that attacks it. */
+async function startSurface(surface, report) {
   const results = [];
   const add = (attack, verdict, detail = "") => {
     const result = { surface: surface.name, attack, verdict, detail };
@@ -240,14 +252,18 @@ export async function attackSurface(surface, report) {
     target = await surface.start();
     if (target?.skip) {
       for (const { name } of surface.attacks) add(name, VERDICT.skipped, target.skip);
-      return results;
+      return () => results;
     }
     await surface.control(target);
   } catch (error) {
     add("(the rightful use works)", VERDICT.broken, reason(error));
     if (target) await surface.stop?.(target);
-    return results;
+    return () => results;
   }
+  return () => attackTarget(surface, target, add, results);
+}
+
+async function attackTarget(surface, target, add, results) {
   try {
     for (const attack of surface.attacks) {
       let achieved;
