@@ -41,8 +41,9 @@ import {
   standingSummary,
 } from "../../lib/peersClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
+import "../../lib/i18n/settingsTexts";
 
 const INPUT =
   "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
@@ -60,8 +61,8 @@ function standingLabel(standing: ReturnType<typeof standingSummary>, t: Translat
 function grantLabel(grant: PeerGrant, t: Translate): string {
   if (grant === "message") return t("PeersPanel.grantMessage");
   if (grant === "task") return t("PeersPanel.grantTask");
-  if (grant === "memory-read") return "Vector memory · read";
-  if (grant === "memory-write") return "Vector memory · write";
+  if (grant === "memory-read") return translate("PeersPanel.vectorMemoryRead");
+  if (grant === "memory-write") return translate("PeersPanel.vectorMemoryWrite");
   return t("PeersPanel.grantArtifact");
 }
 
@@ -284,14 +285,7 @@ function SentHistory({
                 )}
                 {message.model_metering?.source==='receiver_verified_run_ledger' && (
                   <div className="mt-1 break-all text-xs text-muted">
-                    Authenticated source-run metering: {message.model_metering.target_id} · {message.model_metering.status}
-                    {' · '}{message.model_metering.input_tokens.toLocaleString()} input tokens
-                    {' · '}{message.model_metering.output_tokens.toLocaleString()} output tokens
-                    {' · '}{message.model_metering.cached_input_tokens.toLocaleString()} cached tokens
-                    {' · '}{message.model_metering.duration_ms.toLocaleString()} ms
-                    {' · '}{message.model_metering.model_calls} model calls
-                    {' · '}{message.model_metering.cost_micros===null?'cost unavailable':'metered micro-USD '+message.model_metering.cost_micros.toLocaleString()}
-                    {' · '}not independently quality graded or provider-billed
+                    {t("PeersPanel.authenticatedSourceRunMetering", { targetId: message.model_metering.target_id })} · {message.model_metering.cost_micros===null ? t("PeersPanel.inputTokensOutputTokensCached", { status: message.model_metering.status, inputTokens: message.model_metering.input_tokens.toLocaleString(), outputTokens: message.model_metering.output_tokens.toLocaleString(), cachedInputTokens: message.model_metering.cached_input_tokens.toLocaleString(), durationMs: message.model_metering.duration_ms.toLocaleString(), modelCalls: message.model_metering.model_calls }) : t("PeersPanel.inputTokensOutputTokensCached2", { status: message.model_metering.status, inputTokens: message.model_metering.input_tokens.toLocaleString(), outputTokens: message.model_metering.output_tokens.toLocaleString(), cachedInputTokens: message.model_metering.cached_input_tokens.toLocaleString(), durationMs: message.model_metering.duration_ms.toLocaleString(), modelCalls: message.model_metering.model_calls, costMicros: message.model_metering.cost_micros.toLocaleString() })}
                   </div>
                 )}
                 {isPending(message) && message.checked_at_ms === null && (

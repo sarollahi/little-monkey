@@ -8,6 +8,7 @@ import { isReleaseReady, type ApiChange } from "../../lib/apiContractDiff";
 import { useApiContractDiffStore, type DiffSlot } from "../../store/apiContractDiffStore";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * API Contract Diff and Mock Lab (ROADMAP.md Phase 7, item 23): a
@@ -183,15 +184,14 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
                 ? t("ApiContractDiffLab.verdictReady")
                 : breaking.length > 0
                   ? t("ApiContractDiffLab.verdictNotReady", { count: breaking.length })
-                  : "Not release ready: generated contract tests did not produce a clean executable report."}
+                  : t("ApiContractDiffLabPanel.notReleaseReadyGeneratedContract")}
             </div>
 
             {contractTests && (
               <section className="rounded-md border border-border bg-surface px-3 py-2.5">
-                <h2 className="text-sm font-semibold text-foreground">Executable contract report</h2>
+                <h2 className="text-sm font-semibold text-foreground">{t("ApiContractDiffLabPanel.executableContractReport")}</h2>
                 <p className={`mt-1 text-xs ${contractTests.clean ? "text-success" : "text-danger"}`}>
-                  {contractTests.passCount}/{contractTests.results.length} generated request/response cases passed.
-                  {contractTests.results.length === 0 ? " No schema-backed cases were generated, so this is not release evidence." : ""}
+                  {t(contractTests.results.length === 0 ? "ApiContractDiffLabPanel.generatedRequestResponseCasesPassed" : "ApiContractDiffLabPanel.generatedRequestResponseCasesPassed2", { passCount: contractTests.passCount, count: contractTests.results.length })}
                 </p>
                 {contractTests.failCount > 0 && (
                   <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-danger">

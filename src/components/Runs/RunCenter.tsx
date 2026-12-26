@@ -40,6 +40,7 @@ import { startRunCapsuleReplay } from "../../lib/runCapsuleReplay";
 import { errorMessage } from "../../lib/errors";
 import { formatTimestamp } from "../../lib/format";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import { wordFor } from "../../lib/i18n/words";
 
 interface RunCenterProps {
   onClose: () => void;
@@ -378,7 +379,7 @@ export function RunCenter({ onClose }: RunCenterProps) {
               </div>
 
               <dl className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-surface p-3 text-xs sm:grid-cols-4">
-                <div><dt className="text-faint">{t("RunCenter.kind")}</dt><dd className="mt-1 font-medium">{selectedRun.spec.kind}</dd></div>
+                <div><dt className="text-faint">{t("RunCenter.kind")}</dt><dd className="mt-1 font-medium">{wordFor(selectedRun.spec.kind)}</dd></div>
                 <div><dt className="text-faint">{t("RunCenter.target")}</dt><dd className="mt-1 truncate font-medium">{selectedRun.spec.target.label}</dd></div>
                 <div><dt className="text-faint">{t("RunCenter.created")}</dt><dd className="mt-1 font-medium">{formatTimestamp(selectedRun.spec.created_at_ms)}</dd></div>
                 <div><dt className="text-faint">{t("RunCenter.events")}</dt><dd className="mt-1 font-medium">{selectedRun.lastSequence}</dd></div>
@@ -449,7 +450,7 @@ export function RunCenter({ onClose }: RunCenterProps) {
                             <span className="font-medium">#{event.sequence} · {eventTitle(event, t)}</span>
                             <time className="text-faint" dateTime={new Date(event.occurred_at_ms).toISOString()}>{formatTimestamp(event.occurred_at_ms)}</time>
                           </div>
-                          {(event.actor_id || event.emitter.kind) && <p className="mt-1 text-[11px] text-faint">{event.actor_id ? `${t("RunCenter.actor")}: ${event.actor_id} · ` : ""}{event.emitter.kind}</p>}
+                          {(event.actor_id || event.emitter.kind) && <p className="mt-1 text-[11px] text-faint">{event.actor_id ? `${t("RunCenter.actor")}: ${event.actor_id} · ` : ""}{wordFor(event.emitter.kind)}</p>}
                           <details className="mt-2 text-xs">
                             <summary className="cursor-pointer text-muted hover:text-foreground">{t("RunCenter.details")}</summary>
                             <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-2 text-[11px]">{JSON.stringify(event.event.payload, null, 2)}</pre>

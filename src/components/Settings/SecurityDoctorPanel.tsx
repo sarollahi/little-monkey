@@ -18,6 +18,9 @@ import {
 } from "../../lib/securityDoctorClient";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const STATUS_ORDER: Record<SecurityFindingStatus, number> = {
   critical: 0,
@@ -48,6 +51,7 @@ function FindingIcon({ status }: { status: SecurityFindingStatus }) {
 }
 
 function FindingCard({ finding }: { finding: SecurityFinding }) {
+  const { t } = useT();
   return (
     <article className="rounded-lg border border-border bg-surface p-3">
       <div className="flex items-start gap-3">
@@ -55,14 +59,14 @@ function FindingCard({ finding }: { finding: SecurityFinding }) {
           className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${STATUS_STYLE[finding.status]}`}
         >
           <FindingIcon status={finding.status} />
-          {finding.status}
+          {wordFor(finding.status)}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h5 className="text-xs font-semibold text-foreground">{finding.title}</h5>
             {finding.fixable && finding.status !== "fixed" && (
               <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-faint">
-                safe fix available
+                {t("SecurityDoctorPanel.safeFixAvailable")}
               </span>
             )}
           </div>
@@ -74,7 +78,7 @@ function FindingCard({ finding }: { finding: SecurityFinding }) {
           )}
           {finding.remediation && (
             <p className="mt-2 text-[11px] leading-4 text-foreground">
-              <span className="font-medium">Next:</span> {finding.remediation}
+              <span className="font-medium">{t("SecurityDoctorPanel.next")}</span> {finding.remediation}
             </p>
           )}
         </div>
@@ -84,6 +88,7 @@ function FindingCard({ finding }: { finding: SecurityFinding }) {
 }
 
 export function SecurityDoctorPanel() {
+  const { t } = useT();
   const [deep, setDeep] = useState(false);
   const [busy, setBusy] = useState<"audit" | "fix" | null>(null);
   const [report, setReport] = useState<SecurityAuditReport | null>(null);
@@ -120,7 +125,7 @@ export function SecurityDoctorPanel() {
 
   async function confirmFix() {
     const approved = await confirmAction(
-      "Apply Security Doctor safe fixes? This can restrict permissions on Little Monkey-owned files and disable clearly unsafe MCP or remote-host listeners. It will not delete data, rotate credentials, or change workspace files.",
+      t("SecurityDoctorPanel.applySecurityDoctorSafeFixes"),
     );
     if (approved) void run(true);
   }
@@ -135,12 +140,10 @@ export function SecurityDoctorPanel() {
         </span>
         <div>
           <h3 id="security-doctor-heading" className="text-sm font-semibold text-foreground">
-            Security Doctor
+            {t("SecurityDoctorPanel.securityDoctor")}
           </h3>
           <p className="mt-1 text-xs leading-5 text-muted">
-            Audit local file permissions, executable-extension trust and grants, remote TLS, API and webhook
-            binding, MCP origins, skill integrity, and active browser or companion grants. Audits are local and
-            do not contact a model.
+            {t("SecurityDoctorPanel.auditLocalFilePermissionsExecutable")}
           </p>
         </div>
       </div>
@@ -155,25 +158,24 @@ export function SecurityDoctorPanel() {
             className="mt-0.5"
           />
           <span>
-            <span className="font-medium">Deep audit</span>
+            <span className="font-medium">{t("SecurityDoctorPanel.deepAudit")}</span>
             <span className="mt-0.5 block leading-4 text-muted">
-              Recursively checks protected app-data trees and verifies the configured remote TLS certificate pin.
+              {t("SecurityDoctorPanel.recursivelyChecksProtectedAppData")}
             </span>
           </span>
         </label>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="primary" disabled={busy !== null} onClick={() => void run(false)}>
             {busy === "audit" ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-            Run {deep ? "deep " : ""}audit
+            {t(deep ? "SecurityDoctorPanel.runDeepAudit" : "SecurityDoctorPanel.runAudit")}
           </Button>
           <Button variant="secondary" disabled={busy !== null} onClick={confirmFix}>
             {busy === "fix" ? <Loader2 size={14} className="animate-spin" /> : <Wrench size={14} />}
-            Apply safe fixes
+            {t("SecurityDoctorPanel.applySafeFixes")}
           </Button>
         </div>
         <p className="mt-2 text-[11px] leading-4 text-faint">
-          Safe fixes are narrow and reversible: owner-only modes, plus disabling an unsafe app-owned listener while
-          preserving its configuration. Workspace files, skills, chats, keys, and plugins are never deleted.
+          {t("SecurityDoctorPanel.safeFixesNarrowReversibleOwner")}
         </p>
       </div>
 
@@ -188,20 +190,20 @@ export function SecurityDoctorPanel() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-foreground">
                 {healthy
-                  ? "No outstanding security warnings"
-                  : `${report.summary.critical} critical and ${report.summary.warnings} warning finding(s)`}
+                  ? t("SecurityDoctorPanel.noOutstandingSecurityWarnings")
+                  : t("SecurityDoctorPanel.criticalWarningFindingS", { critical: report.summary.critical, warnings: report.summary.warnings })}
               </p>
               <span className="text-[10px] text-faint">
-                {report.deep ? "Deep" : "Standard"} · {new Date(report.generatedAtMs).toLocaleString()}
+                {report.deep ? t("SecurityDoctorPanel.deep") : t("SecurityDoctorPanel.standard")} · {new Date(report.generatedAtMs).toLocaleString()}
               </span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
               {[
-                ["Critical", report.summary.critical, "text-danger"],
-                ["Warnings", report.summary.warnings, "text-warning"],
-                ["Fixed", report.summary.fixed, "text-success"],
-                ["Passed", report.summary.passed, "text-success"],
-                ["Info", report.summary.informational, "text-muted"],
+                [t("SecurityDoctorPanel.critical"), report.summary.critical, "text-danger"],
+                [t("SecurityDoctorPanel.warnings"), report.summary.warnings, "text-warning"],
+                [t("SecurityDoctorPanel.fixed"), report.summary.fixed, "text-success"],
+                [t("SecurityDoctorPanel.passed"), report.summary.passed, "text-success"],
+                [t("SecurityDoctorPanel.info"), report.summary.informational, "text-muted"],
               ].map(([label, count, color]) => (
                 <div key={String(label)} className="rounded-md border border-border/70 bg-background/60 p-2">
                   <p className="text-[10px] uppercase tracking-wide text-faint">{label}</p>
@@ -227,7 +229,7 @@ export function SecurityDoctorPanel() {
       {!report && !error && (
         <div className="rounded-lg border border-dashed border-border p-6 text-center">
           <ShieldCheck size={24} className="mx-auto text-faint" />
-          <p className="mt-2 text-xs text-muted">Run an audit to capture the current local posture.</p>
+          <p className="mt-2 text-xs text-muted">{t("SecurityDoctorPanel.runAuditCaptureCurrentLocal")}</p>
         </div>
       )}
       {error && (

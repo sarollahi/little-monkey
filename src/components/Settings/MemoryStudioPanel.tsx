@@ -600,11 +600,11 @@ export function MemoryStudioPanel() {
     }
     const batch=[...groups.values()].filter(items=>items.length>=2)
       .sort((a,b)=>b.length-a.length)[0]?.slice(0,24);
-    if(!batch)throw Error("At least two eligible agent-owned memories in one scope are required.");
+    if(!batch)throw Error(t("MemoryStudioPanel.leastTwoEligibleAgentOwned"));
     const proposals=await requestSemanticMemoryReview(batch,verifierKey);
     setSemanticSuggestions(proposals);
     if(proposals.length)setQuality(recordSemanticReviewQuality('proposed',proposals.length));
-    if(!proposals.length)setSuccess("No confident semantic changes suggested for this scope.");
+    if(!proposals.length)setSuccess(t("MemoryStudioPanel.noConfidentSemanticChangesSuggested"));
   });
 
   const applySemanticSuggestion = (proposal:SemanticReviewProposal,keepId?:string)=>
@@ -617,19 +617,19 @@ export function MemoryStudioPanel() {
       if(originals.some((fact,i)=>!fact || fact.text!==proposal.expectedTexts[i]||
          reviewScopeKey(fact)!==proposal.scopeKey ||
          fact.source!=="agent" || !wouldReachPrompt(fact, new Date().toISOString()) ||
-         fact.pinned))throw Error("Memory facts changed since review; refresh and re-review.");
+         fact.pinned))throw Error(t("MemoryStudioPanel.memoryFactsChangedSinceReview"));
       if(proposal.kind==="merge"){
         await mergeMemoriesIfUnchanged(
           proposal.ids,originals[0]!.project_root,
           proposal.suggestedText,proposal.expectedTexts,
         );
-        setSuccess("Approved and reversibly merged semantic memory suggestion.");
+        setSuccess(t("MemoryStudioPanel.approvedReversiblyMergedSemanticMemory"));
       }else{
         if(!keepId || !proposal.ids.includes(keepId))
-          throw Error("Select which contradictory memory to retain.");
+          throw Error(t("MemoryStudioPanel.selectWhichContradictoryMemoryRetain"));
         const other=originals.find(f=>f?.id!==keepId)!;
         await setMemoryEnabled(other.id,other.project_root,false);
-        setSuccess("Resolved selected contradiction; the other memory is disabled, not deleted.");
+        setSuccess(t("MemoryStudioPanel.resolvedSelectedContradictionOtherMemory"));
       }
       setQuality(recordSemanticReviewQuality('approved'));
       setSemanticSuggestions(items=>items.filter(item=>item!==proposal));
@@ -709,66 +709,59 @@ export function MemoryStudioPanel() {
 
       {statusBanner(error, success)}
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-        <label htmlFor="semantic-independent-verifier">Independent verifier model</label>
+        <label htmlFor="semantic-independent-verifier">{t("MemoryStudioPanel.independentVerifierModel")}</label>
         <select id="semantic-independent-verifier" value={verifierKey}
           onChange={event=>setVerifierKey(event.target.value)}
           className="rounded-md border border-border bg-surface px-2 py-1 text-xs"
           disabled={busy!==null}>
-          <option value="">Select a separately configured model</option>
+          <option value="">{t("MemoryStudioPanel.selectSeparatelyConfiguredModel")}</option>
           {semanticVerifiers.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}
         </select>
         <Button size="sm" variant="secondary"
           disabled={busy !== null || !verifierKey}
           onClick={() => void requestReview()}>
-          {busy==="semantic-review"?"Reviewing…":"Review paraphrases with selected model"}
+          {busy==="semantic-review"?t("MemoryStudioPanel.reviewing"):t("MemoryStudioPanel.reviewParaphrasesSelectedModel")}
         </Button>
         <span>
-          The selected chat model proposes, and a different explicitly configured model
-          independently verifies. Both calls use your normal privacy and cost controls;
-          no memory changes without review and approval.
+          {t("MemoryStudioPanel.selectedChatModelProposesDifferent")}
         </span>
       </div>
 
-      <p className="text-xs text-muted" aria-label="Local memory review quality counters">
-        Locally observed reviews: {quality.proposed} proposed, {quality.approved} approved,
-        {quality.dismissed} dismissed.
-        Human agreement among decided suggestions: {humanAgreementFraction(quality)===null
-          ?"not established":(100*humanAgreementFraction(quality)!).toFixed(1)+"%"}.
-        These decisions are not an independent semantic accuracy benchmark.
+      <p className="text-xs text-muted" aria-label={t("MemoryStudioPanel.localMemoryReviewQualityCounters")}>
+        {humanAgreementFraction(quality)===null ? t("MemoryStudioPanel.locallyObservedReviewsProposedApproved", { proposed: quality.proposed, approved: quality.approved, dismissed: quality.dismissed }) : t("MemoryStudioPanel.locallyObservedReviewsProposedApproved2", { proposed: quality.proposed, approved: quality.approved, dismissed: quality.dismissed, value: (100*humanAgreementFraction(quality)!).toFixed(1) })}
       </p>
       {semanticSuggestions.length>0 && (
         <section className="space-y-2 rounded-lg border border-border p-3"
-          aria-label="Model-proposed memory changes awaiting approval">
-          <h3 className="text-sm font-semibold">Review proposed memory changes</h3>
+          aria-label={t("MemoryStudioPanel.modelProposedMemoryChangesAwaiting")}>
+          <h3 className="text-sm font-semibold">{t("MemoryStudioPanel.reviewProposedMemoryChanges")}</h3>
           <p className="text-xs text-muted">
-            The model may be wrong. Read both originals and the proposed summary
-            before making a deliberate decision.
+            {t("MemoryStudioPanel.modelMayWrongReadBoth")}
           </p>
           {semanticSuggestions.map((proposal,index)=>(
             <div key={proposal.kind+":"+proposal.ids.join(":")+":"+index}
               className="space-y-1 rounded border border-border p-2 text-xs">
               <p className="font-semibold">
-                {proposal.kind==="merge"?"Suggested semantic merge":"Possible contradiction"}
+                {proposal.kind==="merge"?t("MemoryStudioPanel.suggestedSemanticMerge"):t("MemoryStudioPanel.possibleContradiction")}
               </p>
               {proposal.expectedTexts.map((value,i)=>(
                 <p key={proposal.ids[i]}>{i+1}. {value}</p>
               ))}
               {proposal.kind==="merge" && (
-                <p className="font-semibold">Proposed final memory: {proposal.suggestedText}</p>
+                <p className="font-semibold">{t("MemoryStudioPanel.proposedFinalMemory", { suggestedText: proposal.suggestedText })}</p>
               )}
-              <p className="text-muted">Model rationale: {proposal.reason}</p>
-              <p className="text-[10px] text-muted">Scope: {proposal.scopeKey}</p>
+              <p className="text-muted">{t("MemoryStudioPanel.modelRationale", { reason: proposal.reason })}</p>
+              <p className="text-[10px] text-muted">{t("MemoryStudioPanel.scope", { scopeKey: proposal.scopeKey })}</p>
               <div className="flex flex-wrap gap-2">
                 {proposal.kind==="merge" ? (
                   <Button size="sm" variant="secondary" disabled={busy!==null}
                     onClick={()=>void applySemanticSuggestion(proposal)}>
-                    Approve reversible merge
+                    {t("MemoryStudioPanel.approveReversibleMerge")}
                   </Button>
                 ) : (
                   proposal.ids.map((id,i)=>(
                     <Button key={id} size="sm" variant="secondary" disabled={busy!==null}
                       onClick={()=>void applySemanticSuggestion(proposal,id)}>
-                      Keep statement {i+1}
+                      {t("MemoryStudioPanel.keepStatement", { i: i+1 })}
                     </Button>
                   ))
                 )}
@@ -777,7 +770,7 @@ export function MemoryStudioPanel() {
                     setSemanticSuggestions(items=>items.filter(item=>item!==proposal));
                     setQuality(recordSemanticReviewQuality('dismissed'));
                   }}>
-                  Dismiss
+                  {t("MemoryStudioPanel.dismiss")}
                 </Button>
               </div>
             </div>
@@ -786,11 +779,10 @@ export function MemoryStudioPanel() {
       )}
 
       {contradictions.length > 0 && (
-        <section className="rounded-lg border border-warning/40 p-3" aria-label="Memory contradictions requiring review">
-          <h3 className="text-sm font-semibold">Contradictory memories need your decision</h3>
+        <section className="rounded-lg border border-warning/40 p-3" aria-label={t("MemoryStudioPanel.memoryContradictionsRequiringReview")}>
+          <h3 className="text-sm font-semibold">{t("MemoryStudioPanel.contradictoryMemoriesNeedDecision")}</h3>
           <p className="mt-1 text-xs text-muted">
-            The background curator never picks a winner. Select which statement should
-            remain enabled; the other will be soft-disabled and can be restored in Memory Studio.
+            {t("MemoryStudioPanel.backgroundCuratorNeverPicksWinner")}
           </p>
           <div className="mt-2 space-y-3">
             {contradictions.map(({positive,negative}) => (
@@ -798,24 +790,24 @@ export function MemoryStudioPanel() {
                 <p className="text-xs">{positive.text}</p>
                 <p className="mt-1 text-xs">{negative.text}</p>
                 <p className="mt-1 text-[10px] text-muted">
-                  Scope: {positive.project_root ?? "global"}
+                  {t("MemoryStudioPanel.scope2", { projectRoot: positive.project_root ?? t("MemoryStudioPanel.global") })}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" disabled={busy !== null}
                     onClick={() => void run("conflict",async()=>{
                       await setMemoryEnabled(negative.id,negative.project_root,false);
                       await refresh();
-                      setSuccess("Kept the positive memory; disabled the contradictory one.");
+                      setSuccess(t("MemoryStudioPanel.keptPositiveMemoryDisabledContradictory"));
                     })}>
-                    Keep first statement
+                    {t("MemoryStudioPanel.keepFirstStatement")}
                   </Button>
                   <Button size="sm" variant="secondary" disabled={busy !== null}
                     onClick={() => void run("conflict",async()=>{
                       await setMemoryEnabled(positive.id,positive.project_root,false);
                       await refresh();
-                      setSuccess("Kept the negative memory; disabled the contradictory one.");
+                      setSuccess(t("MemoryStudioPanel.keptNegativeMemoryDisabledContradictory"));
                     })}>
-                    Keep second statement
+                    {t("MemoryStudioPanel.keepSecondStatement")}
                   </Button>
                 </div>
               </div>

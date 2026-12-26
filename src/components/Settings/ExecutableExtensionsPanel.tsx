@@ -34,8 +34,10 @@ import {
   type TrustState,
 } from "../../lib/executableExtensionsClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const HEALTH_TONE: Record<HealthState, PillTone> = {
   not_validated: "neutral",
@@ -63,7 +65,7 @@ const RISK_TONE: Record<PermissionRisk, PillTone> = {
 function sourceLabel(source: InstallSource): string {
   if ("local_folder" in source) return source.local_folder.canonical_path;
   if ("git" in source) return `${source.git.remote} @ ${source.git.commit_sha.slice(0, 12)}`;
-  return `Registry: ${source.curated_registry.registry_id}`;
+  return translate("ExecutableExtensionsPanel.registry", { registryId: source.curated_registry.registry_id });
 }
 
 function configInputValue(value: unknown): string {
@@ -114,7 +116,7 @@ function DiffRows({ preview }: { preview: ExtensionPreview }) {
             <ul className="mt-1 space-y-1 text-xs">
               {group.rows.map((row) => (
                 <li key={`${group.label}-${row.permission_id}`}>
-                  <span className="font-mono">{row.kind}</span> · {row.scope}
+                  <span className="font-mono">{wordFor(row.kind)}</span> · {row.scope}
                 </li>
               ))}
             </ul>
@@ -477,7 +479,7 @@ export function ExecutableExtensionsPanel() {
               </h3>
             </div>
             <div className="flex gap-2">
-              <StatusPill tone={TRUST_TONE[preview.trust.state]}>{preview.trust.state}</StatusPill>
+              <StatusPill tone={TRUST_TONE[preview.trust.state]}>{wordFor(preview.trust.state)}</StatusPill>
               <StatusPill tone={preview.compatible ? "success" : "danger"}>
                 {preview.compatible ? t("ExecutableExtensions.compatible") : t("ExecutableExtensions.incompatible")}
               </StatusPill>
@@ -513,7 +515,7 @@ export function ExecutableExtensionsPanel() {
                 {preview.manifest.capabilities.map((capability) => (
                   <li key={`${capability.kind}:${capability.capability_id}`} className="rounded border border-border bg-surface px-2 py-1.5 text-xs">
                     <span className="font-medium text-foreground">{capability.display_name}</span>
-                    <span className="ml-2 font-mono text-faint">{capability.kind}:{capability.capability_id}</span>
+                    <span className="ml-2 font-mono text-faint">{wordFor(capability.kind)}:{capability.capability_id}</span>
                   </li>
                 ))}
               </ul>
@@ -550,8 +552,8 @@ export function ExecutableExtensionsPanel() {
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
-                            {permission.kind}
-                            <StatusPill tone={RISK_TONE[permission.risk]}>{permission.risk}</StatusPill>
+                            {wordFor(permission.kind)}
+                            <StatusPill tone={RISK_TONE[permission.risk]}>{wordFor(permission.risk)}</StatusPill>
                           </span>
                           <span className="mt-1 block break-all font-mono text-faint">{permission.scope}</span>
                           <span className="mt-1 block text-muted">{permission.reason}</span>
@@ -660,8 +662,8 @@ export function ExecutableExtensionsPanel() {
               >
                 <span className="block truncate text-xs font-medium text-foreground">{item.manifest.display_name}</span>
                 <span className="mt-1 flex flex-wrap gap-1">
-                  <StatusPill tone={TRUST_TONE[item.trust.state]}>{item.trust.state}</StatusPill>
-                  <StatusPill tone={HEALTH_TONE[item.health.state]}>{item.health.state}</StatusPill>
+                  <StatusPill tone={TRUST_TONE[item.trust.state]}>{wordFor(item.trust.state)}</StatusPill>
+                  <StatusPill tone={HEALTH_TONE[item.health.state]}>{wordFor(item.health.state)}</StatusPill>
                 </span>
               </button>
             ))}
@@ -676,11 +678,11 @@ export function ExecutableExtensionsPanel() {
                   <p className="mt-1 text-xs text-muted">{selected.manifest.publisher}</p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  <StatusPill tone={TRUST_TONE[selected.trust.state]}>{selected.trust.state}</StatusPill>
+                  <StatusPill tone={TRUST_TONE[selected.trust.state]}>{wordFor(selected.trust.state)}</StatusPill>
                   <StatusPill tone={selected.compatible ? "success" : "danger"}>
                     {selected.compatible ? t("ExecutableExtensions.compatible") : t("ExecutableExtensions.incompatible")}
                   </StatusPill>
-                  <StatusPill tone={HEALTH_TONE[selected.health.state]}>{selected.health.state}</StatusPill>
+                  <StatusPill tone={HEALTH_TONE[selected.health.state]}>{wordFor(selected.health.state)}</StatusPill>
                 </div>
               </header>
 
@@ -778,7 +780,7 @@ export function ExecutableExtensionsPanel() {
                       <div key={`${capability.kind}:${capability.capability_id}`} className="rounded-md border border-border bg-background p-2.5 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-foreground">{capability.display_name}</span>
-                          <StatusPill>{capability.kind}</StatusPill>
+                          <StatusPill>{wordFor(capability.kind)}</StatusPill>
                         </div>
                         <p className="mt-1 font-mono text-faint">{capability.capability_id}</p>
                         <p className="mt-1 text-muted">{capability.description}</p>
@@ -796,8 +798,8 @@ export function ExecutableExtensionsPanel() {
                       {selected.permissions.map((permission) => (
                         <div key={permission.permission_id} className="rounded-md border border-border bg-background p-2.5 text-xs">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-foreground">{permission.kind}</span>
-                            <StatusPill tone={RISK_TONE[permission.risk]}>{permission.risk}</StatusPill>
+                            <span className="font-mono text-foreground">{wordFor(permission.kind)}</span>
+                            <StatusPill tone={RISK_TONE[permission.risk]}>{wordFor(permission.risk)}</StatusPill>
                             <StatusPill tone={permission.granted ? "success" : "neutral"}>
                               {permission.granted ? t("ExecutableExtensions.granted") : t("ExecutableExtensions.notGranted")}
                             </StatusPill>
@@ -820,7 +822,7 @@ export function ExecutableExtensionsPanel() {
                         <span className="mb-1 block text-foreground">{field.label}{field.required ? " *" : ""}</span>
                         {field.kind === "boolean" ? (
                           <select value={configDraft[field.key] ?? "false"} onChange={(event) => setConfigDraft((current) => ({ ...current, [field.key]: event.target.value }))} className="h-9 w-full rounded-md border border-border bg-surface px-2 text-foreground">
-                            <option value="false">False</option><option value="true">True</option>
+                            <option value="false">{t("ExecutableExtensionsPanel.false")}</option><option value="true">{t("ExecutableExtensionsPanel.true")}</option>
                           </select>
                         ) : field.kind === "select" ? (
                           <select value={configDraft[field.key] ?? ""} onChange={(event) => setConfigDraft((current) => ({ ...current, [field.key]: event.target.value }))} className="h-9 w-full rounded-md border border-border bg-surface px-2 text-foreground">
@@ -921,7 +923,7 @@ export function ExecutableExtensionsPanel() {
                       <div key={webhook.trigger_id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface p-2.5 text-xs">
                         <div className="min-w-0">
                           <p className="font-medium text-foreground">{webhook.trigger_id} · {webhook.handler_id}</p>
-                          <p className="mt-1 break-all font-mono text-faint">POST /v1/triggers/{webhook.trigger_id} · v{webhook.version}</p>
+                          <p className="mt-1 break-all font-mono text-faint">{t("ExecutableExtensionsPanel.postV1Triggers", { triggerId: webhook.trigger_id })} · v{webhook.version}</p>
                         </div>
                         <div className="flex items-center gap-2">
                           <StatusPill tone={webhook.enabled ? "success" : "neutral"}>
@@ -969,8 +971,8 @@ export function ExecutableExtensionsPanel() {
                 <dl className="mt-3 grid gap-x-3 gap-y-2 sm:grid-cols-[8rem_1fr]">
                   <dt className="text-faint">{t("ExecutableExtensions.source")}</dt><dd className="break-all text-muted">{sourceLabel(selected.installed_source)}</dd>
                   <dt className="text-faint">{t("ExecutableExtensions.declaredProvenance")}</dt><dd className="break-all text-muted">{sourceLabel(selected.manifest.provenance.source)}</dd>
-                  <dt className="text-faint">Manifest SHA-256</dt><dd className="break-all font-mono text-muted">{selected.trust.manifest_sha256}</dd>
-                  <dt className="text-faint">Component SHA-256</dt><dd className="break-all font-mono text-muted">{selected.trust.component_sha256}</dd>
+                  <dt className="text-faint">{t("ExecutableExtensionsPanel.manifestSha256")}</dt><dd className="break-all font-mono text-muted">{selected.trust.manifest_sha256}</dd>
+                  <dt className="text-faint">{t("ExecutableExtensionsPanel.componentSha256")}</dt><dd className="break-all font-mono text-muted">{selected.trust.component_sha256}</dd>
                   <dt className="text-faint">{t("ExecutableExtensions.signature")}</dt><dd className="text-muted">{selected.manifest.signature ? `${selected.manifest.signature.algorithm} · ${selected.manifest.signature.trust_root_id}/${selected.manifest.signature.key_id}` : t("ExecutableExtensions.none")}</dd>
                   <dt className="text-faint">{t("ExecutableExtensions.rollbackVersion")}</dt><dd className="text-muted">{selected.previous_version ?? t("ExecutableExtensions.none")}</dd>
                 </dl>
@@ -985,7 +987,7 @@ export function ExecutableExtensionsPanel() {
                   {logs.length === 0 ? <p className="p-3 text-xs text-muted">{t("ExecutableExtensions.noLogs")}</p> : logs.map((row, index) => (
                     <div key={`${row.at_ms}-${index}`} className="grid grid-cols-[7rem_4rem_1fr] gap-2 border-b border-border px-2.5 py-2 text-[11px] last:border-b-0">
                       <span className="text-faint">{new Date(row.at_ms).toLocaleTimeString()}</span>
-                      <span className={row.level === "error" ? "text-danger" : row.level === "warn" ? "text-warning" : "text-muted"}>{row.level}</span>
+                      <span className={row.level === "error" ? "text-danger" : row.level === "warn" ? "text-warning" : "text-muted"}>{wordFor(row.level)}</span>
                       <span className="break-words text-foreground">{row.message}</span>
                     </div>
                   ))}

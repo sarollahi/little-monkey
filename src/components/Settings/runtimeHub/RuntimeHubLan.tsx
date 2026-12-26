@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Copy, Link2, Save, Shield, ShieldOff, Trash2 } from "lucide-react";
-import { Button, StatusPill } from "../../ui";
+import { Button, StatusPill, Phrase } from "../../ui";
 import type {
   ApiBackend,
   ApiScope,
@@ -20,6 +20,9 @@ import {
   SuccessNotice,
   Toggle,
 } from "./RuntimeHubShared";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 const BACKENDS: ApiBackend[] = ["managed_local", "ollama", "mlx", "cloud_provider"];
 const SCOPES: ApiScope[] = [
@@ -90,6 +93,7 @@ function CheckboxGrid<T extends string>({
 }
 
 function PolicyEditor() {
+  const { t } = useT();
   const savedPolicy = useRuntimeHubStore((state) => state.lanPolicy);
   const configure = useRuntimeHubStore((state) => state.configureLan);
   const validate = useRuntimeHubStore((state) => state.validateLanPolicy);
@@ -149,26 +153,26 @@ function PolicyEditor() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h3 id="lan-policy-heading" className="text-sm font-semibold text-foreground">Server policy</h3>
+            <h3 id="lan-policy-heading" className="text-sm font-semibold text-foreground">{t("RuntimeHubLan.serverPolicy")}</h3>
             <StatusPill tone={serverStatus?.status === "running" ? "success" : serverStatus?.status === "error" ? "danger" : savedPolicy ? "warning" : "neutral"}>
-              {serverStatus?.status === "running" ? "Listening" : serverStatus?.status === "error" ? "Listener error" : savedPolicy ? "Configured, stopped" : "Disabled"}
+              {serverStatus?.status === "running" ? t("RuntimeHubLan.listening") : serverStatus?.status === "error" ? t("RuntimeHubLan.listenerError") : savedPolicy ? t("RuntimeHubLan.configuredStopped") : t("RuntimeHubLan.disabled")}
             </StatusPill>
           </div>
-          <p className="mt-1 text-xs leading-5 text-muted">Non-loopback interfaces require TLS, authentication, pairing, a narrow CORS allowlist, and local-only backends.</p>
+          <p className="mt-1 text-xs leading-5 text-muted">{t("RuntimeHubLan.nonLoopbackInterfacesRequireTls")}</p>
         </div>
       </div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <Field label="Bind address" hint="Exact interface IP only; wildcard and multicast addresses are rejected.">
+        <Field label={t("RuntimeHubLan.bindAddress")} hint={t("RuntimeHubLan.exactInterfaceIpOnlyWildcard")}>
           <input value={policy.bindAddress} onChange={(event) => patch({ bindAddress: event.target.value })} className={`${CONTROL_CLASS} font-mono`} />
         </Field>
-        <Field label="Port">
+        <Field label={t("RuntimeHubLan.port")}>
           <input type="number" min={1} max={65535} value={policy.port} onChange={(event) => patch({ port: Number(event.target.value) })} className={CONTROL_CLASS} />
         </Field>
-        <Field label="Pairing lifetime (seconds)" hint="30 seconds to 1 hour.">
+        <Field label={t("RuntimeHubLan.pairingLifetimeSeconds")} hint={t("RuntimeHubLan.n30Seconds1Hour")}>
           <input type="number" min={30} max={3600} value={policy.pairingTtlMs / 1000} onChange={(event) => patch({ pairingTtlMs: Number(event.target.value) * 1000 })} className={CONTROL_CLASS} />
         </Field>
-        <Field label="CORS origins" hint="One exact http(s) origin per line; required outside loopback.">
+        <Field label={t("RuntimeHubLan.corsOrigins")} hint={t("RuntimeHubLan.oneExactHttpSOrigin")}>
           <textarea
             value={policy.corsAllowlist.join("\n")}
             onChange={(event) => patch({ corsAllowlist: event.target.value.split("\n").map((line) => line.trim()).filter(Boolean) })}
@@ -180,53 +184,53 @@ function PolicyEditor() {
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Toggle checked={policy.requireAuthentication} onChange={(requireAuthentication) => patch({ requireAuthentication })} label="Require bearer authentication" />
-        <Toggle checked={policy.pairingRequired} onChange={(pairingRequired) => patch({ pairingRequired })} label="Require pairing" />
+        <Toggle checked={policy.requireAuthentication} onChange={(requireAuthentication) => patch({ requireAuthentication })} label={t("RuntimeHubLan.requireBearerAuthentication")} />
+        <Toggle checked={policy.pairingRequired} onChange={(pairingRequired) => patch({ pairingRequired })} label={t("RuntimeHubLan.requirePairing")} />
         <Toggle
           checked={policy.allowCloudProvidersOverLan}
           onChange={(allowCloudProvidersOverLan) => patch({ allowCloudProvidersOverLan })}
-          label="Allow cloud providers over LAN"
-          description="Only valid for loopback policy. Non-loopback validation rejects this route."
+          label={t("RuntimeHubLan.allowCloudProvidersOverLan")}
+          description={t("RuntimeHubLan.onlyValidLoopbackPolicyNon")}
         />
       </div>
 
       <div className="mt-4">
-        <Field label="TLS policy">
+        <Field label={t("RuntimeHubLan.tlsPolicy")}>
           <select value={tls.mode} onChange={(event) => setTlsMode(event.target.value as "disabled" | "certificate")} className={CONTROL_CLASS}>
-            <option value="disabled">Disabled (loopback only)</option>
-            <option value="certificate">Certificate reference</option>
+            <option value="disabled">{t("RuntimeHubLan.disabledLoopbackOnly")}</option>
+            <option value="certificate">{t("RuntimeHubLan.certificateReference")}</option>
           </select>
         </Field>
         {tls.mode === "certificate" && (
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
-            <Field label="Certificate SHA-256" hint="Calculated from the leaf certificate when you store the identity below.">
+            <Field label={t("RuntimeHubLan.certificateSha256")} hint={t("RuntimeHubLan.calculatedLeafCertificateWhenStore")}>
               <input value={tls.certificate_sha256} onChange={(event) => patch({ tls: { ...tls, certificate_sha256: event.target.value } })} className={`${CONTROL_CLASS} font-mono`} />
             </Field>
-            <Field label="Private key reference" hint="A secure keychain/reference id, never key material.">
+            <Field label={t("RuntimeHubLan.privateKeyReference")} hint={t("RuntimeHubLan.secureKeychainReferenceIdNever")}>
               <input value={tls.private_key_reference} onChange={(event) => patch({ tls: { ...tls, private_key_reference: event.target.value } })} className={`${CONTROL_CLASS} font-mono`} />
             </Field>
-            <Field label="Minimum TLS version">
+            <Field label={t("RuntimeHubLan.minimumTlsVersion")}>
               <select value={tls.minimum_version} onChange={(event) => patch({ tls: { ...tls, minimum_version: event.target.value as "1.2" | "1.3" } })} className={CONTROL_CLASS}>
-                <option value="1.3">TLS 1.3</option>
-                <option value="1.2">TLS 1.2</option>
+                <option value="1.3">{t("RuntimeHubLan.tls13")}</option>
+                <option value="1.2">{t("RuntimeHubLan.tls12")}</option>
               </select>
             </Field>
             <div className="sm:col-span-2 rounded-md border border-border bg-surface-2 p-3">
-              <p className="text-sm font-medium text-foreground">Install TLS identity in the OS keychain</p>
-              <p className="mt-1 text-xs leading-5 text-muted">The private key crosses local Tauri IPC once, is stored only in the operating-system keychain under the reference above, and is cleared from this form after success.</p>
+              <p className="text-sm font-medium text-foreground">{t("RuntimeHubLan.installTlsIdentityOsKeychain")}</p>
+              <p className="mt-1 text-xs leading-5 text-muted">{t("RuntimeHubLan.privateKeyCrossesLocalTauri")}</p>
               <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                <Field label="Certificate PEM">
-                  <textarea value={certificatePem} onChange={(event) => setCertificatePem(event.target.value)} rows={7} spellCheck={false} className={`${CONTROL_CLASS} resize-y font-mono text-xs`} placeholder="-----BEGIN CERTIFICATE-----" />
+                <Field label={t("RuntimeHubLan.certificatePem")}>
+                  <textarea value={certificatePem} onChange={(event) => setCertificatePem(event.target.value)} rows={7} spellCheck={false} className={`${CONTROL_CLASS} resize-y font-mono text-xs`} placeholder={t("RuntimeHubLan.beginCertificate")} />
                 </Field>
-                <Field label="Private key PEM">
-                  <textarea value={privateKeyPem} onChange={(event) => setPrivateKeyPem(event.target.value)} rows={7} spellCheck={false} className={`${CONTROL_CLASS} resize-y font-mono text-xs`} placeholder="-----BEGIN PRIVATE KEY-----" autoComplete="off" />
+                <Field label={t("RuntimeHubLan.privateKeyPem")}>
+                  <textarea value={privateKeyPem} onChange={(event) => setPrivateKeyPem(event.target.value)} rows={7} spellCheck={false} className={`${CONTROL_CLASS} resize-y font-mono text-xs`} placeholder={t("RuntimeHubLan.beginPrivateKey")} autoComplete="off" />
                 </Field>
               </div>
               <ErrorNotice message={tlsError} />
-              {identityStored && <div className="mt-3"><SuccessNotice>Identity validated and stored; the certificate fingerprint was applied to this policy.</SuccessNotice></div>}
+              {identityStored && <div className="mt-3"><SuccessNotice>{t("RuntimeHubLan.identityValidatedStoredCertificateFinger")}</SuccessNotice></div>}
               <div className="mt-3 flex justify-end">
                 <BusyButton type="button" busy={busy["tls-identity"]} disabled={!tls.private_key_reference || !certificatePem || !privateKeyPem} onClick={installIdentity}>
-                  <Shield size={15} aria-hidden="true" /> Store identity securely
+                  <Shield size={15} aria-hidden="true" /> {t("RuntimeHubLan.storeIdentitySecurely")}
                 </BusyButton>
               </div>
             </div>
@@ -236,13 +240,13 @@ function PolicyEditor() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <CheckboxGrid
-          label="Allowed backends"
+          label={t("RuntimeHubLan.allowedBackends")}
           values={policy.allowedBackends}
           options={BACKENDS}
           onChange={(allowedBackends) => patch({ allowedBackends })}
         />
         <CheckboxGrid
-          label="Allowed LAN mutations"
+          label={t("RuntimeHubLan.allowedLanMutations")}
           values={policy.allowedLanMutations}
           options={MUTATION_SCOPES}
           onChange={(allowedLanMutations) => patch({ allowedLanMutations })}
@@ -250,73 +254,73 @@ function PolicyEditor() {
       </div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <Field label="Rate window (seconds)">
+        <Field label={t("RuntimeHubLan.rateWindowSeconds")}>
           <input type="number" min={1} value={policy.rateLimit.windowMs / 1000} onChange={(event) => patch({ rateLimit: { ...policy.rateLimit, windowMs: Number(event.target.value) * 1000 } })} className={CONTROL_CLASS} />
         </Field>
-        <Field label="Requests per window">
+        <Field label={t("RuntimeHubLan.requestsPerWindow")}>
           <input type="number" min={1} value={policy.rateLimit.maxRequests} onChange={(event) => patch({ rateLimit: { ...policy.rateLimit, maxRequests: Number(event.target.value) } })} className={CONTROL_CLASS} />
         </Field>
-        <Field label="Input bytes per window">
+        <Field label={t("RuntimeHubLan.inputBytesPerWindow")}>
           <input type="number" min={1} value={policy.rateLimit.maxInputBytes} onChange={(event) => patch({ rateLimit: { ...policy.rateLimit, maxInputBytes: Number(event.target.value) } })} className={CONTROL_CLASS} />
         </Field>
       </div>
 
       <ErrorNotice message={error} />
-      {validated && <div className="mt-3"><SuccessNotice>Policy passed strict server-side validation.</SuccessNotice></div>}
+      {validated && <div className="mt-3"><SuccessNotice>{t("RuntimeHubLan.policyPassedStrictServerSide")}</SuccessNotice></div>}
       {serverStatus && (
         <div className="mt-3 rounded-md border border-border bg-surface-2 p-3 text-xs text-muted">
           <p className="font-medium text-foreground">
             {serverStatus.status === "running"
               ? visibleEndpoint
-              : `Listener ${serverStatus.status}`}
+              : t("RuntimeHubLan.listener", { status: serverStatus.status })}
           </p>
-          <p className="mt-1">{serverStatus.requestCount} completed · {serverStatus.activeRequests} active · last request {formatDate(serverStatus.lastRequestAtMs)}</p>
+          <p className="mt-1">{t("RuntimeHubLan.completed", { requestCount: serverStatus.requestCount })} · {t("RuntimeHubLan.active", { activeRequests: serverStatus.activeRequests })} · {t("RuntimeHubLan.lastRequest", { lastRequestAtMs: formatDate(serverStatus.lastRequestAtMs) })}</p>
           {serverStatus.lastError && <p className="mt-1 text-danger">{serverStatus.lastError}</p>}
         </div>
       )}
 
-      <div className="mt-3 rounded-md border border-border bg-surface-2 p-3" aria-label="Effective LAN API security">
+      <div className="mt-3 rounded-md border border-border bg-surface-2 p-3" aria-label={t("RuntimeHubLan.effectiveLanApiSecurity")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium text-foreground">{savedPolicy ? "Effective listener security" : "Draft listener security"}</p>
+          <p className="text-sm font-medium text-foreground">{savedPolicy ? t("RuntimeHubLan.effectiveListenerSecurity") : t("RuntimeHubLan.draftListenerSecurity")}</p>
           <code className="break-all rounded bg-background px-2 py-1 font-mono text-xs text-foreground">{visibleEndpoint}</code>
         </div>
         <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <dt className="font-medium text-foreground">Authentication</dt>
-            <dd className="mt-1 text-muted">{effectivePolicy.requireAuthentication ? "Scoped bearer token required" : "Internal loopback access"}{effectivePolicy.pairingRequired ? " · pairing required" : ""}</dd>
+            <dt className="font-medium text-foreground">{t("RuntimeHubLan.authentication")}</dt>
+            <dd className="mt-1 text-muted">{effectivePolicy.requireAuthentication ? t("RuntimeHubLan.scopedBearerTokenRequired") : t("RuntimeHubLan.internalLoopbackAccess")}{effectivePolicy.pairingRequired ? t("RuntimeHubLan.pairingRequired") : ""}</dd>
           </div>
           <div>
             <dt className="font-medium text-foreground">TLS</dt>
-            <dd className="mt-1 break-words text-muted">{effectiveTls.mode === "certificate" ? `TLS ${effectiveTls.minimum_version}+ · fingerprint pinned` : "Plain HTTP · loopback only"}</dd>
+            <dd className="mt-1 break-words text-muted">{effectiveTls.mode === "certificate" ? t("RuntimeHubLan.tlsFingerprintPinned", { minimumVersion: effectiveTls.minimum_version }) : t("RuntimeHubLan.plainHttpLoopbackOnly")}</dd>
           </div>
           <div>
-            <dt className="font-medium text-foreground">Browser origins</dt>
-            <dd className="mt-1 break-words text-muted">{effectivePolicy.corsAllowlist.length ? effectivePolicy.corsAllowlist.join(", ") : "No cross-origin browser access"}</dd>
+            <dt className="font-medium text-foreground">{t("RuntimeHubLan.browserOrigins")}</dt>
+            <dd className="mt-1 break-words text-muted">{effectivePolicy.corsAllowlist.length ? effectivePolicy.corsAllowlist.join(", ") : t("RuntimeHubLan.noCrossOriginBrowserAccess")}</dd>
           </div>
           <div>
-            <dt className="font-medium text-foreground">API boundary</dt>
-            <dd className="mt-1 text-muted">Inference and scoped model lifecycle only · no files, shell, Git, MCP, or agent tools</dd>
+            <dt className="font-medium text-foreground">{t("RuntimeHubLan.apiBoundary")}</dt>
+            <dd className="mt-1 text-muted">{t("RuntimeHubLan.inferenceScopedModelLifecycleOnly")} · {t("RuntimeHubLan.noFilesShellGitMcp")}</dd>
           </div>
         </dl>
         <p className="mt-3 break-words border-t border-border pt-3 text-xs text-muted">
-          Backends: {effectivePolicy.allowedBackends.map(labelize).join(", ") || "none"} · LAN mutations: {effectivePolicy.allowedLanMutations.map(labelize).join(", ") || "none"} · CORS uses exact origin matching.
+          {t("RuntimeHubLan.backends")} {effectivePolicy.allowedBackends.map(labelize).join(", ") || t("RuntimeHubLan.none")} · {t("RuntimeHubLan.lanMutations")} {effectivePolicy.allowedLanMutations.map(labelize).join(", ") || t("RuntimeHubLan.none")} · {t("RuntimeHubLan.corsUsesExactOriginMatching")}
         </p>
       </div>
 
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         {savedPolicy && serverStatus?.status === "running" && (
           <BusyButton type="button" busy={busy["http-server"]} onClick={() => void stopServer().catch(() => {})}>
-            <ShieldOff size={15} aria-hidden="true" /> Stop listener
+            <ShieldOff size={15} aria-hidden="true" /> {t("RuntimeHubLan.stopListener")}
           </BusyButton>
         )}
         {savedPolicy && serverStatus?.status !== "running" && (
           <BusyButton type="button" busy={busy["http-server"]} onClick={() => void startServer().catch(() => {})}>
-            <Shield size={15} aria-hidden="true" /> Start listener
+            <Shield size={15} aria-hidden="true" /> {t("RuntimeHubLan.startListener")}
           </BusyButton>
         )}
         {savedPolicy && (
           <Button type="button" variant="danger" className="min-h-11" onClick={() => setShowDisable(true)}>
-            <ShieldOff size={15} aria-hidden="true" /> Disable LAN API
+            <ShieldOff size={15} aria-hidden="true" /> {t("RuntimeHubLan.disableLanApi")}
           </Button>
         )}
         <BusyButton
@@ -324,19 +328,19 @@ function PolicyEditor() {
           busy={busy["lan-policy"]}
           onClick={() => void validate(policy).then(() => setValidated(true)).catch(() => setValidated(false))}
         >
-          <Shield size={15} aria-hidden="true" /> Validate
+          <Shield size={15} aria-hidden="true" /> {t("RuntimeHubLan.validate")}
         </BusyButton>
         <BusyButton type="button" variant="primary" busy={busy["lan-policy"]} onClick={() => void configure(policy).then(() => setValidated(true)).catch(() => setValidated(false))}>
-          <Save size={15} aria-hidden="true" /> Save and start
+          <Save size={15} aria-hidden="true" /> {t("RuntimeHubLan.saveStart")}
         </BusyButton>
       </div>
 
       {showDisable && (
         <div className="mt-4 rounded-md border border-danger/30 bg-danger-soft p-3">
-          <p className="text-xs leading-5 text-danger">Disabling the LAN API revokes all persisted tokens. Type <code className="font-mono font-semibold">DISABLE LAN API</code> to continue.</p>
-          <input value={disableConfirmation} onChange={(event) => setDisableConfirmation(event.target.value)} className={`${CONTROL_CLASS} mt-3 font-mono`} aria-label="Disable LAN API confirmation" autoComplete="off" />
+          <p className="text-xs leading-5 text-danger"><Phrase text={t("RuntimeHubLan.disablingLanApiRevokesAll")} parts={{ words: <code className="font-mono font-semibold">DISABLE LAN API</code> }} /></p>
+          <input value={disableConfirmation} onChange={(event) => setDisableConfirmation(event.target.value)} className={`${CONTROL_CLASS} mt-3 font-mono`} aria-label={t("RuntimeHubLan.disableLanApiConfirmation")} autoComplete="off" />
           <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <Button type="button" className="min-h-11" onClick={() => { setShowDisable(false); setDisableConfirmation(""); }}>Keep enabled</Button>
+            <Button type="button" className="min-h-11" onClick={() => { setShowDisable(false); setDisableConfirmation(""); }}>{t("RuntimeHubLan.keepEnabled")}</Button>
             <BusyButton
               type="button"
               variant="danger"
@@ -344,7 +348,7 @@ function PolicyEditor() {
               disabled={disableConfirmation !== "DISABLE LAN API"}
               onClick={() => void disable().then(() => { setShowDisable(false); setDisableConfirmation(""); }).catch(() => {})}
             >
-              <ShieldOff size={15} aria-hidden="true" /> Disable and revoke tokens
+              <ShieldOff size={15} aria-hidden="true" /> {t("RuntimeHubLan.disableRevokeTokens")}
             </BusyButton>
           </div>
         </div>
@@ -354,6 +358,7 @@ function PolicyEditor() {
 }
 
 function PairingPanel() {
+  const { t } = useT();
   const policy = useRuntimeHubStore((state) => state.lanPolicy);
   const challenge = useRuntimeHubStore((state) => state.pairingChallenge);
   const pairedToken = useRuntimeHubStore((state) => state.pairedToken);
@@ -401,28 +406,28 @@ function PairingPanel() {
   return (
     <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="lan-pairing-heading">
       <SectionHeading
-        title="Pair a new API client (recommended)"
-        description="Use this flow for every new IDE, script, agent, or widget. It issues a narrowly scoped token whose plaintext is returned once and is never available from the token list again."
+        title={t("RuntimeHubLan.pairNewApiClientRecommended")}
+        description={t("RuntimeHubLan.useFlowEveryNewIde")}
       />
-      {!policy && <div className="mt-3"><ErrorNotice message="Enable and save a LAN policy before pairing clients." /></div>}
+      {!policy && <div className="mt-3"><ErrorNotice message={t("RuntimeHubLan.enableSaveLanPolicyBefore")} /></div>}
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <Field label="Client label">
-          <input value={clientLabel} onChange={(event) => setClientLabel(event.target.value)} className={CONTROL_CLASS} placeholder="VS Code on laptop" />
+        <Field label={t("RuntimeHubLan.clientLabel")}>
+          <input value={clientLabel} onChange={(event) => setClientLabel(event.target.value)} className={CONTROL_CLASS} placeholder={t("RuntimeHubLan.vsCodeLaptop")} />
         </Field>
-        <Field label="Observed remote address">
+        <Field label={t("RuntimeHubLan.observedRemoteAddress")}>
           <input value={remoteAddress} onChange={(event) => setRemoteAddress(event.target.value)} className={`${CONTROL_CLASS} font-mono`} />
         </Field>
-        <Field label="Token lifetime (hours)" hint="Use 0 for no expiry.">
+        <Field label={t("RuntimeHubLan.tokenLifetimeHours")} hint={t("RuntimeHubLan.use0NoExpiry")}>
           <input type="number" min={0} value={expiresHours} onChange={(event) => setExpiresHours(Number(event.target.value))} className={CONTROL_CLASS} />
         </Field>
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <CheckboxGrid label="Token scopes" values={scopes} options={SCOPES} onChange={setScopes} />
-        <CheckboxGrid label="Token backends" values={backends} options={BACKENDS} onChange={setBackends} disabled={(backend) => !policy?.allowedBackends.includes(backend)} />
+        <CheckboxGrid label={t("RuntimeHubLan.tokenScopes")} values={scopes} options={SCOPES} onChange={setScopes} />
+        <CheckboxGrid label={t("RuntimeHubLan.tokenBackends")} values={backends} options={BACKENDS} onChange={setBackends} disabled={(backend) => !policy?.allowedBackends.includes(backend)} />
       </div>
       <fieldset className="mt-4">
-        <legend className="mb-1.5 text-sm font-medium text-foreground">Allowed models</legend>
-        <p className="mb-2 text-xs text-muted">Leave empty only when this client may access every model allowed by its backend scopes.</p>
+        <legend className="mb-1.5 text-sm font-medium text-foreground">{t("RuntimeHubLan.allowedModels")}</legend>
+        <p className="mb-2 text-xs text-muted">{t("RuntimeHubLan.leaveEmptyOnlyWhenClient")}</p>
         <div className="grid gap-2 sm:grid-cols-2">
           {installedModels.map((model) => (
             <label key={model.assetId} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-foreground">
@@ -435,21 +440,21 @@ function PairingPanel() {
       <ErrorNotice message={error} />
       <div className="mt-4 flex justify-end">
         <BusyButton type="button" variant="primary" busy={busy} disabled={!policy || !clientLabel.trim() || !scopes.length || !backends.length} onClick={begin}>
-          <Link2 size={15} aria-hidden="true" /> Begin pairing
+          <Link2 size={15} aria-hidden="true" /> {t("RuntimeHubLan.beginPairing")}
         </BusyButton>
       </div>
 
       {challenge && (
         <div className="mt-4 rounded-md border border-warning/30 bg-warning-soft p-3">
-          <p className="text-sm font-medium text-warning">Pairing challenge</p>
-          <p className="mt-1 text-xs text-warning">Expires {formatDate(challenge.expiresAtMs)}. Confirm the code on the intended client.</p>
+          <p className="text-sm font-medium text-warning">{t("RuntimeHubLan.pairingChallenge")}</p>
+          <p className="mt-1 text-xs text-warning">{t("RuntimeHubLan.expiresConfirmCodeIntendedClient", { expiresAtMs: formatDate(challenge.expiresAtMs) })}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <Field label="Challenge id"><input readOnly value={challenge.challengeId} className={`${CONTROL_CLASS} font-mono`} /></Field>
-            <Field label="Pairing code"><input value={pairingCode} onChange={(event) => setPairingCode(event.target.value)} className={`${CONTROL_CLASS} font-mono text-lg tracking-widest`} /></Field>
+            <Field label={t("RuntimeHubLan.challengeId")}><input readOnly value={challenge.challengeId} className={`${CONTROL_CLASS} font-mono`} /></Field>
+            <Field label={t("RuntimeHubLan.pairingCode")}><input value={pairingCode} onChange={(event) => setPairingCode(event.target.value)} className={`${CONTROL_CLASS} font-mono text-lg tracking-widest`} /></Field>
           </div>
           <div className="mt-3 flex justify-end">
             <BusyButton type="button" variant="primary" busy={busy} onClick={() => void completePairing(challenge.challengeId, pairingCode, remoteAddress).catch(() => {})}>
-              <Shield size={15} aria-hidden="true" /> Complete pairing
+              <Shield size={15} aria-hidden="true" /> {t("RuntimeHubLan.completePairing")}
             </BusyButton>
           </div>
         </div>
@@ -458,12 +463,12 @@ function PairingPanel() {
       {pairedToken && (
         <div className="mt-4">
           <SuccessNotice>
-            <span className="block font-medium">Token created. Copy it now; it cannot be retrieved again.</span>
+            <span className="block font-medium">{t("RuntimeHubLan.tokenCreatedCopyNowCannot")}</span>
             <code className="mt-2 block break-all rounded bg-background/60 p-2 font-mono text-xs text-foreground">{pairedToken.token}</code>
           </SuccessNotice>
           <div className="mt-2 flex flex-wrap justify-end gap-2">
-            <Button type="button" className="min-h-11" onClick={() => void copyToken()}><Copy size={14} aria-hidden="true" /> {copied ? "Copied" : "Copy token"}</Button>
-            <Button type="button" className="min-h-11" onClick={dismissToken}>I stored it securely</Button>
+            <Button type="button" className="min-h-11" onClick={() => void copyToken()}><Copy size={14} aria-hidden="true" /> {copied ? t("RuntimeHubLan.copied") : t("RuntimeHubLan.copyToken")}</Button>
+            <Button type="button" className="min-h-11" onClick={dismissToken}>{t("RuntimeHubLan.iStoredSecurely")}</Button>
           </div>
         </div>
       )}
@@ -472,6 +477,7 @@ function PairingPanel() {
 }
 
 function TokenAndAuditPanel() {
+  const { t } = useT();
   const tokens = useRuntimeHubStore((state) => state.lanTokens);
   const audit = useRuntimeHubStore((state) => state.lanAudit);
   const revokeToken = useRuntimeHubStore((state) => state.revokeToken);
@@ -482,7 +488,7 @@ function TokenAndAuditPanel() {
   return (
     <>
       <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="lan-tokens-heading">
-        <SectionHeading title="Paired tokens" description="Revoked tokens remain visible for audit, but cannot authorize requests." />
+        <SectionHeading title={t("RuntimeHubLan.pairedTokens")} description={t("RuntimeHubLan.revokedTokensRemainVisibleAudit")} />
         <div className="mt-3 flex flex-col gap-2">
           {tokens.length ? tokens.map((token) => {
             const key = `lan-revoke:${token.tokenId}`;
@@ -492,50 +498,50 @@ function TokenAndAuditPanel() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm font-medium text-foreground">{token.clientLabel}</p>
-                      <StatusPill tone={token.revokedAtMs ? "danger" : "success"}>{token.revokedAtMs ? "Revoked" : "Active"}</StatusPill>
+                      <StatusPill tone={token.revokedAtMs ? "danger" : "success"}>{token.revokedAtMs ? t("RuntimeHubLan.revoked") : t("RuntimeHubLan.active2")}</StatusPill>
                     </div>
                     <p className="mt-1 break-all font-mono text-xs text-muted">{token.tokenId}</p>
                     <p className="mt-1 text-xs text-muted">{token.scopes.map(labelize).join(", ")} · {token.backends.map(labelize).join(", ")}</p>
-                    <p className="mt-1 text-xs text-muted">Created {formatDate(token.createdAtMs)} · last used {formatDate(token.lastUsedAtMs)} · expires {formatDate(token.expiresAtMs)}</p>
+                    <p className="mt-1 text-xs text-muted">{t("RuntimeHubLan.created", { createdAtMs: formatDate(token.createdAtMs) })} · {t("RuntimeHubLan.lastUsed", { lastUsedAtMs: formatDate(token.lastUsedAtMs) })} · {t("RuntimeHubLan.expires", { expiresAtMs: formatDate(token.expiresAtMs) })}</p>
                   </div>
                   {!token.revokedAtMs && (
                     confirming === token.tokenId ? (
                       <div className="flex flex-wrap gap-2">
-                        <Button type="button" className="min-h-11" onClick={() => setConfirming(null)}>Keep</Button>
+                        <Button type="button" className="min-h-11" onClick={() => setConfirming(null)}>{t("RuntimeHubLan.keep")}</Button>
                         <BusyButton type="button" variant="danger" busy={busy[key]} onClick={() => void revokeToken(token.tokenId).then(() => setConfirming(null)).catch(() => {})}>
-                          <Trash2 size={14} aria-hidden="true" /> Confirm revoke
+                          <Trash2 size={14} aria-hidden="true" /> {t("RuntimeHubLan.confirmRevoke")}
                         </BusyButton>
                       </div>
                     ) : (
-                      <Button type="button" variant="danger" className="min-h-11" onClick={() => setConfirming(token.tokenId)}>Revoke</Button>
+                      <Button type="button" variant="danger" className="min-h-11" onClick={() => setConfirming(token.tokenId)}>{t("RuntimeHubLan.revoke")}</Button>
                     )
                   )}
                 </div>
                 <ErrorNotice message={errors[key]} />
               </div>
             );
-          }) : <p className="rounded-md border border-dashed border-border p-4 text-center text-sm text-muted">No paired tokens.</p>}
+          }) : <p className="rounded-md border border-dashed border-border p-4 text-center text-sm text-muted">{t("RuntimeHubLan.noPairedTokens")}</p>}
         </div>
       </section>
 
       <section className="rounded-lg border border-border bg-background p-4" aria-labelledby="lan-audit-heading">
-        <SectionHeading title="Security audit" description="Pairing, authorization, rate-limit, denial, and revocation decisions are recorded without plaintext tokens." />
+        <SectionHeading title={t("RuntimeHubLan.securityAudit")} description={t("RuntimeHubLan.pairingAuthorizationRateLimitDenial")} />
         <div className="mt-3 max-h-80 overflow-auto rounded-md border border-border [overscroll-behavior:contain]">
           <table className="w-full min-w-[640px] text-left text-xs">
             <thead className="sticky top-0 bg-surface-2 text-muted">
-              <tr><th className="px-3 py-2 font-medium">Time</th><th className="px-3 py-2 font-medium">Event</th><th className="px-3 py-2 font-medium">Outcome</th><th className="px-3 py-2 font-medium">Remote</th><th className="px-3 py-2 font-medium">Detail</th></tr>
+              <tr><th className="px-3 py-2 font-medium">{t("RuntimeHubLan.time")}</th><th className="px-3 py-2 font-medium">{t("RuntimeHubLan.event")}</th><th className="px-3 py-2 font-medium">{t("RuntimeHubLan.outcome")}</th><th className="px-3 py-2 font-medium">{t("RuntimeHubLan.remote")}</th><th className="px-3 py-2 font-medium">{t("RuntimeHubLan.detail")}</th></tr>
             </thead>
             <tbody className="divide-y divide-border">
               {audit.map((event) => (
                 <tr key={event.eventId} className="text-foreground">
                   <td className="whitespace-nowrap px-3 py-2 text-muted">{formatDate(event.occurredAtMs)}</td>
                   <td className="px-3 py-2">{labelize(event.kind)}</td>
-                  <td className="px-3 py-2">{event.outcome}</td>
+                  <td className="px-3 py-2">{wordFor(event.outcome)}</td>
                   <td className="px-3 py-2 font-mono text-muted">{event.remoteAddress ?? "—"}</td>
                   <td className="max-w-xs break-words px-3 py-2 text-muted">{event.detail}</td>
                 </tr>
               ))}
-              {!audit.length && <tr><td colSpan={5} className="px-3 py-6 text-center text-muted">No security events yet.</td></tr>}
+              {!audit.length && <tr><td colSpan={5} className="px-3 py-6 text-center text-muted">{t("RuntimeHubLan.noSecurityEventsYet")}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -545,12 +551,13 @@ function TokenAndAuditPanel() {
 }
 
 export function RuntimeHubLan() {
+  const { t } = useT();
   const refreshError = useRuntimeHubStore((state) => state.errors["lan-refresh"]);
   return (
     <div role="tabpanel" id="runtime-hub-panel-lan" aria-labelledby="runtime-hub-tab-lan" className="flex flex-col gap-5">
       <SectionHeading
-        title="Secure local network access"
-        description="Expose local inference only through an exact interface policy, scoped pairing tokens, rate limits, and an auditable authorization boundary."
+        title={t("RuntimeHubLan.secureLocalNetworkAccess")}
+        description={t("RuntimeHubLan.exposeLocalInferenceOnlyThrough")}
       />
       <ErrorNotice message={refreshError} />
       <PolicyEditor />

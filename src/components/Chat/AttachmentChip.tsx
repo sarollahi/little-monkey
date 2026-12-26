@@ -116,7 +116,7 @@ export function AttachmentChip({
         <button
           type="button"
           onClick={onOpen}
-          aria-label={`Open ${name}`}
+          aria-label={t("AttachmentChip.open", { name })}
           className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 text-left hover:bg-surface"
         >
           {body}

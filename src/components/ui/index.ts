@@ -3,6 +3,7 @@ export * from "./ContextMenu";
 export * from "./IconButton";
 export * from "./Listbox";
 export * from "./ModelListRow";
+export * from "./Phrase";
 export * from "./SegmentedControl";
 export * from "./StatusPill";
 export * from "./Tabs";

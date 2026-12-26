@@ -11,10 +11,11 @@ import {
   type UiActionApprovalChallenge,
   type UiBridgeRequest,
 } from "../../lib/ecosystemClient";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { errorMessage } from "../../lib/errors";
 import { usePublishedPage } from "../../lib/usePublishedPage";
+import "../../lib/i18n/settingsTexts";
 
 const FIELD = "h-9 w-full rounded-lg border border-border bg-surface-2 px-3 text-sm text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
 const AREA = "w-full rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-xs text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
@@ -241,14 +242,14 @@ async function dispatchAuthorizedAction(action: AuthorizedBridgeAction, manifest
   }
   if (action.action.kind === "open_external_url") {
     const parsed = new URL(action.action.target);
-    if (parsed.protocol !== "https:") throw new Error("Only HTTPS external URLs are allowed.");
+    if (parsed.protocol !== "https:") throw new Error(translate("EcosystemConnections.onlyHttpsExternalUrlsAllowed"));
     await openUrl(parsed.toString());
     return { opened: parsed.toString() };
   }
   if (action.action.kind === "invoke_tool") {
     const prefix = `mcp__${manifest.server_id}__`;
     if (!action.action.target.startsWith(prefix) || action.action.target.length === prefix.length) {
-      throw new Error("The approved MCP tool target is not bound to this server.");
+      throw new Error(translate("EcosystemConnections.approvedMcpToolTargetNot"));
     }
     const payload = typeof action.payload === "object" && action.payload !== null ? action.payload : { value: action.payload };
     return invoke("mcp_call_tool", {

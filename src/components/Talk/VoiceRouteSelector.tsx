@@ -14,6 +14,7 @@ import {
 } from '../../lib/daemonClient';
 import { errorMessage } from '../../lib/errors';
 import { IconButton } from '../ui';
+import { translate, useT } from "../../lib/i18n";
 
 const localId = (direction: 'input' | 'output', id: string | null | undefined) =>
   `local:${direction}:${id || 'default'}`;
@@ -50,7 +51,7 @@ async function localEndpoints(): Promise<AudioEndpointDescriptor[]> {
       const denied = permission === 'denied';
       return {
         id: localId(input ? 'input' : 'output', device.deviceId),
-        label: device.label || `${input ? 'Microphone' : 'Speaker'} ${index + 1}`,
+        label: device.label || translate(input ? "VoiceRouteSelector.microphone2" : "VoiceRouteSelector.speaker2", { index: index + 1 }),
         direction: input ? 'input' : 'output',
         locality: 'local',
         device_id: null,
@@ -68,8 +69,8 @@ async function localEndpoints(): Promise<AudioEndpointDescriptor[]> {
         blocked_code: permissionBlocked ? (denied ? 'permission_denied' : 'permission_required') : null,
         blocked_by: permissionBlocked
           ? denied
-            ? 'Microphone permission denied'
-            : 'Microphone permission will be requested when Talk starts'
+            ? translate("VoiceRouteSelector.microphonePermissionDenied")
+            : translate("VoiceRouteSelector.microphonePermissionWillRequestedWhen")
           : null,
       } satisfies AudioEndpointDescriptor;
     });
@@ -85,7 +86,7 @@ function localDefaultEndpoint(direction: 'input' | 'output'): AudioEndpointDescr
   const input = direction === 'input';
   return {
     id: `local:${direction}:default`,
-    label: input ? 'This computer — default microphone' : 'This computer — default speaker',
+    label: input ? translate("VoiceRouteSelector.computerDefaultMicrophone") : translate("VoiceRouteSelector.computerDefaultSpeaker"),
     direction,
     locality: 'local',
     device_id: null,
@@ -121,7 +122,7 @@ function missingEndpoint(id: string, direction: 'input' | 'output'): AudioEndpoi
     locality: id.startsWith('paired:') ? 'paired' : 'local',
     ready: false,
     blocked_code: 'unavailable',
-    blocked_by: 'This endpoint is no longer available',
+    blocked_by: translate("VoiceRouteSelector.endpointNoLongerAvailable"),
   };
 }
 
@@ -130,24 +131,29 @@ function missingEndpoint(id: string, direction: 'input' | 'output'): AudioEndpoi
  * the fix rather than of the protocol. `blocked_by` carries the daemon's full
  * sentence and stands in for anything this list does not know yet.
  */
-const BLOCK_STATUS: Record<string, string> = {
-  offline: 'offline',
-  not_granted: 'capability not granted',
-  no_surface: 'device has not said what it can do',
-  unsupported: 'not supported by this device',
-  foreground_required: 'bring device to foreground',
-  interaction_required: 'tap device to enable audio',
-  screen_capture_not_armed: 'screen capture not armed',
-  unavailable: 'unavailable',
+const BLOCK_STATUS_KEYS: Record<string, string> = {
+  offline: 'VoiceRouteSelector.offline',
+  not_granted: 'VoiceRouteSelector.capabilityNotGranted',
+  no_surface: 'VoiceRouteSelector.deviceHasNotSaidWhat',
+  unsupported: 'VoiceRouteSelector.notSupportedByThisDevice',
+  foreground_required: 'VoiceRouteSelector.bringDeviceToForeground',
+  interaction_required: 'VoiceRouteSelector.tapDeviceToEnableAudio',
+  screen_capture_not_armed: 'VoiceRouteSelector.screenCaptureNotArmed',
+  unavailable: 'VoiceRouteSelector.unavailable',
 };
 
 function endpointStatus(endpoint: AudioEndpointDescriptor): string | null {
   if (endpoint.ready) return null;
-  if (!endpoint.online) return 'offline';
-  const noun = endpoint.direction === 'input' ? 'microphone' : 'audio';
-  if (endpoint.blocked_code === 'permission_required') return `needs ${noun} permission`;
-  if (endpoint.blocked_code === 'permission_denied') return `${noun} permission denied`;
-  return BLOCK_STATUS[endpoint.blocked_code ?? ''] ?? endpoint.blocked_by ?? 'not ready';
+  if (!endpoint.online) return translate('VoiceRouteSelector.offline');
+  const microphone = endpoint.direction === 'input';
+  if (endpoint.blocked_code === 'permission_required') {
+    return translate(microphone ? 'VoiceRouteSelector.needsMicrophonePermission' : 'VoiceRouteSelector.needsAudioPermission');
+  }
+  if (endpoint.blocked_code === 'permission_denied') {
+    return translate(microphone ? 'VoiceRouteSelector.microphonePermissionDenied2' : 'VoiceRouteSelector.audioPermissionDenied');
+  }
+  const known = BLOCK_STATUS_KEYS[endpoint.blocked_code ?? ''];
+  return known ? translate(known) : endpoint.blocked_by ?? translate('VoiceRouteSelector.notReady');
 }
 
 /** The options for one direction, always including whatever is selected. */
@@ -189,6 +195,7 @@ export function VoiceRouteSelector({
   disabled?: boolean;
   onRoute?: (route: VoiceRouteRecord) => void;
 }) {
+  const { t } = useT();
   const [endpoints, setEndpoints] = useState<AudioEndpointDescriptor[]>([]);
   const [route, setRoute] = useState<VoiceRouteRecord | null>(null);
   const [fallback, setFallback] = useState<Pick<VoiceRouteRecord, 'input_endpoint' | 'output_endpoint'> | null>(null);
@@ -304,7 +311,7 @@ export function VoiceRouteSelector({
   return (
     <div className="flex flex-wrap items-end gap-2 rounded-md border border-border bg-background p-2">
       <label className="min-w-48 flex-1 text-[11px] text-muted">
-        Microphone
+        {t("VoiceRouteSelector.microphone")}
         <select
           className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
           value={input}
@@ -319,7 +326,7 @@ export function VoiceRouteSelector({
         </select>
       </label>
       <label className="min-w-48 flex-1 text-[11px] text-muted">
-        Speaker
+        {t("VoiceRouteSelector.speaker")}
         <select
           className="mt-1 w-full rounded border border-border bg-surface px-2 py-1.5 text-xs text-foreground"
           value={output}
@@ -333,7 +340,7 @@ export function VoiceRouteSelector({
           ))}
         </select>
       </label>
-      <IconButton size="sm" aria-label="Refresh audio endpoints" disabled={busy} onClick={() => void refresh()}>
+      <IconButton size="sm" aria-label={t("VoiceRouteSelector.refreshAudioEndpoints")} disabled={busy} onClick={() => void refresh()}>
         {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
       </IconButton>
       {error && <p role="alert" className="w-full text-[11px] text-danger">{error}</p>}

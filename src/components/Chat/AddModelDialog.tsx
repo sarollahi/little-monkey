@@ -9,6 +9,7 @@ import { useT } from "../../lib/i18n";
 import { ModelManager } from "../Models";
 import { OllamaPanel } from "../Ollama";
 import { Button, IconButton, StatusPill } from "../ui";
+import "../../lib/i18n/settingsTexts";
 
 type SourceTab = "cloud" | "local" | "ollama";
 
@@ -223,7 +224,7 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
       const added = useModelStore
         .getState()
         .providers.find((provider) => provider.is_custom && !before.has(provider.id));
-      if (!added) throw new Error("The provider was created, but its new configuration could not be resolved.");
+      if (!added) throw new Error(t("AddModelDialog.providerWasCreatedButNew"));
       setSelectedProviderId(added.id);
       await useModelStore.getState().setProviderKey(added.id, customApiKey.trim());
       setCustomLabel("");

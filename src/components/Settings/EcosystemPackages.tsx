@@ -9,6 +9,8 @@ import { useT } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { errorMessage } from "../../lib/errors";
 import { skillActivationPolicyKey, useSkillActivationPolicyStore, type SkillActivationPolicy } from "../../store/skillActivationPolicyStore";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 type PreviewIntent = "install" | "update";
 
@@ -34,7 +36,7 @@ function PermissionList({ permissions, empty }: { permissions: PackagePermission
         <li key={`${permission.permission_id}:${permission.scope}`} className="rounded-lg border border-border bg-surface-2 p-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <code className="text-xs font-medium text-foreground">{permission.permission_id}</code>
-            <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-muted">{permission.kind}</span>
+            <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-muted">{wordFor(permission.kind)}</span>
             <span className="break-all text-[11px] text-faint">{permission.scope}</span>
           </div>
           <p className="mt-1 text-xs text-muted">{permission.reason}</p>
@@ -49,6 +51,7 @@ function newestCatalogEntry(entries: PackageCatalogEntry[]): PackageCatalogEntry
 }
 
 function PackageSkillPolicySelect({ skill }: { skill: ActiveSkillDescriptor }) {
+  const { t } = useT();
   const key = skillActivationPolicyKey("package", skill.command, skill.package_id);
   const policy = useSkillActivationPolicyStore((state) => state.getPolicy(key));
   const pinned = useSkillActivationPolicyStore((state) => state.isPinned(key));
@@ -57,20 +60,20 @@ function PackageSkillPolicySelect({ skill }: { skill: ActiveSkillDescriptor }) {
   return (
     <div className="flex items-center gap-1 text-[10px] text-faint">
       <label className="flex items-center gap-1">
-        Policy
+        {t("EcosystemPackages.policy")}
         <select
-          aria-label={`/${skill.command} activation policy`}
+          aria-label={t("EcosystemPackages.activationPolicy", { command: skill.command })}
           value={policy}
           onChange={(event) => void setPolicy(key, event.target.value as SkillActivationPolicy)}
           className="h-6 rounded border border-border bg-background px-1 text-[10px] text-foreground"
         >
-          <option value="automatic">Automatic</option>
-          <option value="ask">Ask</option>
-          <option value="manual">Manual</option>
+          <option value="automatic">{t("EcosystemPackages.automatic")}</option>
+          <option value="ask">{t("EcosystemPackages.ask")}</option>
+          <option value="manual">{t("EcosystemPackages.manual")}</option>
         </select>
       </label>
-      <label className="ml-1 inline-flex items-center gap-0.5" title="Pin this skill higher in ranked discovery">
-        <input aria-label={`Pin /${skill.command}`} type="checkbox" checked={pinned} onChange={(event) => void setPinned(key, event.target.checked)} />
+      <label className="ml-1 inline-flex items-center gap-0.5" title={t("EcosystemPackages.pinSkillHigherRankedDiscovery")}>
+        <input aria-label={t("EcosystemPackages.pin", { command: skill.command })} type="checkbox" checked={pinned} onChange={(event) => void setPinned(key, event.target.checked)} />
         <Pin size={10} />
       </label>
     </div>
@@ -133,7 +136,7 @@ export function EcosystemPackages({ view }: { view: "marketplace" | "installed" 
     const destination = await save({
       title: t("EcosystemPackages.exportTitle"),
       defaultPath: `${item.package_id.replace(/[^a-zA-Z0-9._-]/g, "-")}.little-monkey-package.json`,
-      filters: [{ name: "Little Monkey package", extensions: ["json"] }],
+      filters: [{ name: t("EcosystemPackages.littleMonkeyPackage"), extensions: ["json"] }],
     });
     if (!destination) return;
     const portable = await ecosystemClient.exportPackage(item.package_id);
@@ -146,7 +149,7 @@ export function EcosystemPackages({ view }: { view: "marketplace" | "installed" 
         title: t("EcosystemPackages.importTitle"),
         multiple: false,
         directory: false,
-        filters: [{ name: "Little Monkey package", extensions: ["json"] }],
+        filters: [{ name: t("EcosystemPackages.littleMonkeyPackage"), extensions: ["json"] }],
       });
       if (typeof selected !== "string") return;
       const fileInfo = await stat(selected);
@@ -234,7 +237,7 @@ export function EcosystemPackages({ view }: { view: "marketplace" | "installed" 
                 </div>
                 <p className="mt-3 line-clamp-3 text-xs leading-5 text-muted">{entry.manifest.description}</p>
                 <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-muted">
-                  <span className="rounded bg-surface-2 px-2 py-1">{entry.manifest.kind}</span>
+                  <span className="rounded bg-surface-2 px-2 py-1">{wordFor(entry.manifest.kind)}</span>
                   <span className="rounded bg-surface-2 px-2 py-1">{t("EcosystemPackages.permissionCount", { count: entry.manifest.permissions.length })}</span>
                   <span className="rounded bg-surface-2 px-2 py-1">{entry.manifest.provenance.publisher}</span>
                 </div>
@@ -328,8 +331,8 @@ export function EcosystemPackages({ view }: { view: "marketplace" | "installed" 
                   </div>
                   {packageSkills.length > 0 && (
                     <div className="mt-4 rounded-lg border border-border bg-surface-2 p-2.5">
-                      <p className="text-xs font-medium text-foreground">Skill activation policy</p>
-                      <p className="mt-1 text-[11px] text-muted">Controls whether each package skill may be discovered and loaded implicitly.</p>
+                      <p className="text-xs font-medium text-foreground">{t("EcosystemPackages.skillActivationPolicy")}</p>
+                      <p className="mt-1 text-[11px] text-muted">{t("EcosystemPackages.controlsWhetherEachPackageSkill")}</p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {packageSkills.map((skill) => (
                           <div key={skill.command} className="flex items-center gap-2 rounded-md border border-border bg-surface px-2 py-1.5">

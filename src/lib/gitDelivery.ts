@@ -1,11 +1,12 @@
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
+import { translate } from "./i18n";
 
 // Browser mode has no `window.__TAURI_INTERNALS__`; calling the raw invoke
 // there crashes with "Cannot read properties of undefined (reading 'invoke')".
 const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
   isTauri()
     ? tauriInvoke<T>(command, args)
-    : Promise.reject(new Error("Git delivery is unavailable in the browser. Launch Little Monkey as a desktop app (pnpm tauri dev)."));
+    : Promise.reject(new Error(translate("GitDelivery.gitDeliveryUnavailableBrowserLaunch")));
 
 export interface DeliveryPolicy {
   allowedRemotes: string[];
@@ -226,16 +227,16 @@ export const reviewReports = (worktreeId: string, prNumber: number) =>
 
 export function validateCreateRequest(request: WorktreeCreateRequest): string[] {
   const errors: string[] = [];
-  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(request.repositoryRoot)) errors.push("Open a primary workspace first.");
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(request.repositoryRoot)) errors.push(translate("GitDelivery.openPrimaryWorkspaceFirst"));
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(request.repositorySlug)) {
-    errors.push("Repository must be exactly owner/name.");
+    errors.push(translate("GitDelivery.repositoryMustExactlyOwnerName"));
   }
   if (!request.branchPrefix.endsWith("/") || request.branchPrefix.includes("..")) {
-    errors.push("Branch prefix must be safe and end in /.");
+    errors.push(translate("GitDelivery.branchPrefixMustSafeEnd"));
   }
-  if (request.allowedRemotes.length === 0) errors.push("At least one declared remote is required.");
+  if (request.allowedRemotes.length === 0) errors.push(translate("GitDelivery.leastOneDeclaredRemoteRequired"));
   if ((request.allowCreatePullRequest || request.allowReviewComment) && !request.allowPush) {
-    errors.push("PR and review writes require owned-branch push permission.");
+    errors.push(translate("GitDelivery.prReviewWritesRequireOwned"));
   }
   return errors;
 }

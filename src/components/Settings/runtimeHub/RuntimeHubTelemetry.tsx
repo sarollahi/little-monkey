@@ -9,18 +9,22 @@ import { StatusPill } from "../../ui";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, JsonView, SectionHeading, SuccessNotice } from "./RuntimeHubShared";
 import { errorMessage } from "../../../lib/errors";
 import { formatBytes, formatDuration } from "../../../lib/format";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
 
 
 
 function TraceCard({ trace }: { trace: RuntimeTraceRecord }) {
+  const { t } = useT();
   const when = new Date(trace.recordedAtMs).toLocaleString();
   return (
     <li className="rounded-lg border border-border bg-background p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <StatusPill tone={trace.outcome === "success" ? "success" : "danger"}>{trace.outcome}</StatusPill>
+          <StatusPill tone={trace.outcome === "success" ? "success" : "danger"}>{wordFor(trace.outcome)}</StatusPill>
           <span className="font-medium text-foreground">
-            {trace.event.kind === "load" ? "Load" : "Request"} · {trace.runtimeId}
+            {trace.event.kind === "load" ? t("RuntimeHubTelemetry.load") : t("RuntimeHubTelemetry.request")} · {trace.runtimeId}
           </span>
         </div>
         <time className="text-faint">{when}</time>
@@ -28,32 +32,32 @@ function TraceCard({ trace }: { trace: RuntimeTraceRecord }) {
 
       {trace.event.kind === "load" ? (
         <dl className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <div><dt className="text-faint">Duration</dt><dd className="font-medium text-foreground">{formatDuration(trace.event.timing.durationMs)}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.duration")}</dt><dd className="font-medium text-foreground">{formatDuration(trace.event.timing.durationMs)}</dd></div>
           {trace.event.offload && (
             <>
-              <div><dt className="text-faint">Accelerator</dt><dd className="font-medium text-foreground">{trace.event.offload.accelerator}</dd></div>
-              <div><dt className="text-faint">GPU layers</dt><dd className="font-medium text-foreground">{trace.event.offload.gpuLayers}/{trace.event.offload.estimatedTotalLayers}</dd></div>
-              <div><dt className="text-faint">Context tokens</dt><dd className="font-medium text-foreground">{trace.event.offload.contextTokens.toLocaleString()}</dd></div>
-              <div><dt className="text-faint">CPU spill layers</dt><dd className="font-medium text-foreground">{trace.event.offload.cpuSpillLayers}</dd></div>
-              <div><dt className="text-faint">Projector placement</dt><dd className="font-medium text-foreground">{trace.event.offload.projectorPlacement}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.accelerator")}</dt><dd className="font-medium text-foreground">{wordFor(trace.event.offload.accelerator)}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.gpuLayers")}</dt><dd className="font-medium text-foreground">{trace.event.offload.gpuLayers}/{trace.event.offload.estimatedTotalLayers}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.contextTokens")}</dt><dd className="font-medium text-foreground">{trace.event.offload.contextTokens.toLocaleString()}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.cpuSpillLayers")}</dt><dd className="font-medium text-foreground">{trace.event.offload.cpuSpillLayers}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.projectorPlacement")}</dt><dd className="font-medium text-foreground">{wordFor(trace.event.offload.projectorPlacement)}</dd></div>
             </>
           )}
           {trace.event.memory && (
             <>
-              <div><dt className="text-faint">Available RAM</dt><dd className="font-medium text-foreground">{formatBytes(trace.event.memory.availableRamBytes)}</dd></div>
-              <div><dt className="text-faint">Available VRAM</dt><dd className="font-medium text-foreground">{formatBytes(trace.event.memory.availableVramBytes)}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.availableRam")}</dt><dd className="font-medium text-foreground">{formatBytes(trace.event.memory.availableRamBytes)}</dd></div>
+              <div><dt className="text-faint">{t("RuntimeHubTelemetry.availableVram")}</dt><dd className="font-medium text-foreground">{formatBytes(trace.event.memory.availableVramBytes)}</dd></div>
             </>
           )}
         </dl>
       ) : (
         <dl className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <div><dt className="text-faint">Duration</dt><dd className="font-medium text-foreground">{formatDuration(trace.event.timing.durationMs)}</dd></div>
-          <div><dt className="text-faint">Temperature</dt><dd className="font-medium text-foreground">{trace.event.sampler.temperature ?? "—"}</dd></div>
-          <div><dt className="text-faint">Max output tokens</dt><dd className="font-medium text-foreground">{trace.event.sampler.maxOutputTokens ?? "—"}</dd></div>
-          <div><dt className="text-faint">Top P</dt><dd className="font-medium text-foreground">{trace.event.sampler.topP ?? "—"}</dd></div>
-          <div><dt className="text-faint">Input tokens</dt><dd className="font-medium text-foreground">{trace.event.tokens.inputTokens ?? "—"}</dd></div>
-          <div><dt className="text-faint">Output tokens</dt><dd className="font-medium text-foreground">{trace.event.tokens.outputTokens ?? "—"}</dd></div>
-          <div><dt className="text-faint">Tokens/sec</dt><dd className="font-medium text-foreground">{trace.event.tokens.tokensPerSecond ? trace.event.tokens.tokensPerSecond.toFixed(1) : "—"}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.duration")}</dt><dd className="font-medium text-foreground">{formatDuration(trace.event.timing.durationMs)}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.temperature")}</dt><dd className="font-medium text-foreground">{trace.event.sampler.temperature ?? "—"}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.maxOutputTokens")}</dt><dd className="font-medium text-foreground">{trace.event.sampler.maxOutputTokens ?? "—"}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.topP")}</dt><dd className="font-medium text-foreground">{trace.event.sampler.topP ?? "—"}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.inputTokens")}</dt><dd className="font-medium text-foreground">{trace.event.tokens.inputTokens ?? "—"}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.outputTokens")}</dt><dd className="font-medium text-foreground">{trace.event.tokens.outputTokens ?? "—"}</dd></div>
+          <div><dt className="text-faint">{t("RuntimeHubTelemetry.tokensSec")}</dt><dd className="font-medium text-foreground">{trace.event.tokens.tokensPerSecond ? trace.event.tokens.tokensPerSecond.toFixed(1) : "—"}</dd></div>
         </dl>
       )}
 
@@ -65,7 +69,7 @@ function TraceCard({ trace }: { trace: RuntimeTraceRecord }) {
         <ul className="mt-2 space-y-0.5 text-faint">
           {trace.unavailable.map((note) => (
             <li key={note.field}>
-              <span className="font-mono">{note.field}</span> unavailable: {note.reason}
+              <span className="font-mono">{note.field}</span> {t("RuntimeHubTelemetry.unavailable", { reason: note.reason })}
             </li>
           ))}
         </ul>
@@ -75,6 +79,7 @@ function TraceCard({ trace }: { trace: RuntimeTraceRecord }) {
 }
 
 export function RuntimeHubTelemetry() {
+  const { t } = useT();
   const runtimes = useRuntimeHubStore((state) => state.runtimes);
   const traces = useRuntimeHubStore((state) => state.traces);
   const supportBundle = useRuntimeHubStore((state) => state.supportBundle);
@@ -112,11 +117,11 @@ export function RuntimeHubTelemetry() {
     try {
       const destination = await save({
         defaultPath: supportBundleFileName(supportBundle),
-        filters: [{ name: "Support bundle", extensions: ["json"] }],
+        filters: [{ name: t("RuntimeHubTelemetry.supportBundle"), extensions: ["json"] }],
       });
       if (!destination) return;
       await writeTextFile(destination, serializeSupportBundle(supportBundle));
-      setExportStatus({ tone: "success", message: "Support bundle exported." });
+      setExportStatus({ tone: "success", message: t("RuntimeHubTelemetry.supportBundleExported") });
     } catch (error) {
       setExportStatus({ tone: "danger", message: errorMessage(error) });
     } finally {
@@ -127,15 +132,15 @@ export function RuntimeHubTelemetry() {
   return (
     <div role="tabpanel" id="runtime-hub-panel-telemetry" aria-labelledby="runtime-hub-tab-telemetry" className="flex flex-col gap-5">
       <SectionHeading
-        title="Runtime telemetry"
-        description="Recent load and request traces per runtime — timing, memory/VRAM headroom, offload placement, and the sampler stats actually used. Prompt/response text and secrets are never captured; see the support bundle below for what is redacted."
+        title={t("RuntimeHubTelemetry.runtimeTelemetry")}
+        description={t("RuntimeHubTelemetry.recentLoadRequestTracesPer")}
       />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="text-xs font-medium text-muted">
-          <span className="mb-1.5 block">Runtime</span>
+          <span className="mb-1.5 block">{t("RuntimeHubTelemetry.runtime")}</span>
           <select value={runtimeFilter} onChange={(event) => setRuntimeFilter(event.target.value)} className={CONTROL_CLASS}>
-            <option value="">All runtimes</option>
+            <option value="">{t("RuntimeHubTelemetry.allRuntimes")}</option>
             {runtimes.map((runtime) => (
               <option key={runtime.descriptor.runtimeId} value={runtime.descriptor.runtimeId}>
                 {runtime.descriptor.label}
@@ -144,7 +149,7 @@ export function RuntimeHubTelemetry() {
           </select>
         </label>
         <BusyButton type="button" busy={busy["telemetry-traces"]} onClick={() => void refresh()}>
-          <RefreshCw size={14} aria-hidden="true" /> Refresh traces
+          <RefreshCw size={14} aria-hidden="true" /> {t("RuntimeHubTelemetry.refreshTraces")}
         </BusyButton>
       </div>
 
@@ -152,7 +157,7 @@ export function RuntimeHubTelemetry() {
 
       {traces.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-faint">
-          No traces recorded yet. Load a model or send a diagnostics API request to populate this view.
+          {t("RuntimeHubTelemetry.noTracesRecordedYetLoad")}
         </p>
       ) : (
         Array.from(grouped.entries()).map(([modelId, modelTraces]) => (
@@ -169,12 +174,12 @@ export function RuntimeHubTelemetry() {
 
       <section className="rounded-xl border border-border bg-surface p-4" aria-labelledby="support-bundle-title">
         <SectionHeading
-          title="Support bundle"
-          description="Bundles recent traces, a bounded runtime log tail, and hardware/compatibility context into one exportable file. Redaction runs before this preview is ever shown, so what you see here is exactly what would be written to disk."
+          title={t("RuntimeHubTelemetry.supportBundle")}
+          description={t("RuntimeHubTelemetry.bundlesRecentTracesBoundedRuntime")}
         />
         <div className="mt-3 flex flex-wrap gap-2">
           <BusyButton type="button" busy={busy["telemetry-support-bundle"]} onClick={() => void preview()}>
-            <Eye size={14} aria-hidden="true" /> Preview support bundle
+            <Eye size={14} aria-hidden="true" /> {t("RuntimeHubTelemetry.previewSupportBundle")}
           </BusyButton>
           <BusyButton
             type="button"
@@ -183,11 +188,11 @@ export function RuntimeHubTelemetry() {
             disabled={!supportBundle}
             onClick={() => void exportToFile()}
           >
-            <Download size={14} aria-hidden="true" /> Export to file
+            <Download size={14} aria-hidden="true" /> {t("RuntimeHubTelemetry.exportFile")}
           </BusyButton>
           {supportBundle && (
             <BusyButton type="button" variant="ghost" onClick={() => clearSupportBundle()}>
-              Clear preview
+              {t("RuntimeHubTelemetry.clearPreview")}
             </BusyButton>
           )}
         </div>
@@ -201,19 +206,18 @@ export function RuntimeHubTelemetry() {
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-success/30 bg-success-soft px-3 py-2 text-xs text-success">
               <ShieldCheck size={14} aria-hidden="true" />
               <span>
-                {supportBundle.redactionTotals.findingsRedacted} finding(s) redacted across {supportBundle.traces.length} trace(s)
-                and {supportBundle.runtimeLogs.length} runtime log tail(s).
+                {t("RuntimeHubTelemetry.findingSRedactedAcrossTrace", { findingsRedacted: supportBundle.redactionTotals.findingsRedacted, count: supportBundle.traces.length, count2: supportBundle.runtimeLogs.length })}
               </span>
             </div>
             <div>
-              <p className="mb-1.5 text-xs font-medium text-muted">This bundle deliberately excludes</p>
+              <p className="mb-1.5 text-xs font-medium text-muted">{t("RuntimeHubTelemetry.bundleDeliberatelyExcludes")}</p>
               <ul className="list-disc space-y-0.5 pl-4 text-xs leading-5 text-muted">
                 {supportBundle.excluded.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
             </div>
-            <JsonView value={supportBundle} label="Full bundle contents (exactly what would be exported)" />
+            <JsonView value={supportBundle} label={t("RuntimeHubTelemetry.fullBundleContentsExactlyWhat")} />
           </div>
         )}
       </section>

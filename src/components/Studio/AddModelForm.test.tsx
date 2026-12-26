@@ -10,6 +10,7 @@ const client = vi.hoisted(() => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../lib/i18n", () => ({
   useT: () => ({ t: (key: string) => key, locale: "en-US" }),
+  translate: (key: string) => key,
 }));
 vi.mock("../../lib/studioClient", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../lib/studioClient")>();
@@ -50,7 +51,8 @@ describe("AddModelForm MFLUX mode", () => {
     });
 
     expect(screen.getByDisplayValue("black-forest-labs/FLUX.1-dev")).toBeTruthy();
-    expect(screen.getByRole("option", { name: "8-bit" })).toHaveProperty("selected", true);
+    const bits = screen.getAllByRole("option", { name: "AddModelForm.bit" }) as HTMLOptionElement[];
+    expect(bits.filter((option) => option.selected).map((option) => option.value)).toEqual(["8"]);
     expect(screen.queryByTestId("model-files")).toBeNull();
     expect(screen.getByText("Studio.add.mfluxToken")).toBeTruthy();
   });

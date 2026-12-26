@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ComponentSlot, GenerationModelSpec } from "./studioClient";
 import { describeWeightFile } from "./weightFileHints";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type DiscoverySource = "civitai" | "hugging_face";
 export type DiscoveryAssetKind = "model" | "lora";
@@ -41,17 +43,17 @@ export interface WorkflowUpload { name: string; dataBase64: string }
 export type WorkflowKind = "music" | "talking_character" | "motion_control" | "extend_video";
 
 export const CURATED_STUDIO_PROFILES = [
-  { id: "qwen-image", name: "Qwen Image 2.1", query: "Qwen Image 2.1 GGUF", source: "hugging_face" as const, kind: "model" as const, minRamBytes: 16 * 1024 ** 3, note: "Image generation/editing; prefer a GGUF or safetensors build with explicit license metadata." },
-  { id: "flux", name: "FLUX image", query: "FLUX.1 dev GGUF", source: "hugging_face" as const, kind: "model" as const, minRamBytes: 12 * 1024 ** 3, note: "High-quality still images and broad LoRA ecosystem." },
-  { id: "wan", name: "Wan video", query: "Wan 2.2 TI2V GGUF", source: "hugging_face" as const, kind: "model" as const, minRamBytes: 20 * 1024 ** 3, note: "Image/text-to-video family; exact fit depends heavily on quantization." },
-  { id: "character-lora", name: "Character / style LoRAs", query: "character", source: "civitai" as const, kind: "lora" as const, minRamBytes: 0, note: "Browse verified LoRA files and add them directly to Studio." },
+  { id: "qwen-image", name: "Qwen Image 2.1", query: "Qwen Image 2.1 GGUF", source: "hugging_face" as const, kind: "model" as const, minRamBytes: 16 * 1024 ** 3, get note() { return translate("StudioParity.imageGenerationEditingPreferGguf"); } },
+  { id: "flux", get name() { return translate("StudioParity.fluxImage"); }, query: "FLUX.1 dev GGUF", source: "hugging_face" as const, kind: "model" as const, minRamBytes: 12 * 1024 ** 3, get note() { return translate("StudioParity.highQualityStillImagesBroad"); } },
+  { id: "wan", get name() { return translate("StudioParity.wanVideo"); }, query: "Wan 2.2 TI2V GGUF", source: "hugging_face" as const, kind: "model" as const, minRamBytes: 20 * 1024 ** 3, get note() { return translate("StudioParity.imageTextVideoFamilyExact"); } },
+  { id: "character-lora", get name() { return translate("StudioParity.characterStyleLoras"); }, query: "character", source: "civitai" as const, kind: "lora" as const, minRamBytes: 0, get note() { return translate("StudioParity.browseVerifiedLoraFilesAdd"); } },
 ] as const;
 
 export const WORKFLOW_PRESETS: Record<WorkflowKind, { label: string; description: string; placeholders: string[] }> = {
-  music: { label: "Music", description: "Run an ACE-Step or compatible ComfyUI music workflow.", placeholders: ["prompt", "negative_prompt", "duration_seconds"] },
-  talking_character: { label: "Talking Character", description: "Run a talking-character/lip-sync workflow with an uploaded portrait.", placeholders: ["input_image", "script", "prompt"] },
-  motion_control: { label: "Motion Control", description: "Drive a video workflow from a reference image and motion prompt.", placeholders: ["input_image", "prompt", "negative_prompt"] },
-  extend_video: { label: "Extend Video", description: "Upload an existing clip and run a continuation/extension workflow.", placeholders: ["input_video", "prompt", "negative_prompt"] },
+  music: { get label() { return translate("StudioParity.music"); }, get description() { return translate("StudioParity.runAceStepCompatibleComfyui"); }, placeholders: ["prompt", "negative_prompt", "duration_seconds"] },
+  talking_character: { get label() { return translate("StudioParity.talkingCharacter"); }, get description() { return translate("StudioParity.runTalkingCharacterLipSync"); }, placeholders: ["input_image", "script", "prompt"] },
+  motion_control: { get label() { return translate("StudioParity.motionControl"); }, get description() { return translate("StudioParity.driveVideoWorkflowReferenceImage"); }, placeholders: ["input_image", "prompt", "negative_prompt"] },
+  extend_video: { get label() { return translate("StudioParity.extendVideo"); }, get description() { return translate("StudioParity.uploadExistingClipRunContinuation"); }, placeholders: ["input_video", "prompt", "negative_prompt"] },
 };
 
 export const studioParityClient = {
@@ -84,7 +86,7 @@ export function modelSpecForDownload(item: DiscoveryItem, path: string, sizeByte
     source: { kind: "components" },
     defaults: { width: video ? 832 : 1024, height: video ? 480 : 1024, steps: video ? 20 : 24, cfgScale: 4, sampleMethod: "euler", flowShift: null, fps: 24, videoFrames: 81, frameGrid: "down_to4n_plus1" },
     minRamBytes: Math.ceil(Math.max(sizeBytes * 1.35, video ? 16 * 1024 ** 3 : 8 * 1024 ** 3)),
-    license: { id: `community-${item.id}`, name: "Upstream model terms", url: item.pageUrl, excludedTerritories: [], acceptanceRequired: false },
+    license: { id: `community-${item.id}`, name: translate("StudioParity.upstreamModelTerms"), url: item.pageUrl, excludedTerritories: [], acceptanceRequired: false },
     extraLaunchArgs: [], engine: "stable_diffusion_cpp", quantizationBits: quantization ? Number(quantization) : null,
     readsRefImages: !video && describeWeightFile(item.fileName).readsRefImages,
   };

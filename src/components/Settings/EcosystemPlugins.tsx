@@ -19,6 +19,7 @@ import type {
 import { useT } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { Button, StatusPill } from "../ui";
+import { wordFor } from "../../lib/i18n/words";
 
 function healthTone(health: PluginRuntimeHealth): "success" | "warning" | "neutral" | "danger" {
   if (health === "healthy") return "success";
@@ -69,9 +70,9 @@ function ComponentRow({
           <div className="flex flex-wrap items-center gap-2">
             <span className="break-all text-xs font-medium text-foreground">{component.label}</span>
             <StatusPill tone={component.state === "active" ? "success" : component.state === "needs_setup" ? "warning" : component.state === "blocked" ? "danger" : "neutral"}>
-              {component.state.replace("_", " ")}
+              {wordFor(component.state)}
             </StatusPill>
-            <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-faint">{component.kind.replace("_", " ")}</span>
+            <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] text-faint">{wordFor(component.kind)}</span>
           </div>
           <p className="mt-1 text-xs leading-5 text-muted">{component.detail}</p>
           {component.activation_id && (
@@ -158,7 +159,7 @@ export function EcosystemPlugins() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h4 className="text-sm font-semibold text-foreground">{plugin.name}</h4>
-                  <StatusPill tone={healthTone(plugin.health)}>{plugin.health.replace("_", " ")}</StatusPill>
+                  <StatusPill tone={healthTone(plugin.health)}>{wordFor(plugin.health)}</StatusPill>
                   <StatusPill tone={plugin.signed ? "success" : "warning"}>{plugin.signed ? t("EcosystemPlugins.signed") : t("EcosystemPlugins.localUnsigned")}</StatusPill>
                 </div>
                 <p className="mt-1 break-all font-mono text-[11px] text-faint">{plugin.package_id} · v{plugin.version ?? "—"}</p>

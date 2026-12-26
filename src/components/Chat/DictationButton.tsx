@@ -379,7 +379,7 @@ export const DictationButton = forwardRef<DictationButtonHandle, DictationButton
         const blockedKind = blockedPermissionKind(capabilities);
         if (blockedKind) {
           await openPermissionSettings(blockedKind);
-          throw new Error(`${blockedKind} permission is disabled for Little Monkey.`);
+          throw new Error(t("DictationButton.permissionDisabledLittleMonkey", { blockedKind }));
         }
         const config = await companionClient.config();
         if (pendingStartRef.current !== pendingStart) return;
@@ -394,7 +394,7 @@ export const DictationButton = forwardRef<DictationButtonHandle, DictationButton
         }
         if (started.sessionId !== sessionId) {
           void dictationClient.cancel(started.sessionId).catch(() => undefined);
-          throw new Error("Native dictation returned a mismatched session id");
+          throw new Error(t("DictationButton.nativeDictationReturnedMismatchedSession"));
         }
         pendingStartRef.current = null;
         if (pendingStart.settleRequested) {

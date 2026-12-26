@@ -26,6 +26,7 @@ import {
 } from '../../lib/companionClient';
 import { dictationClient, type DictationCapabilities } from '../../lib/dictationClient';
 import { errorMessage } from '../../lib/errors';
+import { Phrase } from "../ui";
 import { useT } from '../../lib/i18n';
 import '../../lib/i18n/settingsTexts';
 import {
@@ -44,6 +45,7 @@ import {
 } from '../../lib/talkClient';
 import { talkPlayer } from '../../lib/talkPlayback';
 import { Button } from '../ui';
+import "../../lib/i18n/settingsTexts";
 
 /** Download size, in the units the choice is actually weighed in. */
 function formatModelSize(bytes: number): string {
@@ -64,10 +66,10 @@ const WAKE_TEST_MS = 10_000;
  * section has to be able to say which one is selected instead of asking the
  * operator to go and find out.
  */
-const BACKEND_LABEL: Record<TranscriptionBackendKind, string> = {
-  local_whisper: 'local whisper.cpp on this machine',
-  provider: 'a BYOK provider',
-  executable_extension: 'a sandboxed executable extension',
+const BACKEND_LABEL_KEYS: Record<TranscriptionBackendKind, string> = {
+  local_whisper: 'VoiceSettingsSection.localWhisperCppOnThis',
+  provider: 'VoiceSettingsSection.aByokProvider',
+  executable_extension: 'VoiceSettingsSection.aSandboxedExecutableExtension',
 };
 
 export interface VoiceSettingsSectionProps {
@@ -118,7 +120,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         .filter((device) => device.kind === kind)
         .map((device, index) => ({
           deviceId: device.deviceId,
-          label: device.label || `${kind === 'audioinput' ? 'Microphone' : 'Speaker'} ${index + 1}`,
+          label: device.label || t(kind === 'audioinput' ? "VoiceSettingsSection.microphone2" : "VoiceSettingsSection.speaker2", { index: index + 1 }),
         }));
     setInputs(named('audioinput'));
     setOutputs(named('audiooutput'));
@@ -201,8 +203,8 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       );
       setNote(
         result.text.trim()
-          ? `Heard: “${result.text.trim()}” (via ${result.backend}).`
-          : `The microphone recorded ${blob.size} bytes, but ${result.backend} found no words in it.`,
+          ? t("VoiceSettingsSection.heardVia", { text: result.text.trim(), backend: result.backend })
+          : t("VoiceSettingsSection.microphoneRecordedBytesButFound", { size: blob.size, backend: result.backend }),
       );
     } catch (reason) {
       setError(errorMessage(reason));
@@ -228,8 +230,8 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       const played = await player.play(base64AudioBlob(speech.audioBase64, speech.mediaType));
       setNote(
         played
-          ? 'Played a test phrase through the selected output.'
-          : 'The output refused to play the test phrase. Try another speaker.',
+          ? t("VoiceSettingsSection.playedTestPhraseThroughSelected")
+          : t("VoiceSettingsSection.outputRefusedPlayTestPhrase"),
       );
     } catch (reason) {
       setError(errorMessage(reason));
@@ -245,7 +247,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       const status = await talkClient.wakeWordReportFalseTrigger();
       setWakeStatus(status);
       setNote(
-        `Recorded. ${status.falseTriggerReports} false ${status.falseTriggerReports === 1 ? 'trigger' : 'triggers'} reported this session.`,
+        t(status.falseTriggerReports === 1 ? "VoiceSettingsSection.recordedFalseTriggerReportedSession" : "VoiceSettingsSection.recordedFalseTriggersReportedSession", { falseTriggerReports: status.falseTriggerReports }),
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -255,7 +257,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
   const testWakeWord = useCallback(async () => {
     setBusy('wake');
     setError(null);
-    setNote('Listening for the configured wake word…');
+    setNote(t("VoiceSettingsSection.listeningConfiguredWakeWord"));
     let stream: MediaStream | null = null;
     let context: AudioContext | null = null;
     let source: MediaStreamAudioSourceNode | null = null;
@@ -264,7 +266,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
     let grantId: string | null = null;
     let timeoutId: number | null = null;
     try {
-      await onSave(config, 'Wake word settings saved for the production-path test.');
+      await onSave(config, t("VoiceSettingsSection.wakeWordSettingsSavedProduction"));
       const grant = await companionClient.grant('microphone', 60_000, 'wake-word-test');
       grantId = grant.grantId;
       stream = await openMicrophone({
@@ -274,7 +276,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       context = new AudioContext();
       if (context.state === 'suspended') await context.resume();
       if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') {
-        throw new Error('This webview does not support the required AudioWorklet PCM path');
+        throw new Error(t("VoiceSettingsSection.webviewDoesNotSupportRequired"));
       }
       await context.audioWorklet.addModule(PCM_CAPTURE_WORKLET_URL);
       worklet = new AudioWorkletNode(context, 'little-monkey-pcm-capture', {
@@ -325,12 +327,12 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       };
       const timedOut = new Promise<never>((_, reject) => {
         timeoutId = window.setTimeout(
-          () => reject(new Error('No wake word was detected in 10 seconds')),
+          () => reject(new Error(t("VoiceSettingsSection.noWakeWordWasDetected"))),
           WAKE_TEST_MS,
         );
       });
       await Promise.race([detected, timedOut]);
-      setNote('Wake word detected by the production local KWS path.');
+      setNote(t("VoiceSettingsSection.wakeWordDetectedProductionLocal"));
     } catch (reason) {
       setError(errorMessage(reason));
       setNote(null);
@@ -355,7 +357,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
    * way out of this the whole configuration becomes unsaveable. */
   const armedElsewhere = !localOnly && (voice.wakePhraseEnabled || voice.alwaysListening);
   const [transcriptionLanguages, setTranscriptionLanguages] = useState<TranscriptionLanguage[]>([
-    { id: 'auto', label: 'Detect automatically' },
+    { id: 'auto', label: t("VoiceSettingsSection.detectAutomatically") },
   ]);
   const [models, setModels] = useState<TranscriptionModel[]>([]);
   const [installing, setInstalling] = useState<string | null>(null);
@@ -411,19 +413,19 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
     <section className="rounded-lg border border-border bg-surface p-4">
       <div className="flex items-center gap-2">
         <Mic size={16} />
-        <h3 className="text-sm font-semibold">Talk</h3>
+        <h3 className="text-sm font-semibold">{t("VoiceSettingsSection.talk")}</h3>
       </div>
       <p className="mt-1 text-xs text-muted">
-        Choose the classic speech pipeline or one low-latency provider session. The classic pipeline remains the default.
+        {t("VoiceSettingsSection.chooseClassicSpeechPipelineOne")}
       </p>
       <p className="mt-1 text-[11px] text-faint">
         {(voice.engineKind ?? 'pipeline') === 'pipeline'
-          ? <>Transcription runs through {BACKEND_LABEL[voice.backend]}, chosen under “Voice and transcription” above. A spoken turn uses the ordinary configured model route and speech backend. No Talk recording is written anywhere.</>
-          : <>Realtime uses a native audio-in/audio-out model session. The local Whisper, chat-model route, TTS, and wake controls below are not used or shown in this mode.</>}
+          ? <>{t("VoiceSettingsSection.transcriptionRunsThroughChosenUnder", { backend: t(BACKEND_LABEL_KEYS[voice.backend]) })}</>
+          : <>{t("VoiceSettingsSection.realtimeUsesNativeAudioAudio")}</>}
       </p>
 
       <div className="mt-4 rounded-md border border-border p-3">
-        <h4 className="text-xs font-semibold">Voice mode</h4>
+        <h4 className="text-xs font-semibold">{t("VoiceSettingsSection.voiceMode")}</h4>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <label className={`rounded-md border p-3 text-xs ${(voice.engineKind ?? 'pipeline') === 'pipeline' ? 'border-accent bg-accent/5' : 'border-border'}`}>
             <input
@@ -433,8 +435,8 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
               checked={(voice.engineKind ?? 'pipeline') === 'pipeline'}
               onChange={() => patch({ engineKind: 'pipeline' })}
             />
-            <span className="font-medium">Classic pipeline</span>
-            <span className="mt-1 block text-[11px] text-faint">Microphone → VAD → transcription → normal agent turn → speech. Existing behavior and routing.</span>
+            <span className="font-medium">{t("VoiceSettingsSection.classicPipeline")}</span>
+            <span className="mt-1 block text-[11px] text-faint">{t("VoiceSettingsSection.microphoneVadTranscriptionNormalAgent")}</span>
           </label>
           <label className={`rounded-md border p-3 text-xs ${voice.engineKind === 'realtime' ? 'border-accent bg-accent/5' : 'border-border'}`}>
             <input
@@ -447,8 +449,8 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
                 patch({ engineKind: 'realtime', wakePhraseEnabled: false, alwaysListening: false });
               }}
             />
-            <span className="font-medium">Realtime WebRTC</span>
-            <span className="mt-1 block text-[11px] text-faint">A direct live audio session. It does not silently fall back to the pipeline or another provider.</span>
+            <span className="font-medium">{t("VoiceSettingsSection.realtimeWebrtc")}</span>
+            <span className="mt-1 block text-[11px] text-faint">{t("VoiceSettingsSection.directLiveAudioSessionDoes")}</span>
           </label>
         </div>
       </div>
@@ -457,93 +459,93 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         <div className="mt-4 rounded-md border border-warning/40 bg-warning/5 p-3">
           <div className="flex items-center gap-2">
             <AlertTriangle size={14} />
-            <h4 className="text-xs font-semibold">Realtime provider</h4>
+            <h4 className="text-xs font-semibold">{t("VoiceSettingsSection.realtimeProvider")}</h4>
             <span className={`ml-auto text-[11px] ${realtimeStatus?.configured ? 'text-success' : 'text-warning'}`}>
               {voice.realtimeProviderId === 'loopback'
-                ? 'Loopback test peer · no provider key used'
-                : realtimeStatus?.configured ? `${realtimeStatus.activeSessions} active · key in OS keychain` : 'OpenAI key required'}
+                ? t("VoiceSettingsSection.loopbackTestPeerNoProvider")
+                : realtimeStatus?.configured ? t("VoiceSettingsSection.activeKeyOsKeychain", { activeSessions: realtimeStatus.activeSessions }) : t("VoiceSettingsSection.openaiKeyRequired")}
             </span>
           </div>
           {/* The privacy claim below is only true of the real provider, so the
               loopback peer states its own terms rather than borrowing them. */}
           <p className="mt-1 text-[11px] text-faint">
             {voice.realtimeProviderId === 'loopback'
-              ? 'Nothing leaves this machine. Audio is answered by a local test peer, so the session proves the routing and produces no real answers.'
-              : 'During an active session, microphone audio and a bounded text context are sent to OpenAI. The ordinary API key stays in the native keychain broker and is never exposed to the WebView, logs, storage, or a URL.'}
+              ? t("VoiceSettingsSection.nothingLeavesMachineAudioAnswered")
+              : t("VoiceSettingsSection.duringActiveSessionMicrophoneAudio")}
           </p>
           <p className="mt-1 text-[11px] text-faint">
-            Capabilities: audio in/out, input and assistant transcripts, semantic or manual VAD, barge-in, function tools, and provider usage events.
+            {t("VoiceSettingsSection.capabilitiesAudioOutInputAssistant")}
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="text-xs text-muted">Provider
+            <label className="text-xs text-muted">{t("VoiceSettingsSection.provider")}
               <select
                 className={`${INPUT} mt-1`}
                 value={voice.realtimeProviderId ?? 'openai'}
                 onChange={(event) => patch({ realtimeProviderId: event.target.value as VoiceConfig['realtimeProviderId'] })}
               >
-                <option value="openai">OpenAI (fixed official origin)</option>
-                <option value="loopback">Loopback test peer — local, not a model</option>
+                <option value="openai">{t("VoiceSettingsSection.openaiFixedOfficialOrigin")}</option>
+                <option value="loopback">{t("VoiceSettingsSection.loopbackTestPeerLocalNot")}</option>
               </select>
               <span className="mt-1 block text-[11px] text-faint">
-                The loopback peer is for testing audio routing only: it runs on this machine, makes no network call, and echoes rather than answers.
+                {t("VoiceSettingsSection.loopbackPeerTestingAudioRouting")}
               </span>
             </label>
-            <label className="text-xs text-muted">Model
+            <label className="text-xs text-muted">{t("VoiceSettingsSection.model")}
               <input className={`${INPUT} mt-1`} value={voice.realtimeModel ?? 'gpt-realtime-2.1'} maxLength={128} onChange={(event) => patch({ realtimeModel: event.target.value })} />
             </label>
-            <label className="text-xs text-muted">Voice
+            <label className="text-xs text-muted">{t("VoiceSettingsSection.voice")}
               <select className={`${INPUT} mt-1`} value={voice.realtimeVoice ?? 'marin'} onChange={(event) => patch({ realtimeVoice: event.target.value })}>
                 {['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'].map((value) => <option key={value} value={value}>{value}</option>)}
               </select>
             </label>
-            <label className="text-xs text-muted">Turn detection
+            <label className="text-xs text-muted">{t("VoiceSettingsSection.turnDetection")}
               <select className={`${INPUT} mt-1`} value={voice.realtimeTurnDetection ?? 'semantic_vad'} onChange={(event) => patch({ realtimeTurnDetection: event.target.value as VoiceConfig['realtimeTurnDetection'] })}>
-                <option value="semantic_vad">Semantic VAD · automatic interruption</option>
-                <option value="manual">Push to talk</option>
+                <option value="semantic_vad">{t("VoiceSettingsSection.semanticVad")} · {t("VoiceSettingsSection.automaticInterruption")}</option>
+                <option value="manual">{t("VoiceSettingsSection.pushTalk")}</option>
               </select>
             </label>
           </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="text-xs text-muted">Microphone
+            <label className="text-xs text-muted">{t("VoiceSettingsSection.microphone")}
               <select className={`${INPUT} mt-1`} value={voice.inputDeviceId ?? ''} onChange={(event) => patch({ inputDeviceId: event.target.value || null })}>
-                <option value="">System default</option>
+                <option value="">{t("VoiceSettingsSection.systemDefault")}</option>
                 {inputs.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.label}</option>)}
               </select>
             </label>
-            <label className="text-xs text-muted">Speaker
+            <label className="text-xs text-muted">{t("VoiceSettingsSection.speaker")}
               <select className={`${INPUT} mt-1`} value={voice.outputDeviceId ?? ''} onChange={(event) => { const chosen = event.target.value || null; void player.setOutput(chosen); patch({ outputDeviceId: chosen }); }}>
-                <option value="">System default</option>
+                <option value="">{t("VoiceSettingsSection.systemDefault")}</option>
                 {outputs.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.label}</option>)}
               </select>
             </label>
           </div>
           <div className="mt-3 flex items-center gap-2 text-[11px] text-faint">
             <Gauge size={13} />
-            <span>{realtimeMetrics ? `${realtimeMetrics.metrics.length} realtime sessions · ${realtimeMetrics.interruptCount} interrupted · ${realtimeMetrics.reconnectCount} reconnects` : 'Realtime metrics loading…'}</span>
+            <span>{realtimeMetrics ? t("VoiceSettingsSection.realtimeSessionsInterruptedReconnects", { count: realtimeMetrics.metrics.length, interruptCount: realtimeMetrics.interruptCount, reconnectCount: realtimeMetrics.reconnectCount }) : t("VoiceSettingsSection.realtimeMetricsLoading")}</span>
             <Button
               className="ml-auto"
               size="sm"
               disabled={!realtimeMetrics?.metrics.length}
               onClick={() => void realtimeVoiceClient.clearMetrics().then(() => realtimeVoiceClient.metrics()).then(setRealtimeMetrics).catch((reason) => setError(errorMessage(reason)))}
-            ><Trash2 size={13} />Clear realtime metrics</Button>
+            ><Trash2 size={13} />{t("VoiceSettingsSection.clearRealtimeMetrics")}</Button>
           </div>
           {latestRealtime && (
             <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
               {[
-                ['Connect', latestRealtime.connectionMs],
-                ['First recognized speech', latestRealtime.firstRecognizedSpeechMs],
-                ['First model event', latestRealtime.firstModelEventMs],
-                ['First output audio', latestRealtime.firstAudioMs],
-                ['End to end', latestRealtime.endToEndMs],
+                [t("VoiceSettingsSection.connect"), latestRealtime.connectionMs],
+                [t("VoiceSettingsSection.firstRecognizedSpeech"), latestRealtime.firstRecognizedSpeechMs],
+                [t("VoiceSettingsSection.firstModelEvent"), latestRealtime.firstModelEventMs],
+                [t("VoiceSettingsSection.firstOutputAudio"), latestRealtime.firstAudioMs],
+                [t("VoiceSettingsSection.endEnd"), latestRealtime.endToEndMs],
               ].map(([label, value]) => (
                 <div key={String(label)} className="flex justify-between gap-2">
                   <dt className="text-muted">{String(label)}</dt>
-                  <dd className="tabular-nums">{typeof value === 'number' ? `${value} ms` : '—'}</dd>
+                  <dd className="tabular-nums">{typeof value === 'number' ? t("VoiceSettingsSection.ms", { value }) : '—'}</dd>
                 </div>
               ))}
-              <div className="flex justify-between gap-2"><dt className="text-muted">Tool round trips</dt><dd>{latestRealtime.toolRoundTripMs.length}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-muted">Output underruns</dt><dd>{latestRealtime.outputUnderruns}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-muted">Provider tokens</dt><dd>{latestRealtime.inputTokens} in · {latestRealtime.outputTokens} out</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-muted">{t("VoiceSettingsSection.toolRoundTrips")}</dt><dd>{latestRealtime.toolRoundTripMs.length}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-muted">{t("VoiceSettingsSection.outputUnderruns")}</dt><dd>{latestRealtime.outputUnderruns}</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-muted">{t("VoiceSettingsSection.providerTokens")}</dt><dd>{t("VoiceSettingsSection.in", { inputTokens: latestRealtime.inputTokens })} · {t("VoiceSettingsSection.out", { outputTokens: latestRealtime.outputTokens })}</dd></div>
             </dl>
           )}
         </div>
@@ -602,16 +604,16 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
 
       {(voice.engineKind ?? 'pipeline') === 'pipeline' && (
         <>
-      <p className="mt-4 text-xs font-semibold">Classic pipeline settings</p>
+      <p className="mt-4 text-xs font-semibold">{t("VoiceSettingsSection.classicPipelineSettings")}</p>
       <label className="mt-3 block text-xs text-muted">
-        Agent model route
+        {t("VoiceSettingsSection.agentModelRoute")}
         <select className={`${INPUT} mt-1`} value="session" disabled>
-          <option value="session">The session&apos;s ordinary selected chat model</option>
+          <option value="session">{t("VoiceSettingsSection.sessionsOrdinarySelectedChatModel")}</option>
         </select>
-        <span className="mt-1 block text-[11px] text-faint">Voice and typed turns share the same routing, failover policy, durable run, tools, and permissions.</span>
+        <span className="mt-1 block text-[11px] text-faint">{t("VoiceSettingsSection.voiceTypedTurnsShareSame")}</span>
       </label>
       <label className="mt-3 block text-xs text-muted">
-        Transcription model
+        {t("VoiceSettingsSection.transcriptionModel")}
         <select
           className={`${INPUT} mt-1`}
           value={voice.transcriptionModel || 'base'}
@@ -621,14 +623,14 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
           {models.map((model) => (
             <option key={model.id} value={model.id}>
               {model.label} · {formatModelSize(model.bytes)}
-              {model.installed ? '' : ' · downloads'}
+              {model.installed ? '' : t("VoiceSettingsSection.downloads")}
             </option>
           ))}
         </select>
         <span className="mt-1 block text-[11px] text-faint">
           {installing
-            ? `Downloading ${installing}… it is verified against its published checksum before anything uses it.`
-            : 'A bigger model hears names and accents the small one guesses at, and takes longer per utterance. Each one is downloaded once.'}
+            ? t("VoiceSettingsSection.downloadingVerifiedAgainstPublishedCheck", { installing })
+            : t("VoiceSettingsSection.biggerModelHearsNamesAccents")}
         </span>
         {modelError && (
           <span role="alert" className="mt-1 block text-[11px] text-danger">
@@ -638,7 +640,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       </label>
 
       <label className="mt-3 block text-xs text-muted">
-        Spoken language
+        {t("VoiceSettingsSection.spokenLanguage")}
         <select
           className={`${INPUT} mt-1`}
           value={voice.language || 'auto'}
@@ -651,22 +653,19 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
           ))}
         </select>
         <span className="mt-1 block text-[11px] text-faint">
-          Automatic detection decides from the audio, and one sentence is not much to go on: a
-          mostly-English question with a Swedish name in it detects as English, and the name comes
-          back spelled the way an English speaker would have said it. Naming the language you
-          actually speak fixes that.
+          {t("VoiceSettingsSection.automaticDetectionDecidesAudioOne")}
         </span>
       </label>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="text-xs text-muted">
-          Microphone
+          {t("VoiceSettingsSection.microphone")}
           <select
             className={`${INPUT} mt-1`}
             value={voice.inputDeviceId ?? ''}
             onChange={(event) => patch({ inputDeviceId: event.target.value || null })}
           >
-            <option value="">System default</option>
+            <option value="">{t("VoiceSettingsSection.systemDefault")}</option>
             {inputs.map((device) => (
               <option key={device.deviceId} value={device.deviceId}>
                 {device.label}
@@ -675,7 +674,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
           </select>
         </label>
         <label className="text-xs text-muted">
-          Speaker
+          {t("VoiceSettingsSection.speaker")}
           <select
             className={`${INPUT} mt-1`}
             value={voice.outputDeviceId ?? ''}
@@ -687,7 +686,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
               patch({ outputDeviceId: chosen });
             }}
           >
-            <option value="">System default</option>
+            <option value="">{t("VoiceSettingsSection.systemDefault")}</option>
             {outputs.map((device) => (
               <option key={device.deviceId} value={device.deviceId}>
                 {device.label}
@@ -696,30 +695,30 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
           </select>
         </label>
         <label className="text-xs text-muted">
-          Speech backend
+          {t("VoiceSettingsSection.speechBackend")}
           <select
             className={`${INPUT} mt-1`}
             value={voice.ttsBackend}
             onChange={(event) => patch({ ttsBackend: event.target.value as VoiceConfig['ttsBackend'] })}
           >
-            <option value="system">This machine&apos;s system voice</option>
+            <option value="system">{t("VoiceSettingsSection.machinesSystemVoice")}</option>
           </select>
         </label>
         <div className="flex items-end gap-2">
           <Button size="sm" disabled={busy !== null} onClick={() => void testMicrophone()}>
             <Mic size={14} />
-            {busy === 'mic' ? 'Listening…' : 'Test microphone'}
+            {busy === 'mic' ? t("VoiceSettingsSection.listening") : t("VoiceSettingsSection.testMicrophone")}
           </Button>
           <Button size="sm" disabled={busy !== null} onClick={() => void testSpeaker()}>
             <Volume2 size={14} />
-            Test speaker
+            {t("VoiceSettingsSection.testSpeaker")}
           </Button>
         </div>
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <label className="text-xs text-muted">
-          Minimum speech (ms)
+          {t("VoiceSettingsSection.minimumSpeechMs")}
           <input
             className={`${INPUT} mt-1`}
             type="number"
@@ -730,11 +729,11 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             onChange={(event) => patch({ vadMinSpeechMs: Number(event.target.value) })}
           />
           <span className="mt-1 block text-[11px] text-faint">
-            How long a sound must last to count as speech rather than a door. 50–2000.
+            {t("VoiceSettingsSection.howLongSoundMustLast")}
           </span>
         </label>
         <label className="text-xs text-muted">
-          End-of-speech silence (ms)
+          {t("VoiceSettingsSection.endSpeechSilenceMs")}
           <input
             className={`${INPUT} mt-1`}
             type="number"
@@ -745,11 +744,11 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             onChange={(event) => patch({ vadSilenceMs: Number(event.target.value) })}
           />
           <span className="mt-1 block text-[11px] text-faint">
-            Raise it if Talk cuts you off mid-thought. 400–2000.
+            {t("VoiceSettingsSection.raiseIfTalkCutsOff")}
           </span>
         </label>
         <label className="text-xs text-muted">
-          Longest utterance (ms)
+          {t("VoiceSettingsSection.longestUtteranceMs")}
           <input
             className={`${INPUT} mt-1`}
             type="number"
@@ -760,7 +759,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             onChange={(event) => patch({ vadMaxUtteranceMs: Number(event.target.value) })}
           />
           <span className="mt-1 block text-[11px] text-faint">
-            A monologue is answered at this point rather than left running. 1000–90000.
+            {t("VoiceSettingsSection.monologueAnsweredPointRatherThan")}
           </span>
         </label>
       </div>
@@ -768,115 +767,110 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       <div className="mt-4 rounded-md border border-border p-3">
         <div className="flex items-center gap-2">
           <Radio size={14} className={wakeStatus?.acceptingAudio ? 'animate-pulse text-danger' : ''} />
-          <h4 className="text-xs font-semibold">Wake word</h4>
+          <h4 className="text-xs font-semibold">{t("VoiceSettingsSection.wakeWord")}</h4>
           {voice.alwaysListening && (
             <span className="rounded-full bg-danger/15 px-2 py-0.5 text-[11px] font-medium text-danger">
-              {wakeStatus?.acceptingAudio ? 'Listening now' : 'Always listening enabled'}
+              {wakeStatus?.acceptingAudio ? t("VoiceSettingsSection.listeningNow") : t("VoiceSettingsSection.alwaysListeningEnabled")}
             </span>
           )}
           <span className="ml-auto rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
-            Local · offline
+            {t("VoiceSettingsSection.local")} · {t("VoiceSettingsSection.offline")}
           </span>
         </div>
         <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Backend</dt>
-            <dd>{wakeStatus?.backend === 'sherpa_onnx' ? 'sherpa-onnx' : (wakeStatus?.backend ?? 'checking…')}</dd>
+            <dt className="text-muted">{t("VoiceSettingsSection.backend")}</dt>
+            <dd>{wakeStatus?.backend === 'sherpa_onnx' ? 'sherpa-onnx' : (wakeStatus?.backend ?? t("VoiceSettingsSection.checking"))}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Model/runtime</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.modelRuntime")}</dt>
             <dd>
               {wakeStatus?.lastError
-                ? 'load failed'
+                ? t("VoiceSettingsSection.loadFailed")
                 : wakeStatus?.available
-                  ? (wakeStatus.loaded ? 'loaded and verified' : 'files verified; runtime not opened')
-                  : 'unavailable'}
+                  ? (wakeStatus.loaded ? t("VoiceSettingsSection.loadedVerified") : t("VoiceSettingsSection.filesVerifiedRuntimeNotOpened"))
+                  : t("VoiceSettingsSection.unavailable")}
             </dd>
           </div>
           <div className="flex justify-between gap-2 sm:col-span-2">
-            <dt className="text-muted">Pinned runtime</dt>
-            <dd className="break-all text-right">{wakeStatus?.runtimeVersion ?? 'checking…'}</dd>
+            <dt className="text-muted">{t("VoiceSettingsSection.pinnedRuntime")}</dt>
+            <dd className="break-all text-right">{wakeStatus?.runtimeVersion ?? t("VoiceSettingsSection.checking")}</dd>
           </div>
           <div className="flex justify-between gap-2 sm:col-span-2">
-            <dt className="text-muted">Pinned model</dt>
-            <dd className="break-all text-right">{wakeStatus?.modelId ?? 'checking…'}</dd>
+            <dt className="text-muted">{t("VoiceSettingsSection.pinnedModel")}</dt>
+            <dd className="break-all text-right">{wakeStatus?.modelId ?? t("VoiceSettingsSection.checking")}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Model files</dt>
-            <dd>{wakeStatus ? formatModelSize(wakeStatus.modelBytes) : 'checking…'}</dd>
+            <dt className="text-muted">{t("VoiceSettingsSection.modelFiles")}</dt>
+            <dd>{wakeStatus ? formatModelSize(wakeStatus.modelBytes) : t("VoiceSettingsSection.checking")}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">License metadata</dt>
-            <dd>{wakeStatus?.modelLicense ?? 'checking…'}</dd>
+            <dt className="text-muted">{t("VoiceSettingsSection.licenseMetadata")}</dt>
+            <dd>{wakeStatus?.modelLicense ?? t("VoiceSettingsSection.checking")}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Inference/frame</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.inferenceFrame")}</dt>
             <dd className="tabular-nums">
               {wakeStatus?.averageInferenceMs == null
-                ? 'not measured yet'
-                : `${wakeStatus.averageInferenceMs.toFixed(1)} ms average`}
+                ? t("VoiceSettingsSection.notMeasuredYet")
+                : t("VoiceSettingsSection.msAverage", { averageInferenceMs: wakeStatus.averageInferenceMs.toFixed(1) })}
             </dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Dropped frames</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.droppedFrames")}</dt>
             <dd className="tabular-nums">{wakeStatus?.droppedFrames ?? 0}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted" title="Whole-process CPU across the armed window, sampled only when this panel asks.">
-              Idle CPU while armed
+            <dt className="text-muted" title={t("VoiceSettingsSection.wholeProcessCpuAcrossArmed")}>
+              {t("VoiceSettingsSection.idleCpuWhileArmed")}
             </dt>
             <dd className="tabular-nums">
               {wakeStatus?.idleCpuPercent == null
-                ? 'not measured yet'
+                ? t("VoiceSettingsSection.notMeasuredYet")
                 : `${wakeStatus.idleCpuPercent.toFixed(1)}%`}
             </dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted" title="Resident growth measured across the one model load, not derived from the file size.">
-              Resident model memory
+            <dt className="text-muted" title={t("VoiceSettingsSection.residentGrowthMeasuredAcrossOne")}>
+              {t("VoiceSettingsSection.residentModelMemory")}
             </dt>
-            <dd>{wakeStatus?.modelMemoryBytes == null ? 'not measured yet' : formatModelSize(wakeStatus.modelMemoryBytes)}</dd>
+            <dd>{wakeStatus?.modelMemoryBytes == null ? t("VoiceSettingsSection.notMeasuredYet") : formatModelSize(wakeStatus.modelMemoryBytes)}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Detections</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.detections")}</dt>
             <dd className="tabular-nums">{wakeStatus?.detections ?? 0}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">False triggers reported</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.falseTriggersReported")}</dt>
             <dd className="tabular-nums">{wakeStatus?.falseTriggerReports ?? 0}</dd>
           </div>
           <div className="flex justify-between gap-2 sm:col-span-2">
-            <dt className="text-muted">Measured detection latency</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.measuredDetectionLatency")}</dt>
             <dd className="tabular-nums">
               {wakeStatus?.averageDetectionLatencyMs == null
-                ? 'not measured yet'
-                : `${wakeStatus.averageDetectionLatencyMs.toFixed(1)} ms average`}
+                ? t("VoiceSettingsSection.notMeasuredYet")
+                : t("VoiceSettingsSection.msAverage2", { averageDetectionLatencyMs: wakeStatus.averageDetectionLatencyMs.toFixed(1) })}
             </dd>
           </div>
         </dl>
         {wakeStatus && !wakeStatus.available && (
           <p role="alert" className="mt-2 text-[11px] text-danger">
-            The checksum-verified KWS model is missing. Run <code>pnpm stage:wake-word</code> and
-            rebuild; Talk will not claim wake listening is ready until the native runtime opens it.
+            <Phrase text={t("VoiceSettingsSection.checksumVerifiedKwsModelMissing")} parts={{ command: <code>pnpm stage:wake-word</code> }} />
           </p>
         )}
         {wakeStatus?.lastError && (
           <p role="alert" className="mt-2 text-[11px] text-danger">
-            Native KWS error: {wakeStatus.lastError}
+            {t("VoiceSettingsSection.nativeKwsError", { lastError: wakeStatus.lastError })}
           </p>
         )}
         {!localOnly && (
           <div className="mt-2 flex items-start gap-2 rounded border border-warning/40 bg-warning/10 p-2 text-[11px]">
             <AlertTriangle size={12} className="mt-0.5 shrink-0" />
             <div>
-              Wake detection is local-only, and transcription is set to{' '}
-              {BACKEND_LABEL[voice.backend]}. Set Backend to “Local whisper.cpp” under “Voice and
-              transcription” above to enable it.
+              {t("VoiceSettingsSection.wakeDetectionLocalOnlyTranscription", { backend: t(BACKEND_LABEL_KEYS[voice.backend]) })}
               {armedElsewhere && (
                 <>
-                  {' '}
-                  Until then this pair cannot be saved at all — the checkbox below is left on and
-                  disabled, and every save is refused with it.
+                  {t("VoiceSettingsSection.untilThenPairCannotSaved")}
                   <Button
                     className="mt-2"
                     size="sm"
@@ -885,7 +879,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
                       patch({ wakePhraseEnabled: false, alwaysListening: false });
                     }}
                   >
-                    Turn wake listening off
+                    {t("VoiceSettingsSection.turnWakeListeningOff")}
                   </Button>
                 </>
               )}
@@ -906,14 +900,13 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
               });
             }}
           />
-          Enable local wake-word gating for Continuous Talk
+          {t("VoiceSettingsSection.enableLocalWakeWordGating")}
         </label>
         <span className="mt-1 block text-[11px] text-faint">
-          Applies while Talk is in Continuous mode. While armed, bounded PCM goes only to the local
-          keyword spotter; Whisper does not run until the wake word is detected.
+          {t("VoiceSettingsSection.appliesWhileTalkContinuousMode")}
         </span>
         <label className="mt-2 block text-xs text-muted">
-          Phrase
+          {t("VoiceSettingsSection.phrase")}
           <input
             className={`${INPUT} mt-1`}
             disabled={!voice.wakePhraseEnabled}
@@ -923,7 +916,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
           />
         </label>
         <label className="mt-2 block text-xs text-muted">
-          Sensitivity: {voice.wakeWordSensitivity ?? 50}
+          {t("VoiceSettingsSection.sensitivity", { wakeWordSensitivity: voice.wakeWordSensitivity ?? 50 })}
           <input
             className="mt-1 w-full"
             type="range"
@@ -935,7 +928,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             onChange={(event) => patch({ wakeWordSensitivity: Number(event.target.value) })}
           />
           <span className="mt-1 block text-[11px] text-faint">
-            Higher detects more easily and may trigger more often in background speech.
+            {t("VoiceSettingsSection.higherDetectsMoreEasilyMay")}
           </span>
         </label>
 
@@ -946,7 +939,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             onClick={() => void testWakeWord()}
           >
             <Mic size={14} />
-            {busy === 'wake' ? 'Listening for wake word…' : 'Test wake word'}
+            {busy === 'wake' ? t("VoiceSettingsSection.listeningWakeWord") : t("VoiceSettingsSection.testWakeWord")}
           </Button>
           <Button
             size="sm"
@@ -954,20 +947,17 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             disabled={busy !== null || !voice.wakePhraseEnabled}
             onClick={() => void reportFalseTrigger()}
           >
-            That was not me
+            {t("VoiceSettingsSection.wasNotMe")}
           </Button>
         </div>
         <span className="mt-1 block text-[11px] text-faint">
-          Reporting a false wake keeps a count and nothing else — no audio, no phrase, no time. Lower
-          Sensitivity if the count climbs.
+          {t("VoiceSettingsSection.reportingFalseWakeKeepsCount")}
         </span>
 
         {voice.alwaysListening ? (
           <div className="mt-3 rounded border border-danger/40 bg-danger/10 p-2">
             <p className="text-[11px] text-danger">
-              Opening Talk keeps the microphone active. Detection uses local sherpa-onnx only;
-              passive audio is not retained, Whisper starts only after a wake event, and closing
-              Talk closes the microphone.
+              {t("VoiceSettingsSection.openingTalkKeepsMicrophoneActive")}
             </p>
             <Button
               className="mt-2"
@@ -978,15 +968,13 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
                 patch({ alwaysListening: false });
               }}
             >
-              Stop always-listening
+              {t("VoiceSettingsSection.stopAlwaysListening")}
             </Button>
           </div>
         ) : confirmingAlwaysListening ? (
           <div className="mt-3 rounded border border-danger/40 bg-danger/10 p-2">
             <p className="text-[11px] text-danger">
-              Turning this on keeps the microphone active whenever Talk is open. Wake detection is
-              fully local, passive audio is not retained, and full transcription begins only after
-              the wake word — but the microphone remains open until Talk is closed.
+              {t("VoiceSettingsSection.turningKeepsMicrophoneActiveWhenever")}
             </p>
             <div className="mt-2 flex gap-2">
               <Button
@@ -997,10 +985,10 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
                   patch({ alwaysListening: true });
                 }}
               >
-                Yes, listen continuously
+                {t("VoiceSettingsSection.yesListenContinuously")}
               </Button>
               <Button size="sm" onClick={() => setConfirmingAlwaysListening(false)}>
-                Cancel
+                {t("VoiceSettingsSection.cancel")}
               </Button>
             </div>
           </div>
@@ -1012,7 +1000,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             onClick={() => setConfirmingAlwaysListening(true)}
           >
             <Radio size={14} />
-            Listen continuously…
+            {t("VoiceSettingsSection.listenContinuously")}
           </Button>
         )}
       </div>
@@ -1020,9 +1008,9 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       <div className="mt-4 rounded-md border border-border p-3">
         <div className="flex items-center gap-2">
           <Gauge size={14} />
-          <h4 className="text-xs font-semibold">Latency</h4>
+          <h4 className="text-xs font-semibold">{t("VoiceSettingsSection.latency")}</h4>
           <span className="text-[11px] text-faint">
-            {metrics ? `${metrics.metrics.length} turns kept` : 'loading…'}
+            {metrics ? t("VoiceSettingsSection.turnsKept", { count: metrics.metrics.length }) : t("VoiceSettingsSection.loading")}
           </span>
           <Button
             className="ml-auto"
@@ -1036,34 +1024,34 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             }}
           >
             <Trash2 size={13} />
-            Clear
+            {t("VoiceSettingsSection.clear")}
           </Button>
         </div>
         <p className="mt-1 text-[11px] text-faint">
-          Durations only. No transcript, no answer and no audio is kept here or in a support bundle.
+          {t("VoiceSettingsSection.durationsOnlyNoTranscriptNo")}
         </p>
         <dl className="mt-2 grid gap-2 text-[11px] sm:grid-cols-2">
           {[
-            ['Transcription', stt],
-            ['Model first token', firstToken],
-            ['First audio out', firstAudio],
-            ['End to end', endToEnd],
+            [t("VoiceSettingsSection.transcription"), stt],
+            [t("VoiceSettingsSection.modelFirstToken"), firstToken],
+            [t("VoiceSettingsSection.firstAudioOut"), firstAudio],
+            [t("VoiceSettingsSection.endEnd"), endToEnd],
           ].map(([label, summary]) => (
             <div key={String(label)} className="flex justify-between gap-2">
               <dt className="text-muted">{String(label)}</dt>
               <dd className="tabular-nums">
                 {summary && typeof summary === 'object'
-                  ? `${summary.median} ms median · ${summary.worst} ms worst`
+                  ? t("VoiceSettingsSection.msMedianMsWorst", { median: summary.median, worst: summary.worst })
                   : '—'}
               </dd>
             </div>
           ))}
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Interrupted</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.interrupted")}</dt>
             <dd className="tabular-nums">{metrics?.interruptCount ?? 0}</dd>
           </div>
           <div className="flex justify-between gap-2">
-            <dt className="text-muted">Fell back to text</dt>
+            <dt className="text-muted">{t("VoiceSettingsSection.fellBackText")}</dt>
             <dd className="tabular-nums">{metrics?.fallbackCount ?? 0}</dd>
           </div>
         </dl>
@@ -1084,13 +1072,13 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         variant="primary"
         disabled={busy !== null}
         onClick={() => {
-          void onSave(config, 'Talk settings saved.').then(() =>
+          void onSave(config, t("VoiceSettingsSection.talkSettingsSaved")).then(() =>
             talkClient.metrics().then(setMetrics).catch(() => undefined),
           );
         }}
       >
         <Save size={14} />
-        Save Talk settings
+        {t("VoiceSettingsSection.saveTalkSettings")}
       </Button>
     </section>
   );

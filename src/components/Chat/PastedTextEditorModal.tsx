@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FileText, X } from "lucide-react";
 
 import { formatEstimatedTokens, formatPastedTextSize } from "../../lib/pastedText";
+import { useT } from "../../lib/i18n";
 
 export interface PastedTextEditorModalProps {
   name: string;
@@ -16,6 +17,7 @@ export interface PastedTextEditorModalProps {
  * composer state until the user explicitly sends the turn.
  */
 export default function PastedTextEditorModal({ name, content, onClose, onSave }: PastedTextEditorModalProps) {
+  const { t } = useT();
   const [draft, setDraft] = useState(content);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -44,7 +46,7 @@ export default function PastedTextEditorModal({ name, content, onClose, onSave }
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={`Edit ${name}`}
+      aria-label={t("PastedTextEditorModal.edit", { name })}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -55,13 +57,13 @@ export default function PastedTextEditorModal({ name, content, onClose, onSave }
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold text-foreground">{name}</div>
             <div className="mt-0.5 text-[11px] text-faint">
-              {formatPastedTextSize(draft)} · {formatEstimatedTokens(draft)} estimated when sent
+              {formatPastedTextSize(draft)} · {t("PastedTextEditorModal.estimatedWhenSent", { draft: formatEstimatedTokens(draft) })}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close pasted text editor"
+            aria-label={t("PastedTextEditorModal.closePastedTextEditor")}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-foreground"
           >
             <X size={15} />
@@ -80,7 +82,7 @@ export default function PastedTextEditorModal({ name, content, onClose, onSave }
 
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
           <p className="max-w-xl text-[11px] leading-relaxed text-faint">
-            Creating and editing this attachment is fully local and uses no AI or tokens. Sending it still uses the normal model context; the token count above is an estimate, not a tokenizer charge.
+            {t("PastedTextEditorModal.creatingEditingAttachmentFullyLocal")}
           </p>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -88,7 +90,7 @@ export default function PastedTextEditorModal({ name, content, onClose, onSave }
               onClick={onClose}
               className="cursor-pointer rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted hover:bg-surface-2 hover:text-foreground"
             >
-              Close
+              {t("PastedTextEditorModal.close")}
             </button>
             <button
               type="button"
@@ -96,7 +98,7 @@ export default function PastedTextEditorModal({ name, content, onClose, onSave }
               disabled={draft === content}
               className="cursor-pointer rounded-lg bg-accent px-3 py-2 text-xs font-medium text-accent-foreground hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Save changes
+              {t("PastedTextEditorModal.saveChanges")}
             </button>
           </div>
         </div>

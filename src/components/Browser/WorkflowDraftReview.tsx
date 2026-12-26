@@ -5,6 +5,8 @@ import type { DraftWorkflow, DraftWorkflowInput, DraftWorkflowStep } from "../..
 import { useWorkflowDraftStore } from "../../store/workflowDraftStore";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import { translate, useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 interface WorkflowDraftReviewProps {
   /** A freshly converted draft (from `convertRecordingToDraft`) or an
@@ -37,7 +39,7 @@ function stepLabel(step: DraftWorkflowStep, inputs: DraftWorkflowInput[]): strin
   const action = step.action;
   switch (action.type) {
     case "navigate":
-      return `Navigate to ${action.url}`;
+      return translate("WorkflowDraftReview.navigate", { url: action.url });
     case "click":
       return action.description;
     case "type": {
@@ -45,9 +47,9 @@ function stepLabel(step: DraftWorkflowStep, inputs: DraftWorkflowInput[]): strin
       return `${action.description} → {{${input?.name ?? "value"}}}`;
     }
     case "scroll":
-      return `Scroll to (${action.x}, ${action.y})`;
+      return translate("WorkflowDraftReview.scroll", { x: action.x, y: action.y });
     case "waitForSelector":
-      return `Wait: ${action.reason}`;
+      return translate("WorkflowDraftReview.wait", { reason: action.reason });
     case "verify":
       return action.description;
   }
@@ -56,7 +58,7 @@ function stepLabel(step: DraftWorkflowStep, inputs: DraftWorkflowInput[]): strin
 function selectorBadge(step: DraftWorkflowStep): { label: string; tone: "success" | "warning" } | null {
   const action = step.action;
   if (action.type !== "click" && action.type !== "type") return null;
-  if (action.selectorStability === "css") return { label: "brittle selector — review", tone: "warning" };
+  if (action.selectorStability === "css") return { label: translate("WorkflowDraftReview.brittle"), tone: "warning" };
   return { label: action.selectorStability, tone: "success" };
 }
 
@@ -69,6 +71,7 @@ function selectorBadge(step: DraftWorkflowStep): { label: string; tone: "success
  * enable replay" button calls both.
  */
 export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: WorkflowDraftReviewProps) {
+  const { t } = useT();
   const [draft, setDraft] = useState<DraftWorkflow>(initialDraft);
   const [error, setError] = useState<string | null>(null);
 
@@ -115,17 +118,17 @@ export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: Workfl
       <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-xl">
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <h2 id="workflow-review-title" className="text-sm font-semibold">Review recorded workflow</h2>
-            <p className="mt-0.5 text-xs text-muted">Nothing replays until you explicitly save and enable it below.</p>
+            <h2 id="workflow-review-title" className="text-sm font-semibold">{t("WorkflowDraftReview.reviewRecordedWorkflow")}</h2>
+            <p className="mt-0.5 text-xs text-muted">{t("WorkflowDraftReview.nothingReplaysUntilExplicitlySave")}</p>
           </div>
-          <button type="button" aria-label="Discard recording" onClick={onDiscard} className="rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-foreground">
+          <button type="button" aria-label={t("WorkflowDraftReview.discardRecording")} onClick={onDiscard} className="rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-foreground">
             <X size={16} />
           </button>
         </header>
 
         <div className="min-h-0 flex-1 overflow-auto p-4">
           <label className="block text-xs text-muted">
-            Workflow name
+            {t("WorkflowDraftReview.workflowName")}
             <input
               value={draft.name}
               onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
@@ -133,8 +136,8 @@ export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: Workfl
             />
           </label>
 
-          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Inputs ({draft.inputs.length})</h3>
-          {draft.inputs.length === 0 && <p className="mt-1 text-xs text-faint">This recording did not type into any fields.</p>}
+          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">{t("WorkflowDraftReview.inputs", { count: draft.inputs.length })}</h3>
+          {draft.inputs.length === 0 && <p className="mt-1 text-xs text-faint">{t("WorkflowDraftReview.recordingDidNotTypeInto")}</p>}
           <div className="mt-2 space-y-2">
             {draft.inputs.map((input) => (
               <div key={input.id} className={`rounded-lg border p-2.5 ${input.sensitive ? "border-warning/40 bg-warning/10" : "border-border bg-surface"}`}>
@@ -143,7 +146,7 @@ export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: Workfl
                   <input
                     value={input.name}
                     onChange={(event) => renameInput(input, event.target.value)}
-                    aria-label={`Input name for ${input.label}`}
+                    aria-label={t("WorkflowDraftReview.inputName", { label: input.label })}
                     className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 font-mono text-xs text-foreground"
                   />
                   <label className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
@@ -153,15 +156,15 @@ export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: Workfl
                       disabled={input.sensitive}
                       onChange={(event) => setRuntimeOnly(input, event.target.checked)}
                     />
-                    Runtime input (never stored)
+                    {t("WorkflowDraftReview.runtimeInputNeverStored")}
                   </label>
                 </div>
                 <p className="mt-1 text-[11px] text-faint">{input.label}</p>
                 {input.sensitive ? (
-                  <p className="mt-1.5 text-[11px] text-warning">Detected as a credential — redacted at capture time. Always prompted fresh at replay, never saved.</p>
+                  <p className="mt-1.5 text-[11px] text-warning">{t("WorkflowDraftReview.detectedCredentialRedactedCaptureTime")}</p>
                 ) : !input.runtimeOnly ? (
                   <label className="mt-1.5 block text-[11px] text-muted">
-                    Default value (reused every replay unless overridden)
+                    {t("WorkflowDraftReview.defaultValueReusedEveryReplay")}
                     <input
                       value={input.defaultValue ?? ""}
                       onChange={(event) => setDefaultValue(input, event.target.value)}
@@ -169,13 +172,13 @@ export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: Workfl
                     />
                   </label>
                 ) : (
-                  <p className="mt-1.5 text-[11px] text-faint">Will be prompted fresh at the start of every replay.</p>
+                  <p className="mt-1.5 text-[11px] text-faint">{t("WorkflowDraftReview.willPromptedFreshStartEvery")}</p>
                 )}
               </div>
             ))}
           </div>
 
-          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Steps ({draft.steps.length})</h3>
+          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">{t("WorkflowDraftReview.steps", { count: draft.steps.length })}</h3>
           <ol className="mt-2 space-y-1.5">
             {draft.steps.map((step, index) => {
               const badge = selectorBadge(step);
@@ -199,9 +202,9 @@ export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: Workfl
         </div>
 
         <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
-          <Button variant="ghost" onClick={onDiscard}><Ban size={13} />Discard</Button>
-          <Button variant="secondary" onClick={() => persist(false)}>Save as draft</Button>
-          <Button variant="primary" onClick={() => persist(true)}><Check size={13} />Save &amp; enable replay</Button>
+          <Button variant="ghost" onClick={onDiscard}><Ban size={13} />{t("WorkflowDraftReview.discard")}</Button>
+          <Button variant="secondary" onClick={() => persist(false)}>{t("WorkflowDraftReview.saveDraft")}</Button>
+          <Button variant="primary" onClick={() => persist(true)}><Check size={13} />{t("WorkflowDraftReview.saveEnableReplay")}</Button>
         </footer>
       </div>
     </div>

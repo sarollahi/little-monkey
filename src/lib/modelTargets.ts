@@ -7,6 +7,7 @@ import type {
   ProviderConfig,
   ProviderModelInfo,
 } from "../store/modelStore";
+import { translate } from "./i18n";
 
 export type CapabilityState = "yes" | "no" | "unknown";
 
@@ -221,13 +222,13 @@ function localTarget(model: ModelInfo): LocalModelTargetSnapshot {
   return freezeTarget({
     kind: "local",
     key: localModelTargetKey(model.id),
-    label: "Local",
+    label: translate("ModelTargets.local"),
     displayName: model.name,
     modelId: model.id,
     modelPath: model.path as string,
     estimatedMemoryBytes: estimatedResidentBytes(model.size_gb * 1_000_000_000),
     capabilities: capabilities(
-      capability(model.tool_calling ? "yes" : "no", `Local model metadata reports tool_calling=${model.tool_calling}.`),
+      capability(model.tool_calling ? "yes" : "no", translate("ModelTargets.localModelMetadataReportsTool", { toolCalling: String(model.tool_calling) })),
       capability(
         model.capabilities === undefined
           ? "unknown"
@@ -235,13 +236,13 @@ function localTarget(model: ModelInfo): LocalModelTargetSnapshot {
             ? "yes"
             : "no",
         model.capabilities === undefined
-          ? "Older local model metadata does not report vision capability."
+          ? translate("ModelTargets.olderLocalModelMetadataDoes")
           : model.capabilities.image_input
-          ? "This local bundle has an associated multimodal projector."
-          : "This local bundle has no associated multimodal projector.",
+          ? translate("ModelTargets.localBundleHasAssociatedMultimodal")
+          : translate("ModelTargets.localBundleHasNoAssociated"),
       ),
     ),
-    availability: availability("available", "The local llama.cpp server reports ready for this model."),
+    availability: availability("available", translate("ModelTargets.localLlamaCppServerReports")),
   });
 }
 
@@ -260,12 +261,12 @@ function ollamaTarget(
     isCloud: model.is_cloud,
     estimatedMemoryBytes: model.is_cloud ? 0 : estimatedResidentBytes(model.size_bytes),
     capabilities: capabilities(
-      capability(model.tool_calling ? "yes" : "no", `Ollama model metadata reports tool_calling=${model.tool_calling}.`),
-      capability(model.vision ? "yes" : "no", `Ollama model metadata reports vision=${model.vision}.`),
+      capability(model.tool_calling ? "yes" : "no", translate("ModelTargets.ollamaModelMetadataReportsTool", { toolCalling: String(model.tool_calling) })),
+      capability(model.vision ? "yes" : "no", translate("ModelTargets.ollamaModelMetadataReportsVision", { vision: String(model.vision) })),
     ),
     availability: availability(
       reachable ? "available" : "unavailable",
-      reachable ? "The Ollama daemon is reachable." : "The Ollama daemon is not reachable.",
+      reachable ? translate("ModelTargets.ollamaDaemonReachable") : translate("ModelTargets.ollamaDaemonNotReachable"),
     ),
   });
 }
@@ -290,21 +291,21 @@ function providerTarget(
     estimatedMemoryBytes: 0,
     capabilities: capabilities(
       model.tool_calling === undefined
-        ? capability("unknown", "The provider model inventory does not report tool-calling capability.")
+        ? capability("unknown", translate("ModelTargets.providerModelInventoryDoesNot"))
         : capability(
             model.tool_calling ? "yes" : "no",
-            `${provider.label}'s model list reports tool support=${model.tool_calling}.`,
+            translate("ModelTargets.sModelListReportsTool", { label: provider.label, toolCalling: String(model.tool_calling) }),
           ),
       model.vision === undefined
-        ? capability("unknown", "The provider model inventory does not report vision capability.")
+        ? capability("unknown", translate("ModelTargets.providerModelInventoryDoesNot2"))
         : capability(
             model.vision ? "yes" : "no",
-            `${provider.label}'s model list reports image input=${model.vision}.`,
+            translate("ModelTargets.sModelListReportsImage", { label: provider.label, vision: String(model.vision) }),
           ),
     ),
     availability: availability(
       "available",
-      "Provider credentials are configured; request reachability is checked when the turn starts.",
+      translate("ModelTargets.providerCredentialsConfiguredRequestReac"),
     ),
     ...(effort ? { effort } : {}),
   };
@@ -343,7 +344,7 @@ export function buildModelTargetInventory(input: ModelTargetInventoryInput): Mod
   if (eligibleLocal) {
     const target = localTarget(eligibleLocal);
     seenKeys.add(target.key);
-    groups.push(freezeGroup({ key: "local", kind: "local", label: "Local", targets: [target] }));
+    groups.push(freezeGroup({ key: "local", kind: "local", label: translate("ModelTargets.local"), targets: [target] }));
   }
 
   for (const provider of input.providers) {
@@ -416,22 +417,22 @@ export function validateComparisonTargets(
   if (targets.length < MIN_COMPARISON_TARGETS) {
     errors.push({
       code: "too_few_targets",
-      message: `Select at least ${MIN_COMPARISON_TARGETS} models to compare.`,
+      message: translate("ModelTargets.selectLeastModelsCompare", { MINCOMPARISONTARGETS: MIN_COMPARISON_TARGETS }),
     });
   }
   if (targets.length > MAX_COMPARISON_TARGETS) {
     errors.push({
       code: "too_many_targets",
-      message: `Select no more than ${MAX_COMPARISON_TARGETS} models to compare.`,
+      message: translate("ModelTargets.selectNoMoreThanModels", { MAXCOMPARISONTARGETS: MAX_COMPARISON_TARGETS }),
     });
   }
   if (new Set(targets.map((target) => target.key)).size !== targets.length) {
-    errors.push({ code: "duplicate_target", message: "Each comparison target must be unique." });
+    errors.push({ code: "duplicate_target", message: translate("ModelTargets.eachComparisonTargetMustUnique") });
   }
   if (targets.filter((target) => target.kind === "local").length > 1) {
     errors.push({
       code: "multiple_local_targets",
-      message: "Only one local llama.cpp model can participate in a comparison.",
+      message: translate("ModelTargets.onlyOneLocalLlamaCpp"),
     });
   }
   return Object.freeze({ valid: errors.length === 0, errors: Object.freeze(errors) });

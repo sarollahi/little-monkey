@@ -17,6 +17,8 @@ import {
   type ModelSet,
 } from "../lib/compareLab";
 import { isModelTargetSnapshot, type ModelTargetSnapshot } from "../lib/modelTargets";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 /** localStorage key the whole Compare Lab blob (suites, model sets, cost
  * rates, run history) is persisted under — same standalone-store pattern as
@@ -261,7 +263,7 @@ export const useCompareLabStore = create<CompareLabStore>((set, get) => {
       const clone: BenchmarkSuite = {
         ...source,
         id: crypto.randomUUID(),
-        name: `${source.name} (copy)`,
+        name: translate("NewName.copy", { name: source.name }),
         builtIn: false,
         prompts: source.prompts.map((prompt) => ({ ...prompt, id: createLabPromptId() })),
         createdAt: now,

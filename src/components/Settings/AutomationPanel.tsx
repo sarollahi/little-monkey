@@ -33,6 +33,7 @@ import { buildModelTargetInventory } from "../../lib/modelTargets";
 import { useRoutingPolicyStore } from "../../store/routingPolicyStore";
 import { USER_HOOK_EVENTS, useUserHooksStore, type UserHookEvent } from "../../store/userHooksStore";
 import { useCustomAgentStore } from "../../store/customAgentStore";
+import { wordFor } from "../../lib/i18n/words";
 
 /** No shared toggle-switch component exists in `ui/` yet — this one is small and specific enough to keep local rather than promote prematurely. */
 function Toggle({
@@ -311,7 +312,7 @@ function CustomAgentsSection() {
               <div key={def.name} className="flex flex-col gap-0.5 border-t border-border py-2.5 first:border-t-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-foreground">{def.name}</span>
-                  {def.effort && <StatusPill tone="neutral">{def.effort}</StatusPill>}
+                  {def.effort && <StatusPill tone="neutral">{wordFor(def.effort)}</StatusPill>}
                   <span className="ml-auto font-mono text-[10px] text-faint">{def.sourcePath}</span>
                 </div>
                 <span className="text-xs text-muted">{def.description}</span>
@@ -558,21 +559,21 @@ export function WebSettingsSection() {
               className="mt-1"
             />
             <span>
-              <span className="text-sm text-foreground">Executable extension</span>
-              <p className="text-xs text-muted">Use a healthy, active web-search capability installed under Extensions.</p>
+              <span className="text-sm text-foreground">{t("AutomationPanel.executableExtension")}</span>
+              <p className="text-xs text-muted">{t("AutomationPanel.useHealthyActiveWebSearch")}</p>
             </span>
           </label>
           {settings.search_provider === "executable_extension" && (
             <select
-              aria-label="Executable web-search capability"
+              aria-label={t("AutomationPanel.executableWebSearchCapability")}
               value={searchSelectionValue}
               onChange={(event) => void handleSearchCapabilityChange(event.target.value)}
               disabled={searchCapabilities.length === 0}
               className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
             >
               {settings.search_extension_capability_id && !searchSelectionAvailable
-                && <option value={searchSelectionValue}>Configured capability unavailable — reselect it</option>}
-              {searchCapabilities.length === 0 && <option value="">No healthy web-search capabilities</option>}
+                && <option value={searchSelectionValue}>{t("AutomationPanel.configuredCapabilityUnavailableReselect")}</option>}
+              {searchCapabilities.length === 0 && <option value="">{t("AutomationPanel.noHealthyWebSearchCapabilities")}</option>}
               {searchCapabilities.map((capability) => (
                 <option
                   key={`${capability.extension_id}:${capability.capability_id}`}
@@ -588,7 +589,7 @@ export function WebSettingsSection() {
         {settingsError && <p className="text-xs text-danger">{settingsError}</p>}
 
         <div className="flex flex-col gap-2 border-t border-border pt-2.5">
-          <span className="text-sm font-medium text-foreground">Page fetch provider</span>
+          <span className="text-sm font-medium text-foreground">{t("AutomationPanel.pageFetchProvider")}</span>
           <label className="flex items-start gap-2">
             <input
               type="radio"
@@ -598,8 +599,8 @@ export function WebSettingsSection() {
               className="mt-1"
             />
             <span>
-              <span className="text-sm text-foreground">Built-in fetcher</span>
-              <p className="text-xs text-muted">Use Little Monkey's guarded HTTP and content-normalization pipeline.</p>
+              <span className="text-sm text-foreground">{t("AutomationPanel.builtFetcher")}</span>
+              <p className="text-xs text-muted">{t("AutomationPanel.useLittleMonkeysGuardedHttp")}</p>
             </span>
           </label>
           <label className="flex items-start gap-2">
@@ -612,21 +613,21 @@ export function WebSettingsSection() {
               className="mt-1"
             />
             <span>
-              <span className="text-sm text-foreground">Executable extension</span>
-              <p className="text-xs text-muted">Use a healthy, active web-fetch capability installed under Extensions.</p>
+              <span className="text-sm text-foreground">{t("AutomationPanel.executableExtension")}</span>
+              <p className="text-xs text-muted">{t("AutomationPanel.useHealthyActiveWebFetch")}</p>
             </span>
           </label>
           {settings.fetch_provider === "executable_extension" && (
             <select
-              aria-label="Executable web-fetch capability"
+              aria-label={t("AutomationPanel.executableWebFetchCapability")}
               value={fetchSelectionValue}
               onChange={(event) => void handleFetchCapabilityChange(event.target.value)}
               disabled={fetchCapabilities.length === 0}
               className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
             >
               {settings.fetch_extension_capability_id && !fetchSelectionAvailable
-                && <option value={fetchSelectionValue}>Configured capability unavailable — reselect it</option>}
-              {fetchCapabilities.length === 0 && <option value="">No healthy web-fetch capabilities</option>}
+                && <option value={fetchSelectionValue}>{t("AutomationPanel.configuredCapabilityUnavailableReselect")}</option>}
+              {fetchCapabilities.length === 0 && <option value="">{t("AutomationPanel.noHealthyWebFetchCapabilities")}</option>}
               {fetchCapabilities.map((capability) => (
                 <option
                   key={`${capability.extension_id}:${capability.capability_id}`}
@@ -1387,8 +1388,8 @@ export function AutomationPanel() {
           <Toggle
             checked={sessionCollaborationEnabled}
             onChange={setSessionCollaborationEnabled}
-            label="Allow local agent messages between my chat sessions"
-            description="Off by default. Only desktop chats attached to exactly the same workspace may send bounded, untrusted messages. Recipients see a persisted notice; this does not wake an agent or grant permissions. Not a daemon-wide or cross-device messenger."
+            label={t("AutomationPanel.allowLocalAgentMessagesBetween")}
+            description={t("AutomationPanel.offDefaultOnlyDesktopChats")}
           />
           <label className="flex items-center justify-between gap-3 border-t border-border py-2.5 text-sm">
             <span className="flex flex-col">

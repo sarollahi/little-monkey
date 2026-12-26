@@ -9,6 +9,8 @@ import {
   type UnifiedCatalogKind,
 } from "../../lib/unifiedEcosystemCatalog";
 import { Button, StatusPill } from "../ui";
+import { translate, useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 interface UnifiedEcosystemDiscoverProps {
   onOpenPackages: () => void;
@@ -16,16 +18,16 @@ interface UnifiedEcosystemDiscoverProps {
   onOpenMcp: () => void;
 }
 
-const KIND_LABEL: Record<UnifiedCatalogKind, string> = {
-  package: "Package",
-  wasm: "WASM",
-  mcp: "MCP",
+const KIND_LABEL_KEYS: Record<UnifiedCatalogKind, string> = {
+  package: "UnifiedEcosystemDiscover.package",
+  wasm: "UnifiedEcosystemDiscover.wasm",
+  mcp: "UnifiedEcosystemDiscover.mcp",
 };
 
 function routeLabel(entry: UnifiedCatalogEntry): string {
-  if (entry.kind === "package") return entry.updateState === "installed" ? "Manage package" : "Review package";
-  if (entry.kind === "wasm") return entry.updateState === "installed" ? "Manage extension" : "Review verified release";
-  return "Configure MCP";
+  if (entry.kind === "package") return entry.updateState === "installed" ? translate("UnifiedEcosystemDiscover.managePackage") : translate("UnifiedEcosystemDiscover.reviewPackage");
+  if (entry.kind === "wasm") return entry.updateState === "installed" ? translate("UnifiedEcosystemDiscover.manageExtension") : translate("UnifiedEcosystemDiscover.reviewVerifiedRelease");
+  return translate("UnifiedEcosystemDiscover.configureMcp");
 }
 
 export function UnifiedEcosystemDiscover({
@@ -33,6 +35,7 @@ export function UnifiedEcosystemDiscover({
   onOpenExtensions,
   onOpenMcp,
 }: UnifiedEcosystemDiscoverProps) {
+  const { t } = useT();
   const packages = useEcosystemStore((state) => state.catalog);
   const installedPackages = useEcosystemStore((state) => state.installed);
   const refreshPackages = useEcosystemStore((state) => state.refreshPackages);
@@ -107,14 +110,14 @@ export function UnifiedEcosystemDiscover({
           <div className="flex items-start gap-3">
             <div className="rounded-lg bg-accent-soft p-2 text-accent"><Boxes size={18} /></div>
             <div>
-              <h3 className="text-sm font-semibold text-foreground">Unified catalog</h3>
+              <h3 className="text-sm font-semibold text-foreground">{t("UnifiedEcosystemDiscover.unifiedCatalog")}</h3>
               <p className="mt-1 max-w-3xl text-xs leading-5 text-muted">
-                Browse declarative packages, sandboxed WASM extensions, and MCP integrations together. Discovery is unified; install and configuration authority is not. Every result routes into its existing security boundary.
+                {t("UnifiedEcosystemDiscover.browseDeclarativePackagesSandboxedWasm")}
               </p>
             </div>
           </div>
           <Button size="sm" disabled={refreshing || extensionLoading} onClick={() => void refresh()}>
-            <RefreshCw size={14} className={refreshing || extensionLoading ? "animate-spin" : ""} /> Refresh
+            <RefreshCw size={14} className={refreshing || extensionLoading ? "animate-spin" : ""} /> {t("UnifiedEcosystemDiscover.refresh")}
           </Button>
         </div>
       </section>
@@ -125,26 +128,26 @@ export function UnifiedEcosystemDiscover({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search name, publisher, capability, permission, registry…"
+            placeholder={t("UnifiedEcosystemDiscover.searchNamePublisherCapabilityPermission")}
             className="h-9 w-full rounded-md border border-border bg-surface pl-8 pr-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
           />
         </div>
         <select
-          aria-label="Catalog type"
+          aria-label={t("UnifiedEcosystemDiscover.catalogType")}
           value={kind}
           onChange={(event) => setKind(event.target.value as UnifiedCatalogKind | "all")}
           className="h-9 rounded-md border border-border bg-surface px-3 text-xs text-foreground"
         >
-          <option value="all">All types</option>
-          <option value="package">Packages</option>
-          <option value="wasm">WASM extensions</option>
-          <option value="mcp">MCP integrations</option>
+          <option value="all">{t("UnifiedEcosystemDiscover.allTypes")}</option>
+          <option value="package">{t("UnifiedEcosystemDiscover.packages")}</option>
+          <option value="wasm">{t("UnifiedEcosystemDiscover.wasmExtensions")}</option>
+          <option value="mcp">{t("UnifiedEcosystemDiscover.mcpIntegrations")}</option>
         </select>
       </div>
 
       {visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted">
-          No catalog entries match the current search.
+          {t("UnifiedEcosystemDiscover.noCatalogEntriesMatchCurrent")}
         </div>
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
@@ -155,14 +158,14 @@ export function UnifiedEcosystemDiscover({
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="truncate text-sm font-semibold text-foreground">{entry.name}</h4>
                     <StatusPill tone={entry.kind === "wasm" ? "warning" : entry.kind === "mcp" ? "neutral" : "success"}>
-                      {KIND_LABEL[entry.kind]}
+                      {t(KIND_LABEL_KEYS[entry.kind])}
                     </StatusPill>
-                    {entry.updateState === "revoked" && <StatusPill tone="danger">revoked</StatusPill>}
-                    {entry.updateState === "update_available" && <StatusPill tone="warning">update</StatusPill>}
-                    {entry.updateState === "installed" && <StatusPill tone="success">installed</StatusPill>}
+                    {entry.updateState === "revoked" && <StatusPill tone="danger">{t("UnifiedEcosystemDiscover.revoked")}</StatusPill>}
+                    {entry.updateState === "update_available" && <StatusPill tone="warning">{t("UnifiedEcosystemDiscover.update")}</StatusPill>}
+                    {entry.updateState === "installed" && <StatusPill tone="success">{t("UnifiedEcosystemDiscover.installed")}</StatusPill>}
                   </div>
                   <p className="mt-1 text-[11px] text-faint">
-                    {entry.publisher ?? "Publisher resolved during verified runtime review"} · {entry.version}
+                    {entry.publisher ?? t("UnifiedEcosystemDiscover.publisherResolvedDuringVerifiedRuntime")} · {entry.version}
                     {entry.registryName ? ` · ${entry.registryName}` : ""}
                   </p>
                 </div>
@@ -172,17 +175,17 @@ export function UnifiedEcosystemDiscover({
               <p className="mt-3 text-xs leading-5 text-muted">{entry.description}</p>
 
               <dl className="mt-3 space-y-2 text-[11px]">
-                <div><dt className="font-medium text-foreground">Trust</dt><dd className="mt-0.5 text-muted">{entry.trust}</dd></div>
-                <div><dt className="font-medium text-foreground">Compatibility</dt><dd className="mt-0.5 text-muted">{entry.compatibility}</dd></div>
-                <div><dt className="font-medium text-foreground">Capabilities</dt><dd className="mt-0.5 break-words text-muted">{entry.capabilities.join(" · ") || "None declared"}</dd></div>
-                <div><dt className="font-medium text-foreground">Permissions / setup</dt><dd className="mt-0.5 break-words text-muted">{entry.permissions.join(" · ") || "No extra authority declared"}</dd></div>
+                <div><dt className="font-medium text-foreground">{t("UnifiedEcosystemDiscover.trust")}</dt><dd className="mt-0.5 text-muted">{entry.trust}</dd></div>
+                <div><dt className="font-medium text-foreground">{t("UnifiedEcosystemDiscover.compatibility")}</dt><dd className="mt-0.5 text-muted">{entry.compatibility}</dd></div>
+                <div><dt className="font-medium text-foreground">{t("UnifiedEcosystemDiscover.capabilities")}</dt><dd className="mt-0.5 break-words text-muted">{entry.capabilities.join(" · ") || t("UnifiedEcosystemDiscover.noneDeclared")}</dd></div>
+                <div><dt className="font-medium text-foreground">{t("UnifiedEcosystemDiscover.permissionsSetup")}</dt><dd className="mt-0.5 break-words text-muted">{entry.permissions.join(" · ") || t("UnifiedEcosystemDiscover.noExtraAuthorityDeclared")}</dd></div>
               </dl>
 
               <div className="mt-auto pt-4">
                 <div className="rounded-md bg-surface-2 px-2 py-1.5 text-[11px] text-muted">{entry.securityBoundary}</div>
                 {!entry.metadataComplete && (
                   <p className="mt-2 text-[11px] text-faint">
-                    Full executable metadata is fetched and verified natively when you review this release. The catalog never trusts unsigned renderer metadata to fill publisher, capability, or permission fields.
+                    {t("UnifiedEcosystemDiscover.fullExecutableMetadataFetchedVerified")}
                   </p>
                 )}
                 <Button
@@ -192,7 +195,7 @@ export function UnifiedEcosystemDiscover({
                   onClick={() => void open(entry)}
                 >
                   {openingId === entry.id ? <RefreshCw size={13} className="animate-spin" /> : <ExternalLink size={13} />}
-                  {openingId === entry.id ? "Verifying release…" : routeLabel(entry)}
+                  {openingId === entry.id ? t("UnifiedEcosystemDiscover.verifyingRelease") : routeLabel(entry)}
                 </Button>
               </div>
             </article>

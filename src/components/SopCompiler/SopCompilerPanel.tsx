@@ -15,6 +15,7 @@ import { useT } from "../../lib/i18n";
 import { useSopCompilerStore, type SopCompilationDraft } from "../../store/sopCompilerStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import { wordFor } from "../../lib/i18n/words";
 
 interface SopCompilerPanelProps {
   onClose: () => void;
@@ -205,7 +206,7 @@ export function SopCompilerPanel({ onClose, onOpenSkillProposals }: SopCompilerP
                       <AlertTriangle size={13} className="mt-0.5 shrink-0 text-warning" />
                       <div className="min-w-0">
                         <p className="font-medium text-foreground">
-                          {gate.label} <span className="text-faint">({gate.riskLevel})</span>
+                          {gate.label} <span className="text-faint">({wordFor(gate.riskLevel)})</span>
                         </p>
                         {gate.description && <p className="mt-0.5 text-muted">{gate.description}</p>}
                       </div>

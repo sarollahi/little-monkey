@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import {
   BENCHMARK_CATEGORIES,
   buildLabReport,
@@ -41,6 +41,7 @@ import { useModelStore } from "../../store/modelStore";
 import { MAX_RUN_HISTORY, useCompareLabStore } from "../../store/compareLabStore";
 import { Button, StatusPill, Tabs, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 type Section = "suites" | "modelSets" | "runs";
 
@@ -69,7 +70,7 @@ const VERIFIER_KINDS_WITH_NONE: readonly (LabVerifierKind | "none")[] = [
 
 function formatMs(value: number | null): string {
   if (value === null) return "—";
-  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
+  return value < 1000 ? translate("CompareLabPanel.ms", { value: Math.round(value) }) : `${(value / 1000).toFixed(1)} s`;
 }
 
 function formatCost(value: number | null, known: boolean): string {
@@ -815,7 +816,7 @@ function RunReport({ run }: { run: LabRun }) {
       const extension = kind === "markdown" ? "md" : "json";
       const destination = await save({
         defaultPath: `${labRunFileBaseName(run)}.${extension}`,
-        filters: [{ name: kind === "markdown" ? "Markdown" : "JSON", extensions: [extension] }],
+        filters: [{ name: kind === "markdown" ? t("CompareLabPanel.markdown") : "JSON", extensions: [extension] }],
       });
       if (!destination) return;
       const content = kind === "markdown" ? renderLabReportMarkdown(report) : renderLabReportJson(report);

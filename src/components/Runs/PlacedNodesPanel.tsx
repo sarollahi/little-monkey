@@ -13,6 +13,7 @@ import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import { formatTimestamp } from "../../lib/format";
 import { Button, StatusPill, type PillTone } from "../ui";
+import { wordFor } from "../../lib/i18n/words";
 
 /**
  * The nodes this machine may place work on, and the runs it has placed there
@@ -108,7 +109,7 @@ export function PlacedNodesPanel() {
               <span className="font-medium">{node.node_name}</span>
               <span className="text-faint">{node.alias}</span>
               <span className="text-muted">
-                {t("RunCenter.nodeResidency")}: {node.residency}
+                {t("RunCenter.nodeResidency")}: {wordFor(node.residency)}
               </span>
               <span className="text-muted">
                 {t("RunCenter.nodeQueue")}: {node.queue_depth}/{node.queue_capacity}
@@ -129,10 +130,10 @@ export function PlacedNodesPanel() {
           {placements.map((placement) => (
             <li key={placement.submitted_run_id} className="rounded-md border border-border bg-surface p-2">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusPill tone={placementTone(placement.state)}>{placement.state}</StatusPill>
+                <StatusPill tone={placementTone(placement.state)}>{wordFor(placement.state)}</StatusPill>
                 <span className="font-mono">{placement.submitted_run_id}</span>
                 <span className="text-muted">
-                  {t("RunCenter.placementOn")} {placement.alias} · {placement.residency}
+                  {t("RunCenter.placementOn")} {placement.alias} · {wordFor(placement.residency)}
                 </span>
                 {/* The record says why, not only where — `select_node`'s deciding key. */}
                 <span className="text-faint">{placement.deciding_key}</span>

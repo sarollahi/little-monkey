@@ -123,6 +123,7 @@ import { ModelManager } from "../Models";
 import { OllamaPanel } from "../Ollama";
 import { useT } from "../../lib/i18n";
 import { useRuntimeHubStore } from "../../store/runtimeHubStore";
+import "../../lib/i18n/settingsTexts";
 
 interface SettingsModalProps {
   open: boolean;
@@ -287,7 +288,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
   const selectedProvider = selectedProviderId
     ? providers.find((provider) => provider.id === selectedProviderId && provider.has_key)
     : undefined;
-  const staticLabel = (id: StaticSettingsTab) => id === "standards" ? "Standards Studio" : t(LABEL_KEYS[id]);
+  const staticLabel = (id: StaticSettingsTab) => id === "standards" ? t("SettingsModal.standardsStudio") : t(LABEL_KEYS[id]);
 
   // Connected providers get their own model-selection entry immediately
   // before the always-available provider configuration tab. This is derived

@@ -19,6 +19,9 @@ import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { errorMessage } from "../../lib/errors";
 import { DictateAnywhereCard } from "./DictateAnywhereCard";
 import { TrayCard } from "./TrayCard";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const INPUT = "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
 
@@ -55,6 +58,7 @@ function CapabilityPicker({
   capabilityId: string | null;
   onSelect: (selected: ActiveCapability | null) => void;
 }) {
+  const { t } = useT();
   const value = capabilityId ? capabilityValue(extensionId, capabilityId) : "";
   const available = capabilities.some(
     (capability) => capability.extension_id === extensionId
@@ -72,9 +76,9 @@ function CapabilityPicker({
           ) ?? null,
         )}
       >
-        <option value="">Select a healthy, running capability</option>
+        <option value="">{t("CompanionPanel.selectHealthyRunningCapability")}</option>
         {capabilityId && !available
-          && <option value={value} disabled>Configured owner/capability is unavailable — reselect it</option>}
+          && <option value={value} disabled>{t("CompanionPanel.configuredOwnerCapabilityUnavailableRese")}</option>}
         {capabilities.map((capability) => (
           <option
             key={`${capability.extension_id}:${capability.capability_id}`}
@@ -90,6 +94,7 @@ function CapabilityPicker({
 }
 
 export function CompanionPanel() {
+  const { t } = useT();
   const [config, setConfig] = useState<CompanionConfig | null>(null);
   const [sttCapabilities, setSttCapabilities] = useState<ActiveCapability[]>([]);
   const [ttsCapabilities, setTtsCapabilities] = useState<ActiveCapability[]>([]);
@@ -104,7 +109,7 @@ export function CompanionPanel() {
   const load = useCallback(async () => {
     const discover = (kind: "stt" | "tts" | "realtime_voice", label: string) =>
       executableExtensionsClient.activeCapabilities(kind).catch((reason) => {
-        setError(`Could not discover executable ${label} capabilities: ${errorText(reason)}`);
+        setError(t("CompanionPanel.couldNotDiscoverExecutableCapabilities", { label, reason: errorText(reason) }));
         return [];
       });
     const [nextConfig, nextGrants, nextStt, nextTts, nextRealtime] = await Promise.all([
@@ -125,7 +130,7 @@ export function CompanionPanel() {
     void load().catch((reason) => setError(errorText(reason)));
   }, [load]);
 
-  const saveConfig = useCallback(async (next: CompanionConfig, message = "Companion settings saved.") => {
+  const saveConfig = useCallback(async (next: CompanionConfig, message = t("CompanionPanel.companionSettingsSaved")) => {
     setBusy("save");
     setError(null);
     try {
@@ -143,7 +148,7 @@ export function CompanionPanel() {
     const selected = await open({
       multiple: false,
       directory: false,
-      filters: [{ name: "Audio", extensions: ["wav", "mp3", "m4a", "webm", "ogg", "flac"] }],
+      filters: [{ name: t("CompanionPanel.audio"), extensions: ["wav", "mp3", "m4a", "webm", "ogg", "flac"] }],
     });
     if (!selected || Array.isArray(selected)) return;
     const jobId = `transcribe-${crypto.randomUUID()}`;
@@ -156,8 +161,8 @@ export function CompanionPanel() {
       setTranscript(meetingMode ? formatSpeakerTranscript(result) : result.text);
       setStatus(
         meetingMode
-          ? `Meeting transcribed with ${result.backend}; ${result.segments.length > 0 ? `${result.segments.length} timed speaker segments returned` : "the selected backend returned no speaker labels"}.`
-          : `Transcribed with ${result.backend}.`,
+          ? (result.segments.length > 0 ? t("CompanionPanel.meetingTranscribedTimedSpeakerSegments", { backend: result.backend, count: result.segments.length }) : t("CompanionPanel.meetingTranscribedSelectedBackendReturne", { backend: result.backend }))
+          : t("CompanionPanel.transcribed", { backend: result.backend }),
       );
     } catch (reason) {
       setError(errorText(reason));
@@ -166,29 +171,29 @@ export function CompanionPanel() {
     }
   }, [meetingMode]);
 
-  if (!config) return <p className="text-sm text-muted">Loading desktop companion…</p>;
+  if (!config) return <p className="text-sm text-muted">{t("CompanionPanel.loadingDesktopCompanion")}</p>;
 
   return (
     <div className="flex flex-col gap-6">
       <section className="rounded-lg border border-border bg-surface p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold">Desktop companion</h3>
+            <h3 className="text-sm font-semibold">{t("CompanionPanel.desktopCompanion")}</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Open with {config.overlayShortcut}. Screen and microphone access always require a visible, expiring grant.
+              {t("CompanionPanel.openScreenMicrophoneAccessAlways", { overlayShortcut: config.overlayShortcut })}
             </p>
           </div>
           <div className="flex gap-2">
-            <Button size="sm" onClick={() => void companionClient.showOverlay()}><Camera size={14} />Open overlay</Button>
+            <Button size="sm" onClick={() => void companionClient.showOverlay()}><Camera size={14} />{t("CompanionPanel.openOverlay")}</Button>
             <Button
               size="sm"
               variant="danger"
               onClick={() => void companionClient.emergencyStop().then(load).catch((reason) => setError(errorText(reason)))}
-            ><Octagon size={14} />Emergency stop</Button>
+            ><Octagon size={14} />{t("CompanionPanel.emergencyStop")}</Button>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          {grants.filter((grant) => grant.active).length === 0 && <span className="text-xs text-faint">No active capture grants.</span>}
+          {grants.filter((grant) => grant.active).length === 0 && <span className="text-xs text-faint">{t("CompanionPanel.noActiveCaptureGrants")}</span>}
           {grants.filter((grant) => grant.active).map((grant) => (
             <button
               key={grant.grantId}
@@ -196,25 +201,25 @@ export function CompanionPanel() {
               onClick={() => void companionClient.revoke(grant.grantId).then(load)}
               className="rounded-full border border-border bg-background px-2 py-1 text-xs text-muted hover:text-danger"
             >
-              {grant.kind} · revoke
+              {wordFor(grant.kind)} · {t("CompanionPanel.revoke")}
             </button>
           ))}
         </div>
         <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-end">
-          <label className="min-w-0 flex-1 text-xs text-muted">Global overlay shortcut
+          <label className="min-w-0 flex-1 text-xs text-muted">{t("CompanionPanel.globalOverlayShortcut")}
             <input
               className={`${INPUT} mt-1`}
               value={config.overlayShortcut}
               onChange={(event) => setConfig({ ...config, overlayShortcut: event.target.value })}
-              placeholder="CommandOrControl+Shift+Space"
+              placeholder={t("CompanionPanel.commandorcontrolShiftSpace")}
             />
           </label>
           <Button
             size="sm"
             variant="primary"
             disabled={busy !== null || !config.overlayShortcut.trim()}
-            onClick={() => void saveConfig(config, "Companion shortcut updated and active.")}
-          ><Save size={14} />Save shortcut</Button>
+            onClick={() => void saveConfig(config, t("CompanionPanel.companionShortcutUpdatedActive"))}
+          ><Save size={14} />{t("CompanionPanel.saveShortcut")}</Button>
         </div>
       </section>
 
@@ -223,33 +228,33 @@ export function CompanionPanel() {
       <TrayCard />
 
       <section className="rounded-lg border border-border bg-surface p-4">
-        <div className="flex items-center gap-2"><Mic size={16} /><h3 className="text-sm font-semibold">Voice and transcription</h3></div>
+        <div className="flex items-center gap-2"><Mic size={16} /><h3 className="text-sm font-semibold">{t("CompanionPanel.voiceTranscription")}</h3></div>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <label className="text-xs text-muted">Backend
+          <label className="text-xs text-muted">{t("CompanionPanel.backend")}
             <select className={`${INPUT} mt-1`} value={config.voice.backend} onChange={(event) => setConfig({ ...config, voice: { ...config.voice, backend: event.target.value as TranscriptionBackendKind } })}>
-              <option value="local_whisper">Built-in local Whisper</option>
-              <option value="provider">BYOK provider</option>
-              <option value="executable_extension">Executable extension</option>
+              <option value="local_whisper">{t("CompanionPanel.builtLocalWhisper")}</option>
+              <option value="provider">{t("CompanionPanel.byokProvider")}</option>
+              <option value="executable_extension">{t("CompanionPanel.executableExtension")}</option>
             </select>
           </label>
-          <label className="text-xs text-muted">Language
+          <label className="text-xs text-muted">{t("CompanionPanel.language")}
             <input className={`${INPUT} mt-1`} value={config.voice.language} onChange={(event) => setConfig({ ...config, voice: { ...config.voice, language: event.target.value } })} />
           </label>
           {config.voice.backend === "local_whisper" ? (
             <div className="rounded-md border border-border bg-background p-3 text-xs text-muted md:col-span-2">
-              Local transcription is built in. Little Monkey ships its multilingual Whisper model with the app, so it works offline; there is no binary or model path to configure.
+              {t("CompanionPanel.localTranscriptionBuiltLittleMonkey")}
             </div>
           ) : config.voice.backend === "provider" ? <>
-            <label className="text-xs text-muted">Provider id
+            <label className="text-xs text-muted">{t("CompanionPanel.providerId")}
               <input className={`${INPUT} mt-1`} value={config.voice.providerId ?? ""} onChange={(event) => setConfig({ ...config, voice: { ...config.voice, providerId: event.target.value || null } })} placeholder="openai" />
             </label>
-            <label className="text-xs text-muted">Transcription model
+            <label className="text-xs text-muted">{t("CompanionPanel.transcriptionModel")}
               <input className={`${INPUT} mt-1`} value={config.voice.providerModel} onChange={(event) => setConfig({ ...config, voice: { ...config.voice, providerModel: event.target.value } })} />
             </label>
           </> : <>
             <CapabilityPicker
-              label="Executable STT capability"
-              hint="Only validated, enabled, running, healthy STT extensions are listed. Unless raw-audio persistence is enabled, delegated audio uses a private per-job artifact store that is removed after the invocation."
+              label={t("CompanionPanel.executableSttCapability")}
+              hint={t("CompanionPanel.onlyValidatedEnabledRunningHealthy")}
               capabilities={sttCapabilities}
               extensionId={config.voice.extensionId}
               capabilityId={config.voice.extensionCapabilityId}
@@ -263,23 +268,23 @@ export function CompanionPanel() {
               })}
             />
           </>}
-          <label className="text-xs text-muted">Speech synthesis
+          <label className="text-xs text-muted">{t("CompanionPanel.speechSynthesis")}
             <select
               className={`${INPUT} mt-1`}
               value={config.voice.ttsBackend}
               onChange={(event) => setConfig({ ...config, voice: { ...config.voice, ttsBackend: event.target.value as SpeechBackendKind } })}
             >
-              <option value="system">This machine&apos;s voice</option>
-              <option value="executable_extension">Executable extension</option>
+              <option value="system">{t("CompanionPanel.machinesVoice")}</option>
+              <option value="executable_extension">{t("CompanionPanel.executableExtension")}</option>
             </select>
           </label>
-          <label className="text-xs text-muted">Voice name (optional)
+          <label className="text-xs text-muted">{t("CompanionPanel.voiceNameOptional")}
             <input className={`${INPUT} mt-1`} value={config.voice.ttsVoice ?? ""} onChange={(event) => setConfig({ ...config, voice: { ...config.voice, ttsVoice: event.target.value || null } })} />
           </label>
           {config.voice.ttsBackend === "executable_extension" && (
             <CapabilityPicker
-              label="Executable speech capability"
-              hint="The extension returns audio as an artifact it wrote during the same invocation; audio it did not write is refused before anything plays it."
+              label={t("CompanionPanel.executableSpeechCapability")}
+              hint={t("CompanionPanel.extensionReturnsAudioArtifactWrote")}
               capabilities={ttsCapabilities}
               extensionId={config.voice.ttsExtensionId}
               capabilityId={config.voice.ttsExtensionCapabilityId}
@@ -293,23 +298,23 @@ export function CompanionPanel() {
               })}
             />
           )}
-          <label className="text-xs text-muted">Live call voice
+          <label className="text-xs text-muted">{t("CompanionPanel.liveCallVoice")}
             <select
               className={`${INPUT} mt-1`}
               value={config.voice.realtimeBackend}
               onChange={(event) => setConfig({ ...config, voice: { ...config.voice, realtimeBackend: event.target.value as SpeechBackendKind } })}
             >
-              <option value="system">Transcribe and synthesize per turn</option>
-              <option value="executable_extension">Executable realtime extension</option>
+              <option value="system">{t("CompanionPanel.transcribeSynthesizePerTurn")}</option>
+              <option value="executable_extension">{t("CompanionPanel.executableRealtimeExtension")}</option>
             </select>
             <span className="mt-1 block text-faint">
-              A live phone call is a session, not a clip, so it is chosen separately from speech synthesis.
+              {t("CompanionPanel.livePhoneCallSessionNot")}
             </span>
           </label>
           {config.voice.realtimeBackend === "executable_extension" && (
             <CapabilityPicker
-              label="Executable realtime voice capability"
-              hint="One sandboxed session is held open for the whole call and closed when it ends. Updating or disabling the extension mid-call fails the call rather than handing the rest of it to different code."
+              label={t("CompanionPanel.executableRealtimeVoiceCapability")}
+              hint={t("CompanionPanel.oneSandboxedSessionHeldOpen")}
               capabilities={realtimeCapabilities}
               extensionId={config.voice.realtimeExtensionId}
               capabilityId={config.voice.realtimeExtensionCapabilityId}
@@ -324,7 +329,7 @@ export function CompanionPanel() {
             />
           )}
           <label className="flex items-end gap-2 pb-2 text-xs text-muted">
-            <input type="checkbox" checked={config.voice.saveRawAudio} onChange={(event) => setConfig({ ...config, voice: { ...config.voice, saveRawAudio: event.target.checked } })} />Persist raw audio artifacts
+            <input type="checkbox" checked={config.voice.saveRawAudio} onChange={(event) => setConfig({ ...config, voice: { ...config.voice, saveRawAudio: event.target.checked } })} />{t("CompanionPanel.persistRawAudioArtifacts")}
           </label>
         </div>
         <div className="mt-3 flex gap-2">
@@ -336,15 +341,15 @@ export function CompanionPanel() {
               || (config.voice.ttsBackend === "executable_extension" && (!config.voice.ttsExtensionId || !config.voice.ttsExtensionCapabilityId))
               || (config.voice.realtimeBackend === "executable_extension" && (!config.voice.realtimeExtensionId || !config.voice.realtimeExtensionCapabilityId))}
             onClick={() => void saveConfig(config)}
-          ><Save size={14} />Save voice settings</Button>
-          <Button size="sm" disabled={busy !== null} onClick={() => void transcribeFile()}><Play size={14} />Transcribe a file</Button>
-          {busy?.startsWith("transcribe-") && <Button size="sm" variant="danger" onClick={() => void companionClient.cancelJob(busy)}>Cancel</Button>}
+          ><Save size={14} />{t("CompanionPanel.saveVoiceSettings")}</Button>
+          <Button size="sm" disabled={busy !== null} onClick={() => void transcribeFile()}><Play size={14} />{t("CompanionPanel.transcribeFile")}</Button>
+          {busy?.startsWith("transcribe-") && <Button size="sm" variant="danger" onClick={() => void companionClient.cancelJob(busy)}>{t("CompanionPanel.cancel")}</Button>}
         </div>
         <label className="mt-3 flex items-center gap-2 text-xs text-muted">
           <input type="checkbox" checked={meetingMode} onChange={(event) => setMeetingMode(event.target.checked)} />
-          Request speaker-separated meeting output when the selected backend supports it
+          {t("CompanionPanel.requestSpeakerSeparatedMeetingOutput")}
         </label>
-        {transcript && <textarea className={`${INPUT} mt-3 min-h-24`} value={transcript} onChange={(event) => setTranscript(event.target.value)} aria-label="Transcript result" />}
+        {transcript && <textarea className={`${INPUT} mt-3 min-h-24`} value={transcript} onChange={(event) => setTranscript(event.target.value)} aria-label={t("CompanionPanel.transcriptResult")} />}
       </section>
 
       <VoiceSettingsSection

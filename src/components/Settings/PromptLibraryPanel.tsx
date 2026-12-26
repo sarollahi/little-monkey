@@ -28,6 +28,7 @@ import {
   useSkillActivationPolicyStore,
   type SkillActivationPolicy,
 } from "../../store/skillActivationPolicyStore";
+import { wordFor } from "../../lib/i18n/words";
 
 /** Same slash-trigger slug shape the design doc pins for `PromptEntry.command`. */
 const COMMAND_PATTERN = /^[a-z0-9-]{1,32}$/;
@@ -45,6 +46,7 @@ function firstLine(content: string): string {
 }
 
 function LocalSkillPolicySelect({ id, command }: { id: string; command: string }) {
+  const { t } = useT();
   const key = skillActivationPolicyKey("local", command, id);
   const policy = useSkillActivationPolicyStore((state) => state.getPolicy(key));
   const pinned = useSkillActivationPolicyStore((state) => state.isPinned(key));
@@ -53,20 +55,20 @@ function LocalSkillPolicySelect({ id, command }: { id: string; command: string }
   return (
     <div className="flex items-center gap-1 text-[10px] text-faint">
       <label className="flex items-center gap-1">
-        Policy
+        {t("PromptLibraryPanel.policy")}
         <select
-          aria-label={`/${command} activation policy`}
+          aria-label={t("PromptLibraryPanel.activationPolicy", { command })}
           value={policy}
           onChange={(event) => void setPolicy(key, event.target.value as SkillActivationPolicy)}
           className="h-6 rounded border border-border bg-background px-1 text-[10px] text-foreground"
         >
-          <option value="automatic">Automatic</option>
-          <option value="ask">Ask</option>
-          <option value="manual">Manual</option>
+          <option value="automatic">{t("PromptLibraryPanel.automatic")}</option>
+          <option value="ask">{t("PromptLibraryPanel.ask")}</option>
+          <option value="manual">{t("PromptLibraryPanel.manual")}</option>
         </select>
       </label>
-      <label className="ml-1 inline-flex items-center gap-0.5" title="Pin this skill higher in ranked discovery">
-        <input aria-label={`Pin /${command}`} type="checkbox" checked={pinned} onChange={(event) => void setPinned(key, event.target.checked)} />
+      <label className="ml-1 inline-flex items-center gap-0.5" title={t("PromptLibraryPanel.pinSkillHigherRankedDiscovery")}>
+        <input aria-label={t("PromptLibraryPanel.pin", { command })} type="checkbox" checked={pinned} onChange={(event) => void setPinned(key, event.target.checked)} />
         <Pin size={10} />
       </label>
     </div>
@@ -266,16 +268,14 @@ export function PromptLibraryPanel() {
       {conflict && (
         <div className="flex flex-col gap-2 rounded-lg border border-warning bg-warning-soft p-3">
           <p className="text-xs text-warning">
-            This prompt library was changed somewhere else (another window, or the CLI) after you
-            loaded it, so your last save was refused rather than overwriting it. Your edits are
-            still here and still unsaved.
+            {t("PromptLibraryPanel.promptLibraryWasChangedSomewhere")}
           </p>
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => void reloadAfterConflict()}>
-              Discard mine, load theirs
+              {t("PromptLibraryPanel.discardMineLoadTheirs")}
             </Button>
             <Button variant="secondary" size="sm" onClick={() => void overwriteAfterConflict()}>
-              Keep mine, overwrite
+              {t("PromptLibraryPanel.keepMineOverwrite")}
             </Button>
           </div>
         </div>
@@ -319,9 +319,9 @@ export function PromptLibraryPanel() {
       {proposals.length > 0 && (
         <section className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3">
           <div>
-            <h3 className="text-sm font-medium text-foreground">Learned skill proposals</h3>
+            <h3 className="text-sm font-medium text-foreground">{t("PromptLibraryPanel.learnedSkillProposals")}</h3>
             <p className="text-xs text-faint">
-              /learn drafts stay quarantined until you inspect the exact instructions and approve their SHA-256 digest.
+              {t("PromptLibraryPanel.learnDraftsStayQuarantinedUntil")}
             </p>
           </div>
           {proposalError && <p className="text-xs text-danger">{proposalError}</p>}
@@ -335,9 +335,9 @@ export function PromptLibraryPanel() {
                     : proposal.status === "applied"
                       ? "bg-success-soft text-success"
                       : "bg-surface-2 text-faint"
-                }`}>{proposal.status.replace("_", " ")}</span>
+                }`}>{wordFor(proposal.status)}</span>
                 <span className="ml-auto font-mono text-[10px] text-faint" title={proposal.contentSha256}>
-                  sha256:{proposal.contentSha256.slice(0, 12)}…
+                  {t("PromptLibraryPanel.sha256", { contentSha256: proposal.contentSha256.slice(0, 12) })}
                 </span>
               </div>
               <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-2 p-2 font-sans text-xs text-muted">
@@ -353,7 +353,7 @@ export function PromptLibraryPanel() {
                 {proposal.status === "quarantined" && (
                   <>
                     <Button variant="ghost" size="sm" onClick={() => rejectProposal(proposal.id)}>
-                      <X size={12} /> Reject
+                      <X size={12} /> {t("PromptLibraryPanel.reject")}
                     </Button>
                     <Button
                       variant="secondary"
@@ -362,7 +362,7 @@ export function PromptLibraryPanel() {
                       onClick={async () => {
                         if (
                           proposal.riskFlags.length > 0 &&
-                          !(await confirmAction(`This skill has ${proposal.riskFlags.length} risk warning(s). Approve the reviewed digest anyway?`))
+                          !(await confirmAction(t("PromptLibraryPanel.skillHasRiskWarningS", { count: proposal.riskFlags.length })))
                         ) return;
                         setProposalBusy(proposal.id);
                         setProposalError(null);
@@ -371,13 +371,13 @@ export function PromptLibraryPanel() {
                           .finally(() => setProposalBusy(null));
                       }}
                     >
-                      Approve exact digest
+                      {t("PromptLibraryPanel.approveExactDigest")}
                     </Button>
                   </>
                 )}
                 {proposal.status === "applied" && (
                   <Button variant="ghost" size="sm" onClick={() => rollbackProposal(proposal.id)}>
-                    <RotateCcw size={12} /> Roll back
+                    <RotateCcw size={12} /> {t("PromptLibraryPanel.rollBack")}
                   </Button>
                 )}
               </div>
@@ -435,7 +435,7 @@ export function PromptLibraryPanel() {
                     onClick={() => setHistoryForId((current) => (current === entry.id ? null : entry.id))}
                   >
                     <History size={12} />
-                    History
+                    {t("PromptLibraryPanel.history")}
                   </Button>
                   {confirmingRemoveId === entry.id ? (
                     <span className="flex items-center gap-1">
@@ -475,7 +475,7 @@ export function PromptLibraryPanel() {
                     onRestore={(content) => {
                       const patch = parseEntrySnapshot(content);
                       if (!patch) {
-                        setError("That revision isn't a prompt snapshot.");
+                        setError(t("PromptLibraryPanel.revisionIsntPromptSnapshot"));
                         return;
                       }
                       updateEntry(entry.id, patch);

@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
+import { translate } from "../lib/i18n";
 
 export type TerminalStatus = "running" | "exited" | "killed" | "error";
 
@@ -164,7 +165,7 @@ export function buildTerminalEvidence(
     id: `${session.id}:${now}`,
     terminalSessionId: session.id,
     path: `terminal://${session.id}/${now}.txt`,
-    label: `Terminal evidence · ${workspaceName}`,
+    label: translate("NewName.terminalEvidence", { workspace: workspaceName }),
     content,
     truncated: wasTruncated,
   };

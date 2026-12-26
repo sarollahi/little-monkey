@@ -33,6 +33,7 @@ import { loadRunEvents, type RunEventEnvelopeWire, type RunRecord } from "../../
 import { Button, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { formatBytes, formatDuration, formatTimestamp } from "../../lib/format";
+import { wordFor } from "../../lib/i18n/words";
 
 interface RunCapsulePanelProps {
   run: RunRecord;
@@ -221,7 +222,7 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
           {capsule.prompt.instructions && <div className="sm:col-span-2"><dt className="text-faint">{t("RunCapsule.instructions")}</dt><dd className="mt-1 whitespace-pre-wrap leading-relaxed text-muted">{capsule.prompt.instructions}</dd></div>}
           <div><dt className="text-faint">{t("RunCapsule.model")}</dt><dd className="mt-1 font-medium text-foreground">{capsule.target.label}</dd></div>
           <div><dt className="text-faint">{t("RunCapsule.routing")}</dt><dd className="mt-1 text-muted">{capsule.routing.description}</dd></div>
-          <div><dt className="text-faint">{t("RunCapsule.permissionMode")}</dt><dd className="mt-1 font-medium text-foreground">{capsule.execution.permissionPolicy.mode}</dd></div>
+          <div><dt className="text-faint">{t("RunCapsule.permissionMode")}</dt><dd className="mt-1 font-medium text-foreground">{wordFor(capsule.execution.permissionPolicy.mode)}</dd></div>
           <div><dt className="text-faint">{t("RunCapsule.created")}</dt><dd className="mt-1 font-medium text-foreground">{formatTimestamp(capsule.run.createdAtMs, { timeStyle: "medium" })}</dd></div>
         </dl>
       </section>
@@ -255,19 +256,19 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
       <div className="grid gap-2 lg:grid-cols-2">
         <EvidenceSection icon={<Wrench size={15} />} title={t("RunCapsule.tools")} count={capsule.tools.length} open>
           {capsule.tools.length === 0 ? <EmptyEvidence>{t("RunCapsule.noTools")}</EmptyEvidence> : (
-            <ul className="space-y-2">{capsule.tools.map((tool) => <li key={tool.toolCallId} className="rounded-md bg-background p-2 text-xs"><div className="flex items-center justify-between gap-2"><span className="font-mono font-medium">{tool.name}</span><StatusPill tone={tool.outcome === "succeeded" ? "success" : tool.outcome === "failed" || tool.outcome === "denied" ? "danger" : "neutral"}>{tool.outcome.replace(/_/g, " ")}</StatusPill></div><p className="mt-1 text-faint">{tool.mutation ? t("RunCapsule.mutationCapable") : t("RunCapsule.readOnly")}{tool.durationMs === null ? "" : ` · ${formatDuration(tool.durationMs)}`}</p></li>)}</ul>
+            <ul className="space-y-2">{capsule.tools.map((tool) => <li key={tool.toolCallId} className="rounded-md bg-background p-2 text-xs"><div className="flex items-center justify-between gap-2"><span className="font-mono font-medium">{tool.name}</span><StatusPill tone={tool.outcome === "succeeded" ? "success" : tool.outcome === "failed" || tool.outcome === "denied" ? "danger" : "neutral"}>{wordFor(tool.outcome)}</StatusPill></div><p className="mt-1 text-faint">{tool.mutation ? t("RunCapsule.mutationCapable") : t("RunCapsule.readOnly")}{tool.durationMs === null ? "" : ` · ${formatDuration(tool.durationMs)}`}</p></li>)}</ul>
           )}
         </EvidenceSection>
 
         <EvidenceSection icon={<FileDiff size={15} />} title={t("RunCapsule.filesChanged")} count={capsule.fileChanges.length}>
           {capsule.fileChanges.length === 0 ? <EmptyEvidence>{t("RunCapsule.noStructuredFileChanges")}</EmptyEvidence> : (
-            <ul className="space-y-2">{capsule.fileChanges.map((change) => <li key={`${change.toolCallId}:${change.path}`} className="rounded-md bg-background p-2 text-xs"><p className="break-all font-mono text-foreground">{change.path}</p><p className="mt-1 text-faint">{change.toolName} · {change.outcome}</p></li>)}</ul>
+            <ul className="space-y-2">{capsule.fileChanges.map((change) => <li key={`${change.toolCallId}:${change.path}`} className="rounded-md bg-background p-2 text-xs"><p className="break-all font-mono text-foreground">{change.path}</p><p className="mt-1 text-faint">{change.toolName} · {wordFor(change.outcome)}</p></li>)}</ul>
           )}
         </EvidenceSection>
 
         <EvidenceSection icon={<TerminalSquare size={15} />} title={t("RunCapsule.terminal")} count={capsule.terminalExcerpts.length}>
           {capsule.terminalExcerpts.length === 0 ? <EmptyEvidence>{t("RunCapsule.noTerminal")}</EmptyEvidence> : (
-            <div className="space-y-2">{capsule.terminalExcerpts.map((excerpt) => <div key={excerpt.toolCallId} className="rounded-md bg-background p-2"><p className="text-xs font-medium">{excerpt.toolName} · {excerpt.outcome}</p><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted">{excerpt.excerpt ?? t("RunCapsule.excerptUnavailable")}</pre></div>)}</div>
+            <div className="space-y-2">{capsule.terminalExcerpts.map((excerpt) => <div key={excerpt.toolCallId} className="rounded-md bg-background p-2"><p className="text-xs font-medium">{excerpt.toolName} · {wordFor(excerpt.outcome)}</p><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] text-muted">{excerpt.excerpt ?? t("RunCapsule.excerptUnavailable")}</pre></div>)}</div>
           )}
         </EvidenceSection>
 
@@ -286,8 +287,8 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
         <EvidenceSection icon={<ShieldCheck size={15} />} title={t("RunCapsule.approvalsConnectors")} count={capsule.approvals.length + capsule.connectorCalls.length}>
           {capsule.approvals.length === 0 && capsule.connectorCalls.length === 0 ? <EmptyEvidence>{t("RunCapsule.noApprovalsConnectors")}</EmptyEvidence> : (
             <div className="space-y-3">
-              {capsule.approvals.map((approval) => <div key={approval.requestId} className="rounded-md bg-background p-2 text-xs"><div className="flex items-center justify-between gap-2"><p className="font-medium">{approval.toolName}</p><StatusPill tone={approval.decision === "deny" || approval.decision === "expired" ? "danger" : approval.decision === "pending" ? "warning" : "success"}>{approval.decision.replace(/_/g, " ")}</StatusPill></div><p className="mt-1 text-muted">{approval.detail}</p></div>)}
-              {capsule.connectorCalls.map((call) => <div key={call.toolCallId} className="rounded-md bg-background p-2 text-xs"><p className="font-mono font-medium">{call.toolName}</p><p className="mt-1 text-faint">{call.outcome.replace(/_/g, " ")} · {call.mutationBoundary ? t("RunCapsule.externalBoundary") : t("RunCapsule.readOnly")}</p></div>)}
+              {capsule.approvals.map((approval) => <div key={approval.requestId} className="rounded-md bg-background p-2 text-xs"><div className="flex items-center justify-between gap-2"><p className="font-medium">{approval.toolName}</p><StatusPill tone={approval.decision === "deny" || approval.decision === "expired" ? "danger" : approval.decision === "pending" ? "warning" : "success"}>{wordFor(approval.decision)}</StatusPill></div><p className="mt-1 text-muted">{approval.detail}</p></div>)}
+              {capsule.connectorCalls.map((call) => <div key={call.toolCallId} className="rounded-md bg-background p-2 text-xs"><p className="font-mono font-medium">{call.toolName}</p><p className="mt-1 text-faint">{wordFor(call.outcome)} · {call.mutationBoundary ? t("RunCapsule.externalBoundary") : t("RunCapsule.readOnly")}</p></div>)}
             </div>
           )}
         </EvidenceSection>

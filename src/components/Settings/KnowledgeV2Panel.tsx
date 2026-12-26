@@ -33,11 +33,12 @@ import {
 } from "../../store/knowledgeV2Store";
 import type { KnowledgeStack } from "../../store/stackStore";
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { ChatExportImportCard } from "./ChatExportImportCard";
+import { wordFor } from "../../lib/i18n/words";
 
 type ConnectorKind = KnowledgeConnector["kind"];
 
@@ -56,21 +57,6 @@ const CONNECTOR_KIND_PROVIDER: Record<
   jira_project: "jira",
 };
 
-// English fallback/legacy labels for the connector kinds this panel already
-// supported before i18n coverage was added (see this file's top-level
-// pre-existing-gap note) — left as-is rather than retrofitted. The six new
-// External Knowledge Sync connector kinds are labeled through `t()` instead,
-// inside the component (see `connectorLabels` below).
-const LEGACY_CONNECTOR_LABELS = {
-  local_file: "Local file",
-  local_folder: "Local folder",
-  project: "Project",
-  url: "Website / URL",
-  sitemap: "Sitemap",
-  selected_chats: "Selected conversations",
-  web_dav: "WebDAV file",
-} as const satisfies Partial<Record<ConnectorKind, string>>;
-
 function toOrigin(value: string): string {
   try {
     return new URL(value).origin;
@@ -80,7 +66,7 @@ function toOrigin(value: string): string {
 }
 
 function formatWhen(value: number | null): string {
-  return value ? new Date(value).toLocaleString() : "Never";
+  return value ? new Date(value).toLocaleString() : translate("KnowledgeV2Panel.never");
 }
 
 function sourceDescription(source: KnowledgeSourceV2): string {
@@ -94,7 +80,7 @@ function sourceDescription(source: KnowledgeSourceV2): string {
     case "web_dav":
       return source.connector.url;
     case "selected_chats":
-      return `${source.connector.session_ids.length} conversation${source.connector.session_ids.length === 1 ? "" : "s"}`;
+      return translate(source.connector.session_ids.length === 1 ? "KnowledgeV2Panel.conversation" : "KnowledgeV2Panel.conversations", { count: source.connector.session_ids.length });
     case "git_hub_repo": {
       const { owner, repo, git_ref, path_prefix } = source.connector;
       const ref = git_ref ? `@${git_ref}` : "";
@@ -114,7 +100,7 @@ function sourceDescription(source: KnowledgeSourceV2): string {
     case "jira_project":
       return source.connector.project_key;
     case "connected_account":
-      return source.connector.query || "Latest changes";
+      return source.connector.query || translate("KnowledgeV2Panel.latestChanges");
   }
 }
 
@@ -197,7 +183,13 @@ export function KnowledgeV2Panel({
   const [accountQuery, setAccountQuery] = useState("");
 
   const connectorLabels: Record<ConnectorKind, string> = {
-    ...LEGACY_CONNECTOR_LABELS,
+    local_file: t("KnowledgeV2Panel.localFile"),
+    local_folder: t("KnowledgeV2Panel.localFolder"),
+    project: t("KnowledgeV2Panel.project"),
+    url: t("KnowledgeV2Panel.websiteUrl"),
+    sitemap: t("KnowledgeV2Panel.sitemap"),
+    selected_chats: t("KnowledgeV2Panel.selectedConversations"),
+    web_dav: t("KnowledgeV2Panel.webdavFile"),
     git_hub_repo: t("KnowledgeV2Panel.connectorGitHubRepo"),
     s3_bucket: t("KnowledgeV2Panel.connectorS3Bucket"),
     watched_folder: t("KnowledgeV2Panel.connectorWatchedFolder"),
@@ -385,13 +377,11 @@ export function KnowledgeV2Panel({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <DatabaseZap size={16} className="text-accent" />
-            <h3 className="text-sm font-medium text-foreground">Knowledge Stacks 2.0</h3>
-            <StatusPill tone="success">Hybrid</StatusPill>
+            <h3 className="text-sm font-medium text-foreground">{t("KnowledgeV2Panel.knowledgeStacks20")}</h3>
+            <StatusPill tone="success">{t("KnowledgeV2Panel.hybrid")}</StatusPill>
           </div>
           <p className="mt-1 max-w-2xl text-xs text-faint">
-            Incremental Office, PDF, website, project, conversation, and WebDAV ingestion with
-            location-aware citations, FTS5 + vector fusion, optional local reranking, and a
-            reproducible retrieval trace.
+            {t("KnowledgeV2Panel.incrementalOfficePdfWebsiteProject")}
           </p>
         </div>
         <select
@@ -400,7 +390,7 @@ export function KnowledgeV2Panel({
           aria-label={t("KnowledgeV2Panel.stackSelectorAriaLabel")}
           className="h-8 min-w-44 rounded-md border border-border bg-surface px-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
         >
-          {stacks.length === 0 && <option value="">Create a stack first</option>}
+          {stacks.length === 0 && <option value="">{t("KnowledgeV2Panel.createStackFirst")}</option>}
           {stacks.map((stack) => (
             <option key={stack.id} value={stack.id}>
               {stack.name}
@@ -420,7 +410,7 @@ export function KnowledgeV2Panel({
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
             {indexing ? (
               <Button variant="danger" size="sm" onClick={() => void cancelRefresh(stackId)}>
-                <Square size={13} /> Stop refresh
+                <Square size={13} /> {t("KnowledgeV2Panel.stopRefresh")}
               </Button>
             ) : (
               <Button
@@ -429,18 +419,16 @@ export function KnowledgeV2Panel({
                 disabled={stackSources.filter((source) => source.enabled).length === 0}
                 onClick={() => void refreshStack(stackId)}
               >
-                <RefreshCw size={13} /> Refresh index
+                <RefreshCw size={13} /> {t("KnowledgeV2Panel.refreshIndex")}
               </Button>
             )}
             <Button variant="secondary" size="sm" onClick={() => setAdding((value) => !value)}>
-              <Plus size={13} /> Add source
+              <Plus size={13} /> {t("KnowledgeV2Panel.addSource")}
             </Button>
             {activeProgress && (
               <span className="flex items-center gap-1.5 text-xs text-muted">
                 {indexing && <Loader2 size={12} className="animate-spin" />}
-                {activeProgress.phase} · {activeProgress.objects_done}/{activeProgress.objects_total || "?"}
-                {" objects · "}
-                {activeProgress.chunks} chunks ({activeProgress.reused_chunks} reused)
+                {wordFor(activeProgress.phase)} · {t("KnowledgeV2Panel.objectsChunksReused", { objectsDone: activeProgress.objects_done, objectsTotal: activeProgress.objects_total || "?", chunks: activeProgress.chunks, reusedChunks: activeProgress.reused_chunks })}
               </span>
             )}
           </div>
@@ -450,8 +438,8 @@ export function KnowledgeV2Panel({
               <div className="flex min-w-0 items-start gap-2">
                 <Clock3 size={15} className="mt-0.5 shrink-0 text-accent" />
                 <div>
-                  <p className="text-xs font-medium text-foreground">Daemon background refresh</p>
-                  <p className="mt-1 text-[11px] leading-4 text-muted">Opt in to refresh enabled connectors while the app window is closed. The installed local daemon uses the same bounded extraction and atomic index publication path.</p>
+                  <p className="text-xs font-medium text-foreground">{t("KnowledgeV2Panel.daemonBackgroundRefresh")}</p>
+                  <p className="mt-1 text-[11px] leading-4 text-muted">{t("KnowledgeV2Panel.optRefreshEnabledConnectorsWhile")}</p>
                 </div>
               </div>
               <label className="flex items-center gap-2 text-xs text-muted">
@@ -466,12 +454,12 @@ export function KnowledgeV2Panel({
                       .finally(() => setBusy(false));
                   }}
                 />
-                Enabled
+                {t("KnowledgeV2Panel.enabled")}
               </label>
             </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              <label className="text-xs text-muted">Interval (minutes)<input type="number" min={5} max={10080} value={backgroundInterval} onChange={(event) => setBackgroundInterval(Number(event.target.value))} className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground" /></label>
-              <label className="flex items-end gap-2 pb-2 text-xs text-muted"><input type="checkbox" checked={backgroundAllStacks} onChange={(event) => setBackgroundAllStacks(event.target.checked)} /> Refresh all stacks with enabled sources</label>
+              <label className="text-xs text-muted">{t("KnowledgeV2Panel.intervalMinutes")}<input type="number" min={5} max={10080} value={backgroundInterval} onChange={(event) => setBackgroundInterval(Number(event.target.value))} className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground" /></label>
+              <label className="flex items-end gap-2 pb-2 text-xs text-muted"><input type="checkbox" checked={backgroundAllStacks} onChange={(event) => setBackgroundAllStacks(event.target.checked)} /> {t("KnowledgeV2Panel.refreshAllStacksEnabledSources")}</label>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={!backgroundConfig || busy || backgroundInterval < 5 || backgroundInterval > 10080} onClick={() => {
@@ -479,11 +467,11 @@ export function KnowledgeV2Panel({
                 void saveBackgroundConfig(backgroundConfig?.enabled ?? false, backgroundInterval, backgroundAllStacks || !stackId ? [] : [stackId])
                   .catch((error) => setFormError(errorMessage(error)))
                   .finally(() => setBusy(false));
-              }}>Save background schedule</Button>
-              <span className="text-[10px] text-faint">Next: {formatWhen(backgroundConfig?.nextDueMs ?? null)} · Last success: {formatWhen(backgroundConfig?.lastSuccessMs ?? null)}</span>
+              }}>{t("KnowledgeV2Panel.saveBackgroundSchedule")}</Button>
+              <span className="text-[10px] text-faint">{t("KnowledgeV2Panel.next", { nextDueMs: formatWhen(backgroundConfig?.nextDueMs ?? null) })} · {t("KnowledgeV2Panel.lastSuccess", { lastSuccessMs: formatWhen(backgroundConfig?.lastSuccessMs ?? null) })}</span>
               {backgroundConfig?.lastError && (
                 <p role="alert" className="text-[10px] text-danger">
-                  Background refresh failed {backgroundConfig.consecutiveFailures} time{backgroundConfig.consecutiveFailures === 1 ? "" : "s"}: {backgroundConfig.lastError}
+                  {t(backgroundConfig.consecutiveFailures === 1 ? "KnowledgeV2Panel.backgroundRefreshFailedTime" : "KnowledgeV2Panel.backgroundRefreshFailedTimes", { consecutiveFailures: backgroundConfig.consecutiveFailures, lastError: backgroundConfig.lastError })}
                 </p>
               )}
             </div>
@@ -498,12 +486,12 @@ export function KnowledgeV2Panel({
           )}
           {report && !indexing && (
             <div className="mt-2 grid grid-cols-2 gap-1 rounded-md bg-surface-2 p-2 text-[11px] text-muted sm:grid-cols-4">
-              <span>{report.object_count} objects</span>
-              <span>{report.embedded_chunks} embedded</span>
-              <span>{report.reused_chunks} reused</span>
-              <span>{report.deleted_objects} deleted</span>
+              <span>{t("KnowledgeV2Panel.objects", { objectCount: report.object_count })}</span>
+              <span>{t("KnowledgeV2Panel.embedded", { embeddedChunks: report.embedded_chunks })}</span>
+              <span>{t("KnowledgeV2Panel.reused", { reusedChunks: report.reused_chunks })}</span>
+              <span>{t("KnowledgeV2Panel.deleted", { deletedObjects: report.deleted_objects })}</span>
               <span className="col-span-2 truncate font-mono sm:col-span-4">
-                generation {report.generation_id}
+                {t("KnowledgeV2Panel.generation", { generationId: report.generation_id })}
               </span>
               {report.warnings.map((warning) => (
                 <span key={warning} className="col-span-2 text-warning sm:col-span-4">
@@ -517,7 +505,7 @@ export function KnowledgeV2Panel({
             <div className="mt-3 rounded-lg border border-accent/30 bg-surface p-3">
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-xs text-muted">
-                  Source type
+                  {t("KnowledgeV2Panel.sourceType")}
                   <select
                     value={kind}
                     onChange={(event) => setKind(event.target.value as ConnectorKind)}
@@ -531,7 +519,7 @@ export function KnowledgeV2Panel({
                   </select>
                 </label>
                 <label className="text-xs text-muted">
-                  Label
+                  {t("KnowledgeV2Panel.label")}
                   <input
                     value={label}
                     onChange={(event) => setLabel(event.target.value)}
@@ -713,10 +701,10 @@ export function KnowledgeV2Panel({
                     value={path}
                     readOnly
                     className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-xs text-foreground"
-                    placeholder="Choose an app-approved path"
+                    placeholder={t("KnowledgeV2Panel.chooseAppApprovedPath")}
                   />
                   <Button variant="secondary" size="sm" onClick={() => void choosePath()}>
-                    Choose
+                    {t("KnowledgeV2Panel.choose")}
                   </Button>
                 </div>
               )}
@@ -734,7 +722,7 @@ export function KnowledgeV2Panel({
                   </label>
                   {kind !== "web_dav" && (
                     <label className="text-xs text-muted">
-                      Allowed origin
+                      {t("KnowledgeV2Panel.allowedOrigin")}
                       <input
                         value={allowedOrigin}
                         onChange={(event) => setAllowedOrigin(event.target.value)}
@@ -744,7 +732,7 @@ export function KnowledgeV2Panel({
                   )}
                   {kind === "url" && (
                     <label className="text-xs text-muted">
-                      Crawl depth
+                      {t("KnowledgeV2Panel.crawlDepth")}
                       <input
                         type="number"
                         min={0}
@@ -757,7 +745,7 @@ export function KnowledgeV2Panel({
                   )}
                   {kind !== "web_dav" && (
                     <label className="text-xs text-muted">
-                      Maximum pages
+                      {t("KnowledgeV2Panel.maximumPages")}
                       <input
                         type="number"
                         min={1}
@@ -771,7 +759,7 @@ export function KnowledgeV2Panel({
                   {kind === "web_dav" && (
                     <>
                       <label className="text-xs text-muted">
-                        Username
+                        {t("KnowledgeV2Panel.username")}
                         <input
                           value={webdavUsername}
                           onChange={(event) => setWebdavUsername(event.target.value)}
@@ -779,7 +767,7 @@ export function KnowledgeV2Panel({
                         />
                       </label>
                       <label className="text-xs text-muted">
-                        Password (saved in keychain)
+                        {t("KnowledgeV2Panel.passwordSavedKeychain")}
                         <input
                           type="password"
                           value={webdavPassword}
@@ -795,7 +783,7 @@ export function KnowledgeV2Panel({
                       checked={allowLoopback}
                       onChange={(event) => setAllowLoopback(event.target.checked)}
                     />
-                    Allow loopback HTTP for local testing
+                    {t("KnowledgeV2Panel.allowLoopbackHttpLocalTesting")}
                   </label>
                   {kind !== "web_dav" && (
                     <label className="flex items-center gap-2 text-xs text-muted">
@@ -804,7 +792,7 @@ export function KnowledgeV2Panel({
                         checked={obeyRobots}
                         onChange={(event) => setObeyRobots(event.target.checked)}
                       />
-                      Respect robots.txt
+                      {t("KnowledgeV2Panel.respectRobotsTxt")}
                     </label>
                   )}
                 </div>
@@ -813,7 +801,7 @@ export function KnowledgeV2Panel({
               {kind === "selected_chats" && (
                 <div className="mt-2 max-h-40 overflow-auto rounded-md border border-border bg-background p-2">
                   {sessions.length === 0 ? (
-                    <p className="text-xs text-faint">No conversations are available.</p>
+                    <p className="text-xs text-faint">{t("KnowledgeV2Panel.noConversationsAvailable")}</p>
                   ) : (
                     sessions.map((session) => (
                       <label key={session.id} className="flex items-center gap-2 py-1 text-xs text-foreground">
@@ -837,9 +825,9 @@ export function KnowledgeV2Panel({
 
               {formError && <p className="mt-2 text-xs text-danger">{formError}</p>}
               <div className="mt-3 flex justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={resetForm}>Cancel</Button>
+                <Button variant="ghost" size="sm" onClick={resetForm}>{t("KnowledgeV2Panel.cancel")}</Button>
                 <Button variant="primary" size="sm" disabled={busy} onClick={() => void handleAdd()}>
-                  {busy && <Loader2 size={12} className="animate-spin" />} Add source
+                  {busy && <Loader2 size={12} className="animate-spin" />} {t("KnowledgeV2Panel.addSource")}
                 </Button>
               </div>
             </div>
@@ -848,7 +836,7 @@ export function KnowledgeV2Panel({
           <div className="mt-3 flex flex-col gap-1.5">
             {stackSources.length === 0 ? (
               <p className="rounded-md border border-dashed border-border p-3 text-center text-xs text-faint">
-                Add a source to begin. The existing file/folder index remains available while you migrate.
+                {t("KnowledgeV2Panel.addSourceBeginExistingFile")}
               </p>
             ) : (
               stackSources.map((source) => (
@@ -859,7 +847,7 @@ export function KnowledgeV2Panel({
                   onToggle={() => setExpandedSource((id) => (id === source.id ? null : source.id))}
                   onEnabled={(enabled) => void updateSource(source.id, source.label, enabled, source.connector)}
                   onRemove={async () => {
-                    if (await confirmAction(`Remove “${source.label}”? Its chunks will be removed immediately in a new atomic index generation.`)) {
+                    if (await confirmAction(t("KnowledgeV2Panel.removeChunksWillRemovedImmediately", { label: source.label }))) {
                       void removeSource(source.id);
                     }
                   }}
@@ -903,6 +891,7 @@ function OcrControl({
   install: (request: OcrInstallRequest) => Promise<KnowledgeOcrConfig>;
   setEnabled: (enabled: boolean) => Promise<KnowledgeOcrConfig>;
 }) {
+  const { t } = useT();
   const [config, setConfig] = useState<KnowledgeOcrConfig | null>(null);
   const [openPanel, setOpenPanel] = useState(false);
   const [executable, setExecutable] = useState("");
@@ -967,44 +956,44 @@ function OcrControl({
     <div className="mt-3 rounded-md border border-border bg-surface">
       <button type="button" onClick={() => setOpenPanel((value) => !value)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
         <FileSearch size={14} className="text-accent" />
-        <span className="flex-1 text-xs font-medium text-foreground">Local OCR</span>
+        <span className="flex-1 text-xs font-medium text-foreground">{t("KnowledgeV2Panel.localOcr")}</span>
         <StatusPill tone={config?.enabled ? "success" : config?.asset ? "neutral" : "warning"}>
-          {config?.enabled ? `${config.asset?.engine ?? "OCR"} ready` : config?.asset ? "Disabled" : "Not installed"}
+          {config?.enabled ? t("KnowledgeV2Panel.ready", { engine: config.asset?.engine ?? t("KnowledgeV2Panel.ocr") }) : config?.asset ? t("KnowledgeV2Panel.disabled") : t("KnowledgeV2Panel.notInstalled")}
         </StatusPill>
         {openPanel ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
       {openPanel && (
         <div className="border-t border-border p-3">
           <p className="text-[11px] text-faint">
-            Runs only a checksum-bound app-managed or explicitly selected Tesseract-compatible binary. Scanned PDFs also need a selected pdftoppm-compatible renderer. Low-confidence lines remain visibly marked.
+            {t("KnowledgeV2Panel.runsOnlyChecksumBoundApp")}
           </p>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <label className="text-xs text-muted">
-              OCR executable
+              {t("KnowledgeV2Panel.ocrExecutable")}
               <div className="mt-1 flex gap-1">
                 <input value={executable} readOnly className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-[10px] text-foreground" />
-                <Button variant="secondary" size="sm" onClick={() => void chooseExecutable(setExecutable)}>Choose</Button>
+                <Button variant="secondary" size="sm" onClick={() => void chooseExecutable(setExecutable)}>{t("KnowledgeV2Panel.choose")}</Button>
               </div>
             </label>
             <label className="text-xs text-muted">
-              PDF renderer (optional)
+              {t("KnowledgeV2Panel.pdfRendererOptional")}
               <div className="mt-1 flex gap-1">
                 <input value={renderer} readOnly className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 font-mono text-[10px] text-foreground" />
-                <Button variant="secondary" size="sm" onClick={() => void chooseExecutable(setRenderer)}>Choose</Button>
+                <Button variant="secondary" size="sm" onClick={() => void chooseExecutable(setRenderer)}>{t("KnowledgeV2Panel.choose")}</Button>
               </div>
             </label>
             <label className="text-xs text-muted">
-              Languages
-              <input value={languages} onChange={(event) => setLanguages(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground" placeholder="eng, swe" />
+              {t("KnowledgeV2Panel.languages")}
+              <input value={languages} onChange={(event) => setLanguages(event.target.value)} className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground" placeholder={t("KnowledgeV2Panel.engSwe")} />
             </label>
             <label className="text-xs text-muted">
-              Low-confidence threshold: {threshold}%
+              {t("KnowledgeV2Panel.lowConfidenceThreshold", { threshold })}
               <input type="range" min={0} max={100} value={threshold} onChange={(event) => setThreshold(Number(event.target.value))} className="mt-2 w-full" />
             </label>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" disabled={busy || !executable} onClick={() => void configure()}>
-              Use selected binaries
+              {t("KnowledgeV2Panel.useSelectedBinaries")}
             </Button>
             {config?.asset && (
               <label className="flex items-center gap-1.5 text-xs text-muted">
@@ -1013,30 +1002,30 @@ function OcrControl({
                   checked={config.enabled}
                   onChange={(event) => void setEnabled(event.target.checked).then(setConfig).catch((caught) => setError(String(caught)))}
                 />
-                Enable OCR during refresh
+                {t("KnowledgeV2Panel.enableOcrDuringRefresh")}
               </label>
             )}
           </div>
           {config?.asset && (
             <div className="mt-2 rounded-md bg-background p-2 text-[10px] text-muted">
               <p>{config.asset.engine} {config.asset.engine_version} · {config.asset.license}</p>
-              <p className="truncate font-mono">SHA-256 {config.asset.sha256}</p>
+              <p className="truncate font-mono">{t("KnowledgeV2Panel.sha256", { sha256: config.asset.sha256 })}</p>
               <p className="truncate">{config.asset.provenance}</p>
             </div>
           )}
           <details className="mt-3 text-xs text-muted">
-            <summary className="cursor-pointer">Download a verified standalone OCR sidecar</summary>
+            <summary className="cursor-pointer">{t("KnowledgeV2Panel.downloadVerifiedStandaloneOcrSidecar")}</summary>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <label className="sm:col-span-2">HTTPS binary URL<input value={download.url} onChange={(event) => setDownload({ ...download, url: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2 font-mono text-[10px]" /></label>
-              <label>Version<input value={download.version} onChange={(event) => setDownload({ ...download, version: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
-              <label>Exact bytes<input type="number" min={1} value={download.size_bytes || ""} onChange={(event) => setDownload({ ...download, size_bytes: Number(event.target.value) })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
+              <label className="sm:col-span-2">{t("KnowledgeV2Panel.httpsBinaryUrl")}<input value={download.url} onChange={(event) => setDownload({ ...download, url: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2 font-mono text-[10px]" /></label>
+              <label>{t("KnowledgeV2Panel.version")}<input value={download.version} onChange={(event) => setDownload({ ...download, version: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
+              <label>{t("KnowledgeV2Panel.exactBytes")}<input type="number" min={1} value={download.size_bytes || ""} onChange={(event) => setDownload({ ...download, size_bytes: Number(event.target.value) })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
               <label className="sm:col-span-2">SHA-256<input value={download.expected_sha256} onChange={(event) => setDownload({ ...download, expected_sha256: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2 font-mono text-[10px]" /></label>
-              <label>License<input value={download.license_name} onChange={(event) => setDownload({ ...download, license_name: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
-              <label>License URL<input value={download.license_url ?? ""} onChange={(event) => setDownload({ ...download, license_url: event.target.value || null })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
-              <label className="sm:col-span-2">Publisher / provenance<input value={download.provenance} onChange={(event) => setDownload({ ...download, provenance: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
+              <label>{t("KnowledgeV2Panel.license")}<input value={download.license_name} onChange={(event) => setDownload({ ...download, license_name: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
+              <label>{t("KnowledgeV2Panel.licenseUrl")}<input value={download.license_url ?? ""} onChange={(event) => setDownload({ ...download, license_url: event.target.value || null })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
+              <label className="sm:col-span-2">{t("KnowledgeV2Panel.publisherProvenance")}<input value={download.provenance} onChange={(event) => setDownload({ ...download, provenance: event.target.value })} className="mt-1 h-8 w-full rounded border border-border bg-background px-2" /></label>
             </div>
             <Button variant="primary" size="sm" disabled={busy || !download.url || download.expected_sha256.length !== 64 || download.size_bytes <= 0} onClick={() => void downloadVerified()}>
-              {busy && <Loader2 size={12} className="animate-spin" />} Download, verify, and activate
+              {busy && <Loader2 size={12} className="animate-spin" />} {t("KnowledgeV2Panel.downloadVerifyActivate")}
             </Button>
           </details>
           {error && <p className="mt-2 text-xs text-danger">{error}</p>}
@@ -1059,10 +1048,11 @@ function SourceRow({
   onEnabled: (enabled: boolean) => void;
   onRemove: () => void;
 }) {
+  const { t } = useT();
   return (
     <div className="rounded-md border border-border bg-surface">
       <div className="flex items-center gap-2 px-2 py-2">
-        <button type="button" onClick={onToggle} className="text-faint" aria-label="Show source details">
+        <button type="button" onClick={onToggle} className="text-faint" aria-label={t("KnowledgeV2Panel.showSourceDetails")}>
           {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
         </button>
         <Globe2 size={13} className="shrink-0 text-muted" />
@@ -1071,25 +1061,25 @@ function SourceRow({
           <p className="truncate font-mono text-[10px] text-faint">{sourceDescription(source)}</p>
         </div>
         <StatusPill tone={source.last_error ? "danger" : source.checkpoint ? "success" : "neutral"}>
-          {source.last_error ? "Error" : source.checkpoint ? `${source.objects.length} objects` : "New"}
+          {source.last_error ? t("KnowledgeV2Panel.error") : source.checkpoint ? t("KnowledgeV2Panel.objects2", { count: source.objects.length }) : t("KnowledgeV2Panel.new")}
         </StatusPill>
         <label className="flex items-center gap-1 text-[11px] text-muted">
           <input type="checkbox" checked={source.enabled} onChange={(event) => onEnabled(event.target.checked)} />
-          Enabled
+          {t("KnowledgeV2Panel.enabled")}
         </label>
-        <IconButton variant="ghost" size="sm" aria-label="Remove source" onClick={onRemove}>
+        <IconButton variant="ghost" size="sm" aria-label={t("KnowledgeV2Panel.removeSource")} onClick={onRemove}>
           <Trash2 size={12} />
         </IconButton>
       </div>
       {expanded && (
         <div className="grid gap-1 border-t border-border px-3 py-2 text-[11px] text-muted sm:grid-cols-2">
-          <span>Last refresh: {formatWhen(source.last_refresh_at_ms)}</span>
-          <span className="truncate font-mono">checkpoint: {source.checkpoint ?? "none"}</span>
-          <span className="truncate font-mono sm:col-span-2">cursor: {source.cursor ?? "none"}</span>
+          <span>{t("KnowledgeV2Panel.lastRefresh", { lastRefreshAtMs: formatWhen(source.last_refresh_at_ms) })}</span>
+          <span className="truncate font-mono">{t("KnowledgeV2Panel.checkpoint", { checkpoint: source.checkpoint ?? t("KnowledgeV2Panel.none") })}</span>
+          <span className="truncate font-mono sm:col-span-2">{t("KnowledgeV2Panel.cursor", { cursor: source.cursor ?? t("KnowledgeV2Panel.none") })}</span>
           {source.last_error && <span className="text-danger sm:col-span-2">{source.last_error}</span>}
           {source.retries.length > 0 && (
             <details className="sm:col-span-2">
-              <summary className="cursor-pointer">{source.retries.length} retry record(s)</summary>
+              <summary className="cursor-pointer">{t("KnowledgeV2Panel.retryRecordS", { count: source.retries.length })}</summary>
               <ul className="mt-1 space-y-1">
                 {source.retries.slice(-5).map((retry) => (
                   <li key={`${retry.attempted_at_ms}-${retry.message}`}>
@@ -1139,6 +1129,7 @@ function RetrievalInspector({
   chunkOverlap: number;
   onApplyChunking: (chunkChars: number, chunkOverlap: number) => Promise<void>;
 }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [queryText, setQueryText] = useState("");
   const [config, setConfig] = useState(DEFAULT_HYBRID_CONFIG);
@@ -1179,7 +1170,7 @@ function RetrievalInspector({
     if (!activeQueryId) return;
     try {
       const accepted = await onCancelQuery(activeQueryId);
-      if (!accepted) setError("The query already finished before cancellation arrived.");
+      if (!accepted) setError(t("KnowledgeV2Panel.queryAlreadyFinishedBeforeCancellation"));
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -1187,7 +1178,7 @@ function RetrievalInspector({
 
   const applyChunking = async () => {
     if (nextChunkChars < 1 || nextChunkOverlap < 0 || nextChunkOverlap >= nextChunkChars) {
-      setError("Chunk overlap must be zero or greater and smaller than the chunk size.");
+      setError(t("KnowledgeV2Panel.chunkOverlapMustZeroGreater"));
       return;
     }
     setChunkingBusy(true);
@@ -1213,7 +1204,7 @@ function RetrievalInspector({
     <div className="mt-3 rounded-md border border-border bg-surface">
       <button type="button" onClick={() => setOpen((value) => !value)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
         <FileSearch size={14} className="text-accent" />
-        <span className="flex-1 text-xs font-medium text-foreground">Retrieval inspector</span>
+        <span className="flex-1 text-xs font-medium text-foreground">{t("KnowledgeV2Panel.retrievalInspector")}</span>
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
       {open && (
@@ -1224,29 +1215,29 @@ function RetrievalInspector({
               onChange={(event) => setQueryText(event.target.value)}
               onKeyDown={(event) => event.key === "Enter" && void run()}
               className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-              placeholder="Test the exact query sent to retrieval"
+              placeholder={t("KnowledgeV2Panel.testExactQuerySentRetrieval")}
             />
             {busy ? (
               <Button variant="danger" size="sm" disabled={!activeQueryId} onClick={() => void cancel()}>
-                <Square size={12} /> Stop query
+                <Square size={12} /> {t("KnowledgeV2Panel.stopQuery")}
               </Button>
             ) : (
               <Button variant="primary" size="sm" disabled={!queryText.trim()} onClick={() => void run()}>
-                <FileSearch size={12} /> Inspect
+                <FileSearch size={12} /> {t("KnowledgeV2Panel.inspect")}
               </Button>
             )}
           </div>
           <div className="mt-2 grid gap-2 text-[11px] text-muted sm:grid-cols-5">
-            <NumberSetting label="Lexical candidates" value={config.lexical_candidates} min={1} max={1000} onChange={(value) => setConfig({ ...config, lexical_candidates: value })} />
-            <NumberSetting label="Vector candidates" value={config.vector_candidates} min={1} max={1000} onChange={(value) => setConfig({ ...config, vector_candidates: value })} />
-            <NumberSetting label="Final top-k" value={config.final_results} min={1} max={100} onChange={(value) => setConfig({ ...config, final_results: value, rerank_candidates: Math.max(config.rerank_candidates, value) })} />
-            <NumberSetting label="Rerank top-k" value={config.rerank_candidates} min={config.final_results} max={1000} onChange={(value) => setConfig({ ...config, rerank_candidates: Math.max(value, config.final_results) })} />
-            <NumberSetting label="Token budget" value={tokenBudget} min={128} max={128000} onChange={setTokenBudget} />
+            <NumberSetting label={t("KnowledgeV2Panel.lexicalCandidates")} value={config.lexical_candidates} min={1} max={1000} onChange={(value) => setConfig({ ...config, lexical_candidates: value })} />
+            <NumberSetting label={t("KnowledgeV2Panel.vectorCandidates")} value={config.vector_candidates} min={1} max={1000} onChange={(value) => setConfig({ ...config, vector_candidates: value })} />
+            <NumberSetting label={t("KnowledgeV2Panel.finalTopK")} value={config.final_results} min={1} max={100} onChange={(value) => setConfig({ ...config, final_results: value, rerank_candidates: Math.max(config.rerank_candidates, value) })} />
+            <NumberSetting label={t("KnowledgeV2Panel.rerankTopK")} value={config.rerank_candidates} min={config.final_results} max={1000} onChange={(value) => setConfig({ ...config, rerank_candidates: Math.max(value, config.final_results) })} />
+            <NumberSetting label={t("KnowledgeV2Panel.tokenBudget")} value={tokenBudget} min={128} max={128000} onChange={setTokenBudget} />
           </div>
           <div className="mt-2 rounded-md border border-border bg-background p-2">
             <div className="grid items-end gap-2 text-[11px] text-muted sm:grid-cols-[1fr_1fr_auto]">
-              <NumberSetting label="Chunk size (characters)" value={nextChunkChars} min={1} max={1_000_000} onChange={setNextChunkChars} />
-              <NumberSetting label="Chunk overlap (characters)" value={nextChunkOverlap} min={0} max={Math.max(0, nextChunkChars - 1)} onChange={setNextChunkOverlap} />
+              <NumberSetting label={t("KnowledgeV2Panel.chunkSizeCharacters")} value={nextChunkChars} min={1} max={1_000_000} onChange={setNextChunkChars} />
+              <NumberSetting label={t("KnowledgeV2Panel.chunkOverlapCharacters")} value={nextChunkOverlap} min={0} max={Math.max(0, nextChunkChars - 1)} onChange={setNextChunkOverlap} />
               <Button
                 variant="secondary"
                 size="sm"
@@ -1254,15 +1245,15 @@ function RetrievalInspector({
                 onClick={() => void applyChunking()}
               >
                 {chunkingBusy && <Loader2 size={12} className="animate-spin" />}
-                Save & rebuild
+                {t("KnowledgeV2Panel.saveRebuild")}
               </Button>
             </div>
-            <p className="mt-1 text-[10px] text-faint">A rebuild publishes atomically; the current index remains usable if refresh is cancelled or fails.</p>
+            <p className="mt-1 text-[10px] text-faint">{t("KnowledgeV2Panel.rebuildPublishesAtomicallyCurrentIndex")}</p>
           </div>
           <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-muted">
             <label className="flex items-center gap-1.5">
               <input type="checkbox" checked={rerank} onChange={(event) => setRerank(event.target.checked)} />
-              Local reranker (no cloud call)
+              {t("KnowledgeV2Panel.localRerankerNoCloudCall")}
             </label>
             {sources.map((source) => (
               <label key={source.id} className="flex items-center gap-1.5">
@@ -1271,7 +1262,7 @@ function RetrievalInspector({
                   checked={excluded.includes(source.id)}
                   onChange={(event) => setExcluded((ids) => event.target.checked ? [...ids, source.id] : ids.filter((id) => id !== source.id))}
                 />
-                Exclude {source.label}
+                {t("KnowledgeV2Panel.exclude", { label: source.label })}
               </label>
             ))}
           </div>
@@ -1279,44 +1270,44 @@ function RetrievalInspector({
           {result && (
             <div className="mt-3 space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                <StatusPill tone="success">{result.search.hits.length} results</StatusPill>
+                <StatusPill tone="success">{t("KnowledgeV2Panel.results", { count: result.search.hits.length })}</StatusPill>
                 {result.search.hits.some((hit) => hit.chunk.low_confidence) && (
                   <StatusPill tone="warning">
-                    {result.search.hits.filter((hit) => hit.chunk.low_confidence).length} low-confidence OCR
+                    {t("KnowledgeV2Panel.lowConfidenceOcr", { count: result.search.hits.filter((hit) => hit.chunk.low_confidence).length })}
                   </StatusPill>
                 )}
-                <span>{result.estimated_context_tokens}/{result.token_budget} estimated tokens</span>
-                <span>normalized: <code className="text-foreground">{result.normalized_query}</code></span>
-                <span className="font-mono">query {result.query_id.slice(0, 12)}</span>
-                <span className="font-mono">trace {result.search.diagnostics.trace_sha256.slice(0, 12)}</span>
+                <span>{t("KnowledgeV2Panel.estimatedTokens", { estimatedContextTokens: result.estimated_context_tokens, tokenBudget: result.token_budget })}</span>
+                <span>{t("KnowledgeV2Panel.normalized")} <code className="text-foreground">{result.normalized_query}</code></span>
+                <span className="font-mono">{t("KnowledgeV2Panel.query", { queryId: result.query_id.slice(0, 12) })}</span>
+                <span className="font-mono">{t("KnowledgeV2Panel.trace", { traceSha256: result.search.diagnostics.trace_sha256.slice(0, 12) })}</span>
                 <Button variant="ghost" size="sm" onClick={() => void copyBundle()}>
-                  {copied ? <Check size={12} /> : <Clipboard size={12} />} {copied ? "Copied" : "Copy diagnostic"}
+                  {copied ? <Check size={12} /> : <Clipboard size={12} />} {copied ? t("KnowledgeV2Panel.copied") : t("KnowledgeV2Panel.copyDiagnostic")}
                 </Button>
               </div>
               <div className="max-h-64 overflow-auto rounded-md border border-border bg-background">
                 <table className="w-full text-left text-[10px]">
                   <thead className="sticky top-0 bg-surface text-faint">
-                    <tr><th className="p-1.5">Final</th><th>Lexical</th><th>Vector</th><th>Fused</th><th>Rerank</th><th>Source / preview</th></tr>
+                    <tr><th className="p-1.5">{t("KnowledgeV2Panel.final")}</th><th>{t("KnowledgeV2Panel.lexical")}</th><th>{t("KnowledgeV2Panel.vector")}</th><th>{t("KnowledgeV2Panel.fused")}</th><th>{t("KnowledgeV2Panel.rerank")}</th><th>{t("KnowledgeV2Panel.sourcePreview")}</th></tr>
                   </thead>
                   <tbody>
                     {result.search.diagnostics.candidates.map((candidate) => (
                       <tr key={candidate.chunk_id} className={`border-t border-border align-top text-muted ${candidate.low_confidence ? "bg-warning-soft/40" : ""}`}>
                         <td className="p-1.5">{candidate.final_rank ?? "—"}</td>
-                        <td title="rank · raw BM25 score">{formatRankAndScore(candidate.lexical_rank, candidate.lexical_bm25_micros)}</td>
-                        <td title="rank · cosine similarity">{formatRankAndScore(candidate.vector_rank, candidate.vector_similarity_micros)}</td>
+                        <td title={t("KnowledgeV2Panel.rankRawBm25Score")}>{formatRankAndScore(candidate.lexical_rank, candidate.lexical_bm25_micros)}</td>
+                        <td title={t("KnowledgeV2Panel.rankCosineSimilarity")}>{formatRankAndScore(candidate.vector_rank, candidate.vector_similarity_micros)}</td>
                         <td>{candidate.fused_score_units}</td>
                         <td>{formatMicros(candidate.rerank_score_micros)}</td>
                         <td className="max-w-xs p-1.5">
                           <div className="flex min-w-0 items-center gap-1">
                             {candidate.low_confidence && (
                               <span className="shrink-0 rounded border border-warning/40 bg-warning-soft px-1 text-[9px] font-semibold uppercase text-warning">
-                                Low OCR {candidate.confidence_micros === null ? "" : `${(candidate.confidence_micros / 10_000).toFixed(1)}%`}
+                                {candidate.confidence_micros === null ? t("KnowledgeV2Panel.lowOcr") : t("KnowledgeV2Panel.lowOcr2", { confidenceMicros: (candidate.confidence_micros / 10_000).toFixed(1) })}
                               </span>
                             )}
                             <p className="truncate font-mono text-faint">{candidate.citation.canonical_uri}</p>
                           </div>
                           <p className="line-clamp-2 text-foreground">{candidate.content_preview}</p>
-                          <p className="truncate font-mono text-faint">{candidate.content_type || "legacy"} · {JSON.stringify(candidate.citation.location)}</p>
+                          <p className="truncate font-mono text-faint">{candidate.content_type || t("KnowledgeV2Panel.legacy")} · {JSON.stringify(candidate.citation.location)}</p>
                         </td>
                       </tr>
                     ))}
@@ -1324,7 +1315,7 @@ function RetrievalInspector({
                 </table>
               </div>
               <details>
-                <summary className="cursor-pointer text-xs text-muted">Final assembled context</summary>
+                <summary className="cursor-pointer text-xs text-muted">{t("KnowledgeV2Panel.finalAssembledContext")}</summary>
                 <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-background p-2 text-[11px] text-foreground">{result.final_context}</pre>
               </details>
             </div>
@@ -1345,6 +1336,7 @@ function NumberSetting({ label, value, min, max, onChange }: { label: string; va
 }
 
 function PrivacyPreview({ onPreview }: { onPreview: (text: string) => Promise<PiiPreview> }) {
+  const { t } = useT();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [result, setResult] = useState<PiiPreview | null>(null);
@@ -1363,24 +1355,24 @@ function PrivacyPreview({ onPreview }: { onPreview: (text: string) => Promise<Pi
     <div className="mt-2 rounded-md border border-border bg-surface">
       <button type="button" onClick={() => setOpen((value) => !value)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
         <ShieldCheck size={14} className="text-accent" />
-        <span className="flex-1 text-xs font-medium text-foreground">Cloud privacy preview</span>
+        <span className="flex-1 text-xs font-medium text-foreground">{t("KnowledgeV2Panel.cloudPrivacyPreview")}</span>
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
       {open && (
         <div className="border-t border-border p-3">
-          <p className="mb-2 text-[11px] text-faint">Scan and preview redaction locally before explicitly sending content to a configured cloud embedding or reranking provider.</p>
-          <textarea value={text} onChange={(event) => setText(event.target.value)} className="h-24 w-full resize-y rounded-md border border-border bg-background p-2 text-xs text-foreground" placeholder="Paste a sample to scan locally" />
+          <p className="mb-2 text-[11px] text-faint">{t("KnowledgeV2Panel.scanPreviewRedactionLocallyBefore")}</p>
+          <textarea value={text} onChange={(event) => setText(event.target.value)} className="h-24 w-full resize-y rounded-md border border-border bg-background p-2 text-xs text-foreground" placeholder={t("KnowledgeV2Panel.pasteSampleScanLocally")} />
           <div className="mt-2 flex items-center gap-2">
-            <Button variant="secondary" size="sm" disabled={!text} onClick={() => void scan()}>Scan locally</Button>
-            {result && <StatusPill tone={result.findings.length ? "warning" : "success"}>{result.findings.length} finding(s)</StatusPill>}
+            <Button variant="secondary" size="sm" disabled={!text} onClick={() => void scan()}>{t("KnowledgeV2Panel.scanLocally")}</Button>
+            {result && <StatusPill tone={result.findings.length ? "warning" : "success"}>{t("KnowledgeV2Panel.findingS", { count: result.findings.length })}</StatusPill>}
           </div>
           {error && <p className="mt-2 text-xs text-danger">{error}</p>}
           {result && (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               <div className="rounded-md bg-background p-2">
-                <p className="mb-1 text-[11px] font-medium text-muted">Findings (masked)</p>
-                {result.findings.length === 0 ? <p className="text-xs text-faint">No supported PII or secret pattern found.</p> : result.findings.map((finding) => (
-                  <p key={`${finding.kind}-${finding.byte_start}`} className="flex items-center gap-1 text-[11px] text-warning"><AlertTriangle size={10} /> {finding.kind} at {finding.line}:{finding.column} — {finding.masked_preview}</p>
+                <p className="mb-1 text-[11px] font-medium text-muted">{t("KnowledgeV2Panel.findingsMasked")}</p>
+                {result.findings.length === 0 ? <p className="text-xs text-faint">{t("KnowledgeV2Panel.noSupportedPiiSecretPattern")}</p> : result.findings.map((finding) => (
+                  <p key={`${finding.kind}-${finding.byte_start}`} className="flex items-center gap-1 text-[11px] text-warning"><AlertTriangle size={10} /> {t("KnowledgeV2Panel.at", { kind: finding.kind, line: finding.line, column: finding.column, maskedPreview: finding.masked_preview })}</p>
                 ))}
               </div>
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-background p-2 text-[11px] text-foreground">{result.redacted_text}</pre>

@@ -15,6 +15,7 @@ import {
   studioClient,
   type GenerationModel,
 } from "../../../lib/studioClient";
+import "../../../lib/i18n/settingsTexts";
 
 function StudioModelCard({
   model,
@@ -106,7 +107,7 @@ function StudioModelCard({
         <div className="mt-3 rounded-md border border-warning/30 bg-warning-soft p-3 text-xs text-warning">
           <p>{model.licenseBlockReason ?? t("RuntimeHub.studioModels.licenseRequired", { name: model.license.name })}</p>
           {model.license.url && <a href={model.license.url} target="_blank" rel="noreferrer"
-            className="mt-1 inline-block underline">Read model license</a>}
+            className="mt-1 inline-block underline">{t("RuntimeHubStudioModels.readModelLicense")}</a>}
           {canAccept && <div className="mt-2 flex justify-end">
             <Button type="button" size="sm" onClick={() => void acceptLicense()} disabled={busy}>
               {t("RuntimeHub.studioModels.acceptLicense")}
@@ -190,9 +191,7 @@ export function RuntimeHubStudioModels() {
 
   async function installWan22() {
     if (!(await confirmAction(
-      "Install native Wan 2.2 TI2V-5B? This downloads approximately 17.5 GB " +
-      "of Apache-2.0 diffusion, VAE and text-encoder weights from Hugging Face. " +
-      "It may require significant RAM, GPU memory, disk space and download time."
+      t("RuntimeHubStudioModels.installNativeWan22")
     ))) return;
     setInstallingWan(true);
     setWanProgress({});
@@ -238,10 +237,9 @@ export function RuntimeHubStudioModels() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-3 text-xs">
         <div className="min-w-0">
-          <div className="font-medium text-foreground">Wan 2.2 TI2V-5B — local text/image to video</div>
+          <div className="font-medium text-foreground">{t("RuntimeHubStudioModels.wan22Ti2v5b")}</div>
           <div className="text-muted">
-            Worldwide Apache-2.0 model. Native sd-server, no ComfyUI or FreeVideo required.
-            Approx. 17.5 GB of separate model weights. Adaptive VRAM profile enabled.
+            {t("RuntimeHubStudioModels.worldwideApache20Model")}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -249,12 +247,12 @@ export function RuntimeHubStudioModels() {
             disabled={installingWan}
             onClick={() => void installWan22()}>
             <Download size={14} aria-hidden="true" />
-            {installingWan ? "Installing Wan 2.2…" : "Install Wan 2.2"}
+            {installingWan ? t("RuntimeHubStudioModels.installingWan22") : t("RuntimeHubStudioModels.installWan22")}
           </Button>
           {installingWan && (
             <Button type="button" size="sm" variant="secondary"
               onClick={() => void studioClient.cancelDownload("wan22-ti2v-5b-native")}>
-              Cancel download
+              {t("RuntimeHubStudioModels.cancelDownload")}
             </Button>
           )}
         </div>
@@ -264,7 +262,7 @@ export function RuntimeHubStudioModels() {
               <div key={file} className="grid gap-1">
                 <div className="flex justify-between gap-2 text-muted">
                   <span className="truncate font-mono">{file}</span>
-                  <span>{formatBytes(value.downloaded)} / {value.total ? formatBytes(value.total) : "unknown"}</span>
+                  <span>{formatBytes(value.downloaded)} / {value.total ? formatBytes(value.total) : t("RuntimeHubStudioModels.unknown")}</span>
                 </div>
                 <progress className="w-full" max={value.total || 1}
                   value={Math.min(value.downloaded, value.total || 1)} />

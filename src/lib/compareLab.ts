@@ -14,6 +14,8 @@
  */
 import type { ModelTargetSnapshot } from "./modelTargets";
 import { errorMessage } from "./errors";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type BenchmarkCategory = "coding" | "writing" | "rag" | "browser_qa" | "connector" | "custom";
 
@@ -219,15 +221,15 @@ export function evaluateVerifier(verifier: LabVerifier | null, content: string):
   switch (verifier.kind) {
     case "contains": {
       const needle = (verifier.value ?? "").trim();
-      if (!needle) return { ok: false, message: "Verifier has no expected text configured." };
+      if (!needle) return { ok: false, message: translate("VerifierResult.noExpected") };
       const ok = text.toLowerCase().includes(needle.toLowerCase());
-      return { ok, message: ok ? `Contains "${needle}".` : `Missing expected text "${needle}".` };
+      return { ok, message: ok ? translate("VerifierResult.contains", { text: needle }) : translate("VerifierResult.missing", { text: needle }) };
     }
     case "not_contains": {
       const needle = (verifier.value ?? "").trim();
-      if (!needle) return { ok: true, message: "No forbidden text configured." };
+      if (!needle) return { ok: true, message: translate("VerifierResult.noForbidden") };
       const ok = !text.toLowerCase().includes(needle.toLowerCase());
-      return { ok, message: ok ? `Does not contain "${needle}".` : `Unexpectedly contains "${needle}".` };
+      return { ok, message: ok ? translate("VerifierResult.notContains", { text: needle }) : translate("VerifierResult.unexpected", { text: needle }) };
     }
     case "regex": {
       const pattern = verifier.value ?? "";
@@ -235,24 +237,24 @@ export function evaluateVerifier(verifier: LabVerifier | null, content: string):
         const re = new RegExp(pattern, verifier.flags ?? "");
         const ok = re.test(text);
         const description = `/${pattern}/${verifier.flags ?? ""}`;
-        return { ok, message: ok ? `Matches ${description}.` : `Does not match ${description}.` };
+        return { ok, message: ok ? translate("VerifierResult.matches", { pattern: description }) : translate("VerifierResult.notMatches", { pattern: description }) };
       } catch (error) {
-        return { ok: false, message: `Invalid verifier regex: ${errorMessage(error)}` };
+        return { ok: false, message: translate("VerifierResult.badPattern", { error: errorMessage(error) }) };
       }
     }
     case "json_valid": {
       try {
         JSON.parse(text);
-        return { ok: true, message: "Response parses as valid JSON." };
+        return { ok: true, message: translate("VerifierResult.validJson") };
       } catch {
-        return { ok: false, message: "Response is not valid JSON." };
+        return { ok: false, message: translate("VerifierResult.invalidJson") };
       }
     }
     case "min_length": {
       const min = Number.parseInt(verifier.value ?? "0", 10) || 0;
       const length = text.trim().length;
       const ok = length >= min;
-      return { ok, message: ok ? `Meets minimum length of ${min}.` : `Below minimum length of ${min} (got ${length}).` };
+      return { ok, message: ok ? translate("VerifierResult.longEnough", { count: min }) : translate("VerifierResult.tooShort", { count: min, length }) };
     }
     default:
       return null;

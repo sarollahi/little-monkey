@@ -19,11 +19,15 @@ import {
   type WorkflowKind,
   type WorkflowUpload,
 } from "../../lib/studioParity";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const formatBytes = (value: number) => value ? `${(value / 1024 ** 3).toFixed(value >= 1024 ** 3 ? 1 : 3)} GB` : "size unknown";
 const toBase64 = (bytes: Uint8Array) => { let binary = ""; const step = 0x8000; for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode(...bytes.subarray(i, i + step)); return btoa(binary); };
 
 export function CreatorHubPanel() {
+  const { t } = useT();
   const [source, setSource] = useState<DiscoverySource>("hugging_face");
   const [kind, setKind] = useState<DiscoveryAssetKind>("model");
   const [query, setQuery] = useState("Qwen Image 2.1 GGUF");
@@ -32,7 +36,7 @@ export function CreatorHubPanel() {
   const [error, setError] = useState<string | null>(null);
   const [totalRam, setTotalRam] = useState(0);
 
-  const [characterName, setCharacterName] = useState("My character");
+  const [characterName, setCharacterName] = useState(() => t("CreatorHubPanel.myCharacter"));
   const [triggerWord, setTriggerWord] = useState("mychar");
   const [photos, setPhotos] = useState("");
   const [baseModel, setBaseModel] = useState("");
@@ -80,7 +84,7 @@ export function CreatorHubPanel() {
       name: portableTraining.loraName || characterName,
       path: portableTraining.loraPath,
     }).then(() => {
-      setTrainingStatus("Character LoRA finished and was added to the Studio LoRA library.");
+      setTrainingStatus(t("CreatorHubPanel.characterLoraFinishedWasAdded"));
     }).catch((cause) => {
       registeredPortableLora.current = null;
       setError(errorMessage(cause));
@@ -102,26 +106,26 @@ export function CreatorHubPanel() {
   const doSearch = async () => { setBusy("search"); setError(null); try { setResults(await studioParityClient.search(source, query, kind)); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); } };
   const install = async (item: DiscoveryItem) => { if (!item.sha256) return; setBusy(item.id); setError(null); try { const file = await studioParityClient.download(item); if (item.assetKind === "lora") await studioClient.addLora({ name: item.name, path: file.path }); else await studioClient.addModel(modelSpecForDownload(item, file.path, file.sizeBytes)); } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(null); } };
   const pickDir = async (setter: (value: string) => void) => { const picked = await open({ directory: true, multiple: false }); if (typeof picked === "string") setter(picked); };
-  const pickSafetensors = async (setter: (value: string) => void) => { const picked = await open({ directory: false, multiple: false, filters: [{ name: "Safetensors model", extensions: ["safetensors"] }] }); if (typeof picked === "string") setter(picked); };
+  const pickSafetensors = async (setter: (value: string) => void) => { const picked = await open({ directory: false, multiple: false, filters: [{ name: t("CreatorHubPanel.safetensorsModel"), extensions: ["safetensors"] }] }); if (typeof picked === "string") setter(picked); };
 
   const trainMflux = async () => {
     setBusy("train"); setError(null); setTrainingStatus(null);
     try {
       const result = await studioParityClient.trainCharacter({ name: characterName, sourceDir: photos, baseModelPath: baseModel, triggerWord, epochs: 24, rank: 16, maxResolution: 768 });
       await studioClient.addLora({ name: characterName, path: result.loraPath });
-      setTrainingStatus(`Trained from ${result.imageCount} photos and added to the LoRA library.`);
+      setTrainingStatus(t("CreatorHubPanel.trainedPhotosAddedLoraLibrary", { imageCount: result.imageCount }));
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(null); }
   };
 
   const setupPortableTrainer = async () => {
     setBusy("trainer-setup"); setError(null); setTrainingStatus(null);
-    setPortableTraining({ status: "setting_up", phase: "Preparing trainer setup", logTail: "", loraPath: null, loraName: null, currentPid: null });
+    setPortableTraining({ status: "setting_up", phase: t("CreatorHubPanel.preparingTrainerSetup"), logTail: "", loraPath: null, loraName: null, currentPid: null });
     try {
       const capabilities = await studioParityClient.setupPortableCharacterTrainer();
       setTrainerCapabilities(capabilities);
       setPortableTraining(await studioParityClient.portableCharacterStatus());
-      setTrainingStatus("Portable Character Studio trainer is ready.");
+      setTrainingStatus(t("CreatorHubPanel.portableCharacterStudioTrainerReady"));
     } catch (cause) {
       setError(errorMessage(cause));
       setPortableTraining(await studioParityClient.portableCharacterStatus().catch(() => null));
@@ -154,7 +158,7 @@ export function CreatorHubPanel() {
     } catch (cause) { setError(errorMessage(cause)); }
   };
 
-  const pickWorkflow = async () => { const picked = await open({ directory: false, multiple: false, filters: [{ name: "ComfyUI API workflow", extensions: ["json"] }] }); if (typeof picked === "string") setWorkflow(JSON.parse(await readTextFile(picked))); };
+  const pickWorkflow = async () => { const picked = await open({ directory: false, multiple: false, filters: [{ name: t("CreatorHubPanel.comfyuiApiWorkflow"), extensions: ["json"] }] }); if (typeof picked === "string") setWorkflow(JSON.parse(await readTextFile(picked))); };
   const pickMedia = async (type: "image" | "video") => {
     const picked = await open({ directory: false, multiple: false });
     if (typeof picked !== "string") return;
@@ -193,72 +197,71 @@ export function CreatorHubPanel() {
 
   return <div className="grid gap-4 border-t border-border pt-4">
     <section className="rounded-lg border border-border bg-surface p-3">
-      <div className="flex items-center gap-2"><Sparkles size={15}/><h2 className="text-xs font-medium">Curated Studio catalog</h2></div>
-      <p className="mt-1 text-[11px] text-muted">Curated families route into live Hugging Face/CivitAI results instead of freezing stale file URLs. Fit is based on this machine's measured RAM.</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">{CURATED_STUDIO_PROFILES.map((profile) => { const fit = hardwareFit(totalRam, profile.minRamBytes); return <button key={profile.id} type="button" className="rounded border border-border p-2 text-left hover:border-accent" onClick={() => { setSource(profile.source); setKind(profile.kind); setQuery(profile.query); }}><span className="flex justify-between gap-2"><span className="text-xs font-medium">{profile.name}</span><StatusPill tone={fit === "fits" ? "success" : fit === "too_large" ? "danger" : "warning"}>{fit.replace("_", " ")}</StatusPill></span><span className="mt-1 block text-[11px] text-muted">{profile.note}</span></button>; })}</div>
+      <div className="flex items-center gap-2"><Sparkles size={15}/><h2 className="text-xs font-medium">{t("CreatorHubPanel.curatedStudioCatalog")}</h2></div>
+      <p className="mt-1 text-[11px] text-muted">{t("CreatorHubPanel.curatedFamiliesRouteIntoLive")}</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">{CURATED_STUDIO_PROFILES.map((profile) => { const fit = hardwareFit(totalRam, profile.minRamBytes); return <button key={profile.id} type="button" className="rounded border border-border p-2 text-left hover:border-accent" onClick={() => { setSource(profile.source); setKind(profile.kind); setQuery(profile.query); }}><span className="flex justify-between gap-2"><span className="text-xs font-medium">{profile.name}</span><StatusPill tone={fit === "fits" ? "success" : fit === "too_large" ? "danger" : "warning"}>{wordFor(fit)}</StatusPill></span><span className="mt-1 block text-[11px] text-muted">{profile.note}</span></button>; })}</div>
     </section>
 
     <section className="rounded-lg border border-border bg-surface p-3">
-      <h2 className="text-xs font-medium">Community model & LoRA browser</h2>
-      <div className="mt-2 flex flex-wrap gap-2"><select value={source} onChange={(e) => setSource(e.target.value as DiscoverySource)} className="h-8 rounded border border-border bg-background px-2 text-xs"><option value="hugging_face">Hugging Face</option><option value="civitai">CivitAI</option></select><select value={kind} onChange={(e) => setKind(e.target.value as DiscoveryAssetKind)} className="h-8 rounded border border-border bg-background px-2 text-xs"><option value="model">Models</option><option value="lora">LoRAs</option></select><input value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 min-w-48 flex-1 rounded border border-border bg-background px-2 text-xs"/><Button size="sm" onClick={() => void doSearch()} disabled={busy !== null}><Search size={13}/> Search</Button></div>
-      <div className="mt-3 grid gap-2">{sortedResults.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded border border-border p-2"><div className="min-w-0"><p className="truncate text-xs font-medium">{item.name}</p><p className="truncate text-[11px] text-muted">{item.fileName} · {formatBytes(item.sizeBytes)} · {item.family}</p>{!item.sha256 && <p className="text-[10px] text-warning">No published SHA-256: browse only; one-click install is blocked.</p>}</div><Button size="sm" variant="secondary" disabled={!item.sha256 || busy !== null} onClick={() => void install(item)}><Download size={13}/>{busy === item.id ? "Installing…" : "Install"}</Button></div>)}</div>
+      <h2 className="text-xs font-medium">{t("CreatorHubPanel.communityModelLoraBrowser")}</h2>
+      <div className="mt-2 flex flex-wrap gap-2"><select value={source} onChange={(e) => setSource(e.target.value as DiscoverySource)} className="h-8 rounded border border-border bg-background px-2 text-xs"><option value="hugging_face">{t("CreatorHubPanel.huggingFace")}</option><option value="civitai">{t("CreatorHubPanel.civitai")}</option></select><select value={kind} onChange={(e) => setKind(e.target.value as DiscoveryAssetKind)} className="h-8 rounded border border-border bg-background px-2 text-xs"><option value="model">{t("CreatorHubPanel.models")}</option><option value="lora">{t("CreatorHubPanel.loras")}</option></select><input value={query} onChange={(e) => setQuery(e.target.value)} className="h-8 min-w-48 flex-1 rounded border border-border bg-background px-2 text-xs"/><Button size="sm" onClick={() => void doSearch()} disabled={busy !== null}><Search size={13}/> {t("CreatorHubPanel.search")}</Button></div>
+      <div className="mt-3 grid gap-2">{sortedResults.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded border border-border p-2"><div className="min-w-0"><p className="truncate text-xs font-medium">{item.name}</p><p className="truncate text-[11px] text-muted">{item.fileName} · {formatBytes(item.sizeBytes)} · {item.family}</p>{!item.sha256 && <p className="text-[10px] text-warning">{t("CreatorHubPanel.noPublishedSha256Browse")}</p>}</div><Button size="sm" variant="secondary" disabled={!item.sha256 || busy !== null} onClick={() => void install(item)}><Download size={13}/>{busy === item.id ? t("CreatorHubPanel.installing") : t("CreatorHubPanel.install")}</Button></div>)}</div>
     </section>
 
     <section className="rounded-lg border border-border bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-medium">Character Studio</h2>
-        {trainerCapabilities && <StatusPill tone={trainerCapabilities.supported ? "success" : "warning"}>{trainerCapabilities.backend === "mflux" ? "MFLUX · Apple Silicon" : "Musubi · Z-Image"}</StatusPill>}
+        <h2 className="text-xs font-medium">{t("CreatorHubPanel.characterStudio")}</h2>
+        {trainerCapabilities && <StatusPill tone={trainerCapabilities.supported ? "success" : "warning"}>{trainerCapabilities.backend === "mflux" ? t("CreatorHubPanel.mfluxAppleSilicon") : t("CreatorHubPanel.musubiZImage")}</StatusPill>}
       </div>
 
-      {!trainerCapabilities && <p className="mt-1 text-[11px] text-muted">Checking the local training backend…</p>}
+      {!trainerCapabilities && <p className="mt-1 text-[11px] text-muted">{t("CreatorHubPanel.checkingLocalTrainingBackend")}</p>}
       {trainerCapabilities?.reason && <p className="mt-2 rounded border border-warning/30 bg-warning/5 p-2 text-[11px] text-warning">{trainerCapabilities.reason}</p>}
 
       {trainerCapabilities?.backend === "mflux" && <>
-        <p className="mt-1 text-[11px] text-muted">Apple Silicon uses the verified MFLUX Image Runtime and a local Krea-2-Raw base model. Training is local and runs with Hugging Face network access disabled.</p>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2"><input value={characterName} onChange={(e) => setCharacterName(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder="Character name"/><input value={triggerWord} onChange={(e) => setTriggerWord(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder="Trigger word"/><Button size="sm" variant="secondary" onClick={() => void pickDir(setPhotos)}>{photos ? "Photos selected" : "Choose photos folder"}</Button><Button size="sm" variant="secondary" onClick={() => void pickDir(setBaseModel)}>{baseModel ? "Base model selected" : "Choose Krea-2-Raw folder"}</Button></div>
-        <Button className="mt-2" size="sm" disabled={!photos || !baseModel || busy !== null} onClick={() => void trainMflux()}>{busy === "train" ? "Training…" : "Train character LoRA"}</Button>
+        <p className="mt-1 text-[11px] text-muted">{t("CreatorHubPanel.appleSiliconUsesVerifiedMflux")}</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2"><input value={characterName} onChange={(e) => setCharacterName(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder={t("CreatorHubPanel.characterName")}/><input value={triggerWord} onChange={(e) => setTriggerWord(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder={t("CreatorHubPanel.triggerWord")}/><Button size="sm" variant="secondary" onClick={() => void pickDir(setPhotos)}>{photos ? t("CreatorHubPanel.photosSelected") : t("CreatorHubPanel.choosePhotosFolder")}</Button><Button size="sm" variant="secondary" onClick={() => void pickDir(setBaseModel)}>{baseModel ? t("CreatorHubPanel.baseModelSelected") : t("CreatorHubPanel.chooseKrea2RawFolder")}</Button></div>
+        <Button className="mt-2" size="sm" disabled={!photos || !baseModel || busy !== null} onClick={() => void trainMflux()}>{busy === "train" ? t("CreatorHubPanel.training") : t("CreatorHubPanel.trainCharacterLora")}</Button>
       </>}
 
       {portableTrainer && trainerCapabilities && <>
-        <p className="mt-1 text-[11px] text-muted">Windows/Linux training uses pinned {trainerCapabilities.sourceVersion} in a profile-scoped venv. {trainerCapabilities.gpuName ? `${trainerCapabilities.gpuName}${trainerCapabilities.vramMib ? ` · ${(trainerCapabilities.vramMib / 1024).toFixed(1)} GiB VRAM` : ""}${trainerCapabilities.computeCapability ? ` · compute ${trainerCapabilities.computeCapability}` : ""}.` : ""}</p>
+        <p className="mt-1 text-[11px] text-muted">{t("CreatorHubPanel.pinnedTraining", { version: trainerCapabilities.sourceVersion })}{trainerCapabilities.gpuName ? ` ${trainerCapabilities.gpuName}${trainerCapabilities.vramMib ? ` · ${(trainerCapabilities.vramMib / 1024).toFixed(1)} GiB VRAM` : ""}${trainerCapabilities.computeCapability ? ` · compute ${trainerCapabilities.computeCapability}` : ""}` : ""}</p>
 
-        {trainerCapabilities.supported && !trainerCapabilities.setupReady && <div className="mt-2 rounded border border-border p-2"><p className="text-[11px] text-muted">The trainer source and CUDA/Python environment are not installed yet. Setup verifies the pinned Musubi commit and keeps the environment inside this Little Monkey profile.</p><div className="mt-2 flex gap-2"><Button size="sm" disabled={busy !== null || portableBusy} onClick={() => void setupPortableTrainer()}>{busy === "trainer-setup" || portableTraining?.status === "setting_up" ? "Setting up…" : "Set up trainer"}</Button>{portableTraining?.status === "setting_up" && <Button size="sm" variant="secondary" onClick={() => void cancelPortableTraining()}>Cancel</Button>}</div></div>}
+        {trainerCapabilities.supported && !trainerCapabilities.setupReady && <div className="mt-2 rounded border border-border p-2"><p className="text-[11px] text-muted">{t("CreatorHubPanel.trainerSourceCudaPythonEnvironment")}</p><div className="mt-2 flex gap-2"><Button size="sm" disabled={busy !== null || portableBusy} onClick={() => void setupPortableTrainer()}>{busy === "trainer-setup" || portableTraining?.status === "setting_up" ? t("CreatorHubPanel.settingUp") : t("CreatorHubPanel.setUpTrainer")}</Button>{portableTraining?.status === "setting_up" && <Button size="sm" variant="secondary" onClick={() => void cancelPortableTraining()}>{t("CreatorHubPanel.cancel")}</Button>}</div></div>}
 
         {trainerCapabilities.supported && trainerCapabilities.setupReady && <>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2"><input value={characterName} onChange={(e) => setCharacterName(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder="Character name"/><input value={triggerWord} onChange={(e) => setTriggerWord(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder="Trigger word"/><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickDir(setPhotos)}>{photos ? "Photos selected" : "Choose photos folder"}</Button><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickSafetensors(setDitPath)}>{ditPath ? "Z-Image DiT selected" : "Choose Z-Image DiT"}</Button><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickSafetensors(setVaePath)}>{vaePath ? "VAE selected" : "Choose Z-Image VAE"}</Button><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickSafetensors(setTextEncoderPath)}>{textEncoderPath ? "Text encoder selected" : "Choose Qwen3 text encoder"}</Button><label className="grid gap-1 text-[11px] text-muted">Training steps<input type="number" min={50} max={10000} value={trainingSteps} disabled={portableBusy} onChange={(e) => setTrainingSteps(Number(e.target.value))} className="h-8 rounded border border-border bg-background px-2 text-xs text-foreground"/></label><label className="grid gap-1 text-[11px] text-muted">Resolution<select value={trainingResolution} disabled={portableBusy} onChange={(e) => setTrainingResolution(Number(e.target.value))} className="h-8 rounded border border-border bg-background px-2 text-xs text-foreground"><option value={512}>512</option><option value={640}>640</option><option value={768}>768</option><option value={896}>896</option><option value={1024}>1024</option></select></label></div>
-          <div className="mt-2 flex gap-2"><Button size="sm" disabled={!photos || !ditPath || !vaePath || !textEncoderPath || portableBusy || busy !== null} onClick={() => void startPortableTraining()}>{portableTraining?.status === "running" ? "Training…" : "Train character LoRA"}</Button>{portableBusy && <Button size="sm" variant="secondary" onClick={() => void cancelPortableTraining()}>Cancel</Button>}</div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2"><input value={characterName} onChange={(e) => setCharacterName(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder={t("CreatorHubPanel.characterName")}/><input value={triggerWord} onChange={(e) => setTriggerWord(e.target.value)} className="h-8 rounded border border-border bg-background px-2 text-xs" placeholder={t("CreatorHubPanel.triggerWord")}/><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickDir(setPhotos)}>{photos ? t("CreatorHubPanel.photosSelected") : t("CreatorHubPanel.choosePhotosFolder")}</Button><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickSafetensors(setDitPath)}>{ditPath ? t("CreatorHubPanel.zImageDitSelected") : t("CreatorHubPanel.chooseZImageDit")}</Button><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickSafetensors(setVaePath)}>{vaePath ? t("CreatorHubPanel.vaeSelected") : t("CreatorHubPanel.chooseZImageVae")}</Button><Button size="sm" variant="secondary" disabled={portableBusy} onClick={() => void pickSafetensors(setTextEncoderPath)}>{textEncoderPath ? t("CreatorHubPanel.textEncoderSelected") : t("CreatorHubPanel.chooseQwen3TextEncoder")}</Button><label className="grid gap-1 text-[11px] text-muted">{t("CreatorHubPanel.trainingSteps")}<input type="number" min={50} max={10000} value={trainingSteps} disabled={portableBusy} onChange={(e) => setTrainingSteps(Number(e.target.value))} className="h-8 rounded border border-border bg-background px-2 text-xs text-foreground"/></label><label className="grid gap-1 text-[11px] text-muted">{t("CreatorHubPanel.resolution")}<select value={trainingResolution} disabled={portableBusy} onChange={(e) => setTrainingResolution(Number(e.target.value))} className="h-8 rounded border border-border bg-background px-2 text-xs text-foreground"><option value={512}>512</option><option value={640}>640</option><option value={768}>768</option><option value={896}>896</option><option value={1024}>1024</option></select></label></div>
+          <div className="mt-2 flex gap-2"><Button size="sm" disabled={!photos || !ditPath || !vaePath || !textEncoderPath || portableBusy || busy !== null} onClick={() => void startPortableTraining()}>{portableTraining?.status === "running" ? t("CreatorHubPanel.training") : t("CreatorHubPanel.trainCharacterLora")}</Button>{portableBusy && <Button size="sm" variant="secondary" onClick={() => void cancelPortableTraining()}>{t("CreatorHubPanel.cancel")}</Button>}</div>
         </>}
 
-        {portableTraining && portableTraining.status !== "idle" && <div className="mt-2 rounded border border-border bg-background p-2"><div className="flex items-center justify-between gap-2"><p className="text-[11px] font-medium">{portableTraining.phase || portableTraining.status}</p><StatusPill tone={portableTraining.status === "complete" ? "success" : portableTraining.status === "error" ? "danger" : portableTraining.status === "cancelled" ? "warning" : "neutral"}>{portableTraining.status.replace("_", " ")}</StatusPill></div>{portableTraining.logTail && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-muted">{portableTraining.logTail}</pre>}</div>}
+        {portableTraining && portableTraining.status !== "idle" && <div className="mt-2 rounded border border-border bg-background p-2"><div className="flex items-center justify-between gap-2"><p className="text-[11px] font-medium">{portableTraining.phase || portableTraining.status}</p><StatusPill tone={portableTraining.status === "complete" ? "success" : portableTraining.status === "error" ? "danger" : portableTraining.status === "cancelled" ? "warning" : "neutral"}>{wordFor(portableTraining.status)}</StatusPill></div>{portableTraining.logTail && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-muted">{portableTraining.logTail}</pre>}</div>}
       </>}
 
       {trainingStatus && <p className="mt-2 text-[11px] text-success">{trainingStatus}</p>}
     </section>
 
     <section className="rounded-lg border border-border bg-surface p-3">
-      <h2 className="text-xs font-medium">Media workflow presets</h2><p className="mt-1 text-[11px] text-muted">These optional workflow presets run against a separately configured ComfyUI. Native Studio video generation and continuation do not need this service. Export the workflow in API format once; Little Monkey uploads media, binds typed placeholders, retrieves image/video/audio outputs, and files them in the Studio gallery.</p>
-      <div className="mt-2 flex flex-wrap gap-2">{(Object.keys(WORKFLOW_PRESETS) as WorkflowKind[]).map((value) => <Button key={value} size="sm" variant={workflowKind === value ? "primary" : "secondary"} onClick={() => setWorkflowKind(value)}>{WORKFLOW_PRESETS[value].label}</Button>)}</div><p className="mt-2 text-[11px] text-muted">{preset.description} Placeholders: {preset.placeholders.map((p) => `{{${p}}}`).join(", ")}</p>
+      <h2 className="text-xs font-medium">{t("CreatorHubPanel.mediaWorkflowPresets")}</h2><p className="mt-1 text-[11px] text-muted">{t("CreatorHubPanel.theseOptionalWorkflowPresetsRun")}</p>
+      <div className="mt-2 flex flex-wrap gap-2">{(Object.keys(WORKFLOW_PRESETS) as WorkflowKind[]).map((value) => <Button key={value} size="sm" variant={workflowKind === value ? "primary" : "secondary"} onClick={() => setWorkflowKind(value)}>{WORKFLOW_PRESETS[value].label}</Button>)}</div><p className="mt-2 text-[11px] text-muted">{t("CreatorHubPanel.placeholders", { description: preset.description })} {preset.placeholders.map((p) => `{{${p}}}`).join(", ")}</p>
       {workflowKind === "extend_video" && (
         <div className="mt-3 grid gap-2 rounded border border-border p-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium">Use Studio gallery outputs directly</span>
+            <span className="text-xs font-medium">{t("CreatorHubPanel.useStudioGalleryOutputsDirectly")}</span>
             <Button size="sm" variant="secondary" disabled={busy !== null}
               onClick={() => void studioClient.gallery().then(setGalleryEntries).catch((cause) => setError(errorMessage(cause)))}>
-              Refresh gallery
+              {t("CreatorHubPanel.refreshGallery")}
             </Button>
           </div>
           <p className="text-[11px] text-muted">
-            Optional external workflow: the backend uploads the selected clip and may bind
-            its last decoded frame as an input image. For fully local continuation, use Video jobs.
+            {t("CreatorHubPanel.optionalExternalWorkflowBackendUploads")}
           </p>
           <label className="grid gap-1 text-[11px] text-muted">
-            Source video or finished timeline
+            {t("CreatorHubPanel.sourceVideoFinishedTimeline")}
             <select className="w-full rounded border border-border bg-background p-1 text-xs" value={galleryVideoEntryId}
               onChange={(event) => {
                 setGalleryVideoEntryId(event.target.value);
                 if (event.target.value) setInputVideo(null);
               }}>
-              <option value="">Choose a local file instead</option>
+              <option value="">{t("CreatorHubPanel.chooseLocalFileInstead")}</option>
               {galleryVideos.map((entry) => <option key={entry.entryId} value={entry.entryId}>
                 {entry.prompt?.slice(0, 80) || entry.modelId} · {new Date(entry.createdAtMs).toLocaleString()}
               </option>)}
@@ -266,7 +269,7 @@ export function CreatorHubPanel() {
           </label>
         </div>
       )}
-      <div className="mt-2 grid gap-2"><input value={workflowUrl} onChange={(e) => setWorkflowUrl(e.target.value)} className="h-8 rounded border border-border bg-background px-2 font-mono text-xs"/><textarea value={workflowPrompt} onChange={(e) => setWorkflowPrompt(e.target.value)} className="min-h-16 rounded border border-border bg-background p-2 text-xs" placeholder="Prompt"/>{workflowKind === "talking_character" && <textarea value={workflowScript} onChange={(e) => setWorkflowScript(e.target.value)} className="min-h-16 rounded border border-border bg-background p-2 text-xs" placeholder="Dialogue / script"/>}<div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => void pickWorkflow()}>{workflow ? "Workflow loaded" : "Load API workflow JSON"}</Button>{(workflowKind === "talking_character" || workflowKind === "motion_control") && <Button size="sm" variant="secondary" onClick={() => void pickMedia("image")}>{inputImage ? "Image loaded" : "Choose input image"}</Button>}{workflowKind === "extend_video" && <Button size="sm" variant="secondary" onClick={() => void pickMedia("video")}>{inputVideo ? "Video loaded" : "Choose input video"}</Button>}<Button size="sm" disabled={!workflow || busy !== null} onClick={() => void runWorkflow()}>{busy === "workflow" ? "Running…" : "Run workflow"}</Button></div></div>{workflowResults.length > 0 && <p className="mt-2 text-[11px] text-success">Completed with {workflowResults.length} artifact{workflowResults.length === 1 ? "" : "s"}; results are in the Studio gallery.</p>}
+      <div className="mt-2 grid gap-2"><input value={workflowUrl} onChange={(e) => setWorkflowUrl(e.target.value)} className="h-8 rounded border border-border bg-background px-2 font-mono text-xs"/><textarea value={workflowPrompt} onChange={(e) => setWorkflowPrompt(e.target.value)} className="min-h-16 rounded border border-border bg-background p-2 text-xs" placeholder={t("CreatorHubPanel.prompt")}/>{workflowKind === "talking_character" && <textarea value={workflowScript} onChange={(e) => setWorkflowScript(e.target.value)} className="min-h-16 rounded border border-border bg-background p-2 text-xs" placeholder={t("CreatorHubPanel.dialogueScript")}/>}<div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => void pickWorkflow()}>{workflow ? t("CreatorHubPanel.workflowLoaded") : t("CreatorHubPanel.loadApiWorkflowJson")}</Button>{(workflowKind === "talking_character" || workflowKind === "motion_control") && <Button size="sm" variant="secondary" onClick={() => void pickMedia("image")}>{inputImage ? t("CreatorHubPanel.imageLoaded") : t("CreatorHubPanel.chooseInputImage")}</Button>}{workflowKind === "extend_video" && <Button size="sm" variant="secondary" onClick={() => void pickMedia("video")}>{inputVideo ? t("CreatorHubPanel.videoLoaded") : t("CreatorHubPanel.chooseInputVideo")}</Button>}<Button size="sm" disabled={!workflow || busy !== null} onClick={() => void runWorkflow()}>{busy === "workflow" ? t("CreatorHubPanel.running") : t("CreatorHubPanel.runWorkflow")}</Button></div></div>{workflowResults.length > 0 && <p className="mt-2 text-[11px] text-success">{t(workflowResults.length === 1 ? "CreatorHubPanel.completedArtifactResultsStudioGallery" : "CreatorHubPanel.completedArtifactsResultsStudioGallery", { count: workflowResults.length })}</p>}
     </section>
     {error && <p role="alert" className="rounded border border-danger/30 bg-danger/5 p-2 text-xs text-danger">{error}</p>}
   </div>;

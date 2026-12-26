@@ -30,6 +30,8 @@ import {
   type SpreadsheetOperationProposal,
   type SpreadsheetTable,
 } from "../lib/spreadsheetCopilot";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 /** Fixed pseudo-session id for the copilot's one-shot model calls — mirrors
  * `sopCompilerStore.ts`'s `SOP_COMPILER_SESSION_ID`: this never belongs to a
@@ -82,7 +84,7 @@ export const useSpreadsheetCopilotStore = create<SpreadsheetCopilotStore>((set, 
     set({ loadingFile: true, error: null });
     try {
       const selected = await open({
-        title: "Open a CSV spreadsheet",
+        title: translate("FileDialog.spreadsheet"),
         multiple: false,
         directory: false,
         filters: [{ name: "CSV", extensions: ["csv"] }],

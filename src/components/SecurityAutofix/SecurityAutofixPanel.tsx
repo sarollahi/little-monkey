@@ -12,9 +12,10 @@ import {
 } from "lucide-react";
 
 import type { SecuritySeverity, SecurityFinding } from "../../lib/securityAutofix";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { useSecurityAutofixStore, type ApplyStatus } from "../../store/securityAutofixStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
+import "../../lib/i18n/settingsTexts";
 
 interface SecurityAutofixPanelProps {
   onClose: () => void;
@@ -40,12 +41,12 @@ function severityKey(severity: SecuritySeverity): string {
 
 function applyStatusLabelSuffix(status: ApplyStatus): string {
   switch (status) {
-    case "idle": return "Idle";
+    case "idle": return translate("SecurityAutofixPanel.idle");
     case "creating_branch": return "CreatingBranch";
-    case "running": return "Running";
-    case "done": return "Done";
-    case "error": return "Error";
-    case "cancelled": return "Cancelled";
+    case "running": return translate("SecurityAutofixPanel.running");
+    case "done": return translate("SecurityAutofixPanel.done");
+    case "error": return translate("SecurityAutofixPanel.error");
+    case "cancelled": return translate("SecurityAutofixPanel.cancelled");
   }
 }
 

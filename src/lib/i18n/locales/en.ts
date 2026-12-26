@@ -51,8 +51,10 @@ import { productionDebuggingLocale } from "./productionDebugging";
 import { designToAppLocale } from "./designToApp";
 import { incidentCommanderLocale } from "./incidentCommander";
 import { runtimeHubLocale } from "./runtimeHub";
+import { enStart } from "./enStart";
 
 export const en: Record<string, string> = {
+  ...enStart,
   ...syntheticMonitoringLocale,
   ...crewLocale,
   ...documentPreviewLocale,

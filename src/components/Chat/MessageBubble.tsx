@@ -397,12 +397,12 @@ function UserBubble({
               >
                 <FileText size={16} className="shrink-0 text-accent" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-medium text-foreground">Pasted text.md</span>
+                  <span className="block truncate text-xs font-medium text-foreground">{t("MessageBubble.pastedTextMd")}</span>
                   <span className="block text-[10px] text-faint">
                     {formatPastedTextSize(text)} · {formatEstimatedTokens(text)}
                   </span>
                 </span>
-                <span className="text-[10px] text-faint">{largeTextOpen ? "Hide" : "View"}</span>
+                <span className="text-[10px] text-faint">{largeTextOpen ? t("MessageBubble.hide") : t("MessageBubble.view")}</span>
               </button>
               {largeTextOpen && (
                 <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background p-3 font-mono text-xs leading-relaxed text-foreground">
@@ -652,7 +652,7 @@ function TranslationControls({
           {error && (
             <div className="mt-2 flex items-start justify-between gap-2 rounded-md bg-danger-soft px-2 py-1.5 text-[11px] leading-relaxed text-danger" role="alert">
               <span>{t("Translation.error", { error })}</span>
-              <button type="button" onClick={() => setError(null)} aria-label="Dismiss translation error" className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-danger/10">
+              <button type="button" onClick={() => setError(null)} aria-label={t("MessageBubble.dismissTranslationError")} className="shrink-0 cursor-pointer rounded p-0.5 hover:bg-danger/10">
                 <X size={12} />
               </button>
             </div>

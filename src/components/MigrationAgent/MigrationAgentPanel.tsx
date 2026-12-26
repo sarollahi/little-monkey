@@ -24,7 +24,7 @@ import {
   type OwnedWorktreeRecord,
 } from "../../lib/gitDelivery";
 import type { MigrationRiskLevel } from "../../lib/migrationAgent";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import {
   isTerminalMigrationRunStatus,
   useMigrationAgentStore,
@@ -35,6 +35,7 @@ import { primaryRoot, useWorkspaceStore, type WorkspaceRootInfo } from "../../st
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface MigrationAgentPanelProps {
   onClose: () => void;
@@ -55,13 +56,13 @@ function statusTone(status: MigrationRunStatus): PillTone {
 
 function statusLabelSuffix(status: MigrationRunStatus): string {
   switch (status) {
-    case "drafting": return "Drafting";
-    case "planned": return "Planned";
-    case "implementing": return "Implementing";
+    case "drafting": return translate("MigrationAgentPanel.drafting");
+    case "planned": return translate("MigrationAgentPanel.planned");
+    case "implementing": return translate("MigrationAgentPanel.implementing");
     case "awaiting_push": return "AwaitingPush";
-    case "completed": return "Completed";
-    case "failed": return "Failed";
-    case "cancelled": return "Cancelled";
+    case "completed": return translate("MigrationAgentPanel.completed");
+    case "failed": return translate("MigrationAgentPanel.failed");
+    case "cancelled": return translate("MigrationAgentPanel.cancelled");
   }
 }
 
@@ -214,7 +215,7 @@ function usePrConfirmFlow(run: MigrationRun | null, onOpened: (prNumber: number,
         const title = `Migration: ${run.goal}`.slice(0, 512);
         const slice = run.plan?.slices[0] ?? null;
         const body = [
-          `Slice 1${slice ? ` — ${slice.title}` : ""} of the migration plan for: ${run.goal}`,
+          (slice ? `Slice 1 — ${slice.title} of the migration plan for: ${run.goal}` : `Slice 1 of the migration plan for: ${run.goal}`),
           "",
           "## Checks",
           run.sliceOutcome?.summary ?? "No slice outcome was recorded.",

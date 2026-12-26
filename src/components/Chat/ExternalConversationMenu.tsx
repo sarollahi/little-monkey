@@ -31,6 +31,7 @@ import { useT } from "../../lib/i18n";
 import { exportPortableSession } from "../../lib/portability";
 import { errorMessage } from "../../lib/errors";
 import type { SessionRow } from "./sessionListView";
+import "../../lib/i18n/settingsTexts";
 
 interface ExternalConversationMenuProps {
   row: Extract<SessionRow, { kind: "external" }>;
@@ -176,7 +177,7 @@ export function ExternalConversationMenu({
         defaultPath: `${safeTitle}.${extension}`,
         filters: [
           {
-            name: format === "docx" ? "Word document" : format === "json" ? "JSON" : "Markdown",
+            name: format === "docx" ? t("ExternalConversationMenu.wordDocument") : format === "json" ? "JSON" : t("ExternalConversationMenu.markdown"),
             extensions: [extension],
           },
         ],

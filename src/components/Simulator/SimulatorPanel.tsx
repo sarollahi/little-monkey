@@ -118,7 +118,7 @@ export function SimulatorPanel({ sessionId, onClose }: { sessionId: string; onCl
 
   const install = async () => {
     // An app is a folder, which macOS shows as one file.
-    const path = await open({ filters: [{ name: "App", extensions: ["app"] }] });
+    const path = await open({ filters: [{ name: t("SimulatorPanel.app"), extensions: ["app"] }] });
     if (typeof path === "string" && running) await change(() => iosSimulator.install(running, path));
   };
 

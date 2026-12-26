@@ -3,6 +3,7 @@ import { AlertTriangle, Loader2, Scale, Square, Swords, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useT } from "../../lib/i18n";
+import { wordFor } from "../../lib/i18n/words";
 import { DEBATE_ROLES, cancelDebate, startDebate } from "../../lib/debateRunner";
 import {
   selectDebateRuns,
@@ -39,7 +40,7 @@ function PositionCard({ position }: { position: DebatePosition }) {
   return (
     <div className="flex min-h-[180px] flex-col rounded-lg border border-border bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{position.roleLabel}</h3>
+        <h3 className="text-sm font-semibold text-foreground">{wordFor(position.roleLabel)}</h3>
         <StatusPill tone={roleStatusTone(position.status)}>
           {t(`Debate.roleStatus.${position.status}`)}
         </StatusPill>
@@ -236,7 +237,7 @@ export function DebatePanel({ onClose }: DebatePanelProps) {
                           {activeRun.synthesis.objectionHandling.map((entry, index) => (
                             <li key={index} className="rounded-md border border-border bg-background p-2.5">
                               <div className="flex items-center gap-2">
-                                <StatusPill tone="neutral">{entry.roleLabel}</StatusPill>
+                                <StatusPill tone="neutral">{wordFor(entry.roleLabel)}</StatusPill>
                               </div>
                               <p className="mt-1.5 text-sm text-foreground">
                                 <span className="font-medium">{t("Debate.objectionPrefix")}</span> {entry.objection}

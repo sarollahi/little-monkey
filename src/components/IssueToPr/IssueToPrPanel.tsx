@@ -23,13 +23,14 @@ import type { IssueToPrRun, IssueToPrStatus } from "../../lib/issueToPr";
 import { issueToPrDeliveryRevisionValid } from "../../lib/issueToPr";
 import { isTerminalIssueToPrStatus } from "../../lib/issueToPr";
 import { isSpecTooVague, SPEC_DIMENSIONS } from "../../lib/specScorer";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { useIssueToPrStore } from "../../store/issueToPrStore";
 import { useSpecScorerStore } from "../../store/specScorerStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { IssueToPrTimeline } from "./IssueToPrTimeline";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface IssueToPrPanelProps {
   onClose: () => void;
@@ -57,6 +58,7 @@ function errorText(error: unknown): string {
  * the preview and type the exact confirmation phrase before anything is
  * written to GitHub. */
 function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number, prUrl: string) => Promise<void>) {
+  const { t } = useT();
   const [preview, setPreview] = useState<ConfirmationPreview | null>(null);
   // The EXACT mutation object `preview` was computed from — `execute`
   // recomputes the digest from whatever mutation it's given and rejects a
@@ -89,19 +91,19 @@ function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number,
     setError(null);
     try {
       if (!run.checks.length || run.checks.some((check) => !check.passed || check.code !== 0)) {
-        throw new Error("Authoritative repository tests must pass before GitHub delivery.");
+        throw new Error(t("IssueToPrPanel.authoritativeRepositoryTestsMustPass"));
       }
       if (!run.reviewEvidence || !await issueToPrDeliveryRevisionValid(run.runId)) {
-        throw new Error("The owned diff or committed content no longer matches independent review. Reverify before delivery.");
+        throw new Error(t("IssueToPrPanel.ownedDiffCommittedContentNo"));
       }
       const inspection = await inspectOwnedWorktree(run.worktreeId);
       if (inspection.worktree.marker.repositorySlug !== run.repositorySlug
           || inspection.worktree.marker.branch !== run.branch) {
-        throw new Error("Owned branch identity no longer matches the issue.");
+        throw new Error(t("IssueToPrPanel.ownedBranchIdentityNoLonger"));
       }
       const files = [...new Set(inspection.files.filter((file) => !file.ignored).map((file) => file.path))];
       setChangedFiles(files);
-      if (inspection.dirty && files.length === 0) throw new Error("Dirty owned worktree has no safe changed-file list.");
+      if (inspection.dirty && files.length === 0) throw new Error(t("IssueToPrPanel.dirtyOwnedWorktreeHasNo"));
       await previewNext(inspection.dirty
         ? { kind: "commit", payload: { worktreeId: run.worktreeId, paths: files, message: ("Fix issue #" + run.issueNumber + ": " + run.issueTitle).slice(0, 120) } }
         : { kind: "push", payload: { worktreeId: run.worktreeId, remote: "origin" } });
@@ -120,7 +122,7 @@ function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number,
       // commit can resume after a restart only when the native backend proves
       // one exact commit with the same file set and contents.
       if (!await issueToPrDeliveryRevisionValid(run.runId)) {
-        throw new Error("Reviewed worktree changed after preview; reverify before any Git side effect.");
+        throw new Error(t("IssueToPrPanel.reviewedWorktreeChangedAfterPreview"));
       }
       const result = await executeDeliveryMutation(pendingMutation, preview.digest, confirmation) as {
         number?: number; url?: string;
@@ -128,13 +130,13 @@ function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number,
       if (pendingMutation.kind === "commit") {
         await previewNext({ kind: "push", payload: { worktreeId: run.worktreeId, remote: "origin" } });
       } else if (pendingMutation.kind === "push") {
-        if (run.baseRef === "HEAD") throw new Error("Legacy run has no concrete target branch; reconcile before opening a PR.");
+        if (run.baseRef === "HEAD") throw new Error(t("IssueToPrPanel.legacyRunHasNoConcrete"));
         const title = ("Fixes #" + run.issueNumber + ": " + run.issueTitle).slice(0, 512);
         const checksSummary = run.checks.map((check) =>
           "- " + (check.passed ? "PASS" : "FAIL") + " " + check.label + ": " + check.command
           + " (exit " + (check.code ?? "unknown") + ")").join("\n");
         const body = [
-          "Resolves #" + run.issueNumber + ".",
+          `Resolves #${run.issueNumber}.`,
           "",
           "## Changes",
           changedFiles.length ? changedFiles.map((file) => "- " + file).join("\n") : "See the owned-branch PR diff.",
@@ -143,7 +145,7 @@ function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number,
           checksSummary,
           "",
           "## Independent review and limitations",
-          run.reviewEvidence ? "Reviewed changed files: " + run.reviewEvidence.filesReviewed.join(", ") : "No review evidence",
+          run.reviewEvidence ? `Reviewed changed files: ${run.reviewEvidence.filesReviewed.join(", ")}` : "No review evidence",
           "Review evidence is retained in the autonomous task run ledger and tied to the exact tested diff. CI checks are observed against the PR head. Human approval is required before publication. No automatic merge or force-push.",
         ].join("\n");
         const mutation: DeliveryMutation = run.prNumber
@@ -153,7 +155,7 @@ function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number,
       } else {
         const number = result.number ?? run.prNumber;
         const url = result.url ?? run.prUrl;
-        if (!number || !url) throw new Error("GitHub did not provide a verifiable draft PR identity.");
+        if (!number || !url) throw new Error(t("IssueToPrPanel.githubDidNotProvideVerifiable"));
         // The GitHub mutation already happened. Never leave an executable
         // create/update preview active if persisting its identity fails.
         try {
@@ -162,8 +164,7 @@ function usePrConfirmFlow(run: IssueToPrRun | null, onOpened: (prNumber: number,
           setPreview(null);
           setPendingMutation(null);
           setConfirmation("");
-          throw new Error("Draft PR exists at " + url + ", but local run tracking failed: " +
-            errorText(persistError) + ". Reconcile the existing PR; do not create another.");
+          throw new Error(t("IssueToPrPanel.draftPrExistsButLocal", { url, persistError: errorText(persistError) }));
         }
         reset();
       }
@@ -195,7 +196,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
   );
 
   const pr = usePrConfirmFlow(selected, async (prNumber, prUrl) => {
-    if (!selected) throw new Error("The issue run is no longer selected.");
+    if (!selected) throw new Error(t("IssueToPrPanel.issueRunNoLongerSelected"));
     await store.markPrOpened(selected.runId, prNumber, prUrl);
   });
 
@@ -254,20 +255,20 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
           />
         </label>
         <label className="text-xs text-muted">
-          Max repairs
-          <select aria-label="Maximum CI repair attempts" className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={maxRepairAttempts} onChange={(event) => setMaxRepairAttempts(Number(event.target.value))}>
+          {t("IssueToPrPanel.maxRepairs")}
+          <select aria-label={t("IssueToPrPanel.maximumCiRepairAttempts")} className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={maxRepairAttempts} onChange={(event) => setMaxRepairAttempts(Number(event.target.value))}>
             {[0, 1, 2, 3, 4, 5].map((count) => <option key={count} value={count}>{count}</option>)}
           </select>
         </label>
         <label className="text-xs text-muted">
-          Agent time
-          <select aria-label="Agent time budget" className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={agentMinutes} onChange={(event) => setAgentMinutes(Number(event.target.value))}>
-            {[5, 15, 30, 60, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+          {t("IssueToPrPanel.agentTime")}
+          <select aria-label={t("IssueToPrPanel.agentTimeBudget")} className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={agentMinutes} onChange={(event) => setAgentMinutes(Number(event.target.value))}>
+            {[5, 15, 30, 60, 120].map((minutes) => <option key={minutes} value={minutes}>{t("IssueToPrPanel.min", { minutes })}</option>)}
           </select>
         </label>
         <label className="text-xs text-muted">
-          Token budget
-          <select aria-label="Total agent token budget" className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={totalTokenBudget} onChange={(event) => setTotalTokenBudget(Number(event.target.value))}>
+          {t("IssueToPrPanel.tokenBudget")}
+          <select aria-label={t("IssueToPrPanel.totalAgentTokenBudget")} className="mt-1 block rounded-md border border-border bg-background px-2 py-2 text-sm text-foreground" value={totalTokenBudget} onChange={(event) => setTotalTokenBudget(Number(event.target.value))}>
             {[50_000, 100_000, 250_000, 500_000, 1_000_000].map((tokens) => <option key={tokens} value={tokens}>{(tokens / 1_000).toFixed(0)}k</option>)}
           </select>
         </label>
@@ -286,7 +287,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
         <div className="min-h-0 overflow-y-auto rounded-lg border border-border bg-surface p-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-foreground">{t("IssueToPr.runsHeading")}</h3>
-            <IconButton size="sm" aria-label="Refresh" onClick={() => void store.refresh()}>
+            <IconButton size="sm" aria-label={t("IssueToPrPanel.refresh")} onClick={() => void store.refresh()}>
               <RefreshCw size={13} />
             </IconButton>
           </div>
@@ -403,7 +404,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
               )}
 
               <IssueToPrTimeline run={selected} />
-              <p className="text-xs text-muted">Frozen execution policy: {Math.round(selected.agentWallTimeMs / 60_000)} minutes per agent · {selected.tokensUsed.toLocaleString()} / {selected.totalTokenBudget.toLocaleString()} provider-reported tokens · {selected.repairAttempts} / {selected.maxRepairAttempts} repair attempts.</p>
+              <p className="text-xs text-muted">{t("IssueToPrPanel.frozenExecutionPolicyMinutesPer", { agentWallTimeMs: Math.round(selected.agentWallTimeMs / 60_000) })} · {t("IssueToPrPanel.providerReportedTokens", { tokensUsed: selected.tokensUsed.toLocaleString(), totalTokenBudget: selected.totalTokenBudget.toLocaleString() })} · {t("IssueToPrPanel.repairAttempts", { repairAttempts: selected.repairAttempts, maxRepairAttempts: selected.maxRepairAttempts })}</p>
 
               {selected.checks.length > 0 && (
                 <div>
@@ -520,17 +521,17 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
 
 function statusLabelSuffix(status: IssueToPrStatus): string {
   switch (status) {
-    case "planning": return "Planning";
-    case "implementing": return "Implementing";
-    case "checking": return "Checking";
+    case "planning": return translate("IssueToPrPanel.planning");
+    case "implementing": return translate("IssueToPrPanel.implementing");
+    case "checking": return translate("IssueToPrPanel.checking");
     case "opening_pr": return "OpeningPr";
     case "awaiting_review": return "AwaitingReview";
     case "monitoring_ci": return "MonitoringCi";
-    case "repairing": return "Repairing";
-    case "ready": return "Ready";
-    case "done": return "Done";
-    case "failed": return "Failed";
-    case "cancelled": return "Cancelled";
+    case "repairing": return translate("IssueToPrPanel.repairing");
+    case "ready": return translate("IssueToPrPanel.ready");
+    case "done": return translate("IssueToPrPanel.done");
+    case "failed": return translate("IssueToPrPanel.failed");
+    case "cancelled": return translate("IssueToPrPanel.cancelled");
   }
 }
 

@@ -30,6 +30,8 @@ import {
   type NotebookCellType,
 } from "../lib/dataNotebook";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 export const DATA_NOTEBOOK_STORAGE_KEY = "little-monkey-data-notebooks";
 export const DATA_NOTEBOOK_STORAGE_VERSION = 1 as const;
@@ -232,10 +234,10 @@ export const useDataNotebookStore = create<DataNotebookState>((set, get) => ({
     let selected: string | null = null;
     try {
       const picked = await open({
-        title: "Import dataset",
+        title: translate("FileDialog.dataset"),
         multiple: false,
         directory: false,
-        filters: [{ name: "CSV or JSON", extensions: ["csv", "json"] }],
+        filters: [{ name: translate("FileDialog.datasetFiles"), extensions: ["csv", "json"] }],
       });
       if (typeof picked === "string") selected = picked;
     } catch (err) {

@@ -32,6 +32,8 @@ import {
   retrySideTask,
 } from "../../lib/sideTaskRunner";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import { translate, useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /** Shared side-task lifecycle/evidence view. The side-task pane's Details
  * disclosure and the Agent Inbox both render this exact component, so
@@ -46,17 +48,17 @@ export function statusTone(status: SideTaskStatus): PillTone {
 export function statusLabel(status: SideTaskStatus): string {
   switch (status) {
     case "queued":
-      return "Queued";
+      return translate("SideTaskDetail.queued");
     case "running":
-      return "Running";
+      return translate("SideTaskDetail.running");
     case "paused":
-      return "Paused";
+      return translate("SideTaskDetail.paused");
     case "completed":
-      return "Completed";
+      return translate("SideTaskDetail.completed");
     case "error":
-      return "Failed";
+      return translate("SideTaskDetail.failed");
     case "cancelled":
-      return "Cancelled";
+      return translate("SideTaskDetail.cancelled");
     default:
       return status;
   }
@@ -65,17 +67,17 @@ export function statusLabel(status: SideTaskStatus): string {
 export function sourceKindLabel(kind: SideTaskRecord["source"]["kind"]): string {
   switch (kind) {
     case "chat_message":
-      return "Chat message";
+      return translate("SideTaskDetail.chatMessage");
     case "selected_files":
-      return "Selected files";
+      return translate("SideTaskDetail.selectedFiles");
     case "terminal_output":
-      return "Terminal output";
+      return translate("SideTaskDetail.terminalOutput");
     case "browser_evidence":
-      return "Browser evidence";
+      return translate("SideTaskDetail.browserEvidence");
     case "mcp_result":
-      return "MCP result";
+      return translate("SideTaskDetail.mcpResult");
     default:
-      return "Manual";
+      return translate("SideTaskDetail.manual");
   }
 }
 
@@ -97,6 +99,7 @@ function toolOutcomeIcon(outcome: SideTaskToolOutcome) {
 }
 
 export function SideTaskDetail({ task }: { task: SideTaskRecord }) {
+  const { t } = useT();
   const approvalsWaiting = usePermissionStore(
     (state) => state.queue.filter((request) => request.agent_label === `Side task "${task.title}"`).length,
   );
@@ -118,20 +121,20 @@ export function SideTaskDetail({ task }: { task: SideTaskRecord }) {
           <StatusPill tone={statusTone(task.status)}>{statusLabel(task.status)}</StatusPill>
         </div>
         <p className="mt-1 text-xs text-faint">
-          {sourceKindLabel(task.source.kind)} · {task.profile === "code" ? "Can edit files" : "Read-only"} · {task.modelLabel}
+          {sourceKindLabel(task.source.kind)} · {task.profile === "code" ? t("SideTaskDetail.canEditFiles") : t("SideTaskDetail.readOnly")} · {task.modelLabel}
         </p>
-        {task.retryOf && <p className="mt-0.5 text-[11px] text-faint">Retry of a previous attempt</p>}
+        {task.retryOf && <p className="mt-0.5 text-[11px] text-faint">{t("SideTaskDetail.retryPreviousAttempt")}</p>}
       </div>
 
       <div className="flex flex-wrap gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => canPause && pauseSideTask(task.id)} disabled={!canPause}>
-          <Pause size={13} /> Pause
+          <Pause size={13} /> {t("SideTaskDetail.pause")}
         </Button>
         <Button variant="secondary" size="sm" onClick={() => canResume && resumeSideTask(task.id)} disabled={!canResume}>
-          <Play size={13} /> Resume
+          <Play size={13} /> {t("SideTaskDetail.resume")}
         </Button>
         <Button variant="danger" size="sm" onClick={() => canCancel && cancelSideTask(task.id)} disabled={!canCancel}>
-          <Square size={13} /> Cancel
+          <Square size={13} /> {t("SideTaskDetail.cancel")}
         </Button>
         <Button
           variant="secondary"
@@ -143,47 +146,46 @@ export function SideTaskDetail({ task }: { task: SideTaskRecord }) {
           }}
           disabled={!canRetry}
         >
-          <RotateCcw size={13} /> Retry
+          <RotateCcw size={13} /> {t("SideTaskDetail.retry")}
         </Button>
         {task.archivedAt ? (
           <Button variant="secondary" size="sm" onClick={() => useSideTaskStore.getState().unarchive(task.id)}>
-            <ArchiveRestore size={13} /> Unarchive
+            <ArchiveRestore size={13} /> {t("SideTaskDetail.unarchive")}
           </Button>
         ) : (
           <Button variant="secondary" size="sm" onClick={() => useSideTaskStore.getState().archive(task.id)} disabled={!terminal}>
-            <Archive size={13} /> Archive
+            <Archive size={13} /> {t("SideTaskDetail.archive")}
           </Button>
         )}
         <Button variant="secondary" size="sm" onClick={() => openSideTaskAsFullChat(task.id)}>
-          <ExternalLink size={13} /> Open as full task
+          <ExternalLink size={13} /> {t("SideTaskDetail.openFullTask")}
         </Button>
         <Button variant="primary" size="sm" onClick={() => promoteSideTask(task.id)} disabled={!canPromote || task.promotedAt !== null}>
-          <Upload size={13} /> {task.promotedAt ? "Promoted" : "Promote to chat"}
+          <Upload size={13} /> {task.promotedAt ? t("SideTaskDetail.promoted") : t("SideTaskDetail.promoteChat")}
         </Button>
       </div>
 
       {approvalsWaiting > 0 && (
         <div className="flex items-center gap-1.5 rounded-md border border-warning bg-warning-soft px-2.5 py-1.5 text-xs text-warning">
           <CircleAlert size={13} className="shrink-0" />
-          {approvalsWaiting === 1 ? "1 approval waiting" : `${approvalsWaiting} approvals waiting`}
+          {approvalsWaiting === 1 ? t("SideTaskDetail.n1ApprovalWaiting") : t("SideTaskDetail.approvalsWaiting", { approvalsWaiting })}
         </div>
       )}
 
       {task.usage && (
         <p className="text-[11px] text-faint">
-          {task.usage.totalTokens.toLocaleString("en-US")} tokens · {task.toolEvidence.length} tool call
-          {task.toolEvidence.length === 1 ? "" : "s"}
+          {t("SideTaskDetail.tokens", { totalTokens: task.usage.totalTokens.toLocaleString("en-US") })} · {t(task.toolEvidence.length === 1 ? "SideTaskDetail.toolCall" : "SideTaskDetail.toolCallS", { count: task.toolEvidence.length })}
         </p>
       )}
 
       <div>
-        <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">Prompt snapshot</div>
+        <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">{t("SideTaskDetail.promptSnapshot")}</div>
         <p className="whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-2 text-xs text-muted">{task.prompt}</p>
       </div>
 
       {task.toolEvidence.length > 0 && (
         <div>
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">Tools used</div>
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">{t("SideTaskDetail.toolsUsed")}</div>
           <div className="flex flex-col gap-1">
             {task.toolEvidence.map((evidence) => (
               <div key={evidence.id} className="flex items-start gap-1.5 rounded-md border border-border bg-surface-2 p-2 text-[11px]">
@@ -200,7 +202,7 @@ export function SideTaskDetail({ task }: { task: SideTaskRecord }) {
 
       {task.artifacts.length > 0 && (
         <div>
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">Artifacts</div>
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">{t("SideTaskDetail.artifacts")}</div>
           <div className="flex flex-col gap-1">
             {task.artifacts.map((artifact) => (
               <div key={artifact.id} className="rounded-md border border-border bg-surface-2 p-2 text-[11px]">
@@ -216,14 +218,14 @@ export function SideTaskDetail({ task }: { task: SideTaskRecord }) {
 
       {task.error && (
         <div>
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">Error</div>
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">{t("SideTaskDetail.error")}</div>
           <p className="whitespace-pre-wrap rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{task.error}</p>
         </div>
       )}
 
       {task.finalReport && (
         <div>
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">Report</div>
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">{t("SideTaskDetail.report")}</div>
           <p className="whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-2 text-xs text-foreground">{task.finalReport}</p>
         </div>
       )}

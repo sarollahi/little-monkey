@@ -15,24 +15,27 @@ import { RuntimeHubBenchmark } from "./runtimeHub/RuntimeHubBenchmark";
 import { RuntimeHubAgents } from "./runtimeHub/RuntimeHubAgents";
 import { RuntimeHubQuantization } from "./runtimeHub/RuntimeHubQuantization";
 import { RuntimeHubUpstreamWatcher } from "./runtimeHub/RuntimeHubUpstreamWatcher";
+import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
-const SECTIONS: Array<{ id: RuntimeHubSection; label: string }> = [
-  { id: "overview", label: "Overview" },
-  { id: "models", label: "Models" },
-  { id: "components", label: "Components" },
-  { id: "catalogs", label: "Catalogs" },
-  { id: "runtimes", label: "Runtimes" },
-  { id: "quantization", label: "Quantization" },
-  { id: "api", label: "API" },
-  { id: "compatibility", label: "Compatibility" },
-  { id: "lan", label: "LAN" },
-  { id: "telemetry", label: "Telemetry" },
-  { id: "benchmark", label: "Benchmark" },
-  { id: "agents", label: "Agents" },
-  { id: "upstream-watcher", label: "Upstream Watcher" },
+const SECTIONS: Array<{ id: RuntimeHubSection; labelKey: string }> = [
+  { id: "overview", labelKey: "RuntimeHubPanel.overview" },
+  { id: "models", labelKey: "RuntimeHubPanel.models" },
+  { id: "components", labelKey: "RuntimeHubPanel.components" },
+  { id: "catalogs", labelKey: "RuntimeHubPanel.catalogs" },
+  { id: "runtimes", labelKey: "RuntimeHubPanel.runtimes" },
+  { id: "quantization", labelKey: "RuntimeHubPanel.quantization" },
+  { id: "api", labelKey: "RuntimeHubPanel.api" },
+  { id: "compatibility", labelKey: "RuntimeHubPanel.compatibility" },
+  { id: "lan", labelKey: "RuntimeHubPanel.lan" },
+  { id: "telemetry", labelKey: "RuntimeHubPanel.telemetry" },
+  { id: "benchmark", labelKey: "RuntimeHubPanel.benchmark" },
+  { id: "agents", labelKey: "RuntimeHubPanel.agents" },
+  { id: "upstream-watcher", labelKey: "RuntimeHubPanel.upstreamWatcher" },
 ];
 
 export function RuntimeHubPanel() {
+  const { t } = useT();
   const section = useRuntimeHubStore((state) => state.section);
   const setSection = useRuntimeHubStore((state) => state.setSection);
   const refresh = useRuntimeHubStore((state) => state.refresh);
@@ -64,20 +67,20 @@ export function RuntimeHubPanel() {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <ServerCog size={18} className="text-accent" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-foreground">Runtime Hub</h2>
+            <h2 className="text-base font-semibold text-foreground">{t("RuntimeHubPanel.runtimeHub")}</h2>
           </div>
           <p className="mt-1 max-w-2xl text-xs leading-5 text-muted">
-            Discover verified models, manage Ollama, llama.cpp and MLX, test compatible APIs, and securely pair LAN clients.
+            {t("RuntimeHubPanel.discoverVerifiedModelsManageOllama")}
           </p>
         </div>
         <BusyButton type="button" busy={refreshing} onClick={() => void refresh().catch(() => {})}>
-          <RefreshCw size={15} aria-hidden="true" /> Refresh all
+          <RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubPanel.refreshAll")}
         </BusyButton>
       </div>
 
       <div
         role="tablist"
-        aria-label="Runtime Hub sections"
+        aria-label={t("RuntimeHubPanel.runtimeHubSections")}
         aria-orientation="horizontal"
         className="flex w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-surface p-1 [overscroll-behavior-x:contain] [scrollbar-width:thin]"
       >
@@ -98,7 +101,7 @@ export function RuntimeHubPanel() {
                 active ? "bg-surface-2 text-foreground shadow-sm" : "text-muted hover:bg-surface-2 hover:text-foreground"
               }`}
             >
-              {entry.label}
+              {t(entry.labelKey)}
             </button>
           );
         })}
@@ -106,7 +109,7 @@ export function RuntimeHubPanel() {
 
       {!loaded && refreshing ? (
         <div role="status" className="flex min-h-48 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted">
-          Loading hardware, storage, models, and runtimes…
+          {t("RuntimeHubPanel.loadingHardwareStorageModelsRuntimes")}
         </div>
       ) : (
         <>

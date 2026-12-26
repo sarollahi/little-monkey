@@ -9,6 +9,9 @@ import {
   type ToolOutcome,
   type UsageSnapshotWire,
 } from "./runProtocol";
+import { translate } from "./i18n";
+import { wordFor } from "./i18n/words";
+import "./i18n/settingsTexts";
 
 export const RUN_CAPSULE_FORMAT = "little-monkey-run-capsule" as const;
 export const RUN_CAPSULE_SCHEMA_VERSION = 1 as const;
@@ -234,51 +237,51 @@ function collectPathArguments(value: unknown, key: string | null = null, output 
 function timelineSummary(envelope: RunEventEnvelopeWire): { title: string; summary: string } {
   const event = envelope.event;
   switch (event.type) {
-    case "queued": return { title: "Queued", summary: event.payload.queue ? `Queue: ${event.payload.queue}` : "Run entered the queue." };
-    case "started": return { title: "Started", summary: `Engine: ${event.payload.engine_id}` };
+    case "queued": return { title: translate("RunTimeline.queued"), summary: event.payload.queue ? translate("RunTimeline.queue", { queue: event.payload.queue }) : translate("RunTimeline.enteredQueue") };
+    case "started": return { title: translate("RunTimeline.started"), summary: translate("RunTimeline.engine", { engine: event.payload.engine_id }) };
     case "model_delta": return {
-      title: event.payload.channel === "status" ? "Status update" : "Model output",
-      summary: event.payload.channel === "status" ? shortText(event.payload.text) : `${event.payload.text.length} characters recorded`,
+      title: event.payload.channel === "status" ? translate("RunTimeline.statusUpdate") : translate("RunTimeline.modelOutput"),
+      summary: event.payload.channel === "status" ? shortText(event.payload.text) : translate("RunTimeline.characters", { count: event.payload.text.length }),
     };
     case "tool_proposed": return {
-      title: `Tool proposed · ${event.payload.tool_name}`,
-      summary: event.payload.mutation ? "Mutation-capable call; policy and approvals apply." : "Read-only call snapshot recorded.",
+      title: translate("RunTimeline.toolProposed", { tool: event.payload.tool_name }),
+      summary: event.payload.mutation ? translate("RunTimeline.mutating") : translate("RunTimeline.readOnly"),
     };
-    case "permission_requested": return { title: "Approval requested", summary: `${event.payload.tool_name}: ${shortText(event.payload.detail)}` };
-    case "permission_decided": return { title: "Approval decided", summary: event.payload.decision.replace(/_/g, " ") };
+    case "permission_requested": return { title: translate("RunTimeline.approvalRequested"), summary: `${event.payload.tool_name}: ${shortText(event.payload.detail)}` };
+    case "permission_decided": return { title: translate("RunTimeline.approvalDecided"), summary: wordFor(event.payload.decision) };
     // The reason is the whole point of the event: it is the sentence that names
     // the policy, which is what "which policy chose this target" asks for.
-    case "routing_decided": return { title: "Dispatch decided", summary: shortText(event.payload.reason) };
-    case "tool_started": return { title: "Tool started", summary: event.payload.tool_call_id };
-    case "skill_invoked": return { title: "Skill invoked", summary: `/${event.payload.command} (${event.payload.scope}) at ${event.payload.sha256.slice(0, 12)}…` };
-    case "tool_finished": return { title: "Tool finished", summary: `${event.payload.outcome} in ${event.payload.duration_ms} ms` };
-    case "artifact_added": return { title: "Artifact captured", summary: `${event.payload.name} · ${event.payload.media_type}` };
-    case "checkpoint_linked": return { title: "Checkpoint linked", summary: event.payload.label };
+    case "routing_decided": return { title: translate("RunTimeline.dispatchDecided"), summary: shortText(event.payload.reason) };
+    case "tool_started": return { title: translate("RunTimeline.toolStarted"), summary: event.payload.tool_call_id };
+    case "skill_invoked": return { title: translate("RunTimeline.skillInvoked"), summary: translate("RunTimeline.skillAt", { command: event.payload.command, scope: wordFor(event.payload.scope), hash: event.payload.sha256.slice(0, 12) }) };
+    case "tool_finished": return { title: translate("RunTimeline.toolFinished"), summary: translate("RunTimeline.toolOutcome", { outcome: wordFor(event.payload.outcome), ms: event.payload.duration_ms }) };
+    case "artifact_added": return { title: translate("RunTimeline.artifactCaptured"), summary: `${event.payload.name} · ${event.payload.media_type}` };
+    case "checkpoint_linked": return { title: translate("RunTimeline.checkpointLinked"), summary: event.payload.label };
     case "verification_finished": return {
-      title: event.payload.passed ? "Verification passed" : "Verification failed",
+      title: event.payload.passed ? translate("RunTimeline.verificationPassed") : translate("RunTimeline.verificationFailed"),
       summary: `${event.payload.name}: ${shortText(event.payload.summary)}`,
     };
     case "usage_recorded": return {
-      title: "Usage recorded",
-      summary: `${event.payload.usage.input_tokens + event.payload.usage.output_tokens} tokens · ${event.payload.usage.tool_calls} tool calls`,
+      title: translate("RunTimeline.usageRecorded"),
+      summary: translate("RunTimeline.usage", { tokens: event.payload.usage.input_tokens + event.payload.usage.output_tokens, calls: event.payload.usage.tool_calls }),
     };
-    case "cancellation_requested": return { title: "Cancellation requested", summary: event.payload.reason ?? "No reason recorded." };
+    case "cancellation_requested": return { title: translate("RunTimeline.cancellationRequested"), summary: event.payload.reason ?? translate("RunTimeline.noReason") };
     // The other node is the fact a reader of a migrated run needs; the run id
     // is already the thing they are looking at.
-    case "migration_departed": return { title: "Migrated away", summary: `Handed to node ${event.payload.target_node_id}.` };
-    case "migration_arrived": return { title: "Migrated here", summary: `Received from node ${event.payload.origin_node_id}, continuing its chain from sequence ${event.payload.origin_last_sequence}.` };
-    case "external_mutation_prepared": return { title: "External effect prepared", summary: event.payload.summary };
-    case "external_mutation_confirmed": return { title: "External effect confirmed", summary: event.payload.summary };
-    case "awaiting_approval": return { title: "Awaiting approval", summary: event.payload.reason ?? event.payload.request_id };
-    case "paused": return { title: "Paused", summary: event.payload.reason ?? "Paused without a recorded reason." };
-    case "cancelling": return { title: "Stopping", summary: event.payload.reason ?? "Cancellation is in progress." };
-    case "completed": return { title: "Completed", summary: event.payload.summary ?? "Run completed." };
-    case "failed": return { title: "Failed", summary: `${event.payload.code}: ${shortText(event.payload.message)}` };
-    case "cancelled": return { title: "Cancelled", summary: event.payload.reason ?? "Run cancelled." };
-    case "needs_reconciliation": return { title: "Needs reconciliation", summary: event.payload.reason };
+    case "migration_departed": return { title: translate("RunTimeline.migratedAway"), summary: translate("RunTimeline.handedTo", { node: event.payload.target_node_id }) };
+    case "migration_arrived": return { title: translate("RunTimeline.migratedHere"), summary: translate("RunTimeline.receivedFrom", { node: event.payload.origin_node_id, sequence: event.payload.origin_last_sequence }) };
+    case "external_mutation_prepared": return { title: translate("RunTimeline.effectPrepared"), summary: event.payload.summary };
+    case "external_mutation_confirmed": return { title: translate("RunTimeline.effectConfirmed"), summary: event.payload.summary };
+    case "awaiting_approval": return { title: translate("RunTimeline.awaitingApproval"), summary: event.payload.reason ?? event.payload.request_id };
+    case "paused": return { title: translate("RunTimeline.paused"), summary: event.payload.reason ?? translate("RunTimeline.pausedNoReason") };
+    case "cancelling": return { title: translate("RunTimeline.stopping"), summary: event.payload.reason ?? translate("RunTimeline.stoppingNow") };
+    case "completed": return { title: translate("RunTimeline.completed"), summary: event.payload.summary ?? translate("RunTimeline.completedText") };
+    case "failed": return { title: translate("RunTimeline.failed"), summary: `${event.payload.code}: ${shortText(event.payload.message)}` };
+    case "cancelled": return { title: translate("RunTimeline.cancelled"), summary: event.payload.reason ?? translate("RunTimeline.cancelledText") };
+    case "needs_reconciliation": return { title: translate("RunTimeline.needsReconciliation"), summary: event.payload.reason };
     case "task_event": return {
-      title: `Task · ${event.payload.event_type.replace(/_/g, " ")}`,
-      summary: `Coordinator event for ${event.payload.task_id}.`,
+      title: translate("RunTimeline.task", { type: wordFor(event.payload.event_type) }),
+      summary: translate("RunTimeline.taskEvent", { task: event.payload.task_id }),
     };
   }
 }
@@ -515,7 +518,7 @@ export function buildRunCapsule(run: RunRecord, sourceEvents: readonly RunEventE
     target: structuredClone(run.spec.target),
     routing: {
       rule: "frozen_target",
-      description: `The run resolved and froze ${run.spec.target.label}; replay never silently re-routes to another model.`,
+      description: translate("RunTimeline.frozen", { target: run.spec.target.label }),
     },
     execution: {
       submittedBy: structuredClone(run.spec.submitted_by),

@@ -32,6 +32,7 @@ import { errorMessage } from "../lib/errors";
 import { fireObservedHooks } from "../lib/userHooks";
 import { forgetDaemonSessionDismissal, isDaemonSessionDismissed, rememberDaemonSessionDismissal } from "../lib/daemonSessionDismissals";
 import { restoreSession, type UndoableSession } from "./sessionUndo";
+import { translate } from "../lib/i18n";
 
 /** localStorage key sessions were persisted under BEFORE file-based
  * persistence existed — only read (once, then removed) to migrate old data.
@@ -811,7 +812,7 @@ function cloneSessionAsFork(source: ChatSession): ChatSession {
   const now = Date.now();
   return {
     id: crypto.randomUUID(),
-    title: `${source.title} (fork)`,
+    title: translate("NewName.fork", { title: source.title }),
     messages: cloneMessages(source.messages),
     createdAt: now,
     updatedAt: now,
@@ -913,7 +914,7 @@ function cloneCrewSession(source: ChatSession, run: CrewRun): ChatSession {
   const now = Date.now();
   return {
     id: crypto.randomUUID(),
-    title: `Crew: ${deriveTitle(run.input.prompt) || run.crewName}`,
+    title: translate("NewName.crew", { title: deriveTitle(run.input.prompt) || run.crewName }),
     // Crew actor transcripts live only in `crewRun`; keeping the ordinary
     // transcript empty prevents a normal turn from accidentally seeing raw
     // member deliberation. Promotion builds an intentional transcript below.
@@ -971,7 +972,7 @@ function clonePromotedCrew(source: ChatSession, run: CrewRun): ChatSession {
   ];
   return {
     id: crypto.randomUUID(),
-    title: `${source.title} (Crew result)`,
+    title: translate("NewName.crewResult", { title: source.title }),
     messages,
     createdAt: now,
     updatedAt: now,
@@ -1918,7 +1919,7 @@ export function planPortableSessionImport(
       sessions.push({
         ...candidate,
         id: crypto.randomUUID(),
-        title: `${candidate.title} (import conflict)`,
+        title: translate("NewName.importConflict", { title: candidate.title }),
         pinned: false,
         unread: true,
         groupId: null,
@@ -2067,7 +2068,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     const shell: ChatSession = {
       ...createSession(),
       id: sessionId,
-      title: 'Recovered agent session',
+      title: translate("NewName.recovered"),
       recoveryOnly: true,
       workspacePath: null,
       modelTarget: null,
@@ -2417,7 +2418,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       sessionIds = branches.map((branch) => branch.id);
       const group: SessionGroup = {
         id: groupId,
-        name: `Compare: ${promptTitle || source.title}`,
+        name: translate("NewName.compare", { title: promptTitle || source.title }),
         kind: "comparison",
         createdAt: Date.now(),
         comparison: {

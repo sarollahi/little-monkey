@@ -9,7 +9,7 @@ import { useSessionStore, type SubagentWorktreeInfo } from "../../store/sessionS
 import { agentWorktreeClient } from "../../lib/agentWorktree";
 import { errorMessage } from "../../lib/errors";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import {
   activityCallCommandLine,
   activityCallCopyText,
@@ -57,14 +57,14 @@ export function parseTaskArgs(args: string): ParsedTaskArgs {
     if (parsed && typeof parsed === "object") {
       const candidate = parsed as Partial<ParsedTaskArgs>;
       return {
-        description: typeof candidate.description === "string" && candidate.description.trim().length > 0 ? candidate.description : "Subagent task",
+        description: typeof candidate.description === "string" && candidate.description.trim().length > 0 ? candidate.description : translate("SubagentRow.subagentTask"),
         profile: typeof candidate.profile === "string" && candidate.profile.trim().length > 0 ? candidate.profile.trim() : "explore",
       };
     }
   } catch {
     // fall through to the default below
   }
-  return { description: "Subagent task", profile: "explore" };
+  return { description: translate("SubagentRow.subagentTask"), profile: "explore" };
 }
 
 /** What the header's agent badge shows: the translated built-in profile
@@ -198,6 +198,7 @@ export function resolveSubagentStatus(liveStatus: SubagentStatus | undefined, re
  * button — the same `ToolStepRow` chrome the parent transcript's
  * `ActivityRow` uses for its own steps. */
 const ChildToolGroupRow = memo(function ChildToolGroupRow({ group }: { group: ChildToolGroup }) {
+  const { t } = useT();
   const failed = group.calls.some((call) => call.result !== undefined && resultLooksLikeError(call.result));
   // Untitled round: its own command line is the only thing to name it by.
   const title = group.title ?? activityCallCommandLine(asActivityCall(group.calls[0]));
@@ -217,7 +218,7 @@ const ChildToolGroupRow = memo(function ChildToolGroupRow({ group }: { group: Ch
                 <StepCopyButton text={activityCallCopyText(activityCall)} />
               </div>
               <pre className="mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">
-                {result ? result.text || "(no output)" : "…"}
+                {result ? result.text || t("SubagentRow.noOutput") : "…"}
               </pre>
             </div>
           );

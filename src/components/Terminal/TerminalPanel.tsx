@@ -40,6 +40,7 @@ import {
   nextTerminalSearchIndex,
   type TerminalSearchMatch,
 } from "./terminalSearch";
+import "../../lib/i18n/settingsTexts";
 
 /** Reads the app's themed color custom properties into concrete values for
  * xterm's theme object (xterm cannot consume `var(...)` references). The
@@ -659,7 +660,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             variant={searchOpen ? "active" : "ghost"}
             onClick={searchOpen ? closeSearch : openSearch}
             aria-label={t("TerminalPanel.searchLabel")}
-            title={`${t("TerminalPanel.searchLabel")} (${navigator.platform.includes("Mac") ? "⌘F" : "Ctrl+F"})`}
+            title={(navigator.platform.includes("Mac") ? `${t("TerminalPanel.searchLabel")} (⌘F)` : t("TerminalPanel.ctrlF", { value: t("TerminalPanel.searchLabel") }))}
             aria-expanded={searchOpen}
             aria-controls={`terminal-search-${active.id}`}
           >
@@ -979,7 +980,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             </pre>
             <div className="flex flex-col-reverse gap-2 border-t border-border p-3 sm:flex-row sm:justify-center">
               <Button variant="secondary" onClick={startSideTaskFromEvidence}>
-                <ListTodo size={13} /> Start side task
+                <ListTodo size={13} /> {t("TerminalPanel.startSideTask")}
               </Button>
               <Button variant="primary" onClick={confirmEvidence}><Paperclip size={13} /> {t("TerminalPanel.confirmAttach")}</Button>
             </div>

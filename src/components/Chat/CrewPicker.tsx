@@ -14,7 +14,7 @@ import {
   findActiveModelTarget,
   type ModelTargetSnapshot,
 } from "../../lib/modelTargets";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { useModelStore } from "../../store/modelStore";
 import { usePromptStore } from "../../store/promptStore";
 import { useSessionStore } from "../../store/sessionStore";
@@ -50,7 +50,7 @@ function actorDraft(
 ): CrewActorDefinition {
   return {
     id: crypto.randomUUID(),
-    name: kind === "coordinator" ? "Coordinator" : `Member ${index + 1}`,
+    name: kind === "coordinator" ? translate("CrewPicker.coordinator") : translate("CrewPicker.member", { index: index + 1 }),
     role: kind === "coordinator"
       ? "Combine the strongest evidence into one clear answer."
       : "Develop an independent perspective and report only your strongest findings.",

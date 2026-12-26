@@ -11,6 +11,8 @@ import {
   type EvalSuite,
 } from "../lib/evalHarness";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 const STORAGE_KEY = "little-monkey-eval-harness-v1";
 const STORAGE_VERSION = 1;
@@ -223,7 +225,7 @@ export const useEvalHarnessStore = create<EvalHarnessStore>((set, get) => ({
     const suite: EvalSuite = {
       ...structuredClone(source),
       id: crypto.randomUUID(),
-      name: `${source.name} copy`,
+      name: translate("NewName.copy", { name: source.name }),
       cases: source.cases.map((testCase) => ({ ...structuredClone(testCase), id: crypto.randomUUID() })),
       revision: 1,
       releaseGate: false,
@@ -268,7 +270,7 @@ export const useEvalHarnessStore = create<EvalHarnessStore>((set, get) => ({
   duplicateCase: (suiteId, caseId) => {
     const source = get().suites.find((suite) => suite.id === suiteId)?.cases.find((testCase) => testCase.id === caseId);
     if (!source) return null;
-    const testCase = { ...structuredClone(source), id: crypto.randomUUID(), name: `${source.name} copy` };
+    const testCase = { ...structuredClone(source), id: crypto.randomUUID(), name: translate("NewName.copy", { name: source.name }) };
     const suites = get().suites.map((suite) => suite.id === suiteId ? touch({ ...suite, cases: [...suite.cases, testCase] }) : suite);
     persist(suites, get().runs);
     set({ suites, error: null });

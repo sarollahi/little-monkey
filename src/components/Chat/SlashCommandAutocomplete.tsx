@@ -55,7 +55,7 @@ export function SlashCommandAutocomplete({ entries, activeIndex, onSelect, onHov
                 }`}
               >
                 {entry.builtin
-                  ? "command"
+                  ? t("SlashCommandAutocomplete.command")
                   : entry.kind === "persona"
                   ? t("SlashCommandAutocomplete.personaBadge")
                   : entry.kind === "skill"

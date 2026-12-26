@@ -12,6 +12,7 @@ import { useSessionStore } from "../../store/sessionStore";
 import { runRecipeNow } from "../../lib/recipeRunner";
 import { errorMessage } from "../../lib/errors";
 import { KeepAwakeCard } from "./KeepAwakeCard";
+import { wordFor } from "../../lib/i18n/words";
 
 const SOURCE_TONE: Record<string, PillTone> = {
   workspace: "success",
@@ -68,7 +69,7 @@ function RecipeRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium text-foreground">{recipe.name}</span>
-            <StatusPill tone={SOURCE_TONE[entry.source] ?? "neutral"}>{entry.source}</StatusPill>
+            <StatusPill tone={SOURCE_TONE[entry.source] ?? "neutral"}>{wordFor(entry.source)}</StatusPill>
             <StatusPill tone="neutral">{recipe.permission_mode}</StatusPill>
           </div>
           <p className="truncate text-xs text-faint">{recipe.description ?? entry.path}</p>
@@ -168,11 +169,11 @@ function ScheduleControls({ recipeName }: { recipeName: string }) {
           className="w-32 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-accent"
         />
         {entry?.lastStatus && (
-          <StatusPill tone={RUN_STATUS_TONE[entry.lastStatus] ?? "neutral"}>{entry.lastStatus}</StatusPill>
+          <StatusPill tone={RUN_STATUS_TONE[entry.lastStatus] ?? "neutral"}>{wordFor(entry.lastStatus)}</StatusPill>
         )}
         {entry?.enabled && (
           <StatusPill tone={scheduler.authority === "daemon" ? (scheduler.daemonRunning ? "success" : "warning") : scheduler.authority === "in_app" ? "neutral" : "warning"}>
-            {scheduler.authority === "daemon" ? "daemon" : scheduler.authority === "in_app" ? "in-app" : "paused"}
+            {scheduler.authority === "daemon" ? t("ScheduledTasksPanel.daemon") : scheduler.authority === "in_app" ? t("ScheduledTasksPanel.app") : t("ScheduledTasksPanel.paused")}
           </StatusPill>
         )}
         {entry?.lastRunAt && (

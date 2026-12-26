@@ -4,6 +4,7 @@ import { FolderOpen } from "lucide-react";
 import { Button } from "../ui";
 import { useModelStore } from "../../store/modelStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /** Ollama tag charset (mirrors Rust `ollama::validate_tag`). */
 function sanitizeName(raw: string): string {
@@ -44,7 +45,7 @@ export function OllamaImportForm() {
     try {
       const selected =
         kind === "gguf"
-          ? await open({ multiple: false, filters: [{ name: "GGUF model", extensions: ["gguf"] }] })
+          ? await open({ multiple: false, filters: [{ name: t("OllamaImportForm.ggufModel"), extensions: ["gguf"] }] })
           : await open({ multiple: false, directory: true });
       if (!selected || Array.isArray(selected)) return;
       setSourcePath(selected);

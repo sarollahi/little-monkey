@@ -19,6 +19,7 @@ import {
 } from "./activityTimeline";
 import { samePlainData } from "./samePlainData";
 import { StepCopyButton, ToolStepRow, TOOL_STEP_LIST_CLASSES } from "./ToolStepRow";
+import { wordFor } from "../../lib/i18n/words";
 
 export function formatJson(raw: string): string {
   try {
@@ -59,7 +60,7 @@ const ActivityCallDetail = memo(function ActivityCallDetail({ call }: { call: Ac
       {diff && (
         <div
           className="mt-2 space-y-2"
-          aria-label={`${activityCallLabel(call.name)} ${diff.state} preview`}
+          aria-label={t("ActivityRow.preview", { name: activityCallLabel(call.name), state: diff.state })}
         >
           {diff.state !== "applied" && (
             <div
@@ -67,13 +68,13 @@ const ActivityCallDetail = memo(function ActivityCallDetail({ call }: { call: Ac
                 diff.state === "attempted" ? "text-danger" : "text-warning"
               }`}
             >
-              {diff.state === "attempted" ? "Attempted change (failed)" : "Proposed change"}
+              {diff.state === "attempted" ? t("ActivityRow.attemptedChangeFailed") : t("ActivityRow.proposedChange")}
             </div>
           )}
           {diff.before && (
             <div>
               <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-faint">
-                {diff.state === "applied" ? "Before" : "Expected before"}
+                {diff.state === "applied" ? t("ActivityRow.before") : t("ActivityRow.expectedBefore")}
               </div>
               <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all border-l-2 border-danger bg-danger-soft px-2 py-1.5 font-mono text-[11px] text-danger">
                 {diffBlock(diff.before.text, "-")}
@@ -83,8 +84,8 @@ const ActivityCallDetail = memo(function ActivityCallDetail({ call }: { call: Ac
           <div>
             <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-faint">
               {diff.state === "applied"
-                ? diff.kind === "write" ? "Added content" : "After"
-                : diff.state === "attempted" ? "Attempted content" : "Proposed content"}
+                ? diff.kind === "write" ? t("ActivityRow.addedContent") : t("ActivityRow.after")
+                : diff.state === "attempted" ? t("ActivityRow.attemptedContent") : t("ActivityRow.proposedContent")}
             </div>
             <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all border-l-2 border-success bg-success-soft px-2 py-1.5 font-mono text-[11px] text-success">
               {diffBlock(diff.after.text, "+")}
@@ -103,12 +104,12 @@ const ActivityCallDetail = memo(function ActivityCallDetail({ call }: { call: Ac
             failed ? "text-danger" : "text-muted"
           }`}
         >
-          {result.text || "(no output)"}
+          {result.text || t("ActivityRow.noOutput")}
         </pre>
       ) : (
         <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-muted">
           <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />
-          {pending ? "Waiting for result…" : ""}
+          {pending ? t("ActivityRow.waitingResult") : ""}
         </div>
       )}
     </ToolStepRow>
@@ -116,6 +117,7 @@ const ActivityCallDetail = memo(function ActivityCallDetail({ call }: { call: Ac
 });
 
 const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ call }: { call: ActivityCall }) {
+  const { t } = useT();
   const parsed = call.result ? parseProgrammaticExecutionResult(call.result) : null;
   const source = (() => {
     try {
@@ -127,7 +129,7 @@ const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ 
   })();
   const sourcePreview = (() => {
     const redacted = redactPrivatePaths(redactSensitiveText(source));
-    return redacted.length > 4_000 ? `${redacted.slice(0, 4_000)}\n… truncated` : redacted;
+    return redacted.length > 4_000 ? t("ActivityRow.truncated", { redacted: redacted.slice(0, 4_000) }) : redacted;
   })();
   const nestedCalls = parsed?.nestedCalls ?? [];
   const failed = parsed?.status !== "succeeded" && parsed?.status !== undefined;
@@ -136,13 +138,13 @@ const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-        <span className={failed ? "text-danger" : "text-muted"}>Status: {status}</span>
-        {parsed && <span>Duration: {parsed.durationMs} ms</span>}
-        <span>Nested calls: {nestedCalls.length}</span>
+        <span className={failed ? "text-danger" : "text-muted"}>{t("ActivityRow.status", { status: wordFor(status) })}</span>
+        {parsed && <span>{t("ActivityRow.durationMs", { durationMs: parsed.durationMs })}</span>}
+        <span>{t("ActivityRow.nestedCalls", { count: nestedCalls.length })}</span>
       </div>
       {sourcePreview && (
         <div>
-          <div className="mb-1 text-faint">Program</div>
+          <div className="mb-1 text-faint">{t("ActivityRow.program")}</div>
           <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all">{sourcePreview}</pre>
         </div>
       )}
@@ -153,7 +155,7 @@ const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ 
       )}
       {parsed?.logs.length ? (
         <div>
-          <div className="mb-1 text-faint">Logs</div>
+          <div className="mb-1 text-faint">{t("ActivityRow.logs")}</div>
           <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all">{parsed.logs.join("\n")}</pre>
         </div>
       ) : null}
@@ -164,26 +166,27 @@ const ProgrammaticExecutionDetail = memo(function ProgrammaticExecutionDetail({ 
       )}
       {parsed?.value !== undefined && (
         <div>
-          <div className="mb-1 text-faint">Result</div>
+          <div className="mb-1 text-faint">{t("ActivityRow.result")}</div>
           <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all">{formatJson(JSON.stringify(parsed.value))}</pre>
         </div>
       )}
-      {!parsed && <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted"><LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />Waiting for result…</div>}
+      {!parsed && <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted"><LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden />{t("ActivityRow.waitingResult")}</div>}
     </div>
   );
 });
 
 const ProgrammaticNestedCallRow = memo(function ProgrammaticNestedCallRow({ call }: { call: ProgrammaticNestedCallEvidence }) {
+  const { t } = useT();
   const failed = call.status === "failed" || call.status === "cancelled";
   const argumentsText = JSON.stringify(call.arguments, null, 2);
   const details = call.result === undefined && call.failure === undefined
     ? ""
     : JSON.stringify(call.failure ?? call.result, null, 2);
   return (
-    <ToolStepRow title={`${call.toolName} · ${call.status}${call.durationMs === undefined ? "" : ` · ${call.durationMs} ms`}`} failed={failed}>
+    <ToolStepRow title={(call.durationMs === undefined ? `${call.toolName} · ${call.status}` : t("ActivityRow.ms", { toolName: call.toolName, status: call.status, durationMs: call.durationMs }))} failed={failed}>
       <div className="space-y-1.5">
         <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">{argumentsText}</pre>
-        {details ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{details}</pre> : <span className="text-xs text-muted">Waiting for result…</span>}
+        {details ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{details}</pre> : <span className="text-xs text-muted">{t("ActivityRow.waitingResult")}</span>}
       </div>
     </ToolStepRow>
   );

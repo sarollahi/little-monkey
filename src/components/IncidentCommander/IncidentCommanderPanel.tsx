@@ -21,7 +21,6 @@ import {
 
 import { confirmAction } from "../../lib/confirmAction";
 import {
-  INCIDENT_SAFETY_NOTICE,
   actionPolicy,
   availableIncidentStatuses,
   buildIncidentPostmortemMarkdown,
@@ -48,6 +47,8 @@ import { useIncidentCommanderStore } from "../../store/incidentCommanderStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 interface IncidentCommanderPanelProps {
   onClose: () => void;
@@ -228,7 +229,7 @@ function OverviewTab({ incident }: { incident: IncidentRecord }) {
         <div className="mt-4 grid gap-2 lg:grid-cols-2">
           {incident.evidence.length === 0 ? <div className="lg:col-span-2"><Empty>{t("IncidentCommander.noEvidence")}</Empty></div> : incident.evidence.map((evidence) => (
             <article key={evidence.id} className="min-w-0 rounded-md border border-border bg-background p-3">
-              <div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-medium text-foreground">{evidence.title}</p><StatusPill>{evidence.kind}</StatusPill></div>
+              <div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-medium text-foreground">{evidence.title}</p><StatusPill>{wordFor(evidence.kind)}</StatusPill></div>
               <p className="mt-1 truncate text-[11px] text-faint">{evidence.sourceUri} · {time(evidence.observedAtMs)}</p>
               <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-2 p-2 text-[11px] text-muted">{evidence.content}</pre>
             </article>
@@ -398,7 +399,7 @@ function TimelineTab({ incident }: { incident: IncidentRecord }) {
         <Button type="submit" size="sm" variant="primary" className="lg:col-span-2"><Plus size={14} />{t("IncidentCommander.addNote")}</Button>
       </form>
       <ol className="mt-5 space-y-3 border-l border-border pl-4">
-        {entries.length === 0 ? <Empty>{t("IncidentCommander.noTimeline")}</Empty> : entries.map((entry) => <li key={entry.id} className="relative rounded-md border border-border bg-background p-3 before:absolute before:-left-[1.31rem] before:top-4 before:h-2 before:w-2 before:rounded-full before:bg-accent"><div className="flex flex-wrap items-start justify-between gap-2"><p className="text-sm font-medium text-foreground">{entry.title}</p><time className="text-[11px] text-faint">{time(entry.occurredAtMs)}</time></div><p className="mt-1 text-[11px] text-faint">{entry.actor} · {entry.kind.replace(/_/g, " ")}</p>{entry.detail && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-muted">{entry.detail}</p>}</li>)}
+        {entries.length === 0 ? <Empty>{t("IncidentCommander.noTimeline")}</Empty> : entries.map((entry) => <li key={entry.id} className="relative rounded-md border border-border bg-background p-3 before:absolute before:-left-[1.31rem] before:top-4 before:h-2 before:w-2 before:rounded-full before:bg-accent"><div className="flex flex-wrap items-start justify-between gap-2"><p className="text-sm font-medium text-foreground">{entry.title}</p><time className="text-[11px] text-faint">{time(entry.occurredAtMs)}</time></div><p className="mt-1 text-[11px] text-faint">{entry.actor} · {wordFor(entry.kind)}</p>{entry.detail && <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-muted">{entry.detail}</p>}</li>)}
       </ol>
     </Card>
   );
@@ -433,7 +434,7 @@ function CommunicationsTab({ incident }: { incident: IncidentRecord }) {
   };
   return (
     <Card title={t("IncidentCommander.draftOnlyTitle")} hint={t("IncidentCommander.draftOnlyBody")} icon={<MessageSquareText size={16} />}>
-      <div className="mb-4 rounded-md border border-warning/40 bg-warning-soft p-3 text-xs leading-5 text-warning"><strong>{t("IncidentCommander.draftOnlyTitle")}</strong><br />{INCIDENT_SAFETY_NOTICE}</div>
+      <div className="mb-4 rounded-md border border-warning/40 bg-warning-soft p-3 text-xs leading-5 text-warning"><strong>{t("IncidentCommander.draftOnlyTitle")}</strong><br />{t("IncidentCommanderPanel.safetyNotice")}</div>
       <form className="grid gap-3 lg:grid-cols-2" onSubmit={submit}>
         <label className={LABEL_CLASS}>{t("IncidentCommander.audience")}<select className={FIELD_CLASS} value={audience} onChange={(event) => setAudience(event.target.value as IncidentDraftAudience)}>{AUDIENCES.map((value) => <option key={value} value={value}>{t(`IncidentCommander.audience.${value}`)}</option>)}</select></label>
         <label className={LABEL_CLASS}>{t("IncidentCommander.draftTitle")}<input required className={FIELD_CLASS} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
@@ -497,7 +498,7 @@ export function IncidentCommanderPanel({ onClose }: IncidentCommanderPanelProps)
     try {
       const destination = await save({
         defaultPath: `${fileStem(selected.title)}-${kind}.${extension}`,
-        filters: [{ name: kind === "bundle" ? "JSON" : "Markdown", extensions: [extension] }],
+        filters: [{ name: kind === "bundle" ? "JSON" : t("IncidentCommanderPanel.markdown"), extensions: [extension] }],
       });
       if (destination) await writeTextFile(destination, content);
     } catch (error) {

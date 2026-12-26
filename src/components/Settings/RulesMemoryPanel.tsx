@@ -427,8 +427,8 @@ function MemorySection({ hasWorkspace }: { hasWorkspace: boolean }) {
       <Toggle
         checked={autoMemoryEnabled && memoryEnabled}
         onChange={setAutoMemoryEnabled}
-        label="Automatically learn from my conversations"
-        description="Off by default. After successful chats, the selected model extracts stable facts only from your own message. Structurally validated proposals are saved locally and may still be inaccurate; existing agent-created facts may be corrected or merged. This makes an additional model request and may send your message to the configured model provider."
+        label={t("RulesMemoryPanel.automaticallyLearnMyConversations")}
+        description={t("RulesMemoryPanel.offDefaultAfterSuccessfulChats")}
       />
       <Toggle
         checked={chatSearchEnabled}

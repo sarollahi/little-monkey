@@ -15,6 +15,7 @@ import { wrapUntrustedContent } from "../../lib/untrustedContent";
 import { Button, IconButton } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 const GRANT_LIFETIME_MS = 15 * 60_000;
 
@@ -145,7 +146,7 @@ export function CompanionOverlay() {
     setError(null);
     try {
       const value = await navigator.clipboard.readText();
-      if (!value.trim()) throw new Error("The clipboard has no text.");
+      if (!value.trim()) throw new Error(t("CompanionOverlay.clipboardHasNoText"));
       setText((current) => current ? `${current}\n${value}` : value);
     } catch (reason) {
       setError(message(reason));
@@ -188,7 +189,7 @@ export function CompanionOverlay() {
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
-      recorder.onerror = () => setError("Microphone recording failed.");
+      recorder.onerror = () => setError(t("CompanionOverlay.microphoneRecordingFailed"));
       recorder.onstop = () => {
         const mediaType = recorder.mimeType || "audio/webm";
         const audio = new Blob(chunksRef.current, { type: mediaType });
@@ -287,9 +288,9 @@ export function CompanionOverlay() {
       >
         <div data-tauri-drag-region className="flex items-center gap-2 text-sm font-semibold">
           <span className={`h-2 w-2 rounded-full ${recording ? "animate-pulse bg-danger" : "bg-success"}`} />
-          Little Monkey Companion
+          {t("CompanionOverlay.littleMonkeyCompanion")}
         </div>
-        <IconButton size="sm" aria-label="Close companion" onClick={() => void companionClient.hideOverlay()}>
+        <IconButton size="sm" aria-label={t("CompanionOverlay.closeCompanion")} onClick={() => void companionClient.hideOverlay()}>
           <X size={15} />
         </IconButton>
       </header>
@@ -297,25 +298,25 @@ export function CompanionOverlay() {
       {desktopSessions.some((session) => session.active) && (
         <section className="flex shrink-0 flex-col gap-2 border-b border-warning/50 bg-warning/10 px-3 py-2">
           <p className="text-xs font-semibold text-foreground">
-            Little Monkey is controlling {desktopSessions.filter((session) => session.active).map((session) => session.allowedApplications.join(", ")).join("; ")}
+            {t("CompanionOverlay.littleMonkeyControlling")} {desktopSessions.filter((session) => session.active).map((session) => session.allowedApplications.join(", ")).join("; ")}
           </p>
           <div className="flex flex-wrap gap-2">
             {desktopSessions.filter((session) => session.active).map((session) => (
               <span key={session.sessionId} className="flex items-center gap-1">
                 <Button size="sm" variant="secondary" onClick={() => void pauseDesktopSession(session)}>
-                  {session.paused ? "Resume" : "Pause"}
+                  {session.paused ? t("CompanionOverlay.resume") : t("CompanionOverlay.pause")}
                 </Button>
-                <Button size="sm" variant="danger" onClick={() => void stopDesktopSession(session)}>Stop</Button>
+                <Button size="sm" variant="danger" onClick={() => void stopDesktopSession(session)}>{t("CompanionOverlay.stop")}</Button>
               </span>
             ))}
-            <Button size="sm" variant="danger" onClick={() => void emergencyStop()}><Octagon size={13} />Emergency stop</Button>
+            <Button size="sm" variant="danger" onClick={() => void emergencyStop()}><Octagon size={13} />{t("CompanionOverlay.emergencyStop")}</Button>
           </div>
         </section>
       )}
 
       <section className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         <div className="rounded-lg border border-border bg-surface p-3">
-          <p className="text-xs font-medium text-muted">Explicit context</p>
+          <p className="text-xs font-medium text-muted">{t("CompanionOverlay.explicitContext")}</p>
           <textarea
             ref={textRef}
             autoFocus
@@ -329,13 +330,13 @@ export function CompanionOverlay() {
           <p id="companion-hint" className="mt-1 text-[11px] leading-relaxed text-faint">{t("Companion.hint")}</p>
           {imageDataUrl && (
             <div className="relative mt-2 overflow-hidden rounded-md border border-border">
-              <img src={imageDataUrl} alt="Explicit screen context" className="max-h-44 w-full object-contain" />
+              <img src={imageDataUrl} alt={t("CompanionOverlay.explicitScreenContext")} className="max-h-44 w-full object-contain" />
               <button
                 type="button"
                 onClick={() => setImageDataUrl(null)}
                 className="absolute right-1 top-1 rounded bg-black/70 px-2 py-1 text-xs text-white"
               >
-                Remove
+                {t("CompanionOverlay.remove")}
               </button>
             </div>
           )}
@@ -343,14 +344,14 @@ export function CompanionOverlay() {
 
         {recording && (
           <div role="status" className="flex items-center justify-between rounded-lg border border-danger/50 bg-danger/10 px-3 py-2 text-sm">
-            <span className="font-medium text-danger">{recording === "meeting" ? "Meeting recording" : "Microphone recording"} is active</span>
-            <Button size="sm" variant="danger" onClick={stopRecording}>Stop</Button>
+            <span className="font-medium text-danger">{t(recording === "meeting" ? "CompanionOverlay.meetingRecordingActive" : "CompanionOverlay.microphoneRecordingActive")}</span>
+            <Button size="sm" variant="danger" onClick={stopRecording}>{t("CompanionOverlay.stop")}</Button>
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-2">
-          <Button size="sm" onClick={() => void paste()}><Clipboard size={14} />Paste</Button>
-          <Button size="sm" disabled={busy !== null} onClick={() => void captureScreen()}><Camera size={14} />Screen area</Button>
+          <Button size="sm" onClick={() => void paste()}><Clipboard size={14} />{t("CompanionOverlay.paste")}</Button>
+          <Button size="sm" disabled={busy !== null} onClick={() => void captureScreen()}><Camera size={14} />{t("CompanionOverlay.screenArea")}</Button>
           <Button
             size="sm"
             variant={recording === "microphone" ? "danger" : "secondary"}
@@ -365,7 +366,7 @@ export function CompanionOverlay() {
               if (event.key === " " || event.key === "Enter") stopRecording();
             }}
           >
-            <Mic size={14} />{recording === "microphone" ? "Release to stop" : "Hold to talk"}
+            <Mic size={14} />{recording === "microphone" ? t("CompanionOverlay.releaseStop") : t("CompanionOverlay.holdTalk")}
           </Button>
           <Button
             size="sm"
@@ -373,9 +374,9 @@ export function CompanionOverlay() {
             disabled={(busy !== null && recording !== "meeting") || recording === "microphone"}
             onClick={() => recording === "meeting" ? stopRecording() : void startRecording("meeting")}
           >
-            <Mic size={14} />{recording === "meeting" ? "Stop meeting" : "Record meeting"}
+            <Mic size={14} />{recording === "meeting" ? t("CompanionOverlay.stopMeeting") : t("CompanionOverlay.recordMeeting")}
           </Button>
-          <Button size="sm" disabled={!text.trim() || busy !== null} onClick={() => void speak()}><Volume2 size={14} />Read aloud</Button>
+          <Button size="sm" disabled={!text.trim() || busy !== null} onClick={() => void speak()}><Volume2 size={14} />{t("CompanionOverlay.readAloud")}</Button>
         </div>
 
         <label className="flex items-center gap-2 text-xs text-muted">
@@ -385,18 +386,18 @@ export function CompanionOverlay() {
             disabled={recording !== null}
             onChange={(event) => setHandsFree(event.target.checked)}
           />
-          Send what I say straight to the chat, without showing it to me first
+          {t("CompanionOverlay.sendWhatISayStraight")}
         </label>
 
         <p className="text-[11px] leading-relaxed text-faint">
-          Active grants: {activeKinds.size === 0 ? "none" : [...activeKinds].join(", ")}. Grants expire after 15 minutes and are revoked on emergency stop or app exit.
+          {activeKinds.size === 0 ? t("CompanionOverlay.activeGrantsNoneGrantsExpire") : t("CompanionOverlay.activeGrantsGrantsExpireAfter", { value: [...activeKinds].join(", ") })}
         </p>
         {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
       </section>
 
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface p-3">
         <Button className="mr-auto" variant="danger" size="sm" disabled={busy === "stop"} onClick={() => void emergencyStop()}>
-          <Octagon size={14} />Emergency stop
+          <Octagon size={14} />{t("CompanionOverlay.emergencyStop")}
         </Button>
         <Button size="sm" disabled={busy !== null || (!text.trim() && !imageDataUrl)} onClick={() => void submit(false)}>
           {t("Companion.useInChat")}

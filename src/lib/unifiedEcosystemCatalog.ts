@@ -1,6 +1,8 @@
 import type { ExtensionDetail } from "./executableExtensionsClient";
 import type { ExtensionRegistryEntry } from "./extensionMarketplace";
 import type { InstalledPackageState, PackageCatalogEntry } from "./ecosystemClient";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type UnifiedCatalogKind = "package" | "wasm" | "mcp";
 
@@ -44,7 +46,7 @@ function stringList(value: unknown): string[] {
 }
 
 function compatibilityLabel(value: unknown): string {
-  if (!value || typeof value !== "object") return "Compatibility verified by the owning installer";
+  if (!value || typeof value !== "object") return translate("UnifiedEcosystemCatalog.compatibilityVerifiedOwningInstaller");
   const compatibility = value as CompatibilityLike;
   const platforms = stringList(compatibility.platforms);
   const minimum = typeof compatibility.minimum_app_version === "string" ? compatibility.minimum_app_version : null;
@@ -78,10 +80,10 @@ function packageEntry(
     description: entry.manifest.description,
     capabilities: packageCapabilities(entry),
     compatibility: compatibilityLabel((entry.manifest as Record<string, unknown>).compatibility),
-    trust: entry.trust?.signed ? "Signed package" : "Unsigned/local package",
+    trust: entry.trust?.signed ? translate("UnifiedEcosystemCatalog.signedPackage") : translate("UnifiedEcosystemCatalog.unsignedLocalPackage"),
     permissions: (entry.manifest.permissions ?? []).map((permission) => `${permission.kind}: ${permission.scope}`),
     updateState,
-    securityBoundary: "Declarative package — no executable payload",
+    securityBoundary: translate("UnifiedEcosystemCatalog.declarativePackageNoExecutablePayload"),
     sourceId: entry.manifest.package_id,
     registryName: null,
     metadataComplete: true,
@@ -103,16 +105,16 @@ function wasmEntry(
     publisher,
     version: entry.version,
     description: installedManifest?.description
-      ?? "Executable WebAssembly extension. Publisher, capabilities and requested permissions are resolved from the signed extension manifest by the native runtime before installation.",
+      ?? translate("UnifiedEcosystemCatalog.executableWebassemblyExtensionPublisherC"),
     capabilities: installedManifest?.capabilities.map((capability) => capability.kind) ?? ["wasm extension"],
     compatibility: installedManifest
       ? compatibilityLabel(installedManifest.compatibility)
-      : "Verified by native extension preview before install",
-    trust: entry.revoked ? "Revoked by signed registry" : "M4 registry signed; runtime signature verified on review",
+      : translate("UnifiedEcosystemCatalog.verifiedNativeExtensionPreviewBefore"),
+    trust: entry.revoked ? translate("UnifiedEcosystemCatalog.revokedSignedRegistry") : translate("UnifiedEcosystemCatalog.m4RegistrySignedRuntimeSignature"),
     permissions: installed?.permissions.map((permission) => `${permission.kind}: ${permission.scope}`)
-      ?? ["Resolved from the signed extension manifest on review"],
+      ?? [translate("UnifiedEcosystemCatalog.resolvedSignedExtensionManifestReview")],
     updateState: entry.revoked ? "revoked" : installed ? (isCurrent ? "installed" : "update_available") : "available",
-    securityBoundary: "Sandboxed WASM component — explicit runtime permission grants",
+    securityBoundary: translate("UnifiedEcosystemCatalog.sandboxedWasmComponentExplicitRuntime"),
     sourceId: entry.extension_id,
     registryName: entry.registry_display_name,
     metadataComplete: Boolean(installedManifest),
@@ -129,8 +131,8 @@ function mcpEntries(entry: PackageCatalogEntry): UnifiedCatalogEntry[] {
     const requiredTools = stringList(requirement.required_tools);
     const kind = typeof requirement.kind === "string" ? requirement.kind : "mcp";
     const permissions = [
-      requirement.separate_install_approval_required === true ? "Separate MCP setup approval required" : null,
-      requirement.separate_oauth_approval_required === true ? "Separate OAuth approval required" : null,
+      requirement.separate_install_approval_required === true ? translate("UnifiedEcosystemCatalog.separateMcpSetupApprovalRequired") : null,
+      requirement.separate_oauth_approval_required === true ? translate("UnifiedEcosystemCatalog.separateOauthApprovalRequired") : null,
     ].filter((item): item is string => item !== null);
     return [{
       id: `mcp:${entry.manifest.package_id}:${requirementId}`,
@@ -139,14 +141,14 @@ function mcpEntries(entry: PackageCatalogEntry): UnifiedCatalogEntry[] {
       publisher: entry.manifest.provenance.publisher,
       version: entry.manifest.version,
       description: origin
-        ? `Remote MCP integration at ${origin}`
-        : `MCP integration required by ${entry.manifest.display_name}`,
+        ? translate("UnifiedEcosystemCatalog.remoteMcpIntegration", { origin })
+        : translate("UnifiedEcosystemCatalog.mcpIntegrationRequired", { displayName: entry.manifest.display_name }),
       capabilities: requiredTools.length ? requiredTools : [kind],
       compatibility: compatibilityLabel((entry.manifest as Record<string, unknown>).compatibility),
-      trust: entry.trust?.signed ? "Requirement declared by signed package" : "Package requirement; MCP authority remains separate",
-      permissions: permissions.length ? permissions : ["MCP setup remains a separate user action"],
+      trust: entry.trust?.signed ? translate("UnifiedEcosystemCatalog.requirementDeclaredSignedPackage") : translate("UnifiedEcosystemCatalog.packageRequirementMcpAuthorityRemains"),
+      permissions: permissions.length ? permissions : [translate("UnifiedEcosystemCatalog.mcpSetupRemainsSeparateUser")],
       updateState: "needs_setup" as const,
-      securityBoundary: "External MCP process/server — not executed in the WASM sandbox",
+      securityBoundary: translate("UnifiedEcosystemCatalog.externalMcpProcessServerNot"),
       sourceId: requirementId,
       registryName: null,
       metadataComplete: true,
