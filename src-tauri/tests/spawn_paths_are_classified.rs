@@ -161,6 +161,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the bundled llama.cpp server, supervised by its own health and restart policy",
     ),
     (
+        "runner_shell.rs",
+        Class::ManagedService,
+        "this program again, as the supervisor of one background command; the command itself \
+         goes through `workspace_shell` and its controller",
+    ),
+    (
         "ollama.rs",
         Class::ManagedService,
         "a host-installed Ollama server this app starts and probes",
@@ -442,6 +448,14 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         "re-execs this binary to attach a terminal session",
     ),
     (
+        "remote_tools.rs",
+        Class::ManagedService,
+        "`ssh` to a configured execution target or `wsl.exe` to an installed system, to run \
+         the fixed command `monkey runner tools` there. Nothing a model or a person wrote is \
+         in the arguments: the folder and the tool calls travel over stdin. The child ends \
+         with the turn",
+    ),
+    (
         "providers_cli.rs",
         Class::HostUtility,
         "interactive OpenRouter PKCE sign-in only: launches the OS browser with a \
@@ -538,6 +552,12 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         Class::ResourceInfrastructure,
         "the channels end-to-end acceptance test; spawns only under `cfg(test)`, to locate \
          the CLI binary and re-exec itself as the agent under test",
+    ),
+    (
+        "daemon/desktop_turn_e2e.rs",
+        Class::ResourceInfrastructure,
+        "the desktop chats' end-to-end acceptance test; spawns only under `cfg(test)`, to run \
+         the CLI binary's own commands and to end the process of a turn",
     ),
 ];
 

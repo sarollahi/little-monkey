@@ -20,7 +20,6 @@ import {
   MIN_PANE_WIDTH,
   useBrowserPaneStore,
   type BrowserPaneTab,
-  type BrowserTabEvent,
 } from "../../store/browserPaneStore";
 import { IconButton } from "../ui";
 
@@ -158,17 +157,14 @@ export function BrowserPane({
     if (useBrowserPaneStore.getState().tabs.length === 0) void openTab();
   }, [openTab]);
 
-  // Rust-side page metadata + denied-popup events.
+  // Rust-side denied-popup events. What the pages say about themselves is
+  // heard in `App.tsx`.
   useEffect(() => {
     if (!isTauri()) return;
-    const unlistenTab = listen<BrowserTabEvent>("browser-pane://tab", (event) => {
-      useBrowserPaneStore.getState().applyTabEvent(event.payload);
-    });
     const unlistenPopup = listen<{ url: string }>("browser-pane://new-window", (event) => {
       void useBrowserPaneStore.getState().openTab(event.payload.url);
     });
     return () => {
-      void unlistenTab.then((fn) => fn());
       void unlistenPopup.then((fn) => fn());
     };
   }, []);

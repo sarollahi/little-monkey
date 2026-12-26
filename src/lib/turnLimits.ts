@@ -17,6 +17,8 @@ export const MAX_MAX_TOOL_ROUNDS = 500;
 
 const ROUND_LIMIT_PREFIX = 'Stopped after reaching the safety limit of';
 const REPEAT_PREFIX = 'Stopped because the model kept repeating the same tool calls';
+/** From the resident runner only: `daemon/interrupted_turns.rs`. */
+const INTERRUPTED_PREFIX = 'Stopped because the background runner was interrupted';
 
 export function roundLimitMessage(rounds: number): string {
   return `${ROUND_LIMIT_PREFIX} ${rounds} tool-calling iterations without a final answer.`;
@@ -32,7 +34,9 @@ export const REPEAT_WARNING =
  * without an answer. The notice starts a paragraph: a daemon turn streams it
  * after whatever the model had said by then. */
 export function stoppedEarly(text: string): boolean {
-  return text.split('\n').some((line) => line.startsWith(ROUND_LIMIT_PREFIX) || line.startsWith(REPEAT_PREFIX));
+  return text
+    .split('\n')
+    .some((line) => [ROUND_LIMIT_PREFIX, REPEAT_PREFIX, INTERRUPTED_PREFIX].some((prefix) => line.startsWith(prefix)));
 }
 
 /** Whether the conversation ends in a turn that stopped early. Notices added

@@ -15,6 +15,8 @@
 
 mod acp;
 mod agent;
+mod background_shell_tool;
+mod browser_panel_tool;
 mod channels_cli;
 mod chat;
 mod checkpoints_cli;
@@ -39,6 +41,7 @@ mod modelfile;
 mod ollama_api;
 mod peers_cli;
 mod permission;
+mod remote_tools;
 mod plugins_cli;
 mod processes_cli;
 mod profiles_cli;
@@ -334,6 +337,8 @@ impl ChatFlags {
             answer_only: false,
             quiet: false,
             chat_search: None,
+            beside_the_app: false,
+            remote_workspace: None,
         })
     }
 }
@@ -578,6 +583,9 @@ enum Cmd {
     /// credentials and machine share on one machine (K23).
     #[command(subcommand, alias = "profile")]
     Profiles(profiles_cli::ProfilesCmd),
+    /// Internal: look after one background command of a chat until it ends.
+    #[command(name = little_monkey_lib::runner_shell::SUPERVISOR_COMMAND, hide = true)]
+    BackgroundShell { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1936,6 +1944,7 @@ async fn run_subcommand(cli: &Cli, cmd: &Cmd, client: &reqwest::Client) {
         },
         Cmd::Targets(action) => execution_cli::targets(action.clone()),
         Cmd::Workspace(action) => execution_cli::workspace(action.clone()),
+        Cmd::Runner(execution_cli::RunnerCmd::Tools) => remote_tools::serve().await,
         Cmd::Runner(action) => execution_cli::runner(action.clone()),
         Cmd::Workflow(action) => {
             let data_dir = app_data_dir()
@@ -2014,6 +2023,9 @@ async fn run_subcommand(cli: &Cli, cmd: &Cmd, client: &reqwest::Client) {
                 Err(error) => Err(error),
             }
         }
+        Cmd::BackgroundShell { id } => app_data_dir()
+            .ok_or_else(|| "Could not resolve the app data directory".to_string())
+            .and_then(|data_dir| little_monkey_lib::runner_shell::supervise(&data_dir, id)),
         Cmd::Contract(action) => contract_cli::run(action).await,
         Cmd::Conformance(args) => conformance_cli::run(args).await,
         Cmd::Profiles(action) => {

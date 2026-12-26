@@ -278,6 +278,16 @@ fn edits_from_args(args: &serde_json::Value) -> Result<Vec<file_tools::EditReque
     )
 }
 
+/// What `edit_file` would change, as its permission question shows it.
+pub fn describe_edit(state: &AppState, args: &serde_json::Value) -> Result<String, String> {
+    let path = args["path"].as_str().unwrap_or_default();
+    let edits = edits_from_args(args)?;
+    let (resolved, _) = workspace::resolve_path_and_root(state, path)?;
+    let current =
+        std::fs::read_to_string(&resolved).map_err(|e| format!("Failed to read '{path}': {e}"))?;
+    Ok(file_tools::describe_for_permission(path, &file_tools::plan_edits(path, &current, &edits)?))
+}
+
 /// `args` is the model's own tool call. `checkpoint_id`: see `write_file`
 /// above.
 ///

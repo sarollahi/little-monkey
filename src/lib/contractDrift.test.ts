@@ -113,8 +113,8 @@ function shape(parameters: JsonSchema) {
  * waved through, so a *seventh* extension is a failing test and a decision.
  */
 const DESKTOP_ONLY_PARAMETERS: Record<string, string[]> = {
-  // Backgrounding a shell needs `shell_output`/`shell_kill` to be reachable,
-  // and those are themselves desktop-only.
+  // Backgrounding a shell needs `shell_output`/`shell_kill` and a panel that
+  // shows what runs, so only the desktop's own chats offer it.
   run_shell: ['run_in_background'],
 };
 

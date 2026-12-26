@@ -29,6 +29,8 @@ pub mod benchmark;
 // Native in-app browser pane: real tabbed child webviews (Claude-Desktop-
 // style) overlaid on the main webview via the `unstable` multiwebview API.
 pub mod browser_pane;
+// A chat turn in the resident runner reads and uses the page in that pane.
+pub mod agent_browser;
 // Disposable Chromium/CDP verification worker with request interception,
 // explicit origin grants, DNS re-checks, quotas, and durable evidence.
 pub mod browser_worker;
@@ -310,6 +312,9 @@ mod tray;
 // Long-running agent shell commands that outlive the turn that started them
 // (`run_shell` with `run_in_background: true`) — see `background_shell.rs`.
 pub mod background_shell;
+// The same for a turn in the resident runner, which ends with its answer: each
+// command gets a supervisor process of its own.
+pub mod runner_shell;
 // The process-table lifecycle every bounded agent-controlled execution shares:
 // the verify runner, the hook runner and the sandbox run, which were bounded by
 // a resource controller long before any of them had a row.
@@ -1312,6 +1317,8 @@ pub fn run() {
             // After the reap above, so that a turn which died with the previous
             // session is not mistaken for work.
             keep_awake::start(app.handle().clone());
+            background_shell::follow_runner_shells(app.handle().clone());
+            agent_browser::serve(app.handle().clone());
 
             // Move destinations for egress that belongs to no run onto the
             // ledger. Attributed destinations ride their run's own drain, which
@@ -2105,6 +2112,8 @@ pub fn run() {
             daemon_commands::autonomous_task_place_node,
             daemon_commands::autonomous_task_recover_node,
             daemon_commands::autonomous_task_control_node,
+            daemon_commands::remote_computers,
+            daemon_commands::remote_folder_check,
             daemon_commands::execution_targets_list,
             daemon_commands::execution_target_probe,
             daemon_commands::execution_target_add,

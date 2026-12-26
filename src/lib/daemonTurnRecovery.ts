@@ -22,7 +22,7 @@ import {
   saveActiveDaemonTurn,
   type ActiveDaemonDesktopTurn,
 } from './daemonDesktopTurn';
-import { durableAssistantIndex, latestRecoverableTurns, newestTurnPerSession } from './durableSessionRecovery';
+import { durableAssistantIndex, latestRecoverableTurns, newestTurnPerSession, runsOfTurn } from './durableSessionRecovery';
 import { recoverableDesktopTurns } from './ingressClient';
 
 /** Reattach from the daemon's authoritative ingress+run records, not only from
@@ -136,27 +136,33 @@ export function recoverDaemonDesktopTurns(): () => void {
         const session = useSessionStore.getState().sessions.find((s) => s.id === turn.source_account_id);
         if (!session || !turn.run_id ||
             authoritativeSessions.has(session.id) || observedTerminals.has(turn.run_id)) continue;
+        // A cut-off turn is watched from its first run on; the watch follows to
+        // the later ones by itself.
+        const runs = runsOfTurn(turn, turns);
+        const [first] = runs;
         if (hasDesktopTurnController(session.id)) {
           // A cached observer may be watching an older run. Detach it, never
           // cancel it, then retry discovery to attach the new authoritative run.
-          if (detachStaleRecoveredObserver(session.id, turn.run_id)) retry();
+          if (detachStaleRecoveredObserver(session.id, runs.map((run) => run.run_id!))) retry();
           continue;
         }
-        let assistantIndex = durableAssistantIndex(session.messages, turn.source_event_id, turn.run_id);
+        let assistantIndex = runs
+          .map((run) => durableAssistantIndex(session.messages, first.source_event_id, run.run_id!))
+          .find((index) => index !== null) ?? null;
         if (assistantIndex === null) {
           // The daemon accepted the turn, but the UI died before persisting its
           // placeholder; create only a display row, never another model turn.
           assistantIndex = session.messages.length;
           useSessionStore.getState().addMessage(session.id, {
             role: 'assistant', content: 'Reconnecting to the resident runner…',
-            durableTurn: { turnId: turn.source_event_id, runId: turn.run_id },
+            durableTurn: { turnId: first.source_event_id, runId: first.run_id! },
           }, true);
         }
         const link: ActiveDaemonDesktopTurn = {
           sessionId: session.id,
-          turnId: turn.source_event_id,
-          runId: turn.run_id,
-          jobId: turn.job_id ?? undefined,
+          turnId: first.source_event_id,
+          runId: first.run_id!,
+          jobId: first.job_id ?? undefined,
           assistantIndex,
           lastSequence: 0,
           output: '',

@@ -141,3 +141,37 @@ it("has the worktree's menu beside changed lines too", async () => {
   screen.getByText("+3");
   await screen.findByText("Commit or discard the changes first.");
 });
+
+it("moves a new chat to a folder on another computer, and back", async () => {
+  const local = mocks.invoke.getMockImplementation()!;
+  let problem: string | null = "box: The folder '~/app' cannot be opened";
+  mocks.invoke.mockImplementation(async (command: string, args?: { path: string }) => {
+    if (command === "remote_computers") return [{ id: "ssh:box", label: "Box" }];
+    if (command !== "remote_folder_check") return local(command, args);
+    if (problem) throw problem;
+    return { folder: "/home/me/app", platform: "linux", version: "1" };
+  });
+  const session = () => useSessionStore.getState().sessions.find(({ id }) => id === chat)!;
+  render(<WorkspaceBar sessionId={chat} />);
+  fireEvent.click(await screen.findByRole("button", { name: "app-x" }));
+  fireEvent.click(button("Folder on another computer…"));
+  await screen.findByRole("option", { name: "Box" });
+  fireEvent.change(screen.getByLabelText("Folder"), { target: { value: " ~/app " } });
+  fireEvent.click(button("Use this folder"));
+  await screen.findByText(problem);
+  expect(session().remoteWorkspace ?? null).toBeNull();
+
+  problem = null;
+  fireEvent.click(button("Use this folder"));
+  await screen.findByText("Box: /home/me/app");
+  expect(called("remote_folder_check").pop()).toEqual({ computer: "ssh:box", path: "~/app" });
+  expect(session()).toMatchObject({
+    remoteWorkspace: { computer: "ssh:box", label: "Box", path: "/home/me/app" },
+    workspacePath: null,
+  });
+  expect(screen.queryByRole("button", { name: "app-x" })).toBeNull();
+
+  useSessionStore.getState().setSessionRemoteWorkspace(chat, null);
+  await screen.findByRole("button", { name: "app-x" });
+  expect(session()).toMatchObject({ remoteWorkspace: null, workspacePath: WORKTREE });
+});

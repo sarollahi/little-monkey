@@ -78,7 +78,7 @@ import {
   type ResolvedTextReference,
 } from './mentions';
 import { currentSystemPrompt, ULTRACODE_SYSTEM_SECTION, type AttachedStackPromptInfo } from './systemPrompt';
-import { freezeStandardsForTask } from './standardsExecution';
+import { EMPTY_FROZEN_STANDARDS_CONTEXT, freezeStandardsForTask } from './standardsExecution';
 import { planVerificationCommands } from './verificationPlan';
 import { composeSkillCatalog, composeSkillSystemPrompt, skillRankingSignalsFor, MAX_MODEL_SKILLS, MAX_SKILLS_PER_TURN, type SkillInvocationSnapshot, type SlashSkill } from './skills';
 import { composeSavedWorkflowCatalog } from './workflow';
@@ -1827,19 +1827,22 @@ export async function runAgentTurn(
         ? { ...candidate, activationPolicy: skillActivationPolicyFor(candidate.policyKey) }
         : candidate);
     }
-    const mutationRequired = !changesOptional && requiresWorkspaceMutation(
-      userText,
-      usePermissionStore.getState().mode,
-    );
     const sessionState = useSessionStore.getState();
     const activeWorkspacePath = primaryRoot(useWorkspaceStore.getState().roots)?.path ?? null;
     const session = sessionState.sessions.find((entry) => entry.id === sessionId);
+    const remote = session?.remoteWorkspace ?? null;
+    // Whether files changed is only checked in folders on this computer.
+    const mutationRequired = !changesOptional && remote === null && requiresWorkspaceMutation(
+      userText,
+      usePermissionStore.getState().mode,
+    );
     // A blank compose slate may have been created before the user selected a
     // different folder. Bind that still-empty session to the folder active at
     // its first turn; once a transcript exists, the binding is immutable and
     // the mismatch preflight below protects against editing another project.
     if (
       session
+      && remote === null
       && session.messages.length === 0
       && activeWorkspacePath !== null
       && session.workspacePath !== activeWorkspacePath
@@ -1885,6 +1888,10 @@ export async function runAgentTurn(
     // run it. A packaged desktop never reaches it: `daemonDesktopRoute` refuses
     // rather than routing a turn away from a runner that is missing, stopped,
     // stale or kill-switched, and `runTurnGuarded` refuses again on its own.
+    if (remote !== null && route !== 'daemon') {
+      // The loop in this window would work in the folder open here instead.
+      throw new Error('A chat on another computer needs the background runner.');
+    }
     if (route === 'daemon') {
       await runDaemonAgentTurn(
         sessionId,
@@ -2184,8 +2191,10 @@ async function runDaemonAgentTurn(
   const anchorIndex = sessionMessages(sessionId).indexOf(sentMessage);
   const priorMessages = sessionMessages(sessionId).slice(0, anchorIndex);
 
-  const { textRefs, images, unresolved } = await resolveReferences(userText, attachments);
-  const frozenStandards = await freezeStandardsForTask(
+  const remote = store.sessions.find((entry) => entry.id === sessionId)?.remoteWorkspace ?? null;
+  // A path in the text of a chat on another computer means a file there.
+  const { textRefs, images, unresolved } = await resolveReferences(remote ? '' : userText, attachments);
+  const frozenStandards = remote ? EMPTY_FROZEN_STANDARDS_CONTEXT : await freezeStandardsForTask(
     userText,
     textRefs.filter((reference) => reference.source !== 'terminal').map((reference) => reference.path),
   );
@@ -2379,13 +2388,15 @@ async function runDaemonAgentTurn(
         interactive,
         session?.answerStyle ?? null,
         groupInstructions(useSessionStore.getState().groups, session),
+        remote !== null,
       ),
       skillInvocations,
     ),
     history: targetHistory,
     resolvedTarget,
     targetSnapshot,
-    roots: useWorkspaceStore.getState().roots,
+    roots: remote ? [] : useWorkspaceStore.getState().roots,
+    remoteWorkspace: remote,
     permissionMode: mode,
     allowNetwork: settings.webToolsEnabled,
     memoryEnabled: settings.memoryEnabled,
@@ -2469,11 +2480,11 @@ export function hasDesktopTurnController(sessionId: string): boolean {
 }
 
 /** Detaches (never cancels) a recovery observer still watching an older run
- * of `sessionId`, so discovery can attach the newer authoritative one.
- * Returns true when an observer was detached. */
-export function detachStaleRecoveredObserver(sessionId: string, runId: string): boolean {
+ * of `sessionId`, so discovery can attach the newer authoritative one. `runIds`
+ * are the runs of the newest turn. Returns true when an observer was detached. */
+export function detachStaleRecoveredObserver(sessionId: string, runIds: readonly string[]): boolean {
   const watching = recoveredObserverRuns.get(sessionId);
-  if (watching === undefined || watching === runId) return false;
+  if (watching === undefined || runIds.includes(watching)) return false;
   turnControllers.get(sessionId)?.abort();
   return true;
 }

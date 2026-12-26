@@ -1,5 +1,6 @@
 import { Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Activity, Columns2, Ellipsis, FileDiff, FolderTree, GitPullRequest, Globe2, ListTodo, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal, X } from "lucide-react";
 
@@ -14,7 +15,7 @@ import { SkillActivationApprovalModal } from "./components/Chat/SkillActivationA
 import { AppMenu } from "./components/AppMenu";
 import { UpdateCard } from "./components/Update";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { useBrowserPaneStore } from "./store/browserPaneStore";
+import { useBrowserPaneStore, type BrowserTabEvent } from "./store/browserPaneStore";
 import { useApprovalChainStore } from "./store/approvalChainStore";
 import { useTerminalStore } from "./store/terminalStore";
 import type { SettingsTab } from "./components/Settings/SettingsModal";
@@ -624,6 +625,26 @@ function App() {
   useEffect(() => {
     if (pagesShown > 0) openRightTab("browser");
   }, [pagesShown, openRightTab]);
+
+  // Here and not in the pane, because its pages go on while it is closed.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const stops = [
+      listen<BrowserTabEvent>("browser-pane://tab", ({ payload }) =>
+        useBrowserPaneStore.getState().applyTabEvent(payload),
+      ),
+    ];
+    // The agent opens a page of this computer (`agent_browser.rs`). The pages
+    // belong to the main window, and other windows hear this too.
+    if (getCurrentWindow().label === "main") {
+      stops.push(
+        listen<string>("browser-pane://show", ({ payload }) =>
+          useBrowserPaneStore.getState().showPage(payload),
+        ),
+      );
+    }
+    return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+  }, []);
 
   // User-resizable width for the right sidebar region, shared by every tab
   // and persisted across restarts — mirrors the terminal's own drag-to-resize

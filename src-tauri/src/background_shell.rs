@@ -26,10 +26,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(test)]
 use std::process::{Command, Stdio};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
-use crate::{checkpoints, permissions, workspace, AppState};
+use crate::{checkpoints, permissions, runner_shell, workspace, AppState};
 
 /// Bounded retained tail per background command, matching `terminal.rs`'s own
 /// cap — enough to diagnose a failing watcher, small enough that a chatty
@@ -58,6 +58,8 @@ const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 ///   kernel-maintained high-water marks, so a slower write loses nothing but
 ///   freshness for a command that is still running.
 const USAGE_FLUSH_TICKS: u32 = 10;
+/// How often the resident runner's own background commands are looked at.
+const RUNNER_POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// Hard cap on concurrently running background commands, so a looping model
 /// can't spawn processes without bound.
 const MAX_RUNNING: usize = 16;
@@ -65,7 +67,7 @@ const MAX_RUNNING: usize = 16;
 pub const OUTPUT_EVENT: &str = "background-shell-output";
 pub const STATUS_EVENT: &str = "background-shell-status";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BackgroundShellStatus {
     Running,
@@ -1018,12 +1020,23 @@ pub fn background_shell_output(
 /// command returns its current view instead of erroring, so a retry (or two
 /// UI surfaces racing on the same card) is harmless.
 #[tauri::command(rename_all = "snake_case")]
-pub fn background_shell_kill(
+pub async fn background_shell_kill(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<BackgroundShellView, String> {
-    let process = state.background_shell.get(&id)?;
+    let Ok(process) = state.background_shell.get(&id) else {
+        // Not one of this app's own, so perhaps one of the resident runner.
+        let data_dir = runner_data_dir()?;
+        let task = tauri::async_runtime::spawn_blocking(move || {
+            let task = runner_shell::stop(&data_dir, &id)?;
+            runner_shell::view(&data_dir, &task)
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        emit_view(&app, &task);
+        return Ok(task);
+    };
     {
         let current = process.view()?;
         if current.status != BackgroundShellStatus::Running {
@@ -1058,13 +1071,79 @@ pub fn background_shell_kill(
 pub fn background_shell_list(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<BackgroundShellView>, String> {
-    state.background_shell.list()
+    let mut views = state.background_shell.list()?;
+    let data_dir = runner_data_dir()?;
+    for task in runner_shell::list(&data_dir)? {
+        // One deleted a moment ago hides itself, not the others.
+        views.extend(runner_shell::view(&data_dir, &task));
+    }
+    views.sort_by_key(|view| view.started_at_ms);
+    Ok(views)
 }
 
 /// Drops finished entries from the registry. Running commands are untouched.
 #[tauri::command(rename_all = "snake_case")]
 pub fn background_shell_clear_finished(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    state.background_shell.clear_finished()
+    state.background_shell.clear_finished()?;
+    runner_shell::clear_finished(&runner_data_dir()?)
+}
+
+fn runner_data_dir() -> Result<std::path::PathBuf, String> {
+    crate::app_paths::data_dir()
+        .ok_or_else(|| "Could not resolve the app data directory".to_string())
+}
+
+fn emit_view<R: tauri::Runtime>(app: &tauri::AppHandle<R>, view: &BackgroundShellView) {
+    let _ = app.emit(STATUS_EVENT, serde_json::json!({ "task": view }));
+}
+
+/// Tells the windows what the resident runner's background commands do.
+///
+/// Those run without this app, so nothing here is called when one starts, prints
+/// or ends. Their directories are looked at once a second instead, and what
+/// changed goes out as the same events the app's own commands send.
+pub(crate) fn follow_runner_shells<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    std::thread::spawn(move || {
+        // What the windows know of each command: its status, and how much output.
+        let mut known: HashMap<String, (BackgroundShellStatus, u64)> = HashMap::new();
+        loop {
+            if let Ok(data_dir) = runner_data_dir() {
+                if let Ok(tasks) = runner_shell::list(&data_dir) {
+                    known.retain(|id, _| tasks.iter().any(|task| &task.id == id));
+                    for task in &tasks {
+                        follow_runner_shell(&app, &data_dir, task, &mut known);
+                    }
+                }
+            }
+            std::thread::sleep(RUNNER_POLL_INTERVAL);
+        }
+    });
+}
+
+fn follow_runner_shell<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    data_dir: &std::path::Path,
+    task: &runner_shell::RunnerShell,
+    known: &mut HashMap<String, (BackgroundShellStatus, u64)>,
+) {
+    let before = known.get(&task.id).copied();
+    if before.is_some_and(|(status, _)| status == task.status && !task.is_running()) {
+        return;
+    }
+    let Ok(output) = runner_shell::output(data_dir, task, before.map_or(0, |(_, end)| end)) else {
+        return;
+    };
+    known.insert(task.id.clone(), (task.status, output.end));
+    if before.is_some_and(|(status, _)| status == task.status) {
+        for chunk in split_event_chunks(&output.text) {
+            let _ = app.emit(
+                OUTPUT_EVENT,
+                serde_json::json!({ "id": task.id, "chunk": chunk, "output_truncated": output.missed }),
+            );
+        }
+    } else if let Ok(view) = runner_shell::view(data_dir, task) {
+        emit_view(app, &view);
+    }
 }
 
 #[cfg(test)]

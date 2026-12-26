@@ -24,6 +24,9 @@ use little_monkey_lib::web;
 use little_monkey_lib::workspace;
 use little_monkey_lib::AppState;
 
+use crate::background_shell_tool;
+use crate::browser_panel_tool;
+use crate::remote_tools;
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
 use crate::compaction::{self, Compacted, ContextBudget};
@@ -114,6 +117,8 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "glob"
             | "grep"
             | "run_shell"
+            | "shell_output"
+            | "browser_panel"
             | "web_fetch"
             | "web_search"
             | "search_docs"
@@ -1545,6 +1550,10 @@ async fn execute_tool_call(
     }
 
     let result: Result<serde_json::Value, String> = match name {
+        _ if options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name) => {
+            let remote = options.remote_workspace.as_ref().expect("just checked");
+            remote_tools::run(remote, perms, name, &args).await
+        }
         "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
             .map(serde_json::Value::Array),
@@ -1573,6 +1582,26 @@ async fn execute_tool_call(
         "edit_file" => tools_cli::edit_file(state, perms, &args, checkpoint_id)
             .await
             .map(serde_json::Value::String),
+        "run_shell" if options.beside_the_app && args["run_in_background"] == true => {
+            background_shell_tool::start(
+                state,
+                perms,
+                args["command"].as_str().unwrap_or_default(),
+                args["cwd"].as_str(),
+                args["accept_connections"] == true,
+                checkpoint_id,
+            )
+            .await
+        }
+        "shell_output" if options.beside_the_app => {
+            background_shell_tool::output(state, &args).await
+        }
+        "shell_kill" if options.beside_the_app => {
+            background_shell_tool::kill(state, &args).await
+        }
+        browser_panel_tool::NAME if options.beside_the_app => {
+            browser_panel_tool::run(perms, &args).await
+        }
         "run_shell" => {
             tools_cli::run_shell(
                 state,
@@ -2245,6 +2274,12 @@ async fn run_tool_loop(
     if options.chat_search.is_some() {
         tools_vec.extend(tools_def::chat_search_tool_defs());
     }
+    if options.beside_the_app {
+        if options.remote_workspace.is_none() {
+            background_shell_tool::offer(&mut tools_vec, state, perms);
+        }
+        tools_vec.extend(browser_panel_tool::definition());
+    }
     // `task` is offered only when `--subagents` was given — mirrors the
     // desktop app's `subagentsEnabled` toggle (default off) and the
     // `present_plan`/`search_docs` per-turn-conditional pattern just above.
@@ -2272,7 +2307,10 @@ async fn run_tool_loop(
                 .get("function")
                 .and_then(|function| function.get("name"))
                 .and_then(serde_json::Value::as_str);
-            !name.is_some_and(|name| WORKSPACE_TOOL_NAMES.contains(&name))
+            !name.is_some_and(|name| {
+                WORKSPACE_TOOL_NAMES.contains(&name)
+                    && !(options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name))
+            })
         });
     }
     // Dynamic tools are appended above, so apply the node contract after all
