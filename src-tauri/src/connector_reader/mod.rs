@@ -328,8 +328,8 @@ fn refusal(answer: &PinnedAnswer) -> String {
     let status = answer.status;
     let advice = match status.as_u16() {
         401 | 403 => {
-            " (the account may lack the permission to read this; removing it and \
-             connecting it again in Settings → Connectors asks for it)"
+            " (the account may lack the permission to read this; Reconnect in \
+             Settings → Connectors asks for it)"
         }
         404 => " (it does not exist, or this account cannot see it)",
         429 => " (too many requests; wait a little)",
@@ -478,7 +478,7 @@ pub(crate) fn ensure_readable(account: &ConnectorAccount) -> Result<(), String> 
     match readable(account) {
         Readable::Yes => Ok(()),
         Readable::Reconnect => Err(format!(
-            "'{}' was connected before accounts could be read. Remove it and connect it again in Settings → Connectors.",
+            "'{}' was connected before accounts could be read. Choose Reconnect for it in Settings → Connectors.",
             account.label
         )),
         Readable::No => Err(format!(
