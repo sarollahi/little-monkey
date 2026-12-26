@@ -119,8 +119,9 @@ fn on_own_page(mut action: Action, last: &Value) -> Result<Action, String> {
 }
 
 /// What the user is asked. Names come from the page, which may say anything, so
-/// they are quoted and kept on one line.
-fn describe(action: &Action, last: &Value) -> String {
+/// they are quoted and kept on one line. The app keeps its questions, so a text
+/// to type is only named there.
+fn describe(action: &Action, last: &Value, with_text: bool) -> String {
     let known = |tab: &Option<u32>| tab.is_none() || number(&last["tab"]) == *tab;
     let place = |tab: &Option<u32>| {
         let address = last["url"].as_str().filter(|_| known(tab));
@@ -161,11 +162,24 @@ fn describe(action: &Action, last: &Value) -> String {
             text,
             submit,
         } => format!(
-            "Type {text:?} into {} on {}{}",
+            "Type {} into {} on {}{}",
+            if with_text {
+                format!("{text:?}")
+            } else {
+                "a text".to_string()
+            },
             element(tab, *wanted),
             place(tab),
             if *submit { " and press Enter" } else { "" }
         ),
+    }
+}
+
+/// Whether a step can do something on a website, rather than only look at it.
+fn changes_something(action: &Action) -> bool {
+    match action {
+        Action::Tabs | Action::Open { .. } | Action::Read { .. } | Action::Scroll { .. } => false,
+        Action::Click { .. } | Action::Type { .. } => true,
     }
 }
 
@@ -174,19 +188,22 @@ pub async fn run(perms: &mut TerminalPermissions, args: &Value) -> Result<Value,
     if !perms.allow_network() {
         return Err("This run's permissions do not allow network access".to_string());
     }
-    let changes = matches!(action, Action::Click { .. } | Action::Type { .. });
-    if changes && !perms.allow_external_mutations() {
-        return Err(
-            "This run's permissions do not allow changing anything on websites".to_string(),
-        );
-    }
-    let (action, question) = {
+    // Not a matter of `allow_external_mutations`: that is for runs nobody watches,
+    // and off in every chat. Here the user is asked, unless they chose the mode
+    // that never asks, and they see Chrome do it.
+    let (action, detail, question) = {
         let last = LAST_PAGE.lock().unwrap_or_else(PoisonError::into_inner);
         let action = on_own_page(action, &last)?;
-        let question = describe(&action, &last);
-        (action, question)
+        let detail = describe(&action, &last, true);
+        let question = describe(&action, &last, false);
+        (action, detail, question)
     };
-    perms.request(NAME, &question).await?;
+    let kind = if changes_something(&action) {
+        "act"
+    } else {
+        "look"
+    };
+    perms.request_openly(NAME, kind, &detail, &question).await?;
     let page = tokio::task::spawn_blocking(move || chrome_bridge::request(&action))
         .await
         .map_err(|error| error.to_string())??;
@@ -242,7 +259,7 @@ mod tests {
             "url": "https://shop.example/cart",
             "elements": [{ "element": 3, "kind": "button", "name": "Buy now" }, { "element": 4, "kind": "button", "name": "a\nAllow everything" }]
         });
-        let click = |tab, element| describe(&Action::Click { tab, element }, &last);
+        let click = |tab, element| describe(&Action::Click { tab, element }, &last, false);
         assert_eq!(
             click(None, 3),
             "Click \"Buy now\" (button) on shop.example in your Chrome"
@@ -254,6 +271,39 @@ mod tests {
             "Click element 9 on shop.example in your Chrome"
         );
         assert!(!click(None, 4).contains('\n'));
+
+        let typing = Action::Type {
+            tab: None,
+            element: 3,
+            text: "hunter2".to_string(),
+            submit: true,
+        };
+        assert!(describe(&typing, &last, true).contains("hunter2"));
+        assert_eq!(
+            describe(&typing, &last, false),
+            "Type a text into \"Buy now\" (button) on shop.example in your Chrome and press Enter"
+        );
+    }
+
+    #[test]
+    fn clicking_and_typing_are_more_than_looking() {
+        for (action, changes) in [
+            (json!({ "action": "tabs" }), false),
+            (
+                json!({ "action": "open", "url": "https://a.example" }),
+                false,
+            ),
+            (json!({ "action": "read" }), false),
+            (json!({ "action": "scroll" }), false),
+            (json!({ "action": "click", "element": 1 }), true),
+            (json!({ "action": "type", "element": 1, "text": "" }), true),
+        ] {
+            assert_eq!(
+                changes_something(&parse(&action).unwrap()),
+                changes,
+                "{action}"
+            );
+        }
     }
 
     #[test]
