@@ -24,6 +24,8 @@
  *   lastWords?(program)   what the program says when it is started without the
  *                         start menu and ends, for the report of a failed start
  *   stop()                ends it
+ *   serviceProblem?(program)  starts the background service of the CLI beside the
+ *                         program if it does not run; why it does not, or null
  *   uninstall()           removes it the way a user does
  *   leftovers()           what is still there of it, apart from the user's data
  */
@@ -134,6 +136,14 @@ async function lastWords(system) {
   }
 }
 
+async function serviceProblem(system) {
+  try {
+    return await system.serviceProblem((await system.entry())?.program);
+  } catch (error) {
+    return `it did not start: ${String(error.stderr || error.message).trim()}`;
+  }
+}
+
 async function checkEntry(system) {
   const entry = await system.entry();
   if (!entry) return fail("the start menu has no entry for the app");
@@ -185,6 +195,15 @@ export async function testInstall(system, { current, version, previous, previous
       `use ${previousVersion}`,
       used.outcome === OUTCOME.Pass ? used : skip(`only the test's own file stands for the user's data, because ${used.reason}`),
     );
+    if (system.serviceProblem) {
+      // An installer cannot replace a program that runs, and this one runs
+      // without a window that somebody could close.
+      const problem = await serviceProblem(system);
+      report(
+        `background service of ${previousVersion}`,
+        problem ? skip(`the upgrade does not have to replace it while it runs, because ${problem}`) : pass("it runs during the upgrade"),
+      );
+    }
   } else {
     report("upgrade", skip("there is no previous release for this system to upgrade from"));
   }
@@ -207,6 +226,12 @@ export async function testInstall(system, { current, version, previous, previous
   await leg("command line", async () => checkVersion(await system.cliVersion((await system.entry())?.program), version));
   await leg("start", () => checkStart(system, times));
   await leg("data after the start", data);
+  if (system.serviceProblem) {
+    await leg("background service", async () => {
+      const problem = await serviceProblem(system);
+      return problem ? fail(problem) : pass("it runs, also when the app is closed");
+    });
+  }
   await leg("links", async () => {
     // macOS notices a new app by itself, a little later.
     const link = await within(times.settleMs, times.stepMs, () => system.link());

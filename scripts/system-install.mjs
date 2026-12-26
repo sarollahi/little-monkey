@@ -193,6 +193,13 @@ function windows() {
       spawnSync("taskkill", ["/F", "/T", "/IM", `${PROGRAM}.exe`], { stdio: "ignore" });
       for (let tries = 0; tries < 20 && this.running(); tries += 1) await sleep(500);
     },
+    // Starts it when it does not run, as the app does.
+    serviceProblem(program) {
+      const answer = execFileSync(join(dirname(program), "monkey-cli.exe"), ["daemon", "ensure", "--json"], {
+        encoding: "utf8", timeout: 180_000, stdio: ["ignore", "pipe", "pipe"],
+      });
+      return JSON.parse(answer).service_running ? null : `it is not running: ${answer.trim()}`;
+    },
     uninstall() {
       const program = programOf(listed()?.UninstallString);
       if (!program) throw new Error("the list of programs does not say how to uninstall it");
@@ -202,6 +209,8 @@ function windows() {
       ...(listed() ? ["the line in the list of programs"] : []),
       ...shortcuts(),
       ...(key(`HKCU\\${linkKey}`) || key(`HKLM\\${linkKey}`) ? [`the entry for ${LINK_SCHEME}:// links`] : []),
+      ...powershell("(Get-ScheduledTask LittleMonkeyDaemon* -ErrorAction SilentlyContinue).TaskName")
+        .split(/\r?\n/).filter(Boolean).map((task) => `the task ${task}, which starts the background service`),
       ...(folder && existsSync(folder) ? walk(folder).map((path) => join(folder, path)) : []),
     ],
   };

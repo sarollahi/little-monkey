@@ -128,7 +128,10 @@ app-signed updater artifact.
 - [Install, upgrade and uninstall](../.github/workflows/system-install.yml) does
   the same on Windows with a setup built from the change, and on macOS with the two
   newest published releases, whenever the test or the start of the app changes. Its
-  first run on Windows showed that 1.12.0 and 1.13.0 did not start there.
+  first run on Windows showed that 1.12.0 and 1.13.0 did not start there. It
+  also starts the background service before the upgrade, because Windows cannot
+  replace a program that runs. The setup and the `.msi` end the service first
+  (`src-tauri/windows/`); this job proves it for the setup only.
   `release.yml` does it on all three systems with the release that is about to be
   published.
 - [Real-model first-run](../.github/workflows/first-run-live-e2e.yml) is
