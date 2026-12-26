@@ -267,7 +267,7 @@ secret field at all; every other card shows one.
 Google Drive and Google Calendar are one app at Google, with one client id and
 one redirect URI, and so are Microsoft Graph and Outlook Calendar at Microsoft.
 Registering it for the one is enough for the other: switch the missing API or
-permission on and leave the client id blank.
+permission on, and the card uses the same app.
 
 The client id and secret are saved in your keychain per *provider*, so the second
 account of the same provider only needs a label: the card says that it uses the
