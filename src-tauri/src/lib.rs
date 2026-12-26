@@ -31,6 +31,7 @@ pub mod benchmark;
 pub mod browser_pane;
 // A chat turn in the resident runner reads and uses the page in that pane.
 pub mod agent_browser;
+mod page_picture;
 // The same in the user's own Chrome, through our extension.
 pub mod chrome_bridge;
 // How those turns reach the process that carries a step out.
@@ -1456,6 +1457,7 @@ pub fn run() {
             browser_pane::browser_pane_go_forward,
             browser_pane::browser_pane_reload,
             browser_pane::browser_pane_favicon,
+            agent_browser::browser_pane_answer_site,
             ios_simulator::ios_simulator_available,
             ios_simulator::ios_simulator_view,
             ios_simulator::ios_simulator_run,

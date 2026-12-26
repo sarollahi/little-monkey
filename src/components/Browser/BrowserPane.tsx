@@ -14,7 +14,7 @@ import { Eraser } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, ArrowRight, ExternalLink, Globe2, Loader2, Plus, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Globe2, Loader2, Plus, RotateCw, ShieldQuestion, X } from "lucide-react";
 
 import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
@@ -22,8 +22,10 @@ import {
   MIN_PANE_WIDTH,
   useBrowserPaneStore,
   type BrowserPaneTab,
+  type SiteQuestion,
 } from "../../store/browserPaneStore";
-import { IconButton } from "../ui";
+import { useSessionStore } from "../../store/sessionStore";
+import { Button, IconButton } from "../ui";
 
 interface BrowserPaneProps {
   /** True while a fullscreen overlay (settings, palette, …) covers the pane,
@@ -114,6 +116,53 @@ function TabButton({
   );
 }
 
+/** A click that was meant for the page, just as the question took its place, must
+ * not answer it. */
+const ANSWERABLE_AFTER_MS = 600;
+
+/** Covers the page until the user has decided. The address can say anything, so
+ * the site stands by itself. */
+function SiteQuestionCard({ question }: { question: SiteQuestion }) {
+  const { t } = useT();
+  const answer = useBrowserPaneStore((state) => state.answerSite);
+  const [answerable, setAnswerable] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAnswerable(true), ANSWERABLE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const chat = useSessionStore(
+    (state) => state.sessions.find((session) => session.id === question.chat)?.title,
+  );
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby="site-question-title"
+      aria-describedby="site-question-text"
+      className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto px-6 py-4 text-center"
+    >
+      <ShieldQuestion size={28} className="shrink-0 text-accent" />
+      <h2 id="site-question-title" className="max-w-80 break-words text-sm font-medium text-foreground">
+        {t("BrowserPane.siteQuestion", { site: question.site })}
+      </h2>
+      <div id="site-question-text" className="flex max-w-80 flex-col gap-2 text-xs text-muted">
+        <p>{chat ? t("BrowserPane.siteQuestionChat", { chat }) : t("BrowserPane.siteQuestionUnknownChat")}</p>
+        <p className="line-clamp-3 break-all font-mono text-faint" title={question.url}>
+          {question.url}
+        </p>
+        <p>{t("BrowserPane.siteQuestionMeaning")}</p>
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button size="sm" disabled={!answerable} onClick={() => void answer(question.id, false)}>
+          {t("BrowserPane.siteDeny")}
+        </Button>
+        <Button size="sm" variant="primary" disabled={!answerable} onClick={() => void answer(question.id, true)}>
+          {t("BrowserPane.siteAllow")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function BrowserPane({
   obscured = false,
   trailingInset = 0,
@@ -125,6 +174,7 @@ export function BrowserPane({
   const activeId = useBrowserPaneStore((state) => state.activeId);
   const width = useBrowserPaneStore((state) => state.width);
   const error = useBrowserPaneStore((state) => state.error);
+  const siteQuestion = useBrowserPaneStore((state) => state.siteQuestions[0] ?? null);
   const setOpen = useBrowserPaneStore((state) => state.setOpen);
   const setWidth = useBrowserPaneStore((state) => state.setWidth);
   const setError = useBrowserPaneStore((state) => state.setError);
@@ -195,16 +245,17 @@ export function BrowserPane({
   }, [width]);
 
   // Show the active native webview only while the pane is mounted and not
-  // covered by an overlay; hide everything when the pane unmounts.
+  // covered by an overlay or a question; hide everything when the pane unmounts.
+  const showsPage = !obscured && activeIsNative && siteQuestion === null;
   useEffect(() => {
     if (!isTauri()) return;
-    void invoke("browser_pane_set_visible", { visible: !obscured && activeIsNative }).catch(
+    void invoke("browser_pane_set_visible", { visible: showsPage }).catch(
       () => undefined,
     );
     return () => {
       void invoke("browser_pane_set_visible", { visible: false }).catch(() => undefined);
     };
-  }, [obscured, activeIsNative]);
+  }, [showsPage]);
 
   const submitAddress = useCallback(() => {
     if (active === null) return;
@@ -389,7 +440,8 @@ export function BrowserPane({
       {/* Content area. Native tabs paint a webview exactly over this div;
           local (not-yet-navigated) tabs render the start surface below. */}
       <div ref={contentRef} className="relative min-h-0 flex-1 bg-surface-2">
-        {!activeIsNative && (
+        {siteQuestion !== null && <SiteQuestionCard key={siteQuestion.id} question={siteQuestion} />}
+        {siteQuestion === null && !activeIsNative && (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
             <Globe2 size={28} className="text-faint" />
             <p className="max-w-64 text-sm text-muted">

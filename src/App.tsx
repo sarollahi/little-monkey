@@ -15,7 +15,7 @@ import { SkillActivationApprovalModal } from "./components/Chat/SkillActivationA
 import { AppMenu } from "./components/AppMenu";
 import { UpdateCard } from "./components/Update";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { useBrowserPaneStore, type BrowserTabEvent } from "./store/browserPaneStore";
+import { useBrowserPaneStore, type BrowserTabEvent, type SiteQuestion } from "./store/browserPaneStore";
 import { useApprovalChainStore } from "./store/approvalChainStore";
 import { useTerminalStore } from "./store/terminalStore";
 import type { SettingsTab } from "./components/Settings/SettingsModal";
@@ -648,12 +648,19 @@ function App() {
         useBrowserPaneStore.getState().applyTabEvent(payload),
       ),
     ];
-    // The agent opens a page of this computer (`agent_browser.rs`). The pages
-    // belong to the main window, and other windows hear this too.
+    // The agent opens a page, or needs the user's yes for a site first
+    // (`agent_browser.rs`). The pages belong to the main window, and other
+    // windows hear this too.
     if (getCurrentWindow().label === "main") {
       stops.push(
         listen<string>("browser-pane://show", ({ payload }) =>
           useBrowserPaneStore.getState().showPage(payload),
+        ),
+        listen<SiteQuestion>("browser-pane://ask", ({ payload }) =>
+          useBrowserPaneStore.getState().askForSite(payload),
+        ),
+        listen<string>("browser-pane://asked", ({ payload }) =>
+          useBrowserPaneStore.getState().dropSiteQuestion(payload),
         ),
       );
     }

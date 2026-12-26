@@ -30,6 +30,15 @@ export interface BrowserTabEvent {
   loading?: boolean;
 }
 
+/** A chat wants to use a site here (`agent_browser.rs`), which only the user can
+ * allow. */
+export interface SiteQuestion {
+  id: string;
+  chat: string;
+  site: string;
+  url: string;
+}
+
 const WIDTH_STORAGE_KEY = "little-monkey:browser-pane:width";
 export const MIN_PANE_WIDTH = 380;
 export const DEFAULT_PANE_WIDTH = 560;
@@ -89,6 +98,8 @@ interface BrowserPaneStore {
   shown: number;
   /** Last command error, surfaced as a dismissible banner in the pane. */
   error: string | null;
+  /** Oldest first; the pane shows one at a time. */
+  siteQuestions: SiteQuestion[];
 
   setOpen(open: boolean): void;
   setWidth(width: number): void;
@@ -98,6 +109,11 @@ interface BrowserPaneStore {
   /** Bring the pane to the front with the site of `url`, in the tab that is
    * already there or a new one. */
   showPage(url: string): Promise<void>;
+  /** Bring the pane to the front with this question. */
+  askForSite(question: SiteQuestion): void;
+  /** The question is over: answered, or nobody waits for the answer any more. */
+  dropSiteQuestion(id: string): void;
+  answerSite(id: string, allow: boolean): Promise<void>;
   closeTab(id: string): Promise<void>;
   /** Forget what websites stored in this panel, and start over with one tab. */
   clearData(): Promise<void>;
@@ -126,6 +142,7 @@ export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
   width: storedWidth(),
   shown: 0,
   error: null,
+  siteQuestions: [],
 
   setOpen: (open) => set({ open }),
 
@@ -215,10 +232,31 @@ export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
 
   showPage: async (url) => {
     const site = siteOf(url);
-    const there = get().tabs.find((tab) => !isLocalTab(tab.id) && siteOf(tab.url) === site);
+    const { tabs, activeId } = get();
+    const onSite = tabs.filter((tab) => !isLocalTab(tab.id) && siteOf(tab.url) === site);
+    const there = onSite.find((tab) => tab.id === activeId) ?? onSite[0];
     // The page first: the pane fills itself with a New Tab when it opens empty.
     await (there ? get().selectTab(there.id) : get().openTab(url));
     set((state) => ({ open: true, shown: state.shown + 1 }));
+  },
+
+  askForSite: (question) =>
+    set((state) => ({
+      siteQuestions: [...state.siteQuestions, question],
+      open: true,
+      shown: state.shown + 1,
+    })),
+
+  dropSiteQuestion: (id) =>
+    set((state) => ({ siteQuestions: state.siteQuestions.filter((question) => question.id !== id) })),
+
+  answerSite: async (id, allow) => {
+    get().dropSiteQuestion(id);
+    try {
+      await paneInvoke("browser_pane_answer_site", { id, allow });
+    } catch (err) {
+      set({ error: String(err) });
+    }
   },
 
   selectTab: async (id) => {

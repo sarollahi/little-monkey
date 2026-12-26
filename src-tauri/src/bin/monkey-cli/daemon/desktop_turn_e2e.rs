@@ -159,6 +159,7 @@ fn recipe(model: &str, folder: Option<&Path>, remote: Option<RemoteWorkspaceSnap
             standards_checker_command_ids: Vec::new(),
             subagents_enabled: false,
             chat_search_enabled: false,
+            pictures_enabled: false,
         },
         mcp_servers: Vec::new(),
         attached_stack_ids: Vec::new(),
