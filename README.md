@@ -47,7 +47,7 @@ There is not yet a checked-in recording of a real desktop run. The [recording pr
 | :-- | :-- |
 | **Local or BYOK models** | Use the managed `llama.cpp` runtime, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
 | **Inspectable execution** | File edits, commands and tool calls are subject to explicit permissions and workspace boundaries; see [Security](docs/security.md). |
-| **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. An ordinary desktop chat turn is **not** a crash-resumable live agent loop; see [Limitations](docs/limitations.md). |
+| **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. A chat turn that a crash cut off goes on by itself when no step can be half done, and otherwise names the step and asks you; see [Durable session recovery](docs/durable-session-recovery.md). |
 | **Review rather than blind trust** | See file changes, tool activity and verification evidence. Tests should be independently rerun before relying on a result. |
 
 Little Monkey is also an extensible local agent platform with voice, Studio, knowledge, workflows, swarms and IDE clients. Those are documented in the [full feature inventory](docs/features.md); this introduction focuses on the coding workflow instead of treating every feature as the main product.
@@ -149,9 +149,9 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 
 | | |
 | :-- | :-- |
-| **Chat &amp; collaboration** | Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, set up models from the searchable picker itself, and paste big blobs as editable Markdown cards |
+| **Chat &amp; collaboration** | Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, set up models from the searchable picker itself, paste big blobs as editable Markdown cards, and work in a folder on another computer over SSH or in WSL |
 | **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary. Dictate into any other app with one key, if you turn it on |
-| **Workspace** | Code review over real git porcelain, acceptance-criteria mapping whose citations are checked against the diff, a real PTY terminal, a tabbed browser pane, pull requests created and merged from the chat, and an iOS Simulator panel on a Mac with Xcode |
+| **Workspace** | Code review over real git porcelain, acceptance-criteria mapping whose citations are checked against the diff, a real PTY terminal, a tabbed browser pane, dev servers that keep running after the answer, pull requests created and merged from the chat, and an iOS Simulator panel on a Mac with Xcode |
 | **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools, Word, Excel, PowerPoint and PDF files, connected work accounts, the browser pane, and your own Chrome through an extension — every one behind the permission gate, with checkpoints you can rewind |
 | **Knowledge 2.0** | Ingest files, sites, chats, WebDAV and connected accounts; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
 | **Runtime hub** | Offload planning from a live hardware snapshot, versioned runtime components, a Driver Doctor that says what *executes*, MLX chat with safetensors repositories installed straight from a Hugging Face URL, and image reading on models whose own files prove a vision tower |
