@@ -1449,8 +1449,10 @@ fn desktop_chat_options(
         verify_max_rounds: Some(tool_profile.verify_max_rounds),
         subagents: tool_profile.subagents_enabled,
         memory_enabled: Some(tool_profile.memory_enabled),
-        // Set by the caller, which knows the chat and its folders.
+        // Both set by the caller, which knows the chat and where it came from.
         chat_search: None,
+        beside_the_app: false,
+        remote_workspace: None,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
         context,
@@ -2341,7 +2343,12 @@ async fn autonomous_phase(
         .iter()
         .any(|capability| capability == "network")
     {
-        node_tools.extend(["web_fetch", "web_search"]);
+        node_tools.extend([
+            "web_fetch",
+            "web_search",
+            "search_accounts",
+            "read_account_item",
+        ]);
     }
     if capabilities
         .iter()
@@ -5438,6 +5445,19 @@ async fn run_inner(
         // A run placed here by another machine would search this one's chats.
         if recipe.placed_run.is_none() {
             options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
+            // Nobody here would see, or stop, what such a run leaves behind.
+            options.beside_the_app = true;
+        }
+        if let Some(remote) = &snapshot.remote_workspace {
+            let remote = crate::remote_tools::RemoteWorkspace::new(remote.clone());
+            let instruction = remote.instruction();
+            options.system = Some(match options.system.take() {
+                Some(system) => format!("{system}\n\n{instruction}"),
+                None => instruction,
+            });
+            // The checks after an edit are set up for the folder open here.
+            options.verify = false;
+            options.remote_workspace = Some(std::sync::Arc::new(remote));
         }
         options
     } else {

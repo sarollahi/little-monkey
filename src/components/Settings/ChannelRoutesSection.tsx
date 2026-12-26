@@ -17,6 +17,7 @@ import {
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { useRecipeStore, type Recipe, type RecipeTarget } from "../../store/recipeStore";
 import { useModelStore } from "../../store/modelStore";
 import {

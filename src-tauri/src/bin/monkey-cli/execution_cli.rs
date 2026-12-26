@@ -100,6 +100,15 @@ pub enum RunnerCmd {
         #[arg(long)]
         stdio: bool,
     },
+    /// Work in a folder here for a chat on another computer, over stdin and stdout.
+    Tools,
+    /// List the computers a chat can work on.
+    Computers,
+    /// Check that a chat can work in a folder on another computer.
+    CheckFolder {
+        computer: String,
+        path: String,
+    },
     #[command(hide = true)]
     Child {
         #[arg(long)]
@@ -338,6 +347,11 @@ pub fn runner(command: RunnerCmd) -> Result<(), String> {
                 return Err("runner serve requires --stdio".to_string());
             }
             runner_serve_stdio().map_err(|error| error.to_string())
+        }
+        RunnerCmd::Tools => Err("runner tools is started by main".to_string()),
+        RunnerCmd::Computers => print_json(&crate::remote_tools::computers()?),
+        RunnerCmd::CheckFolder { computer, path } => {
+            print_json(&crate::remote_tools::check(&computer, &path)?)
         }
         RunnerCmd::Child {
             outcome,

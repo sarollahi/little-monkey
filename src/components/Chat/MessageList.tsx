@@ -394,6 +394,8 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   search_docs: BookOpen,
   search_chats: MessagesSquare,
   read_chat: MessagesSquare,
+  search_accounts: Plug,
+  read_account_item: Plug,
   // `task` (subagent delegation) is special-cased in `buildTimeline` to
   // render as a dedicated `SubagentRow` instead of a plain `ToolCallRow` —
   // kept here anyway as the icon for the "orphaned tool result" fallback

@@ -1,0 +1,57 @@
+{
+  "description": {
+    "message": "Frag die App Little Monkey zu der Seite, auf der du bist, und lass ihren Agenten die Websites verwenden, die du erlaubst."
+  },
+  "connected": {
+    "message": "Verbunden"
+  },
+  "notConnected": {
+    "message": "Nicht verbunden"
+  },
+  "missing": {
+    "message": "Little Monkey wurde auf diesem Computer nicht gefunden. Öffne die App und richte Chrome unter Einstellungen → Chrome ein."
+  },
+  "wanted": {
+    "message": "Der Agent möchte $SITE$ verwenden. Er würde dort in deinem Namen und mit deiner Anmeldung handeln.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "Erlauben"
+  },
+  "notNow": {
+    "message": "Nicht jetzt"
+  },
+  "askLabel": {
+    "message": "Zu dieser Seite fragen"
+  },
+  "scopePage": {
+    "message": "Deine Frage geht mit dem Text dieser Seite an Little Monkey."
+  },
+  "scopeSelection": {
+    "message": "Deine Frage geht mit dem markierten Text an Little Monkey."
+  },
+  "ask": {
+    "message": "Fragen"
+  },
+  "asked": {
+    "message": "Gesendet. Die Antwort steht in Little Monkey."
+  },
+  "askFailed": {
+    "message": "Little Monkey hat die Frage nicht angenommen. Ist die App geöffnet?"
+  },
+  "allowSite": {
+    "message": "Den Agenten $SITE$ verwenden lassen",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "Er handelt dort in deinem Namen und mit deiner Anmeldung. Die App fragt dich trotzdem zu seinen Schritten."
+  }
+}

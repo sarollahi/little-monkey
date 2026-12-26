@@ -90,6 +90,12 @@ pub struct ChatOptions {
     pub memory_enabled: Option<bool>,
     /// The older chats this turn may look into; `None` offers no such tool.
     pub chat_search: Option<little_monkey_lib::chat_search::ChatSearchScope>,
+    /// Whether this is a chat of the desktop app on this computer. Only there can
+    /// a shell command go on after the turn, because somebody sees it and can stop
+    /// it, and only there is a browser panel to use.
+    pub beside_the_app: bool,
+    /// The folder on another computer that the file tools and the shell work in.
+    pub remote_workspace: Option<std::sync::Arc<crate::remote_tools::RemoteWorkspace>>,
     /// `--max-rounds`; `None` means `turn_limits::DEFAULT_MAX_ROUNDS`.
     pub max_rounds: Option<usize>,
     /// How this turn keeps its history inside the model's context window.

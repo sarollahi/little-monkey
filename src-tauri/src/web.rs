@@ -2248,6 +2248,75 @@ pub async fn tool_web_search(
     outcome
 }
 
+/// Which call of which tool [`run_network_tool`] runs, and what the person is
+/// asked to allow.
+pub(crate) struct NetworkCall {
+    pub tool: &'static str,
+    pub summary: String,
+    pub turn_id: Option<String>,
+    pub tool_call_id: Option<String>,
+    pub checkpoint_id: Option<String>,
+}
+
+/// Everything a tool that only reads from the network needs around its own
+/// work, in the order [`tool_web_fetch`] does it: permission, the record that
+/// the network was used, the run the requests belong to, and stopping with the
+/// turn. (The web tools do not use it, because they also have an extension to
+/// stop.)
+pub(crate) async fn run_network_tool<T>(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    call: NetworkCall,
+    operation: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    permissions::request_permission(
+        app,
+        state,
+        call.tool,
+        call.summary,
+        call.turn_id.as_deref(),
+        call.tool_call_id.as_deref(),
+        None,
+        None,
+    )
+    .await?;
+    let checkpoint_id = call.checkpoint_id.as_deref();
+    let network = checkpoints::ExternalEffectKind::Network;
+    checkpoints::record_external_effect(state, checkpoint_id, network)?;
+
+    let egress_scope = tool_egress_scope(app, state, call.turn_id.as_deref())?;
+    let cancel_key = call.turn_id.unwrap_or_default();
+    let cancel = state
+        .tool_cancel
+        .lock()
+        .map_err(|_| "Tool-cancel lock poisoned".to_string())?
+        .entry(cancel_key.clone())
+        .or_insert_with(|| std::sync::Arc::new(Notify::new()))
+        .clone();
+    let outcome = tokio::select! {
+        biased;
+        result = crate::run_commands::scoped_with_egress(app, state, egress_scope, operation) => result,
+        _ = cancel.notified() => Err("Cancelled by the user".to_string()),
+    };
+    {
+        // The channel goes when no other tool of this turn holds it.
+        let mut channels = state
+            .tool_cancel
+            .lock()
+            .map_err(|_| "Tool-cancel lock poisoned".to_string())?;
+        if channels
+            .get(&cancel_key)
+            .is_some_and(|channel| std::sync::Arc::strong_count(channel) <= 2)
+        {
+            channels.remove(&cancel_key);
+        }
+    }
+    if outcome.is_ok() {
+        checkpoints::commit_external_effect(state, checkpoint_id, network)?;
+    }
+    outcome
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

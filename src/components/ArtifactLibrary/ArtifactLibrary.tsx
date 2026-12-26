@@ -11,9 +11,9 @@ import { IconButton, SegmentedControl, StatusPill } from "../ui";
 import { ArtifactThumbnail } from "./ArtifactThumbnail";
 
 type KindFilter = "all" | ArtifactKind;
-const KINDS: KindFilter[] = ["all", "html", "svg", "mermaid"];
+const KINDS: KindFilter[] = ["all", "html", "react", "markdown", "table", "svg", "mermaid", "code"];
 
-/** Every page, drawing and diagram the chats have made, newest first. */
+/** Everything the chats have made that the side panel can show, newest first. */
 export function ArtifactLibrary({ onClose }: { onClose: () => void }) {
   const { t } = useT();
   const locale = useLocaleStore((state) => state.locale);

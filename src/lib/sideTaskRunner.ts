@@ -310,13 +310,13 @@ export function resumeSideTask(taskId: string): void {
 
 /** Builds the "produced artifacts" list (acceptance criterion: outputs
  * traceable to tool evidence) from this attempt's own local transcript and
- * mutated-path set — fenced html/svg/mermaid blocks in the final report via
+ * mutated-path set — fenced pages, drawings, documents and the like in the final report via
  * `artifacts.ts`'s `extractArtifacts` (same detector the main chat's
  * `ArtifactPane` uses), plus every path a `code`-profile task successfully
  * wrote/edited. Pure function of already-collected state, called once the
  * run reaches a terminal status. */
 function buildArtifacts(messages: ChatMessage[], mutatedPaths: readonly string[]): SideTaskArtifact[] {
-  const fenceArtifacts: SideTaskArtifact[] = extractArtifacts(messages).map((block, index) => ({
+  const fenceArtifacts: SideTaskArtifact[] = extractArtifacts(messages).filter((block) => block.kind !== 'code').map((block, index) => ({
     id: `fence-${index}-${block.ref.messageIndex}-${block.ref.blockIndex}`,
     kind: 'fence',
     label: `${block.title} (${block.kind})`,

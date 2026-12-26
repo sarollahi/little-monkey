@@ -4,6 +4,8 @@
 //! Office files are read here into text, tables and slides. Nothing in them is
 //! run and nothing they link to is loaded: macros, formulas and external
 //! references are ignored, and a formula shows the value saved with it.
+//!
+//! The agent's `read_file` gets the same content as Markdown, see [`as_text`].
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -148,10 +150,133 @@ fn preview(extension: &str, bytes: &[u8]) -> Result<DocumentPreview, String> {
     let zip = SafeZip::open(bytes, &ZIP_LIMITS).map_err(|error| error.to_string())?;
     match extension {
         "docx" => read_document(&zip),
-        "xlsx" | "xlsm" => read_workbook(&zip),
+        "xlsx" | "xlsm" => read_workbook(&zip, Formulas::WithoutValue),
         "pptx" => read_presentation(&zip),
         _ => Err(format!("Files of the type '{extension}' cannot be shown")),
     }
+}
+
+/// Whether [`as_text`] reads this file.
+pub(crate) fn is_office_file(path: &Path) -> bool {
+    matches!(
+        extension(&path.to_string_lossy()).as_str(),
+        "docx" | "xlsx" | "xlsm" | "pptx"
+    )
+}
+
+/// The content of an Office file for the agent, in the Markdown that
+/// `write_file` takes for such a file. A formula stands next to its value.
+pub(crate) fn as_text(resolved: &Path, path: &str) -> Result<String, String> {
+    let failed = |error: std::io::Error| format!("Failed to read '{path}': {error}");
+    if std::fs::metadata(resolved).map_err(failed)?.len() > MAX_OFFICE_BYTES {
+        return Err(format!("'{path}' is too large to read (over 64 MB)"));
+    }
+    let bytes = std::fs::read(resolved).map_err(failed)?;
+    bytes_as_text(&bytes, path)
+}
+
+/// [`as_text`] for a file that is already in memory. `path` says what it is.
+pub(crate) fn bytes_as_text(bytes: &[u8], path: &str) -> Result<String, String> {
+    let read = || match extension(path).as_str() {
+        "xlsx" | "xlsm" if !bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) => {
+            let zip = SafeZip::open(bytes, &ZIP_LIMITS).map_err(|error| error.to_string())?;
+            read_workbook(&zip, Formulas::Always)
+        }
+        extension => preview(extension, bytes),
+    };
+    let document = read().map_err(|error| format!("Failed to read '{path}': {error}"))?;
+    Ok(markdown(&document))
+}
+
+/// The text of a PDF, with an empty line between paragraphs. A scanned one has
+/// none.
+#[cfg(feature = "pdf-extraction")]
+pub(crate) fn pdf_text(bytes: &[u8]) -> Result<String, String> {
+    let text = pdf_extract::extract_text_from_mem(bytes)
+        .map_err(|error| format!("The PDF could not be read: {error}"))?;
+    let paragraphs: Vec<String> = text
+        .replace('\u{000c}', "\n\n")
+        .split("\n\n")
+        .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|paragraph| !paragraph.is_empty())
+        .collect();
+    if paragraphs.is_empty() {
+        return Err("The PDF has no text; it may be a scan".to_string());
+    }
+    Ok(paragraphs.join("\n\n"))
+}
+
+#[cfg(not(feature = "pdf-extraction"))]
+pub(crate) fn pdf_text(_bytes: &[u8]) -> Result<String, String> {
+    Err("This build cannot read PDF files".to_string())
+}
+
+fn markdown(document: &DocumentPreview) -> String {
+    let mut out = String::new();
+    let table = |out: &mut String, rows: &[Vec<String>]| {
+        for (index, row) in rows.iter().enumerate() {
+            let cells: Vec<String> = row
+                .iter()
+                .map(|cell| cell.replace('|', "\\|").replace('\n', " "))
+                .collect();
+            out.push_str(&format!("| {} |\n", cells.join(" | ")));
+            if index == 0 {
+                out.push_str(&format!("|{}\n", " --- |".repeat(row.len())));
+            }
+        }
+    };
+    let truncated = match document {
+        DocumentPreview::Text { blocks, truncated } => {
+            for block in blocks {
+                match block {
+                    Block::Heading { level, text } => {
+                        let marks = "#".repeat(usize::from(*level).clamp(1, 6));
+                        out.push_str(&format!("\n{marks} {text}\n\n"));
+                    }
+                    Block::Paragraph { text } => out.push_str(&format!("{text}\n\n")),
+                    Block::ListItem { level, text } => {
+                        out.push_str(&format!("{}- {text}\n", "  ".repeat(usize::from(*level))));
+                    }
+                    Block::Table { rows } => {
+                        out.push('\n');
+                        table(&mut out, rows);
+                        out.push('\n');
+                    }
+                }
+            }
+            *truncated
+        }
+        DocumentPreview::Sheets { sheets, truncated } => {
+            for sheet in sheets {
+                out.push_str(&format!("# {}\n\n", sheet.name));
+                table(&mut out, &sheet.rows);
+                out.push('\n');
+            }
+            *truncated || sheets.iter().any(|sheet| sheet.truncated)
+        }
+        DocumentPreview::Slides { slides, truncated } => {
+            for (index, slide) in slides.iter().enumerate() {
+                if index > 0 {
+                    out.push_str("---\n\n");
+                }
+                if !slide.title.is_empty() {
+                    out.push_str(&format!("# {}\n\n", slide.title));
+                }
+                for line in &slide.lines {
+                    out.push_str(&format!("{line}\n"));
+                }
+                if !slide.notes.is_empty() {
+                    out.push_str(&format!("\nNotes: {}\n", slide.notes.join("\n")));
+                }
+                out.push('\n');
+            }
+            *truncated
+        }
+    };
+    if truncated {
+        out.push_str("[The rest of this file is not shown: it is too long.]\n");
+    }
+    out.trim_start_matches('\n').to_string()
 }
 
 // XML
@@ -647,7 +772,7 @@ fn shown_number(raw: &str, format: NumberFormat, from_1904: bool) -> String {
     shown.unwrap_or_else(|| plain_number(value))
 }
 
-fn read_workbook(zip: &SafeZip<'_>) -> Result<DocumentPreview, String> {
+fn read_workbook(zip: &SafeZip<'_>, formulas: Formulas) -> Result<DocumentPreview, String> {
     let targets = relationships(zip, "xl/workbook.xml")?;
     let mut listed = Vec::new();
     let mut from_1904 = false;
@@ -682,7 +807,7 @@ fn read_workbook(zip: &SafeZip<'_>) -> Result<DocumentPreview, String> {
         .into_iter()
         .map(|(name, part)| {
             let (rows, truncated) =
-                read_sheet(&require(zip, &part)?, &strings, &formats, from_1904)?;
+                read_sheet(&require(zip, &part)?, &strings, &formats, from_1904, formulas)?;
             Ok(Sheet {
                 name,
                 rows,
@@ -693,11 +818,22 @@ fn read_workbook(zip: &SafeZip<'_>) -> Result<DocumentPreview, String> {
     Ok(DocumentPreview::Sheets { sheets, truncated })
 }
 
+/// Which cells show their formula.
+#[derive(Clone, Copy, PartialEq)]
+enum Formulas {
+    /// The ones that were saved without a value: such a file was not opened in
+    /// a spreadsheet program yet, and the cell would look empty.
+    WithoutValue,
+    /// All of them, behind their value.
+    Always,
+}
+
 fn read_sheet(
     xml: &[u8],
     strings: &[String],
     formats: &[NumberFormat],
     from_1904: bool,
+    formulas: Formulas,
 ) -> Result<(Vec<Vec<String>>, bool), String> {
     let mut cells = BTreeMap::<(usize, usize), String>::new();
     let mut truncated = false;
@@ -707,6 +843,8 @@ fn read_sheet(
     let mut format = NumberFormat::Plain;
     let mut value = String::new();
     let mut in_value = false;
+    let mut formula = String::new();
+    let mut in_formula = false;
     walk(xml, |node| {
         match node {
             Node::Open(b"row", element) => {
@@ -724,7 +862,11 @@ fn read_sheet(
                     .and_then(|style| formats.get(style.parse::<usize>().ok()?).copied())
                     .unwrap_or(NumberFormat::Plain);
                 value.clear();
+                formula.clear();
             }
+            Node::Open(b"f", _) => in_formula = true,
+            Node::Close(b"f") => in_formula = false,
+            Node::Text(text) if in_formula => push_text(&mut formula, text),
             Node::Open(b"v" | b"t", _) => in_value = true,
             Node::Close(b"v" | b"t") => in_value = false,
             Node::Text(text) if in_value => push_text(&mut value, text),
@@ -740,7 +882,17 @@ fn read_sheet(
                     _ => Some(value.clone()),
                 }
                 .unwrap_or_default();
-                if !value.is_empty() && !shown.is_empty() {
+                let formula = formula.trim();
+                let shown = if value.is_empty() && !formula.is_empty() {
+                    format!("={formula}")
+                } else if formulas == Formulas::Always && !formula.is_empty() {
+                    format!("{shown} [={formula}]")
+                } else if value.is_empty() {
+                    String::new()
+                } else {
+                    shown
+                };
+                if !shown.is_empty() {
                     if next.0 < MAX_ROWS && next.1 < MAX_COLUMNS {
                         cells.insert(next, shown);
                     } else {
@@ -1110,9 +1262,18 @@ mod tests {
             &[],
             &[],
             false,
+            Formulas::WithoutValue,
         )
         .unwrap();
         assert_eq!((rows.len(), truncated), (MAX_ROWS, true));
+    }
+
+    #[test]
+    fn a_formula_shows_when_it_has_no_value_and_always_for_the_agent() {
+        let xml = r#"<sheetData><row><c><f>A2&amp;"x"</f></c><c><f>1+1</f><v>2</v></c><c><v>3</v></c></row></sheetData>"#;
+        let read = |formulas| read_sheet(xml.as_bytes(), &[], &[], false, formulas).unwrap().0;
+        assert_eq!(read(Formulas::WithoutValue), [strings(&["=A2&\"x\"", "2", "3"])]);
+        assert_eq!(read(Formulas::Always), [strings(&["=A2&\"x\"", "2 [=1+1]", "3"])]);
     }
 
     #[test]

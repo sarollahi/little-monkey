@@ -17,6 +17,7 @@ import {
 import { Button } from "../ui";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { errorMessage } from "../../lib/errors";
+import { DictateAnywhereCard } from "./DictateAnywhereCard";
 import { TrayCard } from "./TrayCard";
 
 const INPUT = "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
@@ -216,6 +217,8 @@ export function CompanionPanel() {
           ><Save size={14} />Save shortcut</Button>
         </div>
       </section>
+
+      <DictateAnywhereCard />
 
       <TrayCard />
 

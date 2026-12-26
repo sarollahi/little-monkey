@@ -233,6 +233,9 @@ monkey workspace push <path> [--workspace-id <id>] [--output transfer.json]
 monkey workspace result <result.json> --workspace <path> --base-digest <digest>
 monkey runner probe
 monkey runner serve --stdio
+monkey runner tools
+monkey runner computers
+monkey runner check-folder ssh:devbox /home/me/project
 ```
 
 `workspace result` refuses a changed base and checks Git patches before

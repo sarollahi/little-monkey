@@ -46,6 +46,7 @@ import {
 } from "../../store/connectorsStore";
 import { useMcpStore, type McpOAuthPhase } from "../../store/mcpStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { McpPanel, shouldShowManualOAuthClientFields } from "./McpPanel";
 import { errorMessage } from "../../lib/errors";
 
@@ -951,10 +952,11 @@ const HEALTH_TONE: Record<"ok" | "error" | "unverified", PillTone> = {
   unverified: "neutral",
 };
 
-function AccountRow({ account }: { account: ConnectorAccount }) {
+export function AccountRow({ account }: { account: ConnectorAccount }) {
   const { t } = useT();
   const remove = useConnectorsStore((s) => s.remove);
   const reverify = useConnectorsStore((s) => s.reverify);
+  const readable = useConnectorsStore((s) => s.readable[account.id]);
   const Icon = PROVIDER_ICONS[account.provider];
 
   const [reverifying, setReverifying] = useState(false);
@@ -1028,6 +1030,8 @@ function AccountRow({ account }: { account: ConnectorAccount }) {
           {t("ConnectorsPanel.lastVerifiedLabel", { date: formatDate(account.last_verified_at) })}
         </p>
       )}
+      {readable === "yes" && <p className="mt-1 text-xs text-faint">{t("ConnectorsPanel.readableHint")}</p>}
+      {readable === "reconnect" && <p className="mt-1.5 text-xs text-warning">{t("ConnectorsPanel.reconnectToReadHint")}</p>}
       {account.last_error && <p className="mt-1.5 text-xs text-danger">{account.last_error}</p>}
       {actionError && <p className="mt-1.5 text-xs text-danger">{actionError}</p>}
     </div>

@@ -4,6 +4,7 @@ import { Download, Merge, Pencil, Pin, PinOff, Power, RefreshCw, Trash2, Undo2, 
 
 import { Button, StatusPill } from "../ui";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import {
   deleteMemory,
   exportMemories,

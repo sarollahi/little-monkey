@@ -58,6 +58,50 @@ describe('detectFenceKind', () => {
   });
 });
 
+describe('the kinds beyond pages and drawings', () => {
+  const component = 'export default function Card() {\n  return <p>Hi</p>;\n}';
+  const lines = (count: number) => Array.from({ length: count }, (_, i) => `line_${i} = ${i}`).join('\n');
+
+  it('takes a component only when it can be shown on its own', () => {
+    expect(detectFenceKind('jsx', component)).toBe('react');
+    expect(detectFenceKind('tsx', `import { useState } from 'react';\n${component}`)).toBe('react');
+    // Part of a project, not something to look at by itself.
+    expect(detectFenceKind('tsx', `import { Button } from './Button';\n${component}`)).toBeNull();
+    expect(detectFenceKind('jsx', '<Card />')).toBeNull();
+  });
+
+  it('takes documents, and tables with at least one row', () => {
+    expect(detectFenceKind('markdown', '# Plan')).toBe('markdown');
+    expect(detectFenceKind('csv', 'a,b\n1,2')).toBe('table');
+    expect(detectFenceKind('tsv', 'a\tb\n1\t2')).toBe('table');
+    expect(detectFenceKind('csv', 'a,b')).toBeNull();
+  });
+
+  it('takes only long code, and never the output of a command', () => {
+    expect(detectFenceKind('python', lines(25))).toBe('code');
+    expect(detectFenceKind('python', lines(24))).toBeNull();
+    expect(detectFenceKind('text', lines(80))).toBeNull();
+    expect(detectFenceKind('', lines(80))).toBeNull();
+  });
+
+  it('names a component and a document after themselves', () => {
+    const [card, plan] = extractArtifacts([
+      assistant(`\`\`\`jsx\n${component}\n\`\`\``),
+      assistant('```markdown\n# The plan\n\nText\n```'),
+    ]);
+    expect([card.title, card.lang]).toEqual(['Card', 'jsx']);
+    expect(plan.title).toBe('The plan');
+  });
+
+  it('does not call two blocks of one answer versions of each other', () => {
+    const answer = '## Data\n\n```csv\na,b\n1,2\n```\n\n```csv\nc,d\n3,4\n```';
+    const all = extractArtifacts([assistant(answer), assistant(answer.replace('1,2', '1,5'))]);
+    expect(all).toHaveLength(4);
+    const versions = artifactVersions(all, all[0]);
+    expect(versions.map((artifact) => artifact.ref.messageIndex)).toEqual([0, 1]);
+  });
+});
+
 describe('containsScriptTag', () => {
   it('detects an inline <script> tag case-insensitively', () => {
     expect(containsScriptTag('<html><script>alert(1)</script></html>')).toBe(true);

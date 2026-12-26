@@ -1,0 +1,57 @@
+{
+  "description": {
+    "message": "Ask the Little Monkey app about the page you are on, and let its agent use the sites you allow."
+  },
+  "connected": {
+    "message": "Connected"
+  },
+  "notConnected": {
+    "message": "Not connected"
+  },
+  "missing": {
+    "message": "Little Monkey was not found on this computer. Open the app and set up Chrome under Settings → Chrome."
+  },
+  "wanted": {
+    "message": "The agent asks to use $SITE$. It would act there as you, with your sign-in.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "Allow"
+  },
+  "notNow": {
+    "message": "Not now"
+  },
+  "askLabel": {
+    "message": "Ask about this page"
+  },
+  "scopePage": {
+    "message": "Your question goes to Little Monkey with the text of this page."
+  },
+  "scopeSelection": {
+    "message": "Your question goes to Little Monkey with the text you selected."
+  },
+  "ask": {
+    "message": "Ask"
+  },
+  "asked": {
+    "message": "Sent. The answer is in Little Monkey."
+  },
+  "askFailed": {
+    "message": "Little Monkey did not take the question. Is the app open?"
+  },
+  "allowSite": {
+    "message": "Let the agent use $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "It acts there as you, with your sign-in. The app still asks you about its steps."
+  }
+}

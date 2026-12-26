@@ -15,8 +15,11 @@
 
 mod acp;
 mod agent;
+mod background_shell_tool;
+mod browser_panel_tool;
 mod channels_cli;
 mod chat;
+mod chrome_tool;
 mod checkpoints_cli;
 mod cmds;
 mod compaction;
@@ -39,6 +42,7 @@ mod modelfile;
 mod ollama_api;
 mod peers_cli;
 mod permission;
+mod remote_tools;
 mod plugins_cli;
 mod processes_cli;
 mod profiles_cli;
@@ -46,6 +50,7 @@ mod providers_cli;
 mod repl;
 mod revisions_cli;
 mod security_cli;
+mod simulator_tool;
 mod skills_cli;
 mod sse;
 mod stacks_cli;
@@ -67,6 +72,7 @@ use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand};
+use little_monkey_lib::chrome_bridge;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::prompts::{self, PromptEntry};
 use little_monkey_lib::workspace::{self, WorkspaceRoot};
@@ -334,6 +340,8 @@ impl ChatFlags {
             answer_only: false,
             quiet: false,
             chat_search: None,
+            beside_the_app: false,
+            remote_workspace: None,
         })
     }
 }
@@ -578,6 +586,9 @@ enum Cmd {
     /// credentials and machine share on one machine (K23).
     #[command(subcommand, alias = "profile")]
     Profiles(profiles_cli::ProfilesCmd),
+    /// Internal: look after one background command of a chat until it ends.
+    #[command(name = little_monkey_lib::runner_shell::SUPERVISOR_COMMAND, hide = true)]
+    BackgroundShell { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1527,6 +1538,14 @@ fn cli_environment_overrides(cli: &Cli) -> Vec<(&'static str, &OsStr)> {
 }
 
 fn main() {
+    // Chrome starts this program for the extension, with arguments of its own.
+    let first_argument = std::env::args().nth(1);
+    if chrome_bridge::is_started_by_chrome(first_argument.as_deref()) {
+        if let Err(error) = chrome_bridge::go_between(&first_argument.unwrap_or_default()) {
+            fail(&error);
+        }
+        return;
+    }
     let cli = Cli::parse();
 
     // `set_var` must run before Tokio creates worker threads. The library reads
@@ -1936,6 +1955,7 @@ async fn run_subcommand(cli: &Cli, cmd: &Cmd, client: &reqwest::Client) {
         },
         Cmd::Targets(action) => execution_cli::targets(action.clone()),
         Cmd::Workspace(action) => execution_cli::workspace(action.clone()),
+        Cmd::Runner(execution_cli::RunnerCmd::Tools) => remote_tools::serve().await,
         Cmd::Runner(action) => execution_cli::runner(action.clone()),
         Cmd::Workflow(action) => {
             let data_dir = app_data_dir()
@@ -2014,6 +2034,9 @@ async fn run_subcommand(cli: &Cli, cmd: &Cmd, client: &reqwest::Client) {
                 Err(error) => Err(error),
             }
         }
+        Cmd::BackgroundShell { id } => app_data_dir()
+            .ok_or_else(|| "Could not resolve the app data directory".to_string())
+            .and_then(|data_dir| little_monkey_lib::runner_shell::supervise(&data_dir, id)),
         Cmd::Contract(action) => contract_cli::run(action).await,
         Cmd::Conformance(args) => conformance_cli::run(args).await,
         Cmd::Profiles(action) => {

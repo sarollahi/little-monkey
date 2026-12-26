@@ -63,13 +63,15 @@ if (!import.meta.env.DEV) {
   document.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
-const isCompanionOverlay = new URLSearchParams(window.location.search).get("overlay") === "1";
+const page = new URLSearchParams(window.location.search);
+const isDictation = page.get("dictate") === "1";
+const isSmallWindow = page.get("overlay") === "1" || isDictation;
 const localeReady = loadLocaleTranslations(useLocaleStore.getState().locale);
-const isFullProductE2e = !isCompanionOverlay && import.meta.env.VITE_COMPUTER_USE_FULL_PRODUCT_E2E === "1";
+const isFullProductE2e = !isSmallWindow && import.meta.env.VITE_COMPUTER_USE_FULL_PRODUCT_E2E === "1";
 // The realtime-voice acceptance run needs a hydrated session store and a live
 // microphone, so unlike the product golden above it starts after hydration —
 // see the `isRealtimeAcceptance` block further down.
-const isRealtimeAcceptance = !isCompanionOverlay && import.meta.env.VITE_LITTLE_MONKEY_REALTIME_ACCEPTANCE === "1";
+const isRealtimeAcceptance = !isSmallWindow && import.meta.env.VITE_LITTLE_MONKEY_REALTIME_ACCEPTANCE === "1";
 
 // The product golden is itself the boot-time health check. Start it as soon as
 // the webview module loads rather than making it wait behind optional store
@@ -93,13 +95,16 @@ if (isFullProductE2e) {
     .catch(reportBootstrapFailure);
 }
 
-if (isCompanionOverlay) {
+if (isSmallWindow) {
   // Loaded only in its own window, so the main one does not start with it.
-  void Promise.all([import("./components/Companion/CompanionOverlay"), localeReady]).then(([{ CompanionOverlay }]) => {
+  const loaded = isDictation
+    ? import("./components/Dictation/DictationWindow").then((module) => module.DictationWindow)
+    : import("./components/Companion/CompanionOverlay").then((module) => module.CompanionOverlay);
+  void Promise.all([loaded, localeReady]).then(([SmallWindow]) => {
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
         <ErrorBoundary>
-          <CompanionOverlay />
+          <SmallWindow />
         </ErrorBoundary>
       </React.StrictMode>,
     );

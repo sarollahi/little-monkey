@@ -95,6 +95,8 @@ type SummaryKind =
   | "read-web"
   | "search-docs"
   | "search-chats"
+  | "search-accounts"
+  | "read-account"
   | "save-memory"
   | "load-skill"
   | "read-skill-file"
@@ -129,6 +131,10 @@ function summaryKind(call: ActivityCall): SummaryKind {
     case "search_chats":
     case "read_chat":
       return "search-chats";
+    case "search_accounts":
+      return "search-accounts";
+    case "read_account_item":
+      return "read-account";
     case "remember":
       return "save-memory";
     case "skill":
@@ -179,6 +185,10 @@ function formatSummaryRun(kind: SummaryKind, count: number): string {
       return count === 1 ? "Searched project docs" : `Searched project docs ${count} times`;
     case "search-chats":
       return "Looked into older chats";
+    case "search-accounts":
+      return "Searched connected accounts";
+    case "read-account":
+      return count === 1 ? "Read from an account" : `Read ${count} things from accounts`;
     case "save-memory":
       return count === 1 ? "Saved a memory" : `Saved ${count} memories`;
     case "load-skill":
@@ -403,11 +413,19 @@ export function activityCallSubject(call: ActivityCall): string {
     }
     case "web_fetch":
       return compactSubject(stringArg(args, "url") || "URL unavailable");
+    case "browser_panel":
+    case "chrome_browser":
+    case "ios_simulator":
+      return compactSubject([stringArg(args, "action"), stringArg(args, "url") || args.element].filter(Boolean).join(" "));
     case "web_search":
     case "search_docs":
       return compactSubject(stringArg(args, "query") || "Query unavailable");
     case "search_chats":
       return compactSubject(stringArg(args, "query") || "Latest chats");
+    case "search_accounts":
+      return compactSubject(stringArg(args, "query") || "Latest changes");
+    case "read_account_item":
+      return compactSubject(stringArg(args, "account") || "Connected account");
     case "read_chat": {
       const from = Number(args.from_message) || 0;
       return from ? `From message ${from}` : "From the beginning";
@@ -459,6 +477,12 @@ export function activityCallLabel(name: string): string {
       return "Save memory";
     case "web_fetch":
       return "Read web page";
+    case "browser_panel":
+      return "Use browser panel";
+    case "chrome_browser":
+      return "Use Chrome";
+    case "ios_simulator":
+      return "Use iOS Simulator";
     case "web_search":
       return "Search web";
     case "search_docs":
@@ -467,6 +491,10 @@ export function activityCallLabel(name: string): string {
       return "Search older chats";
     case "read_chat":
       return "Read older chat";
+    case "search_accounts":
+      return "Search connected accounts";
+    case "read_account_item":
+      return "Read from account";
     case "skill":
       return "Load skill";
     case "read_skill_resource":
@@ -623,6 +651,10 @@ export function liveActivityLabel(name: string): string {
       return "Searching older chats";
     case "read_chat":
       return "Reading an older chat";
+    case "search_accounts":
+      return "Searching connected accounts";
+    case "read_account_item":
+      return "Reading from an account";
     case "task":
       return "Running a subagent";
     case "generate_image":

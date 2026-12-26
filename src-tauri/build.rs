@@ -37,7 +37,7 @@ fn main() {
         attributes = attributes
             .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
         embed_manifest_for_every_target();
-        reserve_a_unix_sized_main_stack_for_the_cli();
+        reserve_a_unix_sized_main_stack();
     }
 
     println!("cargo:rerun-if-env-changed=COMPUTER_USE_FULL_PRODUCT_E2E");
@@ -129,12 +129,12 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
     }
 }
 
-/// Give `monkey-cli` on Windows the same main-thread stack every other platform
-/// already gives it.
+/// Give the app and `monkey-cli` on Windows the same main-thread stack every other
+/// platform already gives them.
 ///
 /// A Windows process's main thread is sized by a field in the PE header, and the
-/// linker's default reserve is **1 MiB**. Unix gives 8 MiB. Nothing in this
-/// binary is recursive, but `Cli::parse()` builds this CLI's whole `clap` command
+/// linker's default reserve is **1 MiB**. Unix gives 8 MiB. Nothing in the CLI
+/// is recursive, but `Cli::parse()` builds this CLI's whole `clap` command
 /// tree — dozens of subcommands, each contributing inlined argument builders that
 /// an unoptimized build gives their own stack slots — and in a debug build that
 /// construction does not fit in 1 MiB. So *every* `monkey-cli` invocation died on
@@ -147,6 +147,12 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
 /// identically, which is what identified the size rather than the subcommand as
 /// the cause.
 ///
+/// The app reached the same limit later. In a debug build the closure that
+/// `generate_handler!` makes takes about 1 KB of stack for every command, and with
+/// over 900 commands the first call from the window overflowed. That happens inside
+/// a callback of the web view, so it is reported as 0xc000041d
+/// (`STATUS_FATAL_USER_CALLBACK_EXCEPTION`). `ulimit -s 940` shows it on Linux.
+///
 /// Raising the reserve rather than restructuring the command tree, because 1 MiB
 /// is the outlier here: the number chosen matches the Unix default, so the three
 /// platforms now agree instead of one of them being a special case that anyone
@@ -154,7 +160,7 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
 /// committed memory — Windows commits a page at a time as the stack grows — so
 /// this costs nothing at run time.
 #[cfg(windows)]
-fn reserve_a_unix_sized_main_stack_for_the_cli() {
+fn reserve_a_unix_sized_main_stack() {
     const UNIX_DEFAULT_MAIN_STACK_BYTES: usize = 8 * 1024 * 1024;
     // MSVC's linker takes `/STACK:reserve`; the GNU toolchain's takes
     // `--stack`. Both mean the same PE header field.
@@ -163,7 +169,9 @@ fn reserve_a_unix_sized_main_stack_for_the_cli() {
     } else {
         format!("/STACK:{UNIX_DEFAULT_MAIN_STACK_BYTES}")
     };
-    println!("cargo:rustc-link-arg-bin=monkey-cli={flag}");
+    for program in ["little-monkey", "monkey-cli"] {
+        println!("cargo:rustc-link-arg-bin={program}={flag}");
+    }
 }
 
 #[cfg(windows)]

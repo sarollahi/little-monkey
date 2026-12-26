@@ -166,7 +166,8 @@ export const CHECKS = {
     ...on([LINUX, WINDOWS, MAC], "cargo-lock", 20, "always"),
     ...on(RELEASE_RUNNERS, "local-whisper", 90, WHISPER),
     ...on(LINUX, "whisper-transcription", 25, WHISPER),
-    ...on(LINUX, "whisper-bundle", 60, WHISPER),
+    // Builds the app like `wake-word-bundle` below, which takes about an hour.
+    ...on(LINUX, "whisper-bundle", 120, WHISPER),
     ...on(RELEASE_RUNNERS, "wake-word-runtime", 60, WAKE_WORD),
     ...on(RELEASE_RUNNERS, "wake-word-bundle", 120, WAKE_WORD),
     // The limit is the point here as much as the steps are: a credential prompt

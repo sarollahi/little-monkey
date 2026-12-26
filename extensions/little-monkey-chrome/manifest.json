@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Little Monkey",
+  "description": "__MSG_description__",
+  "version": "1.0.0",
+  "default_locale": "en",
+  "minimum_chrome_version": "120",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnlrdb6GRBuL69HEP1E/oV4dlEfilHItbzN0ckB9wpBWNFlL5TM2SugdcmLAmeENTCdBVYyi9H0KW8qA/Grc4PL1HIvyFnOvUmAn7q9axw9v4z6PkyFMCrqBlJwHEqiUbWdWf0vV0hMsHrMI4WviZIH5s/cVXshD3QVRp/S5wB+AXcy71r9J66lYWShlSagE7gt2Efsp61YqNxgsbhn7OGJa9UB0IrBiLqqe29eqROECDw076Ijp7efghL2TQLuoyEv25k8GodfE7J5UoBlTE7VqwhVsiOzd+X8toi655Kz+sakxR7A4kc16ezojqKtcjh2aCDxhHFaUU30ajYixjyQIDAQAB",
+  "permissions": ["nativeMessaging", "scripting", "activeTab", "storage", "alarms", "tabGroups"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Little Monkey" },
+  "icons": { "32": "icons/32.png", "128": "icons/128.png" }
+}

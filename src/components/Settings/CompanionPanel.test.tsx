@@ -7,6 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("./DictateAnywhereCard", () => ({ DictateAnywhereCard: () => null }));
 
 import { CompanionPanel } from "./CompanionPanel";
 import type { CompanionConfig } from "../../lib/companionClient";

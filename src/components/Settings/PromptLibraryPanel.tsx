@@ -14,6 +14,7 @@ import {
 } from "../../store/promptStore";
 import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { Pin } from "lucide-react";
 import { BUILT_IN_SLASH_COMMANDS } from "../../lib/slashCommands";
 import { useSkillProposalStore } from "../../store/skillProposalStore";

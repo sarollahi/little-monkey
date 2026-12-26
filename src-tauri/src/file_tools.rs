@@ -87,6 +87,13 @@ impl LineRange {
 /// Reads a file the way an agent sees it: numbered lines, bounded in size, and
 /// followed by an unnumbered note whenever something was left out.
 pub fn read_for_agent(resolved: &Path, path: &str, range: LineRange) -> Result<String, String> {
+    if crate::document_preview::is_office_file(resolved) {
+        let content = crate::document_preview::as_text(resolved, path)?;
+        return Ok(format!(
+            "[The text of this Office file. Pictures, layout and comments are not shown, and writing the file again would lose them.]\n{}",
+            render_numbered(path, &content, range)?
+        ));
+    }
     let size = std::fs::metadata(resolved)
         .map_err(|e| format!("Failed to read '{path}': {e}"))?
         .len();
