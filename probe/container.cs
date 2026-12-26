@@ -16,6 +16,12 @@ static class C {
   [StructLayout(LayoutKind.Sequential)] struct OA { public int L; public IntPtr R, N; public uint A; public IntPtr S, Q; }
   [DllImport("ntdll")] static extern int NtCreateDirectoryObject(out IntPtr h, uint a, ref OA oa);
   [DllImport("ntdll")] static extern int NtCreateSymbolicLinkObject(out IntPtr h, uint a, ref OA oa, ref US target);
+  [DllImport("ntdll")] static extern int NtCreateLowBoxToken(out IntPtr token, IntPtr existing, uint access, ref OA oa, IntPtr sid, int count, IntPtr caps, int handles, IntPtr list);
+  [DllImport("advapi32", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+  [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
+  [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool inh, uint fl, IntPtr env, string cwd, ref SI si, out PI pi);
+  static bool LowBox = false; static bool OptOut = false;
+  static IntPtr Token(IntPtr sid, IntPtr caps, int n) { IntPtr own, t; if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) throw new Win32Exception(); var oa = new OA { L = Marshal.SizeOf(typeof(OA)) }; int s = NtCreateLowBoxToken(out t, own, 0xF01FF, ref oa, sid, n, caps, 0, IntPtr.Zero); if (s < 0) throw new Exception("lowbox " + s.ToString("x")); return t; }
   [DllImport("ntdll")] static extern int NtOpenDirectoryObject(out IntPtr h, uint a, ref OA oa);
   [DllImport("ntdll")] static extern int NtQuerySecurityObject(IntPtr h, uint i, byte[] sd, int n, out int needed);
   [DllImport("ntdll")] static extern int NtSetSecurityObject(IntPtr h, uint i, byte[] sd);
@@ -43,7 +49,7 @@ static class C {
     if (!name.StartsWith("\\\\")) { IntPtr d; var u = Text(name); var oa = new OA { L = Marshal.SizeOf(typeof(OA)), A = 0x40, N = Marshal.AllocHGlobal(16) }; Marshal.StructureToPtr(u, oa.N, false); int s = NtOpenDirectoryObject(out d, access, ref oa); if (s < 0) throw new Exception("open " + s.ToString("x")); return d; }
     var sa = new SA { n = Marshal.SizeOf(typeof(SA)) }; IntPtr h = CreateFileW(name, access, 7, ref sa, 3, 0x02000000, IntPtr.Zero); if (h == (IntPtr)(-1)) throw new Win32Exception(); return h;
   }
-  static RawSecurityDescriptor Security(IntPtr h) { int n; var b = new byte[65536]; int s = NtQuerySecurityObject(h, 0x17, b, b.Length, out n); if (s < 0) { s = NtQuerySecurityObject(h, 0x7, b, b.Length, out n); if (s < 0) throw new Exception("query " + s.ToString("x")); } return new RawSecurityDescriptor(b, 0); }
+  static RawSecurityDescriptor Security(IntPtr h) { int n; var b = new byte[65536]; int s = -1; foreach (uint what in new uint[] { 0x17, 7, 4, 1 }) { s = NtQuerySecurityObject(h, what, b, b.Length, out n); if (s >= 0) break; } if (s < 0) throw new Exception("query " + s.ToString("x")); return new RawSecurityDescriptor(b, 0); }
   static void Show(string name) { try { Console.WriteLine("SD " + name + " = " + Security(Open(name, 0x20000)).GetSddlForm(AccessControlSections.All)); } catch (Exception e) { Console.WriteLine("SD " + name + ": " + e.Message); } }
   static void Grant(string name, string sid, int mask) {
     try { IntPtr h = Open(name, 0x60000); var sd = Security(h); sd.DiscretionaryAcl.InsertAce(sd.DiscretionaryAcl.Count, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, mask, new SecurityIdentifier(sid), false, null)); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); int s = NtSetSecurityObject(h, 4, b); Console.WriteLine("grant " + name + " " + s.ToString("x")); CloseHandle(h); Show(name); } catch (Exception e) { Console.WriteLine("grant " + name + ": " + e.Message); }
@@ -65,15 +71,17 @@ static class C {
   static string Run(IntPtr sid, IntPtr devices, string command, string cwd, int seconds) {
     IntPtr r, w; if (!CreatePipe(out r, out w, IntPtr.Zero, 0)) throw new Win32Exception(); SetHandleInformation(w, 1, 1);
     var sa = new SA { n = Marshal.SizeOf(typeof(SA)), inherit = 1 }; IntPtr nul = CreateFileW("NUL", 0x80000000, 3, ref sa, 3, 0, IntPtr.Zero);
-    IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size); IntPtr list = Marshal.AllocHGlobal(size); InitializeProcThreadAttributeList(list, 1, 0, ref size);
+    IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size); IntPtr list = Marshal.AllocHGlobal(size); InitializeProcThreadAttributeList(list, 2, 0, ref size);
     IntPtr caps = Marshal.AllocHGlobal(24); Marshal.WriteIntPtr(caps, sid); IntPtr each = Marshal.AllocHGlobal(16 * Math.Max(1, Caps.Length)); for (int i = 0; i < Caps.Length; i++) { Marshal.WriteIntPtr(each, i * 16, Caps[i]); Marshal.WriteInt64(each, i * 16 + 8, 4); }
     Marshal.WriteIntPtr(caps, 8, Caps.Length == 0 ? IntPtr.Zero : each); Marshal.WriteInt64(caps, 16, Caps.Length);
-    if (sid != IntPtr.Zero && !UpdateProcThreadAttribute(list, 0, (IntPtr)0x20009, caps, (IntPtr)24, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception();
-    var si = new SI { cb = Marshal.SizeOf(typeof(SI)), Fl = 0x100, i = nul, o = w, e = w, attributes = sid == IntPtr.Zero ? IntPtr.Zero : list }; PI pi;
+    if (OptOut) { IntPtr one = Marshal.AllocHGlobal(4); Marshal.WriteInt32(one, 1); if (!UpdateProcThreadAttribute(list, 0, (IntPtr)0x2000F, one, (IntPtr)4, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(); }
+    if (sid != IntPtr.Zero && !LowBox && !UpdateProcThreadAttribute(list, 0, (IntPtr)0x20009, caps, (IntPtr)24, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception();
+    var si = new SI { cb = Marshal.SizeOf(typeof(SI)), Fl = 0x100, i = nul, o = w, e = w, attributes = sid == IntPtr.Zero || LowBox ? IntPtr.Zero : list }; PI pi;
     var env = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase); foreach (var k in new[] { "PATH", "PATHEXT", "SystemRoot", "SystemDrive", "ComSpec", "windir", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS" }) env[k] = Environment.GetEnvironmentVariable(k);
     string home = cwd + "\\.home"; Directory.CreateDirectory(home); foreach (var k in new[] { "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" }) env[k] = home; env["NO_COLOR"] = "1"; env["CI"] = "1"; env["npm_config_update_notifier"] = "false";
     var block = new StringBuilder(); foreach (var p in env) block.Append(p.Key + "=" + p.Value + "\0"); block.Append("\0");
-    if (!CreateProcessW(null, new StringBuilder("cmd.exe /D /S /C \"set \"TMP=" + home + "\"&set \"TEMP=" + home + "\"&" + command + "\""), IntPtr.Zero, IntPtr.Zero, true, 0x08080404, Marshal.StringToHGlobalUni(block.ToString()), cwd, ref si, out pi)) { int e = Marshal.GetLastWin32Error(); CloseHandle(w); CloseHandle(r); return "no start, error " + e; }
+    bool started = LowBox ? CreateProcessAsUserW(Token(sid, Caps.Length == 0 ? IntPtr.Zero : each, Caps.Length), null, new StringBuilder("cmd.exe /D /S /C \"set \"TMP=" + home + "\"&set \"TEMP=" + home + "\"&" + command + "\""), IntPtr.Zero, IntPtr.Zero, true, 0x08080404, Marshal.StringToHGlobalUni(block.ToString()), cwd, ref si, out pi) : CreateProcessW(null, new StringBuilder("cmd.exe /D /S /C \"set \"TMP=" + home + "\"&set \"TEMP=" + home + "\"&" + command + "\""), IntPtr.Zero, IntPtr.Zero, true, 0x08080404, Marshal.StringToHGlobalUni(block.ToString()), cwd, ref si, out pi);
+    if (!started) { int e = Marshal.GetLastWin32Error(); CloseHandle(w); CloseHandle(r); return "no start, error " + e; }
     CloseHandle(w); CloseHandle(nul); string note = "";
     if (devices != IntPtr.Zero) { int s = NtSetInformationProcess(pi.p, 23, ref devices, 8); if (s < 0) note = "[devices refused " + s.ToString("x") + "] "; }
     IntPtr job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); AssignProcessToJobObject(job, pi.p); var text = new StringBuilder();
@@ -82,20 +90,27 @@ static class C {
     string t; lock (text) t = text.ToString().Trim().Replace("\r", "").Replace("\n", " | "); if (t.Length > 900) t = t.Substring(0, 450) + " ... " + t.Substring(t.Length - 450);
     return note + (late ? "TIMED OUT " : "exit " + code.ToString("x") + " ") + t;
   }
+  static string Try(IntPtr sid, string line, string cwd) { try { return Run(sid, IntPtr.Zero, line, cwd, 25); } catch (Exception e) { return "FAILED " + e.Message; } }
   static int Main(string[] a) {
     IntPtr sid; int hr = CreateAppContainerProfile("lm.probe", "lm.probe", "lm.probe", IntPtr.Zero, 0, out sid); if (hr != 0) DeriveAppContainerSidFromAppContainerName("lm.probe", out sid);
     string text = new SecurityIdentifier(sid).Value; if (a[0] == "sid") { Console.WriteLine(text); return 0; }
     if (a[0] == "show") { for (int i = 1; i < a.Length; i++) Show(a[i]); return 0; }
     if (a[0] == "grant") { Grant(a[1], text, Convert.ToInt32(a[2], 16)); return 0; }
+    if (a[0] == "map-inside") {
+      IntPtr d = Devices(text, "ZZZ", @"\??\" + a[1], "NUL", @"\??\" + a[1] + @"\nul.txt", "PIPE", @"\Device\NamedPipe\LOCAL");
+      foreach (var low in new[] { false, true }) { LowBox = low; foreach (var c in new[] { @"type \\.\ZZZ\main.js", @"echo into-a-file> NUL && echo nul-ok", "node -e \"require('net').createServer().listen('\\\\\\\\.\\\\pipe\\\\lm1',()=>{console.log('pipe-ok');process.exit()}).on('error',e=>console.log(e.code))\"" }) Console.WriteLine("[map inside, lowbox {2}] {0}\n      -> {1}", c, Run(sid, d, c, a[1], 20), low); }
+      return 0;
+    }
     if (a[0] == "map") {
       IntPtr d = Devices(text, "ZZZ", @"\??\C:\Windows", "NUL", @"\??\C:\probe\bin\nul.txt");
       foreach (var c in new[] { @"dir /b \\.\ZZZ\System32\ntdll.dll", @"echo into-a-file> NUL", @"dir /b \\.\ZZZ\System32\kernel32.dll" }) Console.WriteLine("[map, no container] {0}\n      -> {1}", c, Run(IntPtr.Zero, d, c, a[1], 20));
       Console.WriteLine("nul.txt exists: " + File.Exists(@"C:\probe\bin\nul.txt")); return 0;
     }
-    // label, capabilities, folder, commands
+    if (a.Length > 4) { LowBox = a[4].Contains("lowbox"); OptOut = a[4].Contains("optout"); }
+    // label, capabilities, folder, commands, how
     var caps = new List<IntPtr>(); foreach (var c in a[1].Split(',')) if (c != "none") { var x = new SecurityIdentifier(c); var b = new byte[x.BinaryLength]; x.GetBinaryForm(b, 0); caps.Add(Keep(b)); } Caps = caps.ToArray();
     foreach (var line in File.ReadAllLines(a[3])) {
-      if (line.Trim() == "") continue; var w = Stopwatch.StartNew(); Console.WriteLine("[{0}] {1}\n      -> {2} ({3} ms)", a[0], line, Run(sid, IntPtr.Zero, line, a[2], 30), w.ElapsedMilliseconds); Console.Out.Flush();
+      if (line.Trim() == "") continue; var w = Stopwatch.StartNew(); Console.WriteLine("[{0}] {1}\n      -> {2} ({3} ms)", a[0], line, Try(sid, line, a[2]), w.ElapsedMilliseconds); Console.Out.Flush();
     }
     return 0;
   }

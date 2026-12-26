@@ -49,16 +49,19 @@ foreach ($t in $node, $py) { icacls $t /grant "*${sid}:(OI)(CI)RX" /T /Q | Selec
 $p = "C:\probe\bin\container.exe"
 foreach ($d in "C:\", "C:\Users", $env:USERPROFILE) { "$d  $((Get-Acl $d).Sddl)" }
 $session = (Get-Process -Id $PID).SessionId
-& $p show \\.\NUL \\.\pipe\ \\.\GLOBALROOT\Device\NamedPipe \BaseNamedObjects "\Sessions\$session\BaseNamedObjects" "\Sessions\$session\DosDevices" \GLOBAL?? \Device
-& $p map $w
-# Only folders that the person owns, without an administrator, plus the runner's own tool folder.
+& $p show \\.\pipe\
 foreach ($d in $env:USERPROFILE, "$env:USERPROFILE\probe") { icacls $d /grant "*${sid}:(RA,S)" /Q | Select-Object -Last 1 }
 $d = Split-Path $py; while ($d -ne "C:\") { icacls $d /grant "*${sid}:(RA,S)" /Q | Select-Object -Last 1; $d = Split-Path $d }
 $root = "S-1-15-3-65536-1888954469-739942743-1668119174-2468466756-4239452838-1296943325-355587736-700089176"
 $users = "S-1-15-3-65536-4045685566-1323397456-4055816110-285687253-194181-4019357623-1925838800-191844675"
-& $p "capabilities" "$root,$users" $w C:\probe\commands.txt
+Get-Content C:\probe\commands.txt | Where-Object { $_ -match "^(node main|echo x> NUL|type C)" } | Set-Content C:\probe\few.txt
+& $p "capabilities, less access" "$root,$users" $w C:\probe\few.txt optout
+& $p "no capabilities, low" "none" $w C:\probe\few.txt lowbox
+& $p "capabilities, low" "$root,$users" $w C:\probe\few.txt lowbox
+& $p map-inside $w
 & $p grant \\.\NUL 12019f
-& $p "capabilities + NUL" "$root,$users" $w C:\probe\commands.txt
 & $p grant \\.\pipe\ 12019f
-& $p "capabilities + NUL + pipes" "$root,$users" $w C:\probe\commands.txt
+& $p "capabilities, low + NUL + pipes" "$root,$users" $w C:\probe\commands.txt lowbox
+foreach ($d in "C:\", "C:\Users") { icacls $d /grant "*${sid}:(RA,S)" /Q | Select-Object -Last 1 }
+& $p "folders + NUL + pipes" "none" $w C:\probe\commands.txt
 exit 0
