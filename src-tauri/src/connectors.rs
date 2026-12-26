@@ -26,10 +26,10 @@
 //! `knowledge_service.rs`'s `ConnectorConfig::WebDav` already does (storing
 //! `url`/`username` alongside a `credential_ref`, never the password).
 //!
-//! The catalog holds seventeen providers across five credential schemes: one
+//! The catalog holds nineteen providers across five credential schemes: one
 //! `gh`-CLI bridge (GitHub), three pasted tokens (Slack, Notion, Jira —
 //! which covers Confluence Cloud on the same Atlassian API-token scheme),
-//! one access-key pair (S3/R2), one extension-backed account, and eleven
+//! one access-key pair (S3/R2), one extension-backed account, and thirteen
 //! authorization-code OAuth providers. The OAuth half lives entirely in
 //! [`crate::connector_oauth`]: it ships no OAuth client credentials of its
 //! own (this is a public binary — anything baked in would be extractable),
@@ -107,6 +107,12 @@ pub enum ConnectorProvider {
     /// Microsoft Graph (SharePoint/OneDrive/Teams files) over
     /// authorization-code OAuth — proves the signed-in work account.
     MicrosoftGraph,
+    /// Google Calendar over authorization-code OAuth, with the app registered
+    /// for Google Drive if there is one.
+    GoogleCalendar,
+    /// The Outlook calendar, through Microsoft Graph and with the app registered
+    /// for it.
+    OutlookCalendar,
     /// Linear over authorization-code OAuth — proves the Linear viewer.
     Linear,
     /// Asana over authorization-code OAuth — proves the Asana user.
@@ -147,6 +153,8 @@ impl ConnectorProvider {
             ConnectorProvider::S3 => "s3",
             ConnectorProvider::GoogleDrive => "google_drive",
             ConnectorProvider::MicrosoftGraph => "microsoft_graph",
+            ConnectorProvider::GoogleCalendar => "google_calendar",
+            ConnectorProvider::OutlookCalendar => "outlook_calendar",
             ConnectorProvider::Linear => "linear",
             ConnectorProvider::Asana => "asana",
             ConnectorProvider::Dropbox => "dropbox",
@@ -1395,6 +1403,124 @@ async fn add_s3_impl(
     Ok(account)
 }
 
+/// Refuses a sign-in of somebody else for `account`. Chats, knowledge sources
+/// and tasks refer to the account, and would go on with another person's data.
+pub(crate) fn ensure_same_identity(
+    account: &ConnectorAccount,
+    identity: &str,
+) -> Result<(), String> {
+    match account.identity.as_deref() {
+        Some(expected) if !expected.eq_ignore_ascii_case(identity) => Err(format!(
+            "This is '{identity}', but the account '{}' belongs to '{expected}'. Nothing was \
+             changed. Use '{expected}', or connect '{identity}' as a new account.",
+            account.label
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Writes down that `id` was connected again. Its id, label and date stay, so
+/// everything that refers to it keeps working.
+pub(crate) fn renew_row(
+    state: &AppState,
+    path: &Path,
+    id: &str,
+    renew: impl FnOnce(&mut ConnectorAccount),
+) -> Result<ConnectorAccount, String> {
+    let now = crate::run_commands::unix_time_ms()?;
+    let _guard = state
+        .connectors_config_lock
+        .lock()
+        .map_err(|_| "Connector catalog lock poisoned".to_string())?;
+    let mut config = load_config_impl(path)?;
+    let row = config
+        .accounts
+        .iter_mut()
+        .find(|account| account.id == id)
+        .ok_or_else(|| format!("Unknown connector '{id}'"))?;
+    renew(row);
+    row.last_verified_at = Some(now);
+    row.last_error = None;
+    let renewed = row.clone();
+    save_config_impl(path, &config)?;
+    Ok(renewed)
+}
+
+/// Gives a Slack, Notion, Jira or S3 account a new token in place of the old one.
+/// As when it was added, nothing is saved before the service accepted it.
+async fn replace_token_impl(
+    state: &AppState,
+    path: &Path,
+    id: &str,
+    token: String,
+    access_key: Option<String>,
+) -> Result<ConnectorAccount, String> {
+    let account = load_config_impl(path)?
+        .accounts
+        .into_iter()
+        .find(|account| account.id == id)
+        .ok_or_else(|| format!("Unknown connector '{id}'"))?;
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err("Token is required".to_string());
+    }
+    let mut connection = account.connection.clone();
+    let identity = if account.provider == ConnectorProvider::S3 {
+        let (endpoint, bucket, region, old_key) = s3_connection(&account)?;
+        let access_key = access_key
+            .map(|key| key.trim().to_string())
+            .filter(|key| !key.is_empty())
+            .unwrap_or(old_key);
+        let identity = verify_s3(&endpoint, &bucket, &region, &access_key, &token).await?;
+        if let Some(connection) = &mut connection {
+            connection["access_key"] = access_key.into();
+        }
+        identity
+    } else {
+        let saved = |key: &str| {
+            let connection = account.connection.as_ref()?;
+            connection.get(key)?.as_str()
+        };
+        verify_token(account.provider, &token, saved("email"), saved("site_url"))
+            .await?
+            .0
+    };
+    ensure_same_identity(&account, &identity)?;
+
+    let credential_ref = account
+        .credential_ref
+        .as_deref()
+        .ok_or_else(|| format!("Connector '{id}' has no stored credential"))?;
+    let entry = keyring::Entry::new(&KEYCHAIN_SERVICE, credential_ref)
+        .map_err(|e| format!("Failed to access keychain: {e}"))?;
+    let before = entry.get_password().ok();
+    entry
+        .set_password(&token)
+        .map_err(|e| format!("Failed to save token to keychain: {e}"))?;
+    let renewed = renew_row(state, path, id, |row| {
+        row.identity = Some(identity);
+        row.connection = connection;
+    });
+    if renewed.is_err() {
+        let _ = match before {
+            Some(before) => entry.set_password(&before),
+            None => entry.delete_credential(),
+        };
+    }
+    renewed
+}
+
+/// `access_key` only for S3, where a new secret key usually comes with one.
+#[tauri::command]
+pub async fn connectors_replace_token(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    token: String,
+    access_key: Option<String>,
+) -> Result<ConnectorAccount, String> {
+    replace_token_impl(state.inner(), &config_file_path()?, &id, token, access_key).await
+}
+
 /// Connects an S3/R2 bucket with an access key + secret key — verified live
 /// with a minimal SigV4-signed `HEAD /{bucket}` before it's ever saved.
 #[tauri::command]
@@ -1569,6 +1695,8 @@ pub async fn reverify_impl(
             // the one read-only identity call its spec names.
             ConnectorProvider::GoogleDrive
             | ConnectorProvider::MicrosoftGraph
+            | ConnectorProvider::GoogleCalendar
+            | ConnectorProvider::OutlookCalendar
             | ConnectorProvider::Linear
             | ConnectorProvider::Asana
             | ConnectorProvider::Dropbox
@@ -1880,6 +2008,88 @@ mod tests {
     // --- reverify: GitHub identity mismatch guard ---------------------------
 
     #[test]
+    fn an_account_connected_again_stays_the_same_account() {
+        let path = temp_path("renewed.json");
+        let account = |id: &str| ConnectorAccount {
+            id: id.to_string(),
+            provider: ConnectorProvider::Gitlab,
+            label: "Work".to_string(),
+            scopes: vec!["read_user".to_string()],
+            credential_ref: Some(format!("connector-oauth:{id}")),
+            identity: Some("Ada@example.com".to_string()),
+            created_at: 1_000,
+            last_verified_at: Some(1_000),
+            last_error: Some("expired".to_string()),
+            connection: Some(serde_json::json!({ "host": "git.example.com" })),
+        };
+        let catalog = ConnectorCatalogFile {
+            version: SCHEMA_VERSION,
+            accounts: vec![account("a"), account("b")],
+        };
+        save_config_impl(&path, &catalog).unwrap();
+        let state = AppState::default();
+        let renewed = renew_row(&state, &path, "b", |row| {
+            row.scopes = vec!["read_user".to_string(), "read_api".to_string()];
+        })
+        .unwrap();
+        assert_eq!(renewed.last_error, None);
+        assert!(renewed.last_verified_at > Some(1_000));
+        assert_eq!(renewed.scopes.len(), 2);
+
+        let saved = load_config_impl(&path).unwrap().accounts;
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[0].last_error.as_deref(), Some("expired"));
+        let before = account("b");
+        assert_eq!(
+            (&saved[1].id, &saved[1].label, saved[1].created_at),
+            (&before.id, &before.label, before.created_at)
+        );
+        assert_eq!(saved[1].connection, before.connection);
+        // One that was removed meanwhile does not come back.
+        assert!(renew_row(&state, &path, "c", |_| {}).is_err());
+
+        assert!(ensure_same_identity(&before, "ada@example.com").is_ok());
+        let refused = ensure_same_identity(&before, "bob@example.com").unwrap_err();
+        assert!(
+            refused.contains("bob@example.com") && refused.contains("Ada@example.com"),
+            "{refused}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn a_token_is_only_replaced_where_there_is_one() {
+        let path = temp_path("replace.json");
+        let account = |id: &str, provider| ConnectorAccount {
+            id: id.to_string(),
+            provider,
+            label: "A".to_string(),
+            scopes: vec![],
+            credential_ref: None,
+            identity: None,
+            created_at: 0,
+            last_verified_at: None,
+            last_error: None,
+            connection: None,
+        };
+        let catalog = ConnectorCatalogFile {
+            version: SCHEMA_VERSION,
+            accounts: vec![
+                account("gh", ConnectorProvider::Github),
+                account("drive", ConnectorProvider::GoogleDrive),
+                account("slack", ConnectorProvider::Slack),
+            ],
+        };
+        save_config_impl(&path, &catalog).unwrap();
+        let state = AppState::default();
+        for (id, token) in [("gh", "x"), ("drive", "x"), ("slack", " "), ("none", "x")] {
+            let replaced = replace_token_impl(&state, &path, id, token.to_string(), None).await;
+            assert!(replaced.is_err(), "{id}");
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn reverify_github_accepts_a_matching_currently_authenticated_login() {
         let result = reverify_github_identity_impl(
             Some("alice"),
@@ -1982,6 +2192,8 @@ mod tests {
         for provider in [
             ConnectorProvider::GoogleDrive,
             ConnectorProvider::MicrosoftGraph,
+            ConnectorProvider::GoogleCalendar,
+            ConnectorProvider::OutlookCalendar,
             ConnectorProvider::Linear,
             ConnectorProvider::Asana,
             ConnectorProvider::Dropbox,

@@ -497,7 +497,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
                   <AutomationPanel />
                 </Suspense>
               )}
-              {tab === "rules" && <RulesMemoryPanel />}
+              {tab === "rules" && <RulesMemoryPanel onClose={onClose} />}
               {tab === "standards" && <StandardsStudioPanel />}
               {tab === "memorystudio" && <MemoryStudioPanel />}
               {tab === "connectors" && <ConnectorsPanel />}

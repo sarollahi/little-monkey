@@ -8,12 +8,12 @@ import { type McpOAuthPhase } from "./mcpStore";
 /**
  * Mirrors the Rust `ConnectorProvider` enum (src-tauri/src/connectors.rs)
  * exactly — `#[serde(rename_all = "snake_case")]`, so each variant is its
- * lowercase string on the wire. Seventeen providers across five credential
+ * lowercase string on the wire. Nineteen providers across five credential
  * schemes: `github` rides the `gh` CLI; `slack`/`notion`/`jira` take a pasted
  * token (`jira` covers Jira and Confluence on the same Atlassian API-token +
  * email scheme); `s3` covers S3 and R2 with access keys; `extension` is
  * supplied by a sandboxed executable extension and holds no credential here;
- * and the remaining eleven connect over authorization-code OAuth against an
+ * and the remaining thirteen connect over authorization-code OAuth against an
  * app the user registers themselves (see `connector_oauth.rs`).
  */
 export type ConnectorProvider =
@@ -25,6 +25,8 @@ export type ConnectorProvider =
   | "extension"
   | "google_drive"
   | "microsoft_graph"
+  | "google_calendar"
+  | "outlook_calendar"
   | "linear"
   | "asana"
   | "dropbox"
@@ -35,7 +37,7 @@ export type ConnectorProvider =
   | "discord"
   | "gitlab";
 
-/** The eleven providers `connectors_oauth_connect` accepts. */
+/** The thirteen providers `connectors_oauth_connect` accepts. */
 export type ConnectorOAuthProvider = Exclude<
   ConnectorProvider,
   "github" | "slack" | "notion" | "jira" | "s3" | "extension"
@@ -125,6 +127,21 @@ export interface AddTokenParams {
   siteUrl?: string;
 }
 
+export interface OAuthReconnectParams {
+  id: string;
+  provider: ConnectorOAuthProvider;
+  /** Only to use another app than the one that is saved. */
+  clientId?: string;
+  clientSecret?: string;
+}
+
+export interface ReplaceTokenParams {
+  id: string;
+  /** For S3 the secret key. */
+  token: string;
+  accessKey?: string;
+}
+
 export interface AddS3Params {
   label: string;
   endpoint: string;
@@ -148,6 +165,8 @@ export interface ConnectorsStore {
   addGithub: (label?: string) => Promise<ConnectorAccount>;
   addToken: (params: AddTokenParams) => Promise<ConnectorAccount>;
   addS3: (params: AddS3Params) => Promise<ConnectorAccount>;
+  /** Gives a Slack, Notion, Jira or S3 account a new token. */
+  replaceToken: (params: ReplaceTokenParams) => Promise<ConnectorAccount>;
   remove: (id: string) => Promise<void>;
   reverify: (id: string) => Promise<ConnectorAccount>;
   exportAudit: () => Promise<ConnectorAuditEntry[]>;
@@ -163,6 +182,10 @@ export interface ConnectorsStore {
    * exchanges the code, and proves the account with one live read-only
    * identity call before it is saved. Resolves with the saved account. */
   oauthConnect: (params: OAuthConnectParams) => Promise<ConnectorAccount>;
+  /** Whether an app is saved for `provider`, so that nothing has to be pasted. */
+  oauthRegistered: (provider: ConnectorOAuthProvider) => Promise<boolean>;
+  /** Repeats the sign-in of an account, which stays the same account. */
+  oauthReconnect: (params: OAuthReconnectParams) => Promise<ConnectorAccount>;
   /** Cancels an in-flight `oauthConnect`. A no-op if none is running. */
   oauthCancel: (provider: ConnectorOAuthProvider) => Promise<void>;
 }
@@ -180,6 +203,36 @@ async function loadReadable(): Promise<Record<string, AccountReadable>> {
 // counter, never rendered or persisted — same pattern as `rulesStore.ts`'s
 // `latestRefreshRequest`.
 let latestRefreshRequest = 0;
+
+/** One sign-in in the browser, for a new account or an existing one. */
+async function signIn(
+  provider: ConnectorOAuthProvider,
+  command: string,
+  args: Record<string, unknown>,
+): Promise<ConnectorAccount> {
+  const show = (status: ConnectorOAuthStatus) =>
+    useConnectorsStore.setState((state) => ({
+      oauthStatus: { ...state.oauthStatus, [provider]: status },
+    }));
+  show({ phase: "opening_browser", error: null });
+  let account: ConnectorAccount;
+  try {
+    account = await invoke<ConnectorAccount>(command, args);
+  } catch (err) {
+    // The backend emits a terminal phase for every failure it reaches, and
+    // that phase is the better one to show — "cancelled" rather than
+    // "error", or `needs_client_id` with its own copy. Only an invoke that
+    // rejects before the command got that far (bad payload, a panic) leaves
+    // the pill mid-flight, and only that case is seeded here.
+    const reached = useConnectorsStore.getState().oauthStatus[provider]?.phase;
+    if (reached === undefined || !CONNECTOR_OAUTH_TERMINAL.includes(reached)) {
+      show({ phase: "error", error: errorMessage(err) });
+    }
+    throw err;
+  }
+  await useConnectorsStore.getState().refresh();
+  return account;
+}
 
 export const useConnectorsStore = create<ConnectorsStore>((set, get) => ({
   accounts: [],
@@ -246,6 +299,16 @@ export const useConnectorsStore = create<ConnectorsStore>((set, get) => ({
     return account;
   },
 
+  replaceToken: async ({ id, token, accessKey }) => {
+    const account = await invoke<ConnectorAccount>("connectors_replace_token", {
+      id,
+      token,
+      accessKey: accessKey ?? null,
+    });
+    await get().refresh();
+    return account;
+  },
+
   remove: async (id) => {
     await invoke("connectors_remove", { id });
     await get().refresh();
@@ -267,37 +330,23 @@ export const useConnectorsStore = create<ConnectorsStore>((set, get) => ({
   oauthRedirectUri: (provider) =>
     invoke<string>("connectors_oauth_redirect_uri", { provider }),
 
-  oauthConnect: async ({ provider, label, host, clientId, clientSecret }) => {
-    set((state) => ({
-      oauthStatus: { ...state.oauthStatus, [provider]: { phase: "opening_browser", error: null } },
-    }));
-    let account: ConnectorAccount;
-    try {
-      account = await invoke<ConnectorAccount>("connectors_oauth_connect", {
-        provider,
-        label,
-        host: host ?? null,
-        client_id: clientId ?? null,
-        client_secret: clientSecret ?? null,
-      });
-    } catch (err) {
-      // The backend emits a terminal phase for every failure it reaches, and
-      // that phase is the better one to show — "cancelled" rather than
-      // "error", or `needs_client_id` with its own copy. Only an invoke that
-      // rejects before the command got that far (bad payload, a panic) leaves
-      // the pill mid-flight, and only that case is seeded here.
-      const message = errorMessage(err);
-      const reached = get().oauthStatus[provider]?.phase;
-      if (reached === undefined || !CONNECTOR_OAUTH_TERMINAL.includes(reached)) {
-        set((state) => ({
-          oauthStatus: { ...state.oauthStatus, [provider]: { phase: "error", error: message } },
-        }));
-      }
-      throw err;
-    }
-    await get().refresh();
-    return account;
-  },
+  oauthRegistered: (provider) => invoke<boolean>("connectors_oauth_registered", { provider }),
+
+  oauthConnect: ({ provider, label, host, clientId, clientSecret }) =>
+    signIn(provider, "connectors_oauth_connect", {
+      provider,
+      label,
+      host: host ?? null,
+      client_id: clientId ?? null,
+      client_secret: clientSecret ?? null,
+    }),
+
+  oauthReconnect: ({ id, provider, clientId, clientSecret }) =>
+    signIn(provider, "connectors_oauth_reconnect", {
+      id,
+      client_id: clientId ?? null,
+      client_secret: clientSecret ?? null,
+    }),
 
   oauthCancel: async (provider) => {
     await invoke("connectors_oauth_cancel", { provider });
