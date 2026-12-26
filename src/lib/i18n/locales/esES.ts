@@ -1375,6 +1375,7 @@ const translated: Record<string, string> = {
   "AutomationPanel.maxToolRoundsDescription": "Cuántas rondas de llamadas a herramientas puede usar un turno del chat antes de detenerse con un informe de progreso desde el que puedes continuar. Entre 5 y 500.",
   "DevServers.heading": "Servidores de desarrollo",
   "DevServers.description": "Lo que el agente inicia cuando necesita un servidor de este proyecto, en lugar de adivinar. Aun así pregunta antes de iniciarlo. Se guarda en este ordenador, no en el proyecto.",
+  "DevServers.onWindows": "En Windows, un servidor de desarrollo que inicia el agente puede usar la red, leer lo que puede leer cualquier usuario de este ordenador y añadir archivos nuevos donde puede hacerlo cualquier usuario. Tu carpeta de usuario sigue cerrada para él, salvo el proyecto y las herramientas que necesita. El agente pregunta antes de cada inicio, sea cual sea el modo de permisos. Algunas herramientas, como Next.js, no se inician así; ejecútalas tú en el terminal.",
   "DevServers.pageCheck": "Comprobar la página tras los cambios",
   "DevServers.pageCheckDescription": "Cuando el agente ha cambiado archivos mientras se ejecuta un servidor de este proyecto, la aplicación vuelve a cargar la página en el panel del navegador. El agente ve los errores que notifica la página, y una imagen si su modelo puede ver imágenes, y puede corregirlos. Se pierde lo que hayas escrito en la página.",
   "DevServers.empty": "Todavía no hay ningún servidor guardado para este proyecto.",

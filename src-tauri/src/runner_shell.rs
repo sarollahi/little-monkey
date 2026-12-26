@@ -55,7 +55,9 @@ const LEDGER_TICKS: u32 = 10;
 /// server that runs all day, so it happens as often as for any other command: see
 /// [`crate::resource_control::SAMPLE_INTERVAL`].
 const SAMPLE_TICKS: u32 = 5;
-const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// The first start in a project opens it and the tools to the command. On Windows
+/// that goes through every file, and to stop halfway would leave some closed.
+const START_TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 600 } else { 15 });
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the output pipes may stay open after the command's tree is gone.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
@@ -71,7 +73,8 @@ pub struct RunnerShell {
     pub command: String,
     pub cwd: PathBuf,
     pub workspace_root: PathBuf,
-    /// It may accept network connections, but not make any.
+    /// It may accept network connections, but not make any. On Windows see
+    /// [`crate::workspace_shell::spawn_listening`].
     #[serde(default)]
     pub listens: bool,
     pub status: BackgroundShellStatus,

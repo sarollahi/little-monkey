@@ -4,6 +4,10 @@
 //! It is a background command like any other, with the same question, the same
 //! confinement, and its place in the Background Tasks panel. Only the command and
 //! the port come from the user instead of the model.
+//!
+//! On Windows a server cannot work in that confinement. There it runs in another
+//! one, `little_monkey_lib::windows_server_limit`, and the question says what that
+//! opens and is asked every time, in every mode.
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -22,6 +26,9 @@ pub const NAME: &str = "start_dev_server";
 /// Until a server answers. The first start of a large project takes a while.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const LOOK_AGAIN: Duration = Duration::from_millis(300);
+/// How long a server that answers may still say that it cannot work in the
+/// confinement of Windows.
+const FIRST_WORDS: Duration = Duration::from_secs(3);
 /// How much of the output comes with the answer.
 const OUTPUT_BYTES: usize = 4_000;
 
@@ -99,10 +106,7 @@ pub async fn start(
             "note": format!("Something already answers on port {}, which this chat did not start. It may be the user's own dev server, or that of another chat. Look at the page before you rely on it.", server.port),
         }));
     }
-    if cfg!(windows) {
-        return Err(not_on_windows(&server));
-    }
-    let question = question(&server);
+    let question = question(&server, cfg!(windows));
     let task = background_shell_tool::launch(
         state,
         perms,
@@ -111,6 +115,7 @@ pub async fn start(
             cwd: Some(&folder.to_string_lossy()),
             listens: true,
             open_question: Some(&question),
+            every_time: cfg!(windows),
         },
         checkpoint_id,
     )
@@ -118,21 +123,35 @@ pub async fn start(
     wait(data_dir, task, server, false).await
 }
 
-/// See `workspace_shell::spawn_listening`: there it would run and never answer.
-fn not_on_windows(server: &DevServer) -> String {
-    format!(
-        "On Windows a command of the agent cannot accept connections, so you cannot start \"{}\". Ask the user to run {} in the Terminal panel, then use {}.",
-        server.name,
-        place(server),
-        server.address()
-    )
-}
-
-fn question(server: &DevServer) -> String {
-    format!(
+fn question(server: &DevServer, windows: bool) -> String {
+    let start = format!(
         "Start the dev server \"{}\": {}",
         server.name,
         place(server)
+    );
+    if windows {
+        format!("{start}. On Windows it can use the network, read what every user of this computer can read, and add new files where every user can. Your user folder stays closed to it, except this project and the tools it needs.")
+    } else {
+        start
+    }
+}
+
+/// What Node says when a tool talks to a child process through a pipe, which the
+/// confinement of Windows refuses. See `little_monkey_lib::windows_server_limit`.
+fn needs_a_terminal(output: &str, windows: bool) -> bool {
+    // `spawn EPERM`, or `spawnSync C:\...\node.exe EPERM`.
+    windows
+        && output
+            .lines()
+            .any(|line| line.contains("spawn") && line.contains(" EPERM"))
+}
+
+fn in_a_terminal(server: &DevServer) -> String {
+    format!(
+        "\"{}\" starts a helper process in a way that the agent's confinement on Windows does not allow, so it was stopped. Do not start it again. Ask the user to run {} in the Terminal panel, then use {}.",
+        server.name,
+        place(server),
+        server.address()
     )
 }
 
@@ -192,7 +211,21 @@ async fn wait(
                 std::thread::sleep(LOOK_AGAIN);
                 continue;
             }
-            let output = runner_shell::output(&data_dir, &task, 0)?.text;
+            let read = || runner_shell::output(&data_dir, &task, 0).map(|output| output.text);
+            let mut output = read()?;
+            if cfg!(windows) && !was_running {
+                let deadline = Instant::now() + FIRST_WORDS;
+                while !over && !needs_a_terminal(&output, true) && Instant::now() < deadline {
+                    std::thread::sleep(LOOK_AGAIN);
+                    output = read()?;
+                }
+            }
+            if needs_a_terminal(&output, cfg!(windows)) {
+                if !over {
+                    runner_shell::stop(&data_dir, &task.id)?;
+                }
+                return Err(in_a_terminal(&server));
+            }
             return Ok(outcome(&task, &server, was_running, answering, output));
         }
     })
@@ -246,10 +279,28 @@ mod tests {
     }
 
     #[test]
-    fn on_windows_the_user_is_told_what_to_run() {
-        let told = not_on_windows(&server("Web", "app", 5173));
+    fn a_server_that_windows_cannot_confine_goes_to_the_terminal() {
+        let said = "Error: spawn EPERM\n    at ChildProcess.spawn";
+        assert!(needs_a_terminal(said, true));
+        assert!(needs_a_terminal(
+            "Error: spawnSync C:\\node.exe EPERM",
+            true
+        ));
+        assert!(!needs_a_terminal(said, false));
+        assert!(!needs_a_terminal("ready on port 5173", true));
+        let told = in_a_terminal(&server("Web", "app", 5173));
         assert!(told.contains("`npm run dev` in app"), "{told}");
         assert!(told.contains(":5173"), "{told}");
+    }
+
+    #[test]
+    fn on_windows_the_question_says_what_it_opens() {
+        let server = server("Web", "", 5173);
+        let asked = question(&server, true);
+        assert!(asked.contains("user folder stays closed"), "{asked}");
+        assert!(asked.contains("use the network"), "{asked}");
+        assert!(asked.contains("add new files"), "{asked}");
+        assert!(!question(&server, false).contains("Windows"));
     }
 
     #[test]
@@ -260,8 +311,12 @@ mod tests {
             folder: "f".repeat(dev_servers::MAX_FOLDER_CHARS),
             port: 1,
         };
-        let question = background_shell_tool::with_note(&question(&longest), true);
-        assert!(question.chars().count() <= crate::permission::MAX_QUESTION_CHARS);
+        for asked in [
+            background_shell_tool::with_note(&question(&longest, false), true),
+            question(&longest, true),
+        ] {
+            assert!(asked.chars().count() <= crate::permission::MAX_QUESTION_CHARS);
+        }
     }
 
     #[test]

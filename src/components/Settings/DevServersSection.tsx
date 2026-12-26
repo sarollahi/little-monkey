@@ -108,6 +108,7 @@ export function DevServersSection({ rootsVersion }: { rootsVersion: number }) {
   return (
     <div className="flex flex-col gap-2.5 py-2.5">
       <p className="text-xs text-muted">{t("DevServers.description")}</p>
+      {navigator.userAgent.includes("Windows") && <p className="text-xs text-muted">{t("DevServers.onWindows")}</p>}
       {error !== null && (
         <p role="alert" className="break-words text-xs text-danger">
           {error}
