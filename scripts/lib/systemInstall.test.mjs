@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { OUTCOME } from "./installSmoke.mjs";
-import { desktopEntry, mainWindow, programOf, registryValues, testInstall } from "./systemInstall.mjs";
+import { describeEnd, desktopEntry, mainWindow, programOf, registryValues, testInstall } from "./systemInstall.mjs";
 
 const PATIENCE = { startMs: 40, stayMs: 5, stepMs: 5, settleMs: 40 };
 
@@ -131,6 +131,19 @@ test("a previous release that does not start is no fault of this one", async () 
   });
   assert.equal(legs["use 1.0.0"].outcome, OUTCOME.Skip);
   assert.deepEqual(failed(legs), []);
+});
+
+test("a failed start says how the program ended", async () => {
+  const start = () => {};
+  const said = await run({ start, lastWords: (program) => `${program} said: no library` });
+  assert.match(said.start.reason, /not running.*; \/app\/little-monkey said: no library$/);
+  const unknown = await run({ start, lastWords: () => { throw new Error("no rights"); } });
+  assert.match(unknown.start.reason, /not running.*; why is not known: no rights$/);
+
+  assert.match(describeEnd({ status: 101, stderr: "thread 'main' panicked:\r\nno shortcut\r\n" }), /code 101 and said: thread 'main' panicked: \| no shortcut$/);
+  assert.match(describeEnd({ status: 3221225781 }), /code 0xC0000135, a library that it needs is missing and said nothing$/);
+  assert.match(describeEnd({ status: null, signal: "SIGSEGV" }), /ended with SIGSEGV/);
+  assert.match(describeEnd({ status: null, signal: "SIGKILL", stillRunning: true }), /keeps running$/);
 });
 
 test("the answers of the systems are read correctly", () => {

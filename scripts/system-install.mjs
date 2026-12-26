@@ -28,7 +28,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { OUTCOME, exitCodeFor, formatLeg, installPlanFor } from "./lib/installSmoke.mjs";
 import {
-  APP_NAME, LINK_SCHEME, desktopEntry, mainWindow, programOf, registryValues, testInstall,
+  APP_NAME, LINK_SCHEME, describeEnd, desktopEntry, mainWindow, programOf, registryValues, testInstall,
 } from "./lib/systemInstall.mjs";
 import { unpack, walk } from "./lib/unpackInstaller.mjs";
 
@@ -49,6 +49,14 @@ function stop(why) {
 function ask(program, args) {
   const { status, stdout } = spawnSync(program, args, { encoding: "utf8", timeout: 120_000, windowsHide: true });
   return status === 0 ? stdout : null;
+}
+
+function lastWords(program) {
+  const { status, signal, stderr, error } = spawnSync(program, [], {
+    encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", stdio: ["ignore", "ignore", "pipe"],
+  });
+  if (error && error.code !== "ETIMEDOUT") return `started directly, it does not start: ${error.message}`;
+  return describeEnd({ status, signal, stderr, stillRunning: error?.code === "ETIMEDOUT" });
 }
 
 const run = (program, args, options = {}) =>
@@ -111,6 +119,7 @@ function linux() {
       return path && existsSync(path) ? entryOf(path) : null;
     },
     cliVersion,
+    lastWords,
     exists: existsSync,
     start: () => run("gtk-launch", [basename(entryFile())], { timeout: 60_000 }),
     window: () => mainWindow(ask("xwininfo", ["-root", "-tree"]) ?? ""),
@@ -173,6 +182,7 @@ function windows() {
       return command ? { program: programOf(command[""]), passed: command[""].includes("%1") } : null;
     },
     cliVersion,
+    lastWords,
     exists: existsSync,
     start: () => powershell(`Start-Process -FilePath ${quoted(inMenu())}`),
     window: () =>
@@ -239,6 +249,7 @@ function macOS() {
       return null;
     },
     cliVersion,
+    lastWords,
     exists: existsSync,
     start: () => run("open", ["-a", app], { timeout: 60_000 }),
     // The title of another program's window needs a permission; its owner does not.

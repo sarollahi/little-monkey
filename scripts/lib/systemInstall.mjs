@@ -21,6 +21,8 @@
  *   start()               starts the app through the start menu entry
  *   window()              the title of its main window, or null
  *   running()             whether the app runs
+ *   lastWords?(program)   what the program says when it is started without the
+ *                         start menu and ends, for the report of a failed start
  *   stop()                ends it
  *   uninstall()           removes it the way a user does
  *   leftovers()           what is still there of it, apart from the user's data
@@ -86,20 +88,33 @@ async function within(ms, step, ask) {
   }
 }
 
+/**
+ * How a program ended, in one line. A program without a console says nothing to
+ * anybody who starts it from the start menu, and "it is not running" is no help to
+ * somebody who has to repair a release.
+ */
+export function describeEnd({ status, signal, stderr = "", stillRunning = false }) {
+  if (stillRunning) return "started directly, it keeps running";
+  // Windows answers with codes such as 0xC0000135, which nobody knows in decimal.
+  const code = status > 255 || status < 0 ? `0x${(status >>> 0).toString(16).toUpperCase()}` : status;
+  const meaning = { "0xC0000135": ", a library that it needs is missing", "0xC0000409": ", it stopped itself", "0xC0000005": ", it crashed" }[code] ?? "";
+  const lines = stderr.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-8);
+  return `started directly, it ended with ${signal ?? `code ${code}${meaning}`}${lines.length > 0 ? ` and said: ${lines.join(" | ")}` : " and said nothing"}`;
+}
+
 /** Starts the app from the start menu and waits for a window that stays. */
 async function checkStart(system, { startMs, stayMs, stepMs }) {
   try {
     await system.start();
     const title = await within(startMs, stepMs, () => system.window());
     if (!title) {
-      return fail(
-        (await system.running())
-          ? `the app runs, but shows no window after ${startMs / 1000} seconds`
-          : "the app is not running after it was started from the start menu",
-      );
+      if (await system.running()) return fail(`the app runs, but shows no window after ${startMs / 1000} seconds`);
+      return fail(`the app is not running after it was started from the start menu${await lastWords(system)}`);
     }
     await sleep(stayMs);
-    if (!(await system.running())) return fail("the app ended by itself after it had shown its window");
+    if (!(await system.running())) {
+      return fail(`the app ended by itself after it had shown its window${await lastWords(system)}`);
+    }
     const own = existsSync(system.dataFolder)
       ? readdirSync(system.dataFolder).filter((name) => name !== TEST_FILE)
       : [];
@@ -107,6 +122,15 @@ async function checkStart(system, { startMs, stayMs, stepMs }) {
     return pass(`the app starts from the start menu, shows its window and keeps running`);
   } finally {
     await system.stop();
+  }
+}
+
+async function lastWords(system) {
+  try {
+    const words = await system.lastWords?.((await system.entry())?.program);
+    return words ? `; ${words}` : "";
+  } catch (error) {
+    return `; why is not known: ${error.message}`;
   }
 }
 
