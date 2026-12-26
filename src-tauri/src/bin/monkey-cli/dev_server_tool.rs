@@ -13,7 +13,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use little_monkey_lib::dev_servers::{self, DevServer};
+use little_monkey_lib::dev_servers::{self, DevServer, ServerAccount};
 use little_monkey_lib::runner_shell::{self, RunnerShell};
 use little_monkey_lib::{output_cap, workspace, AppState};
 use serde_json::{json, Value};
