@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { Button, StatusPill } from "../ui";
+import { DevServersSection } from "./DevServersSection";
 import {
   MAX_CHECKPOINT_RETENTION,
   MAX_MAX_CONCURRENT_SUBAGENTS,
@@ -1328,6 +1329,15 @@ export function AutomationPanel() {
           </div>
         </div>
       </section>
+
+      {hasWorkspace && (
+        <section>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("DevServers.heading")}</h3>
+          <div className="rounded-lg border border-border bg-background px-3">
+            <DevServersSection rootsVersion={rootsVersion} />
+          </div>
+        </section>
+      )}
 
       <section>
         <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("AutomationPanel.riskAnnotationsHeading")}</h3>

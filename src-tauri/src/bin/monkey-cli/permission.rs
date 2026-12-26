@@ -67,7 +67,7 @@ fn kind_of_step(tool: &str, kind: &str) -> String {
 }
 
 /// A page can call its button anything, at any length.
-const MAX_QUESTION_CHARS: usize = 600;
+pub const MAX_QUESTION_CHARS: usize = 600;
 
 /// Mode-based short-circuit decision, mirroring the GUI's
 /// `permissions::mode_short_circuit` exactly — including `run_shell`'s
