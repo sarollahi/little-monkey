@@ -187,7 +187,7 @@ export function DatasetPicker({
       {reading && <p role="status" className="text-xs text-muted">{t("LoraTraining.readingData")}</p>}
       <ProblemNotice problem={problem} />
       {view && (
-        <div className={`flex flex-col gap-3 ${reading ? "opacity-60" : ""}`}>
+        <div className="flex flex-col gap-3" aria-busy={reading}>
           <DatasetFacts summary={view.summary} />
           <details className="text-xs text-muted">
             <summary className="cursor-pointer">{t("LoraTraining.preview")}</summary>
