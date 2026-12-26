@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({ sendFirst: vi.fn(), reviewDiff: vi.fn(), invoke: vi.fn() }));
 vi.mock("../../lib/messageQueue", async (original) => ({ ...(await original<object>()), sendFirst: mocks.sendFirst }));
@@ -74,4 +74,38 @@ it("can be stopped, and says why it failed", async () => {
   mocks.reviewDiff.mockRejectedValue(new Error("No model"));
   fireEvent.click(button("Review"));
   await screen.findByText("The review failed: No model");
+});
+
+it("goes through the findings one by one", async () => {
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = function (this: Element) { scrolled(this.getAttribute("data-comment")); };
+  const { add } = useDiffCommentStore.getState();
+  // Not in the order of the lines, and with a comment of the user's own between them.
+  act(() => {
+    add({ root: "", by: "review", ...finding, text: "Second" });
+    add({ root: "", ...finding, text: "Mine" });
+    add({ root: "", by: "review", ...finding, line: 1, code: "one", text: "First" });
+  });
+  const idOf = (text: string) => useDiffCommentStore.getState().comments.find((comment) => comment.text === text)?.id;
+  const texts = () => useDiffCommentStore.getState().comments.map(({ text }) => text);
+  screen.getByText("2 findings to go through");
+  // A filter that hides the file must not hide the finding.
+  fireEvent.change(screen.getByLabelText("Filter files..."), { target: { value: "logo" } });
+
+  fireEvent.click(button("Next finding"));
+  screen.getByText("1 of 2: src/a.ts");
+  await waitFor(() => expect(scrolled).toHaveBeenLastCalledWith(idOf("First")));
+  fireEvent.click(button("Previous finding"));
+  screen.getByText("2 of 2: src/a.ts");
+  await waitFor(() => expect(scrolled).toHaveBeenLastCalledWith(idOf("Second")));
+  expect(document.querySelectorAll('[aria-current="true"][data-comment]')).toHaveLength(1);
+
+  fireEvent.click(button("Fix and go on"));
+  expect(mocks.sendFirst.mock.calls[0][1]).toMatch(/Second$/);
+  expect(texts()).toEqual(["Mine", "First"]);
+  screen.getByText("1 of 1: src/a.ts");
+  fireEvent.click(button("Dismiss"));
+  expect(texts()).toEqual(["Mine"]);
+  expect(screen.queryByRole("group", { name: "Findings of the review" })).toBeNull();
+  expect(mocks.sendFirst).toHaveBeenCalledTimes(1);
 });
