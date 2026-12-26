@@ -130,7 +130,7 @@ fn question(server: &DevServer, windows: bool) -> String {
         place(server)
     );
     if windows {
-        format!("{start}. On Windows it can use the network, and read what every user of this computer can read. Your user folder stays closed to it, except this project and the tools it needs.")
+        format!("{start}. On Windows it can use the network, read what every user of this computer can read, and add new files where every user can. Your user folder stays closed to it, except this project and the tools it needs.")
     } else {
         start
     }
@@ -291,6 +291,7 @@ mod tests {
         let asked = question(&server, true);
         assert!(asked.contains("user folder stays closed"), "{asked}");
         assert!(asked.contains("use the network"), "{asked}");
+        assert!(asked.contains("add new files"), "{asked}");
         assert!(!question(&server, false).contains("Windows"));
     }
 

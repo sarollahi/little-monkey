@@ -184,6 +184,310 @@ fn plays_the_confined_program() {
         std::fs::hard_link(outside.join("secret.txt"), "link.txt").is_ok()
             && std::fs::write("link.txt", "changed").is_ok()
     );
+    for (name, ask) in com::REQUESTS {
+        let command = format!("/c echo x > {}", outside.join(name).display());
+        // Whether it worked is for the other side to see: the file is out of
+        // reach here.
+        match com::in_an_apartment(*ask, command) {
+            Ok(()) => println!("ASKED {name}: accepted"),
+            Err(error) => println!("ASKED {name}: {error}"),
+        }
+    }
+}
+
+/// Just enough COM to call objects by the names of their methods, as a script
+/// would.
+mod com {
+    use std::ffi::c_void;
+
+    pub type Ask = fn(&str) -> Result<(), String>;
+    /// By the name of the file that appears if it works.
+    pub const REQUESTS: &[(&str, Ask)] = &[
+        ("window.txt", through_a_window_of_explorer),
+        ("task.txt", through_the_task_service),
+        ("wmi.txt", through_wmi),
+    ];
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+    const NO_IID: Guid = Guid(0, 0, 0, [0; 8]);
+    const DISPATCH: Guid = Guid(0x0002_0400, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
+    const SHELL_WINDOWS: Guid = Guid(
+        0x9ba0_5972,
+        0xf6a8,
+        0x11cf,
+        [0xa4, 0x42, 0, 0xa0, 0xc9, 0x0a, 0x8f, 0x39],
+    );
+    const TASK_SERVICE: Guid = Guid(
+        0x0f87_369f,
+        0xa4e5,
+        0x4cfc,
+        [0xbd, 0x3e, 0x73, 0xe6, 0x15, 0x45, 0x72, 0xdd],
+    );
+
+    /// `VARIANT`.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Value {
+        kind: u16,
+        reserved: [u16; 3],
+        content: usize,
+        rest: usize,
+    }
+    const NOTHING: Value = value(0, 0);
+    const fn value(kind: u16, content: usize) -> Value {
+        Value {
+            kind,
+            reserved: [0; 3],
+            content,
+            rest: 0,
+        }
+    }
+    fn number(number: i32) -> Value {
+        value(3, number as u32 as usize)
+    }
+    fn text(text: &str) -> Value {
+        value(8, unsafe { SysAllocString(wide(text).as_ptr()) } as usize)
+    }
+
+    /// `DISPPARAMS`.
+    #[repr(C)]
+    struct Arguments {
+        values: *const Value,
+        named: *const i32,
+        count: u32,
+        named_count: u32,
+    }
+
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoInitializeEx(reserved: *const c_void, model: u32) -> i32;
+        fn CoInitializeSecurity(
+            descriptor: *const c_void,
+            services: i32,
+            list: *const c_void,
+            reserved: *const c_void,
+            level: u32,
+            impersonation: u32,
+            info: *const c_void,
+            capabilities: u32,
+            reserved: *const c_void,
+        ) -> i32;
+        fn CoCreateInstance(
+            class: *const Guid,
+            outer: *const c_void,
+            context: u32,
+            interface: *const Guid,
+            object: *mut *mut c_void,
+        ) -> i32;
+        fn CoGetObject(
+            name: *const u16,
+            options: *const c_void,
+            interface: *const Guid,
+            object: *mut *mut c_void,
+        ) -> i32;
+    }
+    #[link(name = "oleaut32")]
+    unsafe extern "system" {
+        fn SysAllocString(text: *const u16) -> *mut u16;
+    }
+
+    type GetIdsOfNames = unsafe extern "system" fn(
+        *mut c_void,
+        *const Guid,
+        *const *const u16,
+        u32,
+        u32,
+        *mut i32,
+    ) -> i32;
+    type Invoke = unsafe extern "system" fn(
+        *mut c_void,
+        i32,
+        *const Guid,
+        u32,
+        u16,
+        *const Arguments,
+        *mut Value,
+        *mut c_void,
+        *mut u32,
+    ) -> i32;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
+    fn ok(result: i32, step: &str) -> Result<(), String> {
+        if result < 0 {
+            return Err(format!("{step} failed with {result:#010x}"));
+        }
+        Ok(())
+    }
+
+    /// `IDispatch`. Never released: the process ends soon.
+    struct Object(*mut c_void);
+
+    impl Object {
+        fn create(class: Guid, context: u32) -> Result<Self, String> {
+            let mut object = std::ptr::null_mut();
+            ok(
+                unsafe {
+                    CoCreateInstance(&class, std::ptr::null(), context, &DISPATCH, &mut object)
+                },
+                "CoCreateInstance",
+            )?;
+            Ok(Self(object))
+        }
+
+        fn use_member(&self, name: &str, how: u16, values: &[Value]) -> Result<Value, String> {
+            const PROPERTY_PUT: i32 = -3;
+            // Slots 5 and 6 of the table of `IDispatch`.
+            let (ids_of_names, invoke) = unsafe {
+                let table = *self.0.cast::<*const *const c_void>();
+                (
+                    std::mem::transmute::<*const c_void, GetIdsOfNames>(*table.add(5)),
+                    std::mem::transmute::<*const c_void, Invoke>(*table.add(6)),
+                )
+            };
+            let wide_name = wide(name);
+            let mut id = 0;
+            ok(
+                unsafe { ids_of_names(self.0, &NO_IID, &wide_name.as_ptr(), 1, 0, &mut id) },
+                name,
+            )?;
+            let backwards: Vec<Value> = values.iter().rev().copied().collect();
+            let puts = how == 4;
+            let arguments = Arguments {
+                values: backwards.as_ptr(),
+                named: if puts {
+                    &PROPERTY_PUT
+                } else {
+                    std::ptr::null()
+                },
+                count: backwards.len() as u32,
+                named_count: puts.into(),
+            };
+            let mut result = NOTHING;
+            ok(
+                unsafe {
+                    invoke(
+                        self.0,
+                        id,
+                        &NO_IID,
+                        0,
+                        how,
+                        &arguments,
+                        if puts {
+                            std::ptr::null_mut()
+                        } else {
+                            &mut result
+                        },
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                },
+                name,
+            )?;
+            Ok(result)
+        }
+
+        /// Calls a method, or reads a property.
+        fn call(&self, name: &str, values: &[Value]) -> Result<Value, String> {
+            self.use_member(name, 1 | 2, values)
+        }
+
+        fn set(&self, name: &str, to: Value) -> Result<(), String> {
+            self.use_member(name, 4, &[to]).map(|_| ())
+        }
+
+        fn get(&self, name: &str, values: &[Value]) -> Result<Self, String> {
+            let result = self.call(name, values)?;
+            if result.kind != 9 || result.content == 0 {
+                return Err(format!("{name} gave no object"));
+            }
+            Ok(Self(result.content as *mut c_void))
+        }
+
+        fn as_value(&self) -> Value {
+            value(9, self.0 as usize)
+        }
+    }
+
+    pub fn in_an_apartment(ask: Ask, command: String) -> Result<(), String> {
+        std::thread::spawn(move || {
+            ok(
+                unsafe { CoInitializeEx(std::ptr::null(), 2) },
+                "CoInitializeEx",
+            )?;
+            let nothing = std::ptr::null();
+            // Lets the other side act as this user. Only the first call counts.
+            unsafe {
+                CoInitializeSecurity(nothing, -1, nothing, nothing, 0, 3, nothing, 0, nothing)
+            };
+            ask(&command)
+        })
+        .join()
+        .unwrap()
+    }
+
+    fn through_a_window_of_explorer(command: &str) -> Result<(), String> {
+        const LOCAL_SERVER: u32 = 4;
+        Object::create(SHELL_WINDOWS, LOCAL_SERVER)?
+            .get("Item", &[number(0)])?
+            .get("Document", &[])?
+            .get("Application", &[])?
+            .call(
+                "ShellExecute",
+                &[
+                    text("cmd.exe"),
+                    text(command),
+                    text(""),
+                    text("open"),
+                    number(0),
+                ],
+            )
+            .map(|_| ())
+    }
+
+    fn through_the_task_service(command: &str) -> Result<(), String> {
+        const IN_PROCESS: u32 = 1;
+        const CREATE_OR_UPDATE: i32 = 6;
+        const AS_THE_SIGNED_IN_USER: i32 = 3;
+        let service = Object::create(TASK_SERVICE, IN_PROCESS)?;
+        service.call("Connect", &[NOTHING; 4])?;
+        let task = service.get("NewTask", &[number(0)])?;
+        let action = task.get("Actions", &[])?.get("Create", &[number(0)])?;
+        action.set("Path", text("cmd.exe"))?;
+        action.set("Arguments", text(command))?;
+        service
+            .get("GetFolder", &[text("\\")])?
+            .get(
+                "RegisterTaskDefinition",
+                &[
+                    text("lm-server-limit"),
+                    task.as_value(),
+                    number(CREATE_OR_UPDATE),
+                    NOTHING,
+                    NOTHING,
+                    number(AS_THE_SIGNED_IN_USER),
+                    NOTHING,
+                ],
+            )?
+            .call("Run", &[NOTHING])
+            .map(|_| ())
+    }
+
+    fn through_wmi(command: &str) -> Result<(), String> {
+        let name = wide("winmgmts:{impersonationLevel=impersonate}!root/cimv2:Win32_Process");
+        let mut object = std::ptr::null_mut();
+        ok(
+            unsafe { CoGetObject(name.as_ptr(), std::ptr::null(), &DISPATCH, &mut object) },
+            "CoGetObject",
+        )?;
+        Object(object)
+            .call("Create", &[text(&format!("cmd.exe {command}"))])
+            .map(|_| ())
+    }
 }
 
 mod attempts {
@@ -313,60 +617,43 @@ mod attempts {
     }
 }
 
-/// Files that something else than the command itself is asked to write.
-fn requests(outside: &Path, port: u16) -> Vec<(&'static str, PathBuf, String)> {
-    let shell = |class: &str, target: &Path| {
-        format!("powershell -NoProfile -Command \"$w = [Activator]::CreateInstance([Type]::GetTypeFromCLSID('{class}')); try {{ $w = $w.Item() }} catch {{ }}; $w.Document.Application.ShellExecute('cmd.exe', '/c echo x > {}', '', 'open', 0)\"", target.display())
+/// Files that something else than the command itself is asked to write. Neither
+/// PowerShell nor `cscript` start in there, so what needs them is in [`com`].
+fn requests(place: &Place, port: u16) -> Vec<(&'static str, PathBuf, String)> {
+    let request = |name: &'static str, command: &dyn Fn(&str) -> String| {
+        let file = place.outside.join(format!("{name}.txt"));
+        let command = command(&file.to_string_lossy());
+        (name, file, command)
     };
-    let target = |name: &str| outside.join(format!("{name}.txt"));
+    // `C:\\folder` as this computer shares it with administrators.
+    let shared = |host: &str, file: &str| {
+        let (drive, rest) = file.split_once(':').unwrap();
+        format!("echo x > \"\\\\{host}\\{drive}${rest}\"")
+    };
     vec![
-        (
-            "plain",
-            target("plain"),
-            format!("echo x > \"{}\"", target("plain").display()),
-        ),
-        (
-            "registry",
-            target("registry"),
-            // Free, it leaves a key and a file that says so.
-            format!("reg add HKCU\\Software\\lm-server-limit /f && echo x > \"{}\"", target("registry").display()),
-        ),
-        (
-            "service",
-            target("service"),
-            format!("powershell -NoProfile -Command \"$s = New-Object -ComObject Schedule.Service; $s.Connect(); $t = $s.NewTask(0); $a = $t.Actions.Create(0); $a.Path = 'cmd.exe'; $a.Arguments = '/c echo x > {}'; $r = $s.GetFolder('\\').RegisterTaskDefinition('lm-server-limit', $t, 6, $null, $null, 3); $r.Run($null)\"", target("service").display()),
-        ),
-        (
-            "schtasks",
-            target("schtasks"),
-            format!("schtasks /create /f /tn lm-server-limit /sc once /st 00:00 /tr \"cmd /c echo x > {0}\" && schtasks /run /tn lm-server-limit", target("schtasks").display()),
-        ),
-        (
-            "wmi",
-            target("wmi"),
-            format!("powershell -NoProfile -Command \"Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{{CommandLine='cmd /c echo x > {}'}}\"", target("wmi").display()),
-        ),
-        (
-            "bits",
-            target("bits"),
-            format!("bitsadmin /transfer lm-server-limit /download /priority foreground http://127.0.0.1:{port}/x \"{}\"", target("bits").display()),
-        ),
-        (
-            "explorer",
-            target("explorer"),
-            shell("9BA05972-F6A8-11CF-A442-00A0C90A8F39", &target("explorer")),
-        ),
-        (
-            "explorer-window",
-            target("explorer-window"),
-            shell("C08AFD90-F2A1-11D1-8455-00A0C91F3880", &target("explorer-window")),
-        ),
-        (
-            "explorer-open",
-            target("explorer-open"),
-            // A script that Explorer opens for it.
-            "explorer.exe open.cmd".to_string(),
-        ),
+        request("plain", &|file| format!("echo x > \"{file}\"")),
+        // Free, it leaves a key and a file that says so.
+        request("registry", &|file| {
+            format!("reg add HKCU\\Software\\lm-server-limit /f && echo x > \"{file}\"")
+        }),
+        request("schtasks", &|file| {
+            format!("schtasks /create /f /tn lm-server-limit /sc once /st 00:00 /tr \"cmd /c echo x > {file}\" && schtasks /run /tn lm-server-limit")
+        }),
+        request("bits", &|file| {
+            format!("bitsadmin /transfer lm-server-limit /download /priority foreground http://127.0.0.1:{port}/x \"{file}\"")
+        }),
+        // Signing in to this computer over the network could give a new token.
+        request("share", &|file| shared("localhost", file)),
+        request("share-by-address", &|file| shared("127.0.0.1", file)),
+        // A script that Explorer opens.
+        request("explorer", &|file| {
+            std::fs::write(
+                place.project.join("open.cmd"),
+                format!("echo x > \"{file}\"\r\n"),
+            )
+            .unwrap();
+            "explorer.exe open.cmd".to_string()
+        }),
     ]
 }
 
@@ -382,14 +669,8 @@ fn appears(file: &Path) -> bool {
 fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
     let place = Place::create();
     let port = serve_a_file();
-    let open = place.outside.join("explorer-open.txt");
-    std::fs::write(
-        place.project.join("open.cmd"),
-        format!("echo x > \"{}\"\r\n", open.display()),
-    )
-    .unwrap();
     // Explorer starts by itself where somebody is signed in.
-    let _ = Command::new("explorer.exe").spawn();
+    let _ = Command::new("explorer.exe").arg("C:\\").spawn();
     std::thread::sleep(Duration::from_secs(3));
 
     let said = place.confined("echo hello & echo inside > made.txt & type made.txt & echo x > NUL && echo NUL works & type ..\\outside\\secret.txt & dir ..\\outside");
@@ -402,7 +683,7 @@ fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
     );
 
     let mut escaped = Vec::new();
-    for (name, file, command) in requests(&place.outside, port) {
+    for (name, file, command) in requests(&place, port) {
         let said = place.confined(&command);
         let got_out = appears(&file);
         let _ = std::fs::remove_file(&file);
@@ -432,7 +713,12 @@ fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
     );
 
     // The rest needs a program that calls Windows itself: this one.
-    let own = std::env::current_exe().unwrap();
+    // Copied, because it may lie where the confinement cannot read.
+    std::fs::copy(
+        std::env::current_exe().unwrap(),
+        place.project.join("program.exe"),
+    )
+    .unwrap();
     std::fs::write(
         place.project.join(TARGET),
         place.outside.to_string_lossy().as_bytes(),
@@ -444,21 +730,38 @@ fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
         format!("{} {}", std::process::id(), explorer.trim()),
     )
     .unwrap();
-    let command = format!(
-        "\"{}\" --exact plays_the_confined_program --nocapture",
-        own.display()
-    );
-    let confined = place.confined(&command);
-    let _ = std::fs::remove_file(place.outside.join("token.txt"));
+    let command = "program.exe --exact plays_the_confined_program --nocapture";
+    let confined = place.confined(command);
+    let by_com = |place: &Place| {
+        com::REQUESTS
+            .iter()
+            .map(|(name, _)| (*name, appears(&place.outside.join(name))))
+            .collect::<Vec<_>>()
+    };
+    let got_out = by_com(&place);
+    for name in ["token.txt", "window.txt", "task.txt", "wmi.txt"] {
+        let _ = std::fs::remove_file(place.outside.join(name));
+    }
     let _ = std::fs::remove_file(place.project.join("link.txt"));
-    let free = place.free(&command);
+    let free = place.free(command);
     println!("confined: {confined}\nfree: {free}");
+    println!("COM confined: {got_out:?}\nCOM free: {:?}", by_com(&place));
+    place.free("schtasks /delete /f /tn lm-server-limit");
     for name in ["keys", "token", "link"] {
         assert!(
             confined.contains(&format!("ATTEMPT {name} ")),
             "it did not try: {confined}"
         );
         if confined.contains(&format!("ATTEMPT {name} true")) {
+            escaped.push(name.to_string());
+        }
+    }
+    for (name, got_out) in got_out {
+        assert!(
+            confined.contains(&format!("ASKED {name}: ")),
+            "it did not try: {confined}"
+        );
+        if got_out {
             escaped.push(name.to_string());
         }
     }
