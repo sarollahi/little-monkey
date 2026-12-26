@@ -93,6 +93,8 @@ pub enum MlxError {
         architecture: String,
         package_version: String,
     },
+    /// The model is switched to an adapter that cannot be loaded.
+    Adapter(String),
     ModelNotFound(String),
     ModelAlreadyRunning(String),
     RequestAlreadyRunning(String),
@@ -148,6 +150,11 @@ impl fmt::Display for MlxError {
                 "this model's architecture ({architecture}) has no loader in the installed MLX \
                  runtime ({package_version}) — update the MLX runtime from Runtime Hub, or pick a \
                  model the installed one supports"
+            ),
+            Self::Adapter(message) => write!(
+                f,
+                "this model is switched to a trained adapter that cannot be loaded: {message}. \
+                 Switch the adapter off in Runtime Hub → Training to use the model without it"
             ),
             Self::ModelNotFound(model) => write!(f, "MLX model {model:?} is not registered"),
             Self::ModelAlreadyRunning(model) => {
@@ -1176,6 +1183,7 @@ pub struct MlxRuntimeAdapter {
     installer: Arc<MlxPackageInstaller>,
     controller: Arc<dyn MlxServiceController>,
     models: BTreeMap<String, MlxModelRecord>,
+    adapters: Option<crate::lora_training::Store>,
     state: Mutex<MlxAdapterState>,
 }
 
@@ -1201,8 +1209,44 @@ impl MlxRuntimeAdapter {
             installer,
             controller,
             models: by_id,
+            adapters: None,
             state: Mutex::new(MlxAdapterState::default()),
         })
+    }
+
+    /// Loads a model with the trained adapter it is switched to. Looked up at
+    /// every start, so switching one changes nothing about the models here.
+    #[must_use]
+    pub fn with_adapters(mut self, adapters: crate::lora_training::Store) -> Self {
+        self.adapters = Some(adapters);
+        self
+    }
+
+    /// The options that load the adapter of `model`, if it is switched to one.
+    fn adapter_arguments(
+        &self,
+        model: &MlxModelRecord,
+        install: &VerifiedMlxInstall,
+    ) -> MlxResult<Vec<String>> {
+        let Some(adapters) = &self.adapters else {
+            return Ok(Vec::new());
+        };
+        let folder = adapters
+            .active_for(&model.local_path)
+            .map_err(|problem| MlxError::Adapter(problem.to_string()))?;
+        let Some(folder) = folder else {
+            return Ok(Vec::new());
+        };
+        if !crate::lora_training::service_loads_adapters(&install.service_entry) {
+            return Err(MlxError::Adapter(format!(
+                "the installed MLX runtime ({}) is too old for adapters",
+                install.package_version
+            )));
+        }
+        Ok(vec![
+            crate::lora_training::ADAPTER_OPTION.to_string(),
+            folder.to_string_lossy().to_string(),
+        ])
     }
 
     pub fn capabilities(&self) -> MlxResult<MlxHostCapabilities> {
@@ -1330,7 +1374,8 @@ impl MlxRuntimeAdapter {
                 owner,
             });
         }
-        let spec = MlxLaunchSpec {
+        let adapter = self.adapter_arguments(model, &install)?;
+        let mut spec = MlxLaunchSpec {
             runtime_id: self.config.runtime_id.clone(),
             program: install.python_executable,
             args: vec![
@@ -1356,6 +1401,7 @@ impl MlxRuntimeAdapter {
             port: self.config.port,
             model_id: model_id.to_string(),
         };
+        spec.args.extend(adapter);
         validate_launch_spec(&spec)?;
         let handle = run_bounded(context, "start", self.controller.launch(spec, context)).await?;
         validate_handle(&handle, &self.config, model_id)?;
@@ -2383,11 +2429,15 @@ pub(crate) mod tests {
     }
 
     fn package() -> MlxPackageBundle {
+        package_with("print('mlx service')")
+    }
+
+    fn package_with(service: &str) -> MlxPackageBundle {
         let mut files = BTreeMap::new();
         files.insert("bin/python".to_string(), b"private-python-runtime".to_vec());
         files.insert(
             "service/mlx_server.py".to_string(),
-            b"print('mlx service')".to_vec(),
+            service.as_bytes().to_vec(),
         );
         let package_files = files
             .iter()
@@ -2935,6 +2985,7 @@ pub(crate) mod tests {
 
     struct MockController {
         launch_calls: AtomicUsize,
+        launch_arguments: Mutex<Vec<String>>,
         inspect_calls: AtomicUsize,
         terminate_calls: AtomicUsize,
         cancel_calls: Mutex<Vec<String>>,
@@ -2948,6 +2999,7 @@ pub(crate) mod tests {
         fn new(block_stream: bool) -> Self {
             Self {
                 launch_calls: AtomicUsize::new(0),
+                launch_arguments: Mutex::new(Vec::new()),
                 inspect_calls: AtomicUsize::new(0),
                 terminate_calls: AtomicUsize::new(0),
                 cancel_calls: Mutex::new(Vec::new()),
@@ -2989,6 +3041,7 @@ pub(crate) mod tests {
                 assert_eq!(spec.args[0], "-B");
                 assert!(spec.args[1].ends_with("service/mlx_server.py"));
                 assert_eq!(spec.args[2..6], ["--host", "127.0.0.1", "--port", "8081"]);
+                *lock(&self.launch_arguments)? = spec.args;
                 Ok(MlxProcessHandle {
                     process_id: "mlx-process-1".to_string(),
                     os_pid: Some(77),
@@ -3236,6 +3289,56 @@ pub(crate) mod tests {
         assert!(adapter.unload(&context).await.expect("unload"));
         assert_eq!(controller.terminate_calls.load(Ordering::SeqCst), 1);
         assert!(!adapter.unload(&context).await.expect("idempotent unload"));
+    }
+
+    #[tokio::test]
+    async fn a_model_is_loaded_with_the_adapter_it_is_switched_to() {
+        let trained = crate::lora_training::active_adapter_in_tests();
+        let context = MlxOperationContext::default();
+        let start = |label: &'static str, service: &'static str| {
+            let directory = TestDirectory::new(label);
+            let installer = installer(&directory.0);
+            installer
+                .install_and_activate(&package_with(service), &supported_host())
+                .expect("install");
+            let controller = Arc::new(MockController::new(false));
+            let runtime = MlxRuntimeAdapter::new(
+                MlxRuntimeConfig::default(),
+                Arc::new(StaticProbe(supported_host())),
+                installer,
+                controller.clone(),
+                vec![MlxModelRecord {
+                    local_path: trained.base.clone(),
+                    ..model()
+                }],
+            )
+            .expect("runtime")
+            .with_adapters(trained.store.clone());
+            let context = &context;
+            async move {
+                let _directory = directory;
+                runtime.start(&model().model_id, context).await?;
+                let arguments = lock(&controller.launch_arguments)?.clone();
+                Ok::<_, MlxError>(arguments)
+            }
+        };
+        let current = "parser.add_argument('--adapter-path')";
+        let folder = trained.store.active_for(&trained.base).unwrap().unwrap();
+        let arguments = start("adapter-on", current).await.expect("start");
+        assert_eq!(
+            arguments[arguments.len() - 2..],
+            ["--adapter-path".to_string(), folder.display().to_string()]
+        );
+
+        // Never quietly without it.
+        let old = start("adapter-old-package", "print('mlx service')").await;
+        assert!(matches!(old, Err(MlxError::Adapter(message)) if message.contains("too old")));
+
+        trained.store.deactivate(&trained.base).unwrap();
+        for service in [current, "print('mlx service')"] {
+            let arguments = start("adapter-off", service).await.expect("start");
+            assert_eq!(arguments[arguments.len() - 1], trained.base.display().to_string());
+        }
     }
 
     #[tokio::test]
