@@ -209,6 +209,8 @@ pub fn palette_config_save(
     let previous_config = state.config()?;
     let previous = previous_config.shortcut.clone();
     if previous == config.shortcut {
+        // Another program may have had it at the start and given it back since.
+        crate::global_keys::reserve(&app, "command palette", &previous);
         return state.save_config(config);
     }
 
@@ -220,7 +222,7 @@ pub fn palette_config_save(
         let _ = app.global_shortcut().unregister(next.as_str());
         return Err(error);
     }
-    if let Err(error) = app.global_shortcut().unregister(previous.as_str()) {
+    if let Err(error) = crate::global_keys::release(&app, &previous) {
         let _ = app.global_shortcut().unregister(next.as_str());
         let _ = state.save_config(previous_config);
         return Err(format!(
