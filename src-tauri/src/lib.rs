@@ -1451,6 +1451,7 @@ pub fn run() {
             browser_pane::browser_pane_set_bounds,
             browser_pane::browser_pane_set_visible,
             browser_pane::browser_pane_navigate,
+            browser_pane::browser_pane_clear_data,
             browser_pane::browser_pane_go_back,
             browser_pane::browser_pane_go_forward,
             browser_pane::browser_pane_reload,

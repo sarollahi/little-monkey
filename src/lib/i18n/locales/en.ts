@@ -311,6 +311,8 @@ export const en: Record<string, string> = {
   "BrowserPane.addressPlaceholder": "Search or enter URL",
   "BrowserPane.openExternal": "Open in default browser",
   "BrowserPane.resize": "Resize browser pane",
+  "BrowserPane.clearData": "Clear cookies, storage and history of this panel",
+  "BrowserPane.clearDataConfirm": "Delete everything that websites have stored in this browser panel?\n\nYou will be signed out of all websites here, and all tabs will close. Your chats, your settings and your other browsers stay as they are.",
   "BrowserPane.dismiss": "Dismiss",
   "BrowserPane.startHint": "Search or enter a URL to get started",
   "BrowserPane.desktopOnly": "The in-app browser is only available in the desktop app.",

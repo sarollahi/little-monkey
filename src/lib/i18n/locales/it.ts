@@ -962,6 +962,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "Chiudi terminale integrato",
   "App.openSideTaskPane": "Apri attività laterali",
   "App.closeSideTaskPane": "Chiudi attività laterali",
+  "BrowserPane.clearData": "Cancella cookie, dati e cronologia di questo pannello",
+  "BrowserPane.clearDataConfirm": "Eliminare tutto ciò che i siti web hanno salvato in questo pannello del browser?\n\nVerrai disconnesso da tutti i siti qui e tutte le schede si chiuderanno. Le tue chat, le impostazioni e gli altri browser restano come sono.",
   "App.sideTaskPaneTitle": "Attività laterali",
   "App.rightPanelBackgroundTasks": "Attività in background",
   "TerminalPanel.title": "Terminale integrato",
