@@ -1,7 +1,7 @@
 //! Reserving the shortcuts that work while another program has the focus.
 //!
-//! The system gives a shortcut to one program only, and which one is not ours to
-//! decide. `tauri_plugin_global_shortcut::Builder::with_shortcut` returns the
+//! Windows and X11 give a shortcut to one program only, and which one is not ours
+//! to decide. `tauri_plugin_global_shortcut::Builder::with_shortcut` returns the
 //! refusal as an error of the plugin, and that ends the app before it has a window.
 //! So the plugin is built without any, and each is asked for here, where a refusal
 //! costs that one shortcut.
