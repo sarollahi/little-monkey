@@ -72,6 +72,19 @@
         "desktopTemplate": "linux-entry.desktop"
       }
     },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/installer-hooks.nsh"
+      },
+      "wix": {
+        "fragmentPaths": [
+          "windows/end-service.wxs"
+        ],
+        "componentGroupRefs": [
+          "BackgroundService"
+        ]
+      }
+    },
     "macOS": {
       "files": {
         "Resources/Assets.car": "resources/Assets.car"

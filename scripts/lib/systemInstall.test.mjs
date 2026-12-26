@@ -6,7 +6,7 @@
  * check that is there for it.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -28,6 +28,7 @@ function madeUp(folder, broken = {}) {
     entry: () => installed && { program: "/app/little-monkey", icon: "/app/icon.png", problems: [] },
     link: () => installed && { program: "/app/little-monkey", passed: true },
     signatureProblem: () => null,
+    serviceProblem: () => null,
     cliVersion: () => `little-monkey ${installed}`,
     exists: (path) => ["/app/little-monkey", "/app/icon.png"].includes(path),
     start: () => {
@@ -66,7 +67,7 @@ test("a system on which everything works passes every check", async () => {
     Object.entries(legs).filter(([, leg]) => leg.outcome !== OUTCOME.Pass),
     [],
   );
-  assert.equal(Object.keys(legs).length, 12);
+  assert.equal(Object.keys(legs).length, 14);
 });
 
 test("without a previous release the upgrade is reported as skipped", async () => {
@@ -107,6 +108,8 @@ const BROKEN = {
     const { start } = system;
     return { start: () => { wipe(system); start(); } };
   }],
+  "the background service does not run": ["background service", { serviceProblem: () => "it is not running" }],
+  "the background service does not start": ["background service", { serviceProblem: () => { throw new Error("access denied"); } }],
   "links open nothing": ["links", { link: () => null }],
   "links open another program": ["links", { link: () => ({ program: "/old/app", passed: true }) }],
   "links open the app without the link": ["links", { link: () => ({ program: "/app/little-monkey", passed: false }) }],
@@ -166,4 +169,23 @@ test("the answers of the systems are read correctly", () => {
   const helper = '     0x200001 "Little Monkey": ("little-monkey" "Little-monkey")  10x10+10+10  +10+10\n';
   assert.equal(mainWindow(helper), null);
   assert.equal(mainWindow(`${helper}     0x200003 "Little Monkey": ("little-monkey" "Little-monkey")  1440x800+80+100  +80+100\n`), "Little Monkey");
+});
+
+test("both Windows installers end the background service by the name that it has", () => {
+  const read = (path) => readFileSync(new URL(`../../src-tauri/${path}`, import.meta.url), "utf8");
+  const { nsis, wix } = JSON.parse(read("tauri.conf.json")).bundle.windows;
+  const [, name] = read("src/bin/monkey-cli/daemon/service.rs").match(/const WINDOWS_TASK: &str = "(\w+)"/);
+  const setup = read(nsis.installerHooks);
+  const msi = read(wix.fragmentPaths[0]);
+  for (const text of [setup, msi]) {
+    // With the star, because every profile but the first adds its own name.
+    assert.ok(text.includes(`Get-ScheduledTask ${name}* -EA 0|Stop-ScheduledTask`));
+    assert.ok(text.includes(`Get-ScheduledTask ${name}* -EA 0|Unregister-ScheduledTask`));
+  }
+  // The .msi only takes in what is named here, and says nothing when it is not.
+  assert.deepEqual(wix.componentGroupRefs, [msi.match(/ComponentGroup Id="(\w+)"/)[1]]);
+  // The setup deletes the folders of older versions, whatever is bundled.
+  for (const pattern of JSON.parse(read("tauri.conf.json")).bundle.resources) {
+    assert.ok(setup.includes(`"$INSTDIR\\${pattern.replace("/**/*", "").replaceAll("/", "\\")}"`), pattern);
+  }
 });
