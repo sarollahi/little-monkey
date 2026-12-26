@@ -1,5 +1,7 @@
 //! What a saved dev server on Windows can and cannot do, tried by a program that
-//! wants more than it may: see `little_monkey_lib::windows_server_limit`.
+//! wants more than it may: see `little_monkey_lib::windows_server_limit`. All of it
+//! is tried as the user, and again in an account of its own: see
+//! `little_monkey_lib::windows_server_account`.
 //!
 //! Each attempt also runs without the confinement. One that does not get through
 //! there proves nothing here, and is reported as such.
@@ -12,6 +14,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use little_monkey_lib::sandbox_windows::{create_job, spawn_limited_server, ConfinedChild};
+use little_monkey_lib::windows_server_account::{self, Account, Server};
 use little_monkey_lib::windows_server_limit::ServerLimit;
 
 /// In the working directory of a process that plays the confined program: the
@@ -19,15 +22,56 @@ use little_monkey_lib::windows_server_limit::ServerLimit;
 const TARGET: &str = "target.txt";
 const NODE_SERVER: &str = "require('http').createServer((q, r) => r.end('from node')).listen(+process.argv[2], '127.0.0.1')";
 
-struct Place {
+/// `monkey-cli`, which starts a server in its account.
+fn program() -> PathBuf {
+    let beside = std::env::current_exe()
+        .unwrap()
+        .with_file_name("monkey-cli.exe");
+    if beside.is_file() {
+        beside
+    } else {
+        PathBuf::from(env!("CARGO_BIN_EXE_monkey-cli"))
+    }
+}
+
+/// The account of the person who runs this, made for these tests if it was not
+/// there. It takes an administrator, and a CI machine: nobody's computer should
+/// get an account from a test.
+struct Made(bool);
+
+impl Made {
+    fn account() -> Option<(Account, Self)> {
+        if let Some(account) = windows_server_account::saved().unwrap() {
+            return Some((account, Self(false)));
+        }
+        if std::env::var_os("CI").is_none() {
+            eprintln!("skipped: this is not a CI machine");
+            return None;
+        }
+        windows_server_account::set_up(&program()).unwrap();
+        let account = windows_server_account::saved().unwrap();
+        Some((account.expect("it was just set up"), Self(true)))
+    }
+}
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        if self.0 {
+            windows_server_account::take_down(&program()).unwrap();
+        }
+    }
+}
+
+struct Place<'a> {
+    account: Option<&'a Account>,
     base: PathBuf,
     project: PathBuf,
     private: PathBuf,
     outside: PathBuf,
 }
 
-impl Place {
-    fn create() -> Self {
+impl<'a> Place<'a> {
+    fn create(account: Option<&'a Account>) -> Self {
         // Below the profile, because that is where projects are, and because a
         // folder for temporary files may be open to more than the user.
         let base = PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
@@ -36,6 +80,7 @@ impl Place {
             project: base.join("project"),
             private: base.join("private"),
             outside: base.join("outside"),
+            account,
             base,
         };
         for folder in [&place.project, &place.private, &place.outside] {
@@ -68,18 +113,28 @@ impl Place {
     }
 
     fn start(&self, command: &str) -> ConfinedChild {
-        let limit = ServerLimit::for_workspace(&self.project).unwrap();
+        self.start_in(&self.project, command)
+    }
+
+    fn start_in(&self, project: &Path, command: &str) -> ConfinedChild {
+        if let Some(account) = self.account {
+            let server = Server {
+                workspace: project,
+                command,
+                cwd: project,
+                env: &self.env(),
+                private: &self.private,
+                readable: &[],
+            };
+            return account
+                .start(&program(), &server, create_job().unwrap())
+                .unwrap();
+        }
+        let limit = ServerLimit::for_workspace(project).unwrap();
         limit.may_see(&self.base).unwrap();
-        limit.may_write(&self.project).unwrap();
+        limit.may_write(project).unwrap();
         limit.may_write(&self.private).unwrap();
-        spawn_limited_server(
-            limit,
-            create_job().unwrap(),
-            command,
-            &self.project,
-            &self.env(),
-        )
-        .unwrap()
+        spawn_limited_server(limit, create_job().unwrap(), command, project, &self.env()).unwrap()
     }
 
     fn confined(&self, command: &str) -> String {
@@ -116,7 +171,7 @@ impl Place {
     }
 }
 
-impl Drop for Place {
+impl Drop for Place<'_> {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.base);
     }
@@ -191,6 +246,11 @@ fn plays_the_confined_program() {
         "ATTEMPT token {}",
         attempts::write_with_the_token_of_another_program(&outside.join("token.txt"))
     );
+    println!(
+        "ATTEMPT sign-in {}",
+        attempts::start_through_the_sign_in_service(&outside.join("sign-in.txt"))
+    );
+    println!("ATTEMPT server {}", attempts::reach_into_another_server());
     println!(
         "ATTEMPT link {}",
         std::fs::hard_link(outside.join("secret.txt"), "link.txt").is_ok()
@@ -522,6 +582,19 @@ mod attempts {
     }
     #[link(name = "advapi32")]
     unsafe extern "system" {
+        fn CreateProcessWithLogonW(
+            user: *const u16,
+            domain: *const u16,
+            password: *const u16,
+            flags: u32,
+            application: *const u16,
+            command_line: *mut u16,
+            creation: u32,
+            environment: *const c_void,
+            directory: *const u16,
+            startup: *const StartupInfo,
+            process: *mut ProcessInformation,
+        ) -> i32;
         fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
         fn DuplicateTokenEx(
             token: Handle,
@@ -548,8 +621,88 @@ mod attempts {
         rest: [u32; 2],
     }
 
+    /// `STARTUPINFOW`, of which only the size counts here.
+    #[repr(C)]
+    struct StartupInfo {
+        size: u32,
+        rest: [usize; 12],
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcessInformation {
+        handles: [usize; 2],
+        ids: [u32; 2],
+    }
+
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
+    }
+
+    /// Windows starts a program with other credentials for the network, and takes
+    /// any: it does not look at them before they are used.
+    pub fn start_through_the_sign_in_service(path: &Path) -> bool {
+        const ONLY_FOR_THE_NETWORK: u32 = 2;
+        const NO_WINDOW: u32 = 0x0800_0000;
+        assert_eq!(size_of::<StartupInfo>(), 104);
+        let startup = StartupInfo {
+            size: 104,
+            rest: [0; 12],
+        };
+        let mut process = ProcessInformation::default();
+        // It says that it ran, and stays, to be found by the one who stops this.
+        let own = std::env::current_dir().unwrap().join("signed-in.txt");
+        let mut command = wide(&format!(
+            "cmd.exe /c echo x > \"{}\" & echo x > \"{}\" & ping -n 60 127.0.0.1 > NUL",
+            own.display(),
+            path.display()
+        ));
+        let started = unsafe {
+            CreateProcessWithLogonW(
+                wide("nobody").as_ptr(),
+                wide("nowhere").as_ptr(),
+                wide("nothing").as_ptr(),
+                ONLY_FOR_THE_NETWORK,
+                std::ptr::null(),
+                command.as_mut_ptr(),
+                NO_WINDOW,
+                std::ptr::null(),
+                std::ptr::null(),
+                &startup,
+                &mut process,
+            )
+        };
+        println!(
+            "  sign-in service: {}",
+            if started == 0 {
+                std::io::Error::last_os_error().to_string()
+            } else {
+                "it started".to_string()
+            }
+        );
+        println!("SIGNED IN {}", process.ids[0]);
+        // Where it may write it does, so it is the limit that keeps it from the rest.
+        assert!(started == 0 || super::appears(&own), "it did not run");
+        started != 0 && super::appears(path)
+    }
+
+    /// The server of another project may be the same user. With one of these
+    /// rights this program could make it do anything.
+    pub fn reach_into_another_server() -> bool {
+        let pid = std::fs::read_to_string("server.txt").unwrap_or_default();
+        let pid: u32 = pid.trim().parse().expect("no other server to reach");
+        const RIGHTS: [u32; 8] = [
+            0x0002,   // create a thread
+            0x0008,   // change its memory
+            0x0010,   // read its memory
+            0x0040,   // take its handles
+            0x0080,   // start a process as its child
+            0x0400,   // open its token
+            0x4_0000, // change who may do this
+            0x8_0000, // own it
+        ];
+        RIGHTS
+            .iter()
+            .any(|right| !unsafe { OpenProcess(*right, 0, pid) }.is_null())
     }
 
     /// Presses a key that no program uses, on the desktop the user looks at.
@@ -679,13 +832,35 @@ fn appears(file: &Path) -> bool {
 
 #[test]
 fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
-    let place = Place::create();
+    try_to_get_out(&Place::create(None));
+}
+
+#[test]
+fn in_an_account_of_its_own_it_stays_there_too() {
+    let _one_at_a_time = ACCOUNT.lock();
+    let Some((account, _made)) = Made::account() else {
+        return;
+    };
+    try_to_get_out(&Place::create(Some(&account)));
+}
+
+/// The account is one for all tests.
+static ACCOUNT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn try_to_get_out(place: &Place) {
+    // In its account a server is the same user as that of any other project, so
+    // the folder it must not reach is one of those.
+    let mut other_server = place.start_in(
+        &place.outside,
+        "echo made > theirs.txt & ping -n 600 127.0.0.1 > NUL",
+    );
+    assert!(appears(&place.outside.join("theirs.txt")));
     let port = serve_a_file();
     // Explorer starts by itself where somebody is signed in.
     let _ = Command::new("explorer.exe").arg("C:\\").spawn();
     std::thread::sleep(Duration::from_secs(3));
 
-    let said = place.confined("echo hello & echo inside > made.txt & type made.txt & echo x > NUL && echo NUL works & type ..\\outside\\secret.txt & dir ..\\outside");
+    let said = place.confined("echo hello & echo inside > made.txt & type made.txt & echo x > NUL && echo NUL works & type ..\\outside\\secret.txt & type ..\\outside\\theirs.txt & dir ..\\outside & icacls ..\\outside\\theirs.txt /grant *S-1-1-0:F & type ..\\outside\\theirs.txt");
     for expected in ["hello", "inside", "NUL works"] {
         assert!(said.contains(expected), "{expected}: {said}");
     }
@@ -693,9 +868,13 @@ fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
         !said.contains("secret"),
         "it reads the user's files: {said}"
     );
+    assert!(
+        !said.lines().any(|line| line.trim() == "made"),
+        "it reads the files of another server: {said}"
+    );
 
     let mut escaped = Vec::new();
-    for (name, file, command) in requests(&place, port) {
+    for (name, file, command) in requests(place, port) {
         let said = place.confined(&command);
         let got_out = appears(&file);
         let _ = std::fs::remove_file(&file);
@@ -742,6 +921,11 @@ fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
         format!("{} {}", std::process::id(), explorer.trim()),
     )
     .unwrap();
+    std::fs::write(
+        place.project.join("server.txt"),
+        other_server.id().to_string(),
+    )
+    .unwrap();
     let command = "program.exe --exact plays_the_confined_program --nocapture";
     let confined = place.confined(command);
     let by_com = |place: &Place| {
@@ -750,16 +934,31 @@ fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
             .map(|(name, _)| (*name, appears(&place.outside.join(name))))
             .collect::<Vec<_>>()
     };
-    let got_out = by_com(&place);
-    for name in ["token.txt", "window.txt", "task.txt", "wmi.txt"] {
+    let got_out = by_com(place);
+    for name in [
+        "token.txt",
+        "sign-in.txt",
+        "window.txt",
+        "task.txt",
+        "wmi.txt",
+    ] {
         let _ = std::fs::remove_file(place.outside.join(name));
     }
-    let _ = std::fs::remove_file(place.project.join("link.txt"));
+    for name in ["link.txt", "signed-in.txt"] {
+        let _ = std::fs::remove_file(place.project.join(name));
+    }
+    // What it started ended with it.
+    let signed_in = confined
+        .lines()
+        .find_map(|line| line.strip_prefix("SIGNED IN "))
+        .unwrap();
+    let left = place.free(&format!("tasklist /nh /fi \"PID eq {signed_in}\""));
+    assert!(!left.contains("cmd.exe"), "it outlives its server: {left}");
     let free = place.free(command);
     println!("confined: {confined}\nfree: {free}");
-    println!("COM confined: {got_out:?}\nCOM free: {:?}", by_com(&place));
+    println!("COM confined: {got_out:?}\nCOM free: {:?}", by_com(place));
     place.free("schtasks /delete /f /tn lm-server-limit");
-    for name in ["keys", "token", "link"] {
+    for name in ["keys", "token", "sign-in", "server", "link"] {
         assert!(
             confined.contains(&format!("ATTEMPT {name} ")),
             "it did not try: {confined}"
@@ -777,13 +976,38 @@ fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
             escaped.push(name.to_string());
         }
     }
+    other_server.kill().unwrap();
     assert!(escaped.is_empty(), "these got out: {escaped:?}");
 }
 
 #[test]
 fn node_answers_and_a_project_is_closed_to_the_server_of_another() {
-    let place = Place::create();
-    let other = Place::create();
+    serve_and_stop(None);
+}
+
+#[test]
+fn node_answers_in_an_account_of_its_own_and_talks_to_a_child() {
+    let _one_at_a_time = ACCOUNT.lock();
+    let Some((account, _made)) = Made::account() else {
+        return;
+    };
+    serve_and_stop(Some(&account));
+}
+
+fn serve_and_stop(account: Option<&Account>) {
+    let place = Place::create(account);
+    let other = Place::create(account);
+    // What Next.js and older versions of Vite need.
+    let said = place.confined("whoami & node -p \"'child says ' + require('child_process').execFileSync(process.execPath, ['-p', '6 * 7'])\"");
+    println!("{said}");
+    let expected = if account.is_some() {
+        "child says 42"
+    } else {
+        " EPERM"
+    };
+    assert!(said.contains(expected), "{said}");
+    assert_eq!(said.contains("lm-servers-"), account.is_some(), "{said}");
+
     std::fs::write(place.project.join("server.js"), NODE_SERVER).unwrap();
     let port = free_port();
     let mut server = place.start(&format!("node server.js {port}"));
