@@ -32,7 +32,6 @@ use futures_util::{stream, StreamExt};
 use http_body_util::{BodyExt, StreamBody};
 use hyper::body::{Bytes, Frame};
 use hyper::header::{self, HeaderName, HeaderValue};
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -775,9 +774,15 @@ fn request_auth(
             bearer_token,
             remote_address: remote_address.to_string(),
         }),
-        None if !policy.require_authentication && policy.is_loopback() => Ok(HttpAuth::Internal {
-            allowed_backends: policy.allowed_backends.clone(),
-        }),
+        // Not under a foreign name: that is a website which made its name lead here.
+        None if !policy.require_authentication
+            && policy.is_loopback()
+            && crate::http_listener::is_addressed_to_this_computer(headers) =>
+        {
+            Ok(HttpAuth::Internal {
+                allowed_backends: policy.allowed_backends.clone(),
+            })
+        }
         None => Err(error_response(
             StatusCode::UNAUTHORIZED,
             "missing_bearer_token",
@@ -2439,7 +2444,8 @@ async fn serve_harness_connection<I>(
             Ok(hold_admission_until_response_ends(response, guard))
         }
     });
-    let connection = http1::Builder::new().serve_connection(TokioIo::new(io), http_service);
+    let connection =
+        crate::http_listener::http1_builder().serve_connection(TokioIo::new(io), http_service);
     tokio::pin!(connection);
     tokio::select! {
         _ = connection_shutdown.cancelled() => {
@@ -2467,11 +2473,7 @@ async fn run_compatibility_harness(
             completed = connections.join_next(), if !connections.is_empty() => {
                 let _ = completed;
             }
-            accepted = listener.accept() => {
-                let (stream, remote) = match accepted {
-                    Ok(value) => value,
-                    Err(_) => continue,
-                };
+            (stream, remote) = crate::http_listener::accept(&listener) => {
                 let connection_permit = match connection_limit.clone().try_acquire_owned() {
                     Ok(permit) => permit,
                     Err(_) => continue,
@@ -2484,7 +2486,7 @@ async fn run_compatibility_harness(
                     connections.spawn(async move {
                         let _connection_permit = connection_permit;
                         let accepted = tokio::time::timeout(
-                            std::time::Duration::from_secs(10),
+                            crate::http_listener::TLS_HANDSHAKE_LIMIT,
                             acceptor.accept(stream),
                         ).await;
                         if let Ok(Ok(stream)) = accepted {

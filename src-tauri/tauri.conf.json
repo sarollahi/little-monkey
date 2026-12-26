@@ -64,6 +64,14 @@
       "resources/local-whisper/**/*",
       "resources/local-wake-word/**/*"
     ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux-entry.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux-entry.desktop"
+      }
+    },
     "macOS": {
       "files": {
         "Resources/Assets.car": "resources/Assets.car"
