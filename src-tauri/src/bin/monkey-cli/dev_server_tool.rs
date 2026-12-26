@@ -99,6 +99,9 @@ pub async fn start(
             "note": format!("Something already answers on port {}, which this chat did not start. It may be the user's own dev server, or that of another chat. Look at the page before you rely on it.", server.port),
         }));
     }
+    if cfg!(windows) {
+        return Err(not_on_windows(&server));
+    }
     let question = question(&server);
     let task = background_shell_tool::launch(
         state,
@@ -106,13 +109,23 @@ pub async fn start(
         background_shell_tool::Launch {
             command: &server.command,
             cwd: Some(&folder.to_string_lossy()),
-            listens: !cfg!(windows),
+            listens: true,
             open_question: Some(&question),
         },
         checkpoint_id,
     )
     .await?;
     wait(data_dir, task, server, false).await
+}
+
+/// See `workspace_shell::spawn_listening`: there it would run and never answer.
+fn not_on_windows(server: &DevServer) -> String {
+    format!(
+        "On Windows a command of the agent cannot accept connections, so you cannot start \"{}\". Ask the user to run {} in the Terminal panel, then use {}.",
+        server.name,
+        place(server),
+        server.address()
+    )
 }
 
 fn question(server: &DevServer) -> String {
@@ -230,6 +243,13 @@ mod tests {
         assert_eq!(named(saved.clone(), " api ").unwrap().port, 8000);
         let error = named(saved, "docs").unwrap_err();
         assert!(error.contains("Web, API"), "{error}");
+    }
+
+    #[test]
+    fn on_windows_the_user_is_told_what_to_run() {
+        let told = not_on_windows(&server("Web", "app", 5173));
+        assert!(told.contains("`npm run dev` in app"), "{told}");
+        assert!(told.contains(":5173"), "{told}");
     }
 
     #[test]
