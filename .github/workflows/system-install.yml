@@ -1,9 +1,12 @@
-name: Install, upgrade and uninstall (published releases)
+name: Install, upgrade and uninstall (before a release)
 
-# Tests the test. release.yml installs every new release on all three systems
-# before it is published, and that is too late to find a mistake in the script. So
-# a change to it installs the newest published release over the one before. Linux
-# is in linux-candidate-package-e2e.yml, with a package built from the change.
+# release.yml installs every new release on all three systems before it is
+# published, and that is too late to find a mistake: in the test, or in how the app
+# starts once it is installed. So a change to either runs here.
+#
+# Windows gets a setup built from the change. macOS needs a signature that a pull
+# request has no right to, so it installs the newest published release over the one
+# before, which tests the test. Linux is in linux-candidate-package-e2e.yml.
 
 on:
   pull_request:
@@ -13,6 +16,8 @@ on:
       - "scripts/lib/systemInstall.mjs"
       - "scripts/lib/installSmoke.mjs"
       - "scripts/lib/unpackInstaller.mjs"
+      - "src-tauri/src/global_keys.rs"
+      - "src-tauri/tauri.conf.json"
   workflow_dispatch: {}
 
 permissions:
@@ -23,19 +28,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  install:
-    name: install and uninstall (${{ matrix.label }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macos-latest
-            label: macOS
-            installer: "*.dmg"
-          - platform: windows-latest
-            label: Windows
-            installer: "*-setup.exe"
-    runs-on: ${{ matrix.platform }}
+  published:
+    name: install and uninstall (macOS)
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -50,8 +45,6 @@ jobs:
       - name: Download the two newest releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INSTALLER: ${{ matrix.installer }}
-        shell: bash
         run: |
           set -euo pipefail
           # Other packages are published here too, so only versions of the app.
@@ -59,13 +52,74 @@ jobs:
             '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' \
             | sort -rV | head -2 > versions.txt
           { read -r CURRENT; read -r PREVIOUS; } < versions.txt
-          gh release download "$CURRENT" --dir artifacts --pattern "$INSTALLER"
-          gh release download "$PREVIOUS" --dir previous --pattern "$INSTALLER"
+          gh release download "$CURRENT" --dir artifacts --pattern "*.dmg"
+          gh release download "$PREVIOUS" --dir previous --pattern "*.dmg"
           { echo "CURRENT=$CURRENT"; echo "PREVIOUS=$PREVIOUS"; } >> "$GITHUB_ENV"
 
       - name: Install, upgrade and uninstall
-        shell: bash
         run: |
           node scripts/system-install.mjs --confirm-disposable \
             --artifacts artifacts --version "$CURRENT" \
+            --previous previous --previous-version "$PREVIOUS"
+
+  windows-candidate:
+    # Builds from the checked-out commit and publishes nothing.
+    name: install and uninstall (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+      MANAGED_RUNTIME_TARGET: x86_64-pc-windows-msvc
+      CLI_SIDECAR_TARGET: x86_64-pc-windows-msvc
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: src-tauri
+          key: candidate-windows-x64
+
+      - name: Install exact project dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download the newest release, and take a version above it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Other packages are published here too, so only versions of the app.
+          gh release list --limit 40 --json tagName,isDraft,isPrerelease --jq \
+            '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' \
+            | sort -rV > versions.txt
+          read -r PREVIOUS < versions.txt
+          gh release download "$PREVIOUS" --dir previous --pattern "*x64-setup.exe"
+          echo "PREVIOUS=$PREVIOUS" >> "$GITHUB_ENV"
+          node scripts/ci-candidate-version.mjs --latest-published "$PREVIOUS"
+
+      # Without the updater's files, because their key is only for releases.
+      - name: Build the setup
+        run: |
+          set -euo pipefail
+          echo '{"bundle":{"createUpdaterArtifacts":false}}' > candidate.json
+          pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --config candidate.json
+          mkdir -p artifacts
+          cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe artifacts/
+          ls -l artifacts
+
+      - name: Install, upgrade and uninstall
+        run: |
+          node scripts/system-install.mjs --confirm-disposable \
+            --artifacts artifacts \
             --previous previous --previous-version "$PREVIOUS"

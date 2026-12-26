@@ -126,9 +126,11 @@ app-signed updater artifact.
   not exercise the signed in-app updater's rollback script, and it does not
   publish to GitHub Releases.
 - [Install, upgrade and uninstall](../.github/workflows/system-install.yml) does
-  the same on macOS and Windows with the two newest published releases, whenever
-  the test itself changes. `release.yml` does it on all three systems with the
-  release that is about to be published.
+  the same on Windows with a setup built from the change, and on macOS with the two
+  newest published releases, whenever the test or the start of the app changes. Its
+  first run on Windows showed that 1.12.0 and 1.13.0 did not start there.
+  `release.yml` does it on all three systems with the release that is about to be
+  published.
 - [Real-model first-run](../.github/workflows/first-run-live-e2e.yml) is
   **manual-only** on a provisioned self-hosted runner; it invokes the installed
   daemon and configured target, stores actual events and checks the terminal
