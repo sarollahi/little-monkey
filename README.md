@@ -224,6 +224,7 @@ Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go
 | Build, test, or find the code | [Setup and development](docs/setup.md) |
 | Understand the trust model | [Workspace and trust boundaries](docs/security.md) |
 | Know where a claim stops | [Limitations](docs/limitations.md) |
+| Use it with a screen reader or the keyboard | [Accessibility](docs/accessibility.md) |
 | Adopt your repository's own conventions | [Standards Studio](docs/standards-studio.md) |
 | Install executable extensions from a signed registry | [Extension marketplace](docs/extension-marketplace.md) |
 | Build and publish an extension | [Extension development](docs/extension-development.md) |

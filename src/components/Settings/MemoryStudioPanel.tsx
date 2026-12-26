@@ -314,6 +314,7 @@ function MemoryRow({
       {editing ? (
         <div className="mt-2 flex flex-col gap-1.5">
           <textarea
+            aria-label={t("FieldName.memory")}
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={2}

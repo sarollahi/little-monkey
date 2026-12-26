@@ -176,9 +176,11 @@ file against its trusted manifest before anything native is executed, and a
 mismatch refuses to launch rather than warning. CI runs dependency review, a
 Rust and npm advisory audit, and publishes a CycloneDX SBOM, which is also
 attached to every release. What is missing: signing beyond macOS (Windows needs
-a code-signing certificate; Linux has no OS-level signature to produce),
-clean-machine install/upgrade tests, an accessibility audit in CI, and a release
-penetration test. All ten non-English languages have their own text for every
+a code-signing certificate; Linux has no OS-level signature to produce), and a
+release penetration test. A clean install and an upgrade run in the release
+workflow before anything is published. Accessibility is audited in CI over every
+screen in a real browser, and [docs/accessibility.md](docs/accessibility.md) says
+what that does not cover. All ten non-English languages have their own text for every
 key, and a build with one missing fails, as does one with a text written straight
 into a component. Still open there: error details, the notes a run keeps in its
 record, and everything the native core and the command line report are in English

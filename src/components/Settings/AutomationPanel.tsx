@@ -147,6 +147,7 @@ function VerifyCommandRow({ command }: { command: VerifyCommand }) {
         className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
       />
       <select
+        aria-label={t("FieldName.kind")}
         value={command.kind}
         onChange={(event) => void updateCommand(command.id, { kind: event.target.value as VerifyCommandKind })}
         className="h-8 shrink-0 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -235,6 +236,7 @@ function SubagentModelOverrideRow({
     <div className="flex flex-wrap items-center gap-2 border-t border-border py-2.5 first:border-t-0">
       <span className="w-28 shrink-0 text-sm text-foreground">{t(labelKey)}</span>
       <select
+        aria-label={t("AutomationPanel.providerPlaceholderOption")}
         value={providerId}
         onChange={(event) => setProviderId(event.target.value)}
         className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -247,6 +249,7 @@ function SubagentModelOverrideRow({
         ))}
       </select>
       <select
+        aria-label={t("AutomationPanel.modelPlaceholderOption")}
         value={override?.providerId === providerId ? override.model : ""}
         onChange={(event) => {
           if (event.target.value) onSet(providerId, event.target.value);
@@ -897,6 +900,7 @@ function DispatchPolicySection() {
           <div key={policy.id} className="rounded-lg border border-border bg-background p-3">
             <div className="flex flex-wrap items-center gap-2">
               <input
+                aria-label={t("FieldName.policyName")}
                 value={policy.name}
                 onChange={(event) => updatePolicy(policy.id, { name: event.target.value })}
                 className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -1024,6 +1028,7 @@ function DispatchPolicySection() {
             <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3 text-xs">
               <span className="text-muted">{t("AutomationPanel.dispatchPreferredLabel")}</span>
               <select
+                aria-label={t("AutomationPanel.dispatchPreferredLabel")}
                 value=""
                 onChange={(event) => {
                   if (!event.target.value) return;
@@ -1548,6 +1553,7 @@ export function AutomationPanel() {
         <div className="rounded-lg border border-border bg-background p-3">
           <div className="flex flex-wrap items-center gap-2">
             <select
+              aria-label={t("AutomationPanel.providerPlaceholderOption")}
               value={overrideProviderId}
               onChange={(event) => {
                 setOverrideProviderId(event.target.value);
@@ -1563,6 +1569,7 @@ export function AutomationPanel() {
               ))}
             </select>
             <select
+              aria-label={t("AutomationPanel.modelPlaceholderOption")}
               value={overrideModelId}
               onChange={(event) => setOverrideModelId(event.target.value)}
               disabled={!overrideProviderId}

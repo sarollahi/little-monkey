@@ -299,6 +299,7 @@ function UserBubble({
       <div className="flex justify-end">
         <div className="w-full max-w-[75%] rounded-2xl border border-accent bg-surface-2 px-3 py-2">
           <textarea
+            aria-label={t("MessageBubble.editMessageAriaLabel")}
             autoFocus
             value={draft}
             onChange={(event) => setDraft(event.target.value)}

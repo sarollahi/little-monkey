@@ -879,6 +879,7 @@ export function ExecutableExtensionsPanel() {
                       className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-foreground"
                     />
                     <select
+                      aria-label={t("FieldName.webhookHandler")}
                       value={webhookHandlerId}
                       onChange={(event) => setWebhookHandlerId(event.target.value)}
                       className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-foreground"
@@ -955,7 +956,7 @@ export function ExecutableExtensionsPanel() {
               <section className="rounded-md border border-border bg-background p-3">
                 <h4 className="text-xs font-semibold text-foreground">{t("ExecutableExtensions.runCapability")}</h4>
                 <div className="mt-2 grid gap-2 sm:grid-cols-[12rem_1fr_auto]">
-                  <select value={invokeCapability} onChange={(event) => setInvokeCapability(event.target.value)} className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-foreground">
+                  <select aria-label={t("ExecutableExtensions.runCapability")} value={invokeCapability} onChange={(event) => setInvokeCapability(event.target.value)} className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-foreground">
                     {selected.manifest.capabilities.map((capability) => <option key={capability.capability_id} value={capability.capability_id}>{capability.display_name}</option>)}
                   </select>
                   <input value={invokeInput} onChange={(event) => setInvokeInput(event.target.value)} className="h-9 rounded-md border border-border bg-surface px-2 font-mono text-xs text-foreground" aria-label={t("ExecutableExtensions.inputJson")} />
