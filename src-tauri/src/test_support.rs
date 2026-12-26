@@ -203,7 +203,7 @@ thread_local! {
 /// Nanos alone can collide across parallel test threads — the atomic counter
 /// guarantees uniqueness within the process. Same recipe as `tools.rs`'s
 /// `TempTree`.
-fn unique_app_data_dir() -> PathBuf {
+pub(crate) fn unique_app_data_dir() -> PathBuf {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let nanos = std::time::SystemTime::now()

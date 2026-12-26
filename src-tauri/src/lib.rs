@@ -1642,6 +1642,8 @@ pub fn run() {
             memory::memory_studio_set_enabled,
             memory::memory_studio_delete,
             memory::memory_import,
+            memory::memory_history_restore,
+            memory::memory_history_clear,
             memory::memory_studio_set_pinned,
             memory::memory_studio_set_expiry,
             memory::memory_studio_merge,
