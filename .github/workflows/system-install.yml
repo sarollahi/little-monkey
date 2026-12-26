@@ -108,15 +108,17 @@ jobs:
           echo "PREVIOUS=$PREVIOUS" >> "$GITHUB_ENV"
           node scripts/ci-candidate-version.mjs --latest-published "$PREVIOUS"
 
-      # Without the updater's files, because their key is only for releases.
+      # Without the updater's files, because their key is only for releases. In
+      # PowerShell, because in Git's shell `tar` is one that cannot read `C:\`.
       - name: Build the setup
+        shell: pwsh
         run: |
-          set -euo pipefail
-          echo '{"bundle":{"createUpdaterArtifacts":false}}' > candidate.json
+          $PSNativeCommandUseErrorActionPreference = $true
+          '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content candidate.json
           pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --config candidate.json
-          mkdir -p artifacts
-          cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe artifacts/
-          ls -l artifacts
+          New-Item -ItemType Directory artifacts | Out-Null
+          Copy-Item src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe artifacts
+          Get-ChildItem artifacts
 
       - name: Install, upgrade and uninstall
         run: |
