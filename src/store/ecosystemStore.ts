@@ -21,6 +21,7 @@ import {
   type WorkflowRunRequest,
 } from "../lib/ecosystemClient";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
 
 function errorText(error: unknown): string {
   return errorMessage(error);
@@ -149,7 +150,7 @@ export function newWorkflowDefinition(id = `workflow-${crypto.randomUUID()}`): W
     schema_version: 1,
     workflow_id: id,
     workflow_version: 1,
-    name: "New workflow",
+    name: translate("NewName.workflow"),
     inputs: {},
     secrets: {},
     nodes: [outputNode],

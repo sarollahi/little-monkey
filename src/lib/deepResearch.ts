@@ -51,6 +51,8 @@ import { useStackStore } from '../store/stackStore';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useMcpStore } from '../store/mcpStore';
 import { useDeepResearchStore } from '../store/deepResearchStore';
+import { translate } from './i18n';
+import './i18n/settingsTexts';
 
 export type ResearchSourceKind = 'web' | 'file' | 'knowledge' | 'connector';
 
@@ -323,7 +325,7 @@ async function executeWebStep(step: ResearchStepPlan, turnId: string): Promise<S
       tool_call_id: crypto.randomUUID(),
     });
     if (!results || results.length === 0) {
-      return { step, status: 'skipped', reason: `Web search returned no results for "${step.query}".`, evidence: [] };
+      return { step, status: 'skipped', reason: translate('DeepResearchSteps.noWebResults', { query: step.query }), evidence: [] };
     }
     const evidence: EvidenceSnippet[] = results.slice(0, MAX_WEB_EVIDENCE).map((result) => ({
       id: '',
@@ -336,7 +338,7 @@ async function executeWebStep(step: ResearchStepPlan, turnId: string): Promise<S
     return { step, status: 'searched', reason: null, evidence };
   } catch (err) {
     if (isPermissionDenied(err)) {
-      return { step, status: 'skipped', reason: 'Permission to search the web was denied.', evidence: [] };
+      return { step, status: 'skipped', reason: translate('DeepResearchSteps.webDenied'), evidence: [] };
     }
     return { step, status: 'error', reason: errorMessage(err), evidence: [] };
   }
@@ -347,7 +349,7 @@ async function executeFileStep(step: ResearchStepPlan): Promise<StepOutcome> {
     const pattern = escapeRegExp(step.query);
     const matches = await invoke<Array<{ file: string; line: number; text: string }>>('tool_grep', { pattern });
     if (!matches || matches.length === 0) {
-      return { step, status: 'skipped', reason: `No workspace files matched "${step.query}".`, evidence: [] };
+      return { step, status: 'skipped', reason: translate('DeepResearchSteps.noFiles', { query: step.query }), evidence: [] };
     }
     const evidence: EvidenceSnippet[] = matches.slice(0, MAX_FILE_EVIDENCE).map((match) => ({
       id: '',
@@ -365,7 +367,7 @@ async function executeFileStep(step: ResearchStepPlan): Promise<StepOutcome> {
 
 async function executeKnowledgeStep(step: ResearchStepPlan): Promise<StepOutcome> {
   if (!step.stackId) {
-    return { step, status: 'skipped', reason: 'No indexed knowledge stack was available for this step.', evidence: [] };
+    return { step, status: 'skipped', reason: translate('DeepResearchSteps.noStack'), evidence: [] };
   }
   try {
     const response = await useKnowledgeV2Store
@@ -376,7 +378,7 @@ async function executeKnowledgeStep(step: ResearchStepPlan): Promise<StepOutcome
       return {
         step,
         status: 'skipped',
-        reason: `No matches found in knowledge stack "${step.stackName ?? step.stackId}" for "${step.query}".`,
+        reason: translate('DeepResearchSteps.noMatches', { stack: step.stackName ?? step.stackId, query: step.query }),
         evidence: [],
       };
     }
@@ -400,7 +402,7 @@ function executeConnectorStep(step: ResearchStepPlan): Promise<StepOutcome> {
   return Promise.resolve({
     step,
     status: 'skipped',
-    reason: `Connector research isn't automated in this MVP — open "${step.connectorLabel ?? step.connectorId ?? 'the connector'}" from the MCP tools settings to query it directly.`,
+    reason: translate('DeepResearchSteps.connector', { connector: step.connectorLabel ?? step.connectorId ?? translate('DeepResearchSteps.theConnector') }),
     evidence: [],
   });
 }
@@ -416,7 +418,7 @@ export async function executeResearchStep(step: ResearchStepPlan, ctx: { turnId:
     case 'connector':
       return executeConnectorStep(step);
     default:
-      return { step, status: 'error', reason: `Unknown source kind "${step.kind}".`, evidence: [] };
+      return { step, status: 'error', reason: translate('DeepResearchSteps.unknownKind', { kind: step.kind }), evidence: [] };
   }
 }
 
@@ -511,7 +513,7 @@ export function parseReportResponse(raw: string, evidenceIds: readonly string[])
   if (claims.length === 0 && !summary) {
     return {
       summary:
-        "The synthesis response could not be parsed into any evidence-linked claims — review the collected evidence and source map below directly.",
+        translate('DeepResearchSteps.unparsed'),
       claims: [],
       openQuestions: openQuestions.length > 0 ? openQuestions : ['Re-run the synthesis step, or review the raw evidence manually.'],
       droppedClaimCount: dropped,
@@ -616,7 +618,7 @@ export async function runDeepResearch(runId: string): Promise<void> {
     if (allEvidence.length === 0) {
       store.setReport(runId, {
         summary:
-          'No evidence was collected from any planned source — every step was skipped or errored, so no cited report can be produced.',
+          translate('DeepResearchSteps.noEvidence'),
         claims: [],
         openQuestions: [
           'Retry with a broader question, open a workspace folder, attach an indexed knowledge stack, or grant web-search permission when prompted.',

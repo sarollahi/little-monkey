@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type ChatExportPlatform = "chatgpt" | "claude" | "gemini" | "unknown";
 
@@ -408,7 +410,7 @@ export async function chooseAndParseChatExport(): Promise<{
   const picked = await open({
     directory: false,
     multiple: false,
-    filters: [{ name: "Conversation export", extensions: ["json", "zip"] }],
+    filters: [{ name: translate("FileDialog.conversations"), extensions: ["json", "zip"] }],
   });
   if (typeof picked !== "string") return null;
 

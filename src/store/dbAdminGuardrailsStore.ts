@@ -52,6 +52,8 @@ import {
   type TableInfo,
 } from "../lib/dbAdminGuardrails";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 /** Fixed pseudo-session id for this feature's one-shot model calls — mirrors
  * `sopCompilerStore.ts`'s `SOP_COMPILER_SESSION_ID`; `recordUsage: false`
@@ -150,10 +152,10 @@ export const useDbAdminGuardrailsStore = create<DbAdminGuardrailsState>((set, ge
     set({ loadingFile: true, proposalError: null });
     try {
       const selected = await open({
-        title: "Open a local SQLite database file",
+        title: translate("FileDialog.sqlite"),
         multiple: false,
         directory: false,
-        filters: [{ name: "SQLite database", extensions: ["sqlite", "sqlite3", "db"] }],
+        filters: [{ name: translate("FileDialog.sqliteFiles"), extensions: ["sqlite", "sqlite3", "db"] }],
       });
       if (typeof selected !== "string") {
         set({ loadingFile: false });

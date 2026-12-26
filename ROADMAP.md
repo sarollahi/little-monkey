@@ -175,9 +175,9 @@ a code-signing certificate; Linux has no OS-level signature to produce),
 clean-machine install/upgrade tests, an accessibility audit in CI, and a release
 penetration test. All ten non-English languages have their own text for every
 key, and a build with one missing fails, as does one with a text written straight
-into a component. Still open there: the native core and the command line speak
-English, so an error detail or a reason they report shows in English everywhere;
-and no native speaker has read the translations through yet.
+into a component. Still open there: error details, the notes a run keeps in its
+record, and everything the native core and the command line report are in English
+everywhere; and no native speaker has read the translations through yet.
 
 **Acceptance:** signed, verifiable in-app updates with rollback on every
 supported platform; signed/notarized installers per platform; clean-machine

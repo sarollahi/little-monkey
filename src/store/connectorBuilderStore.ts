@@ -35,6 +35,8 @@ import {
 } from "../lib/connectorBuilder";
 import { runSimulation, type SimulationReport } from "../lib/mcpSimulator";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 /** Mirrors `sopCompilerStore.ts`'s own `MAX_IMPORT_FILE_BYTES` guard — an
  * OpenAPI document has no business being larger than this locally. */
@@ -113,10 +115,10 @@ export const useConnectorBuilderStore = create<ConnectorBuilderStore>((set, get)
     set({ importing: true, error: null });
     try {
       const selected = await open({
-        title: "Import an OpenAPI spec",
+        title: translate("FileDialog.openApi"),
         multiple: false,
         directory: false,
-        filters: [{ name: "OpenAPI spec", extensions: ["json", "yaml", "yml"] }],
+        filters: [{ name: translate("FileDialog.openApiFiles"), extensions: ["json", "yaml", "yml"] }],
       });
       if (typeof selected !== "string") {
         set({ importing: false });

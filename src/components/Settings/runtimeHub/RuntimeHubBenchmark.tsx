@@ -101,7 +101,7 @@ export function measuredStddev(spread: BenchmarkSpread): Measured {
   if (spread.stddev === null) {
     return {
       measured: false,
-      reason: `a single repeat has no spread to report (n=${spread.n}), so no standard deviation exists`,
+      reason: translate("RuntimeHubBenchmark.singleRepeat", { count: spread.n }),
     };
   }
   return { measured: true, text: `± ${spread.stddev.toLocaleString(undefined, { maximumFractionDigits: 1 })}` };
@@ -124,7 +124,7 @@ export function measuredPeakMemory(peak: BenchmarkPeakMemory): Measured {
   if (peak.processLifetimePeakBytes !== null) {
     return {
       measured: true,
-      text: `at most ${formatBytes(peak.processLifetimePeakBytes)} — the runtime process's lifetime high-water mark, which this run did not raise, so it bounds this run's peak rather than reporting it (${reason})`,
+      text: translate("RuntimeHubBenchmark.peakLifetime", { bytes: formatBytes(peak.processLifetimePeakBytes), reason }),
     };
   }
   return { measured: false, reason };

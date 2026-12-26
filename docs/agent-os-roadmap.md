@@ -5372,7 +5372,7 @@ SBOM, attached to each release as an asset.
   than it said: about half of the app read as English in every language. Each
   language now has its own text for every key, and `localeSync.test.ts` fails for
   one that is missing, and for an English sentence copied into all of them.
-- **No text is left in the components.** Some 3,800 had been written straight into
+- **No text is left in the components.** Some 3,900 had been written straight into
   the code, most of them in the technical settings panels, and showed in English
   in every language. They have keys and translations now, and `fixedTexts.test.ts`
   fails for a new one. A language comes in two files that load together, so that
@@ -5382,9 +5382,10 @@ SBOM, attached to each release as an asset.
 **Still open:** signing beyond macOS (Windows needs a code-signing certificate
 this project does not have; Linux has no OS-level binary signature to verify,
 which is why the integrity check reports the runtime digests as the whole of
-the evidence there), a release penetration test, the error details and reasons
-that the native core and the command line report in English, and a read-through of
-the translations by native speakers.
+the evidence there), a release penetration test, the texts that are still in
+English only (some 900 error details and validation messages in `src/lib` and
+`src/store`, the notes a run keeps in its record, and what the native core and the
+command line report), and a read-through of the translations by native speakers.
 
 **Acceptance:** ROADMAP #8 in full, plus a startup self-integrity check that
 verifies the app's own binary signature and the digests of every managed

@@ -23,6 +23,9 @@
  * caption or a model/connector name" for this MVP.
  */
 
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
+
 export type WorkCanvasNodeType = "chat" | "file" | "run" | "note";
 
 interface WorkCanvasNodeBase {
@@ -228,22 +231,22 @@ export function describeNodeForSideTask(node: WorkCanvasNode): { title: string; 
   switch (node.type) {
     case "chat":
       return {
-        title: `From canvas: ${node.title}`,
+        title: translate("NewName.canvas", { title: node.title }),
         prompt: `Continue the work referenced by the "${node.title}" chat session linked on this work canvas (session id ${node.sessionId}). Review that context and proceed.`,
       };
     case "file":
       return {
-        title: `From canvas: ${node.path}`,
+        title: translate("NewName.canvas", { title: node.path }),
         prompt: `Review the file referenced by this work-canvas node and continue the work implied by it: ${node.path}`,
       };
     case "run":
       return {
-        title: `From canvas: ${node.title}`,
+        title: translate("NewName.canvas", { title: node.title }),
         prompt: `Follow up on the task/run referenced by this work-canvas node: "${node.title}" (run id ${node.runId}).`,
       };
     case "note":
       return {
-        title: "From canvas note",
+        title: translate("NewName.canvasNote"),
         prompt: node.text.trim() || "Follow up on this work-canvas sticky note.",
       };
   }

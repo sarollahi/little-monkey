@@ -58,7 +58,7 @@ function stepLabel(step: DraftWorkflowStep, inputs: DraftWorkflowInput[]): strin
 function selectorBadge(step: DraftWorkflowStep): { label: string; tone: "success" | "warning" } | null {
   const action = step.action;
   if (action.type !== "click" && action.type !== "type") return null;
-  if (action.selectorStability === "css") return { label: "brittle selector — review", tone: "warning" };
+  if (action.selectorStability === "css") return { label: translate("WorkflowDraftReview.brittle"), tone: "warning" };
   return { label: action.selectorStability, tone: "success" };
 }
 
