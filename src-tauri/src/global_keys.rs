@@ -53,7 +53,10 @@ pub fn reserve(app: &tauri::AppHandle, what: &str, keys: &str) {
 
 /// Gives a shortcut back. One that the app never got is not an error: it has to be
 /// possible to choose another one because this one was taken.
-pub fn release(app: &tauri::AppHandle, keys: &str) -> tauri_plugin_global_shortcut::Result<()> {
+pub fn release(
+    app: &tauri::AppHandle,
+    keys: &str,
+) -> Result<(), tauri_plugin_global_shortcut::Error> {
     let shortcuts = app.global_shortcut();
     if shortcuts.is_registered(keys) {
         shortcuts.unregister(keys)?;
