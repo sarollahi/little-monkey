@@ -86,7 +86,9 @@ fn a_saved_server_starts_answers_and_stops() {
         listener.local_addr().unwrap().port()
     };
 
+    let before = Instant::now();
     let task = start(&project.0, &format!("node server.js {port}"));
+    println!("started after {:?}", before.elapsed());
     let output = || runner_shell::output(&data, &task, 0).unwrap().text;
     let answer = wait_for("the page", || {
         let now = runner_shell::get(&data, &task.id).unwrap();

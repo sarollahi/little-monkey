@@ -96,7 +96,7 @@ fn station_sid() -> Vec<u32> {
     own_sid(b"window station")
 }
 
-fn well_known_sid(kind: i32) -> io::Result<Vec<u32>> {
+pub(crate) fn well_known_sid(kind: i32) -> io::Result<Vec<u32>> {
     let mut size = SECURITY_MAX_SID_SIZE;
     let mut sid = vec![0_u32; (size as usize).div_ceil(size_of::<u32>())];
     if unsafe {

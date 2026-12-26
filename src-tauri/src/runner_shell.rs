@@ -55,7 +55,9 @@ const LEDGER_TICKS: u32 = 10;
 /// server that runs all day, so it happens as often as for any other command: see
 /// [`crate::resource_control::SAMPLE_INTERVAL`].
 const SAMPLE_TICKS: u32 = 5;
-const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// The first start in a project opens it and the tools to the command. On Windows
+/// that goes through every file, such as those of a Rust toolchain.
+const START_TIMEOUT: Duration = Duration::from_secs(if cfg!(windows) { 180 } else { 15 });
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the output pipes may stay open after the command's tree is gone.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
