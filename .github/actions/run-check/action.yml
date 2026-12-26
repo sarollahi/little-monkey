@@ -19,4 +19,6 @@ runs:
       run: |
         sudo apt-get install -y -q strace > /dev/null
         kill --version || /usr/bin/kill --version
-        for group in 1234 45678; do strace -e trace=kill /usr/bin/kill -0 -$group 2>&1 | grep 'kill('; done
+        # strace answers in place of the system, so no signal is sent.
+        for group in 1234 45678 2345 901; do for signal in TERM KILL; do echo "asked: kill -$signal -$group"; strace -e trace=kill -e inject=kill:retval=0 /usr/bin/kill -$signal -$group 2>&1 | grep 'kill('; done; done
+        echo "asked: kill -TERM -- -1234"; strace -e trace=kill -e inject=kill:retval=0 /usr/bin/kill -TERM -- -1234 2>&1 | grep 'kill('
