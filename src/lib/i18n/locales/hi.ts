@@ -961,6 +961,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "एकीकृत टर्मिनल बंद करें",
   "App.openSideTaskPane": "साइड टास्क खोलें",
   "App.closeSideTaskPane": "साइड टास्क बंद करें",
+  "BrowserPane.clearData": "इस पैनल की कुकी, स्टोरेज और इतिहास मिटाएँ",
+  "BrowserPane.clearDataConfirm": "इस ब्राउज़र पैनल में वेबसाइटों ने जो कुछ सहेजा है, वह सब मिटाएँ?\n\nआप यहाँ सभी वेबसाइटों से साइन आउट हो जाएँगे और सभी टैब बंद हो जाएँगे। आपकी चैट, सेटिंग और दूसरे ब्राउज़र जैसे हैं वैसे ही रहेंगे।",
   "App.sideTaskPaneTitle": "साइड टास्क",
   "App.rightPanelBackgroundTasks": "बैकग्राउंड टास्क",
   "TerminalPanel.title": "एकीकृत टर्मिनल",

@@ -961,6 +961,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "統合ターミナルを閉じる",
   "App.openSideTaskPane": "サイドタスクを開く",
   "App.closeSideTaskPane": "サイドタスクを閉じる",
+  "BrowserPane.clearData": "このパネルの Cookie、保存データ、履歴を消去",
+  "BrowserPane.clearDataConfirm": "このブラウザパネルにウェブサイトが保存したものをすべて削除しますか？\n\nここでのサインインはすべて解除され、すべてのタブが閉じます。チャット、設定、ほかのブラウザはそのままです。",
   "App.sideTaskPaneTitle": "サイドタスク",
   "App.rightPanelBackgroundTasks": "バックグラウンドタスク",
   "TerminalPanel.title": "統合ターミナル",

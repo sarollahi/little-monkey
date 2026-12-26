@@ -962,6 +962,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "Integriertes Terminal schließen",
   "App.openSideTaskPane": "Nebenaufgaben öffnen",
   "App.closeSideTaskPane": "Nebenaufgaben schließen",
+  "BrowserPane.clearData": "Cookies, Speicher und Verlauf dieses Bereichs löschen",
+  "BrowserPane.clearDataConfirm": "Alles löschen, was Websites in diesem Browserbereich gespeichert haben?\n\nDu wirst hier von allen Websites abgemeldet, und alle Tabs werden geschlossen. Deine Chats, deine Einstellungen und deine anderen Browser bleiben, wie sie sind.",
   "App.sideTaskPaneTitle": "Nebenaufgaben",
   "App.rightPanelBackgroundTasks": "Hintergrundaufgaben",
   "TerminalPanel.title": "Integriertes Terminal",

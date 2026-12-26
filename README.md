@@ -163,7 +163,7 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 | **Standards** | Evidence-backed Standards Studio: deterministic discovery of the repository's own conventions, explicit approval, per-turn selection frozen into the run, executable checker gates, and drift tracking |
 | **Extensions** | Sandboxed WASM extensions with a full `monkey extensions` developer loop, a signed static-registry marketplace with fail-closed updates, MCP servers from a single `.mcpb` file, and one unified Ecosystem catalog |
 | **Runs &amp; limits** | Ten tracked process kinds, durable stop/suspend/resume from anywhere, and budgets that record *which* limit fired |
-| **On your desktop** | A tray or menu bar icon, a shortcut that starts a chat from anywhere, notifications when a chat is done or needs you, a computer that stays awake while an agent works, and a page that shows what the app keeps on disk |
+| **On your desktop** | A tray or menu bar icon, a shortcut that starts a chat from anywhere, notifications when a chat is done or needs you, a computer that stays awake while an agent works, a page that shows what the app keeps on disk, and a browser panel whose cookies, storage and history you can clear |
 
 Every one of these has its boundary written down: **[full feature list](docs/features.md)** · **[what each stops short of](docs/limitations.md)**
 

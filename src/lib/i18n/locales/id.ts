@@ -962,6 +962,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "Tutup terminal terintegrasi",
   "App.openSideTaskPane": "Buka tugas samping",
   "App.closeSideTaskPane": "Tutup tugas samping",
+  "BrowserPane.clearData": "Hapus cookie, penyimpanan, dan riwayat panel ini",
+  "BrowserPane.clearDataConfirm": "Hapus semua yang disimpan situs web di panel browser ini?\n\nAnda akan keluar dari semua situs web di sini, dan semua tab akan ditutup. Obrolan, pengaturan, dan browser Anda yang lain tidak berubah.",
   "App.sideTaskPaneTitle": "Tugas samping",
   "App.rightPanelBackgroundTasks": "Tugas latar belakang",
   "TerminalPanel.title": "Terminal terintegrasi",

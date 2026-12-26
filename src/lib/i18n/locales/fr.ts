@@ -962,6 +962,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "Fermer le terminal intégré",
   "App.openSideTaskPane": "Ouvrir les tâches secondaires",
   "App.closeSideTaskPane": "Fermer les tâches secondaires",
+  "BrowserPane.clearData": "Effacer les cookies, le stockage et l’historique de ce panneau",
+  "BrowserPane.clearDataConfirm": "Supprimer tout ce que les sites web ont enregistré dans ce panneau de navigation ?\n\nVous serez déconnecté de tous les sites ici, et tous les onglets se fermeront. Vos discussions, vos réglages et vos autres navigateurs restent inchangés.",
   "App.sideTaskPaneTitle": "Tâches secondaires",
   "App.rightPanelBackgroundTasks": "Tâches en arrière-plan",
   "TerminalPanel.title": "Terminal intégré",

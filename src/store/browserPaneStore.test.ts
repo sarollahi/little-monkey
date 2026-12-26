@@ -5,6 +5,36 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => true }));
 
 import { useBrowserPaneStore } from "./browserPaneStore";
 
+describe("clearData", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    const tab = { id: "browser-pane-1", url: "https://example.com/", title: "", loading: false, favicon: null };
+    useBrowserPaneStore.setState({ tabs: [tab], activeId: tab.id, error: null, clearing: false });
+  });
+  const state = () => useBrowserPaneStore.getState();
+
+  it("starts over with one empty tab, and runs once at a time", async () => {
+    let finish = () => {};
+    invoke.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const first = state().clearData();
+    expect(state().clearing).toBe(true);
+    await state().clearData();
+    finish();
+    await first;
+    expect(invoke.mock.calls.filter(([command]) => command === "browser_pane_clear_data")).toHaveLength(1);
+    expect(state().tabs).toMatchObject([{ url: "" }]);
+    expect(state().activeId).toBe(state().tabs[0].id);
+    expect(state().clearing).toBe(false);
+  });
+
+  it("keeps the tabs and says why when it did not work", async () => {
+    invoke.mockRejectedValueOnce("Clearing the browser panel needs macOS 14 or later");
+    await state().clearData();
+    expect(state()).toMatchObject({ activeId: "browser-pane-1", clearing: false });
+    expect(state().error).toContain("macOS 14");
+  });
+});
+
 describe("showPage", () => {
   beforeEach(() => {
     let opened = 0;

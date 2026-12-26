@@ -961,6 +961,8 @@ const translated: Record<string, string> = {
   "App.closeTerminal": "통합 터미널 닫기",
   "App.openSideTaskPane": "사이드 작업 열기",
   "App.closeSideTaskPane": "사이드 작업 닫기",
+  "BrowserPane.clearData": "이 패널의 쿠키, 저장 데이터, 기록 지우기",
+  "BrowserPane.clearDataConfirm": "웹사이트가 이 브라우저 패널에 저장한 모든 것을 삭제할까요?\n\n여기에서 모든 웹사이트에서 로그아웃되고 모든 탭이 닫힙니다. 채팅, 설정, 다른 브라우저는 그대로 유지됩니다.",
   "App.sideTaskPaneTitle": "사이드 작업",
   "App.rightPanelBackgroundTasks": "백그라운드 작업",
   "TerminalPanel.title": "통합 터미널",
