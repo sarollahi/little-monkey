@@ -562,7 +562,8 @@ mod tests {
             user: Some("me".into()),
             port: Some(2222),
             key_file: None,
-            known_hosts: PathBuf::from("/home/me/.ssh/known_hosts"),
+            // Absolute on every system; "/home/…" is not on Windows.
+            known_hosts: std::env::temp_dir().join("known_hosts"),
             jump_host: None,
             runner_binary: PROGRAM.into(),
         };
