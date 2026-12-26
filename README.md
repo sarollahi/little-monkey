@@ -197,7 +197,7 @@ Classic Pipeline can stay completely local: local wake word → bundled Whisper 
 
 ## Security
 
-Workspace paths are canonicalized and traversal and symlink escapes refused. Agent shells run kernel-confined — macOS Seatbelt, Linux Landlock + seccomp, Windows AppContainer + job object — writable only inside the selected workspace, with a scrubbed environment. Loopback is the default for every served surface, keys live in the OS keychain, and no remote server, model output, web page, package or archive can approve its own operation.
+Workspace paths are canonicalized and traversal and symlink escapes refused. Agent shells run kernel-confined — macOS Seatbelt, Linux Landlock + seccomp, Windows AppContainer + job object — writable only inside the selected workspace, with a scrubbed environment. The one exception is a saved dev server on Windows, which can also read your files and use the network; the app asks before every start. Loopback is the default for every served surface, keys live in the OS keychain, and no remote server, model output, web page, package or archive can approve its own operation.
 
 The audit trail is queryable, and each command exits non-zero on the condition that is the bug:
 

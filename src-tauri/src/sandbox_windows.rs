@@ -130,6 +130,7 @@ use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::windows_write_limit::WriteLimit;
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Foundation::{
     CloseHandle, LocalFree, SetHandleInformation, ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION,
