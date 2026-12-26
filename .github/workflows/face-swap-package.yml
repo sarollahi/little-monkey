@@ -33,11 +33,6 @@ jobs:
             target_os: windows
             target_arch: x86_64
             extension: .exe
-          - runner: macos-13
-            target: macos-x86_64
-            target_os: macos
-            target_arch: x86_64
-            extension: ""
           - runner: macos-14
             target: macos-aarch64
             target_os: macos
@@ -144,7 +139,7 @@ jobs:
             .filter((name) => name.endsWith(".catalog.json"))
             .sort()
             .flatMap((name) => JSON.parse(readFileSync(join(root, name), "utf8")));
-          if (entries.length !== 4) throw new Error(`expected 4 catalog entries, got ${entries.length}`);
+          if (entries.length !== 3) throw new Error(`expected 3 catalog entries, got ${entries.length}`);
           writeFileSync(join(root, "face-swap-catalog.json"), JSON.stringify(entries, null, 2) + "\n");
           NODE
           gh release create face-swap-catalog \

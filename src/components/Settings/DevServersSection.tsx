@@ -26,6 +26,9 @@ interface ProjectDevServers {
   suggestions: Suggestion[];
 }
 
+/** `ServerAccount` in `src-tauri/src/dev_servers.rs`. */
+type ServerAccount = "not_needed" | "missing" | "set_up";
+
 interface Draft {
   /** The place in the list of the one being changed; `null` for a new one. */
   index: number | null;
@@ -42,6 +45,53 @@ const INPUT =
 function parsePort(text: string): number | null {
   const port = /^\d+$/.test(text.trim()) ? Number(text) : 0;
   return port >= 1 && port <= 65_535 ? port : null;
+}
+
+/** What a dev server may do on Windows, and the account that tools such as Next.js
+ * need there. */
+function OnWindows() {
+  const { t } = useT();
+  const [account, setAccount] = useState<ServerAccount | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    invoke<ServerAccount>("dev_server_account_get").then(setAccount, (reason) => setError(errorMessage(reason)));
+  }, []);
+
+  const change = async () => {
+    setChanging(true);
+    setError(null);
+    try {
+      setAccount(await invoke<ServerAccount>("dev_server_account_set", { wanted: account === "missing" }));
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setChanging(false);
+    }
+  };
+
+  return (
+    <>
+      <p className="text-xs text-muted">{t("DevServers.onWindows")}</p>
+      {account !== null && (
+        <div className="flex items-start gap-3">
+          <p className="min-w-0 flex-1 text-xs text-muted">
+            {t(account === "missing" ? "DevServers.accountMissing" : "DevServers.accountReady")}
+          </p>
+          <Button size="sm" disabled={changing} onClick={() => void change()}>
+            {t(account === "missing" ? "DevServers.setUp" : "DevServers.removeAccount")}
+          </Button>
+        </div>
+      )}
+      {error !== null && (
+        <p role="alert" className="break-words text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </>
+  );
 }
 
 /** The dev servers of the open project, which the agent starts by name. What the
@@ -108,6 +158,7 @@ export function DevServersSection({ rootsVersion }: { rootsVersion: number }) {
   return (
     <div className="flex flex-col gap-2.5 py-2.5">
       <p className="text-xs text-muted">{t("DevServers.description")}</p>
+      {navigator.userAgent.includes("Windows") && <OnWindows />}
       {error !== null && (
         <p role="alert" className="break-words text-xs text-danger">
           {error}

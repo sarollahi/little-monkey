@@ -129,11 +129,15 @@ pub async fn start(
     listens: bool,
     checkpoint_id: Option<&str>,
 ) -> Result<Value, String> {
+    if listens && cfg!(windows) {
+        return Err("On Windows only a dev server that the user saved for this project may accept connections. Start one with start_dev_server, or ask the user to run the command in the Terminal panel.".to_string());
+    }
     let launch = Launch {
         command,
         cwd,
         listens,
         open_question: None,
+        every_time: false,
     };
     let task = self::launch(state, perms, launch, checkpoint_id).await?;
     Ok(json!({ "id": task.id, "command": task.command, "status": task.status }))
@@ -146,6 +150,9 @@ pub struct Launch<'a> {
     /// What the user is asked, for a command that is no secret: see
     /// [`TerminalPermissions::request_openly`].
     pub open_question: Option<&'a str>,
+    /// Whether the question is asked in every mode, and names all the user has to
+    /// know. See [`TerminalPermissions::request_every_time`].
+    pub every_time: bool,
 }
 
 /// `text` with what else the user should know about the command.
@@ -169,9 +176,15 @@ pub async fn launch(
         cwd,
         listens,
         open_question,
+        every_time,
     } = launch;
     let with_note = |text: &str| with_note(text, listens);
     match open_question {
+        Some(question) if every_time => {
+            perms
+                .request_every_time("run_shell", question, question)
+                .await?;
+        }
         Some(question) => {
             perms
                 .request_openly(

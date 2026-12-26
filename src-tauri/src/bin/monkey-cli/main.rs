@@ -1552,6 +1552,13 @@ fn main() {
         }
         return;
     }
+    // The app starts it like this to run dev servers in a Windows account of their own.
+    #[cfg(target_os = "windows")]
+    if let Some(code) = little_monkey_lib::windows_server_account::play_role(
+        &std::env::args().collect::<Vec<_>>(),
+    ) {
+        std::process::exit(code);
+    }
     let cli = Cli::parse();
 
     // `set_var` must run before Tokio creates worker threads. The library reads

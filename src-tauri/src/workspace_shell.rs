@@ -73,7 +73,7 @@ struct ShellRuntime {
     workspace_root: PathBuf,
     cwd: PathBuf,
     env: Vec<(String, String)>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     listens: bool,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     readable_roots: Vec<PathBuf>,
@@ -214,7 +214,7 @@ impl ShellRuntime {
         workspace_root: PathBuf,
         cwd: PathBuf,
         root: PathBuf,
-        #[cfg_attr(target_os = "windows", allow(unused_variables))] listens: bool,
+        listens: bool,
     ) -> io::Result<Self> {
         #[cfg(unix)]
         {
@@ -248,7 +248,7 @@ impl ShellRuntime {
             workspace_root,
             cwd,
             env: policy.env,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             listens,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             readable_roots: policy.readable_roots,
@@ -633,6 +633,9 @@ fn spawn_windows(
     shell_command: &str,
     controller: &ResourceController,
 ) -> io::Result<crate::sandbox_windows::ConfinedChild> {
+    if runtime.listens {
+        return spawn_windows_server(runtime, shell_command, controller);
+    }
     let container = crate::sandbox_windows::open_workspace_app_container(
         &runtime.workspace_root,
         &runtime.readable_roots,
@@ -654,6 +657,59 @@ fn spawn_windows(
         &runtime.cwd,
         &runtime.env,
         false,
+    )
+}
+
+/// See [`spawn_listening`].
+#[cfg(target_os = "windows")]
+fn spawn_windows_server(
+    runtime: &ShellRuntime,
+    shell_command: &str,
+    controller: &ResourceController,
+) -> io::Result<crate::sandbox_windows::ConfinedChild> {
+    let mut env = runtime.env.clone();
+    // Node's tools keep caches and settings there, and must not look for the
+    // user's.
+    for (key, folder) in [("APPDATA", "Roaming"), ("LOCALAPPDATA", "Local")] {
+        let folder = runtime.root.join(PRIVATE_HOME).join("AppData").join(folder);
+        fs::create_dir_all(&folder)?;
+        env.push((key.to_string(), folder.to_string_lossy().into_owned()));
+    }
+    if let Some(account) = crate::windows_server_account::saved().map_err(io::Error::other)? {
+        let program = crate::cli_install::bundled_cli_path()
+            .ok_or_else(|| io::Error::other("Could not find monkey-cli, which starts the server"))?;
+        let server = crate::windows_server_account::Server {
+            workspace: &runtime.workspace_root,
+            command: shell_command,
+            cwd: &runtime.cwd,
+            env: &env,
+            private: &runtime.root,
+            readable: &runtime.readable_roots,
+        };
+        return account.start(&program, &server, controller.windows_job_for_spawn()?);
+    }
+    let limit = crate::windows_server_limit::ServerLimit::for_workspace(&runtime.workspace_root)?;
+    let home = dirs::home_dir().and_then(|home| crate::sandbox::plain_canonical(&home).ok());
+    for tree in [&runtime.workspace_root, &runtime.root] {
+        limit.may_write(tree)?;
+        // Outside the user's folder every user may see the folders anyway.
+        let above = tree.ancestors().skip(1);
+        for folder in above.take_while(|folder| {
+            home.as_deref()
+                .is_some_and(|home| *folder != home && folder.starts_with(home))
+        }) {
+            limit.may_see(folder)?;
+        }
+    }
+    for tool in &runtime.readable_roots {
+        limit.may_read(tool)?;
+    }
+    crate::sandbox_windows::spawn_limited_server(
+        limit,
+        controller.windows_job_for_spawn()?,
+        shell_command,
+        &runtime.cwd,
+        &env,
     )
 }
 
@@ -911,20 +967,17 @@ pub(crate) fn spawn_background(
 
 /// [`spawn_background`] for a command that may accept connections, such as a dev
 /// server. It still cannot make any.
+///
+/// Except on Windows, where an AppContainer gets no connections from outside
+/// itself without an exemption that only an administrator can set. There the
+/// command runs in another confinement, with the whole network open to it: see
+/// [`crate::windows_server_limit`]. The caller has to ask the person each time.
 pub(crate) fn spawn_listening(
     workspace_root: &Path,
     cwd: &Path,
     shell_command: &str,
     limits: ProcessLimits,
 ) -> io::Result<BackgroundSpawn> {
-    // An AppContainer gets no connections from outside itself, not even local
-    // ones, without an exemption that only an administrator can set.
-    if cfg!(target_os = "windows") {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "a command of the agent cannot accept connections on Windows",
-        ));
-    }
     spawn_in_background(workspace_root, cwd, shell_command, limits, true)
 }
 

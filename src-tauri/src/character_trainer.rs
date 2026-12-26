@@ -295,15 +295,11 @@ fn git_available() -> bool {
 }
 
 fn capability_reason(gpu: Option<&NvidiaGpu>, python: Option<&PythonCommand>) -> Option<String> {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    // Apple Silicon uses the MFLUX trainer.
+    #[cfg(target_os = "macos")]
     {
         let _ = (gpu, python);
-        return None;
-    }
-    #[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
-    {
-        let _ = (gpu, python);
-        return Some("Portable Character Studio is not supported on Intel macOS. Apple Silicon uses the MFLUX trainer.".into());
+        None
     }
     #[cfg(not(target_os = "macos"))]
     {

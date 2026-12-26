@@ -123,18 +123,21 @@
 //! suspended process directly; resume failure terminates its assigned job.
 
 use std::ffi::{c_void, OsStr};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::windows_server_limit::{
+    as_psid, own_user, tools_sid, well_known_sid, FullAccess, PrivateDesktop, ServerLimit,
+};
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Foundation::{
     CloseHandle, LocalFree, SetHandleInformation, ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION,
-    ERROR_SUCCESS, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    ERROR_SUCCESS, GENERIC_ALL, GENERIC_EXECUTE, GENERIC_READ, GENERIC_WRITE, HANDLE,
+    HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
     GetExplicitEntriesFromAclW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
@@ -145,17 +148,22 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    CopySid, CreateWellKnownSid, EqualSid, FreeSid, GetLengthSid, WinCapabilityInternetClientSid,
-    WinCapabilityPrivateNetworkClientServerSid, ACL, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE,
-    NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
-    SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    WELL_KNOWN_SID_TYPE,
+    CopySid, CreateWellKnownSid, EqualSid, FreeSid, GetAce, GetLengthSid,
+    GetSecurityDescriptorControl, InitializeSecurityDescriptor, SetFileSecurityW,
+    SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl,
+    WinBuiltinUsersSid, WinCapabilityInternetClientSid, WinCapabilityPrivateNetworkClientServerSid,
+    WinCreatorOwnerRightsSid, WinLocalSystemSid, WinWorldSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
+    DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID,
+    SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE,
+    SE_DACL_AUTO_INHERITED, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED, SID_AND_ATTRIBUTES,
+    SUB_CONTAINERS_AND_OBJECTS_INHERIT, WELL_KNOWN_SID_TYPE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_DELETE_CHILD,
-    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    OPEN_ALWAYS, OPEN_EXISTING,
+    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING, READ_CONTROL,
 };
+use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicUIRestrictions,
     JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
@@ -168,12 +176,13 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, ResumeThread, TerminateProcess, UpdateProcThreadAttribute,
-    WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
-    EXTENDED_STARTUPINFO_PRESENT, INFINITE, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-    STARTUPINFOW,
+    CreateProcessAsUserW, CreateProcessW, CreateProcessWithLogonW, DeleteProcThreadAttributeList,
+    GetExitCodeProcess, InitializeProcThreadAttributeList, OpenProcess, ResumeThread,
+    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
+    PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 
 /// Live processes allowed in one sandboxed tree.
@@ -385,6 +394,28 @@ impl JobConfinement {
     #[must_use]
     pub fn raw_handle(&self) -> HANDLE {
         self.handle
+    }
+
+    /// Windows keeps a process that was started in another account in a job of its
+    /// own, and lets no process into a second one that has these limits. A server
+    /// in there has a desktop and a window station apart from the user's, which
+    /// covers what they are for.
+    fn without_ui_limits(&self) -> io::Result<()> {
+        let none = JOBOBJECT_BASIC_UI_RESTRICTIONS {
+            UIRestrictionsClass: 0,
+        };
+        if unsafe {
+            SetInformationJobObject(
+                self.handle,
+                JobObjectBasicUIRestrictions,
+                (&raw const none).cast(),
+                size_of::<JOBOBJECT_BASIC_UI_RESTRICTIONS>() as u32,
+            )
+        } == 0
+        {
+            return Err(os_error("SetInformationJobObject(UI)"));
+        }
+        Ok(())
     }
 
     /// A second handle to the same job.
@@ -737,6 +768,88 @@ fn update_tree_access(
     update_tree_access_locked(path, sid, mode, permissions, inheritance)
 }
 
+/// How far a changed DACL goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// Windows passes it on to everything below.
+    Tree,
+    /// Only this folder, without a walk through what may be a whole profile.
+    Folder,
+}
+
+/// Gives each of `grants` its rights on `path`, which are SIDs with permissions.
+/// All in one go, because Windows walks through the whole tree each time.
+fn ensure_access(path: &Path, grants: &[(PSID, u32)], reach: Reach) -> io::Result<()> {
+    let inheritance = match reach {
+        Reach::Tree => inheritance_for(path)?,
+        Reach::Folder => NO_INHERITANCE,
+    };
+    let _mutation = acquire_dacl_mutation_lock()?;
+    let mut missing = Vec::new();
+    for (sid, permissions) in grants {
+        if !tree_access_is_present_locked(path, *sid, *permissions, inheritance)? {
+            missing.push(access_entry(*sid, GRANT_ACCESS, *permissions, inheritance));
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    change_dacl_locked(path, &missing, reach)
+}
+
+fn access_entry(
+    sid: PSID,
+    mode: ACCESS_MODE,
+    permissions: u32,
+    inheritance: u32,
+) -> EXPLICIT_ACCESS_W {
+    EXPLICIT_ACCESS_W {
+        grfAccessPermissions: permissions,
+        grfAccessMode: mode,
+        grfInheritance: inheritance,
+        Trustee: TRUSTEE_W {
+            pMultipleTrustee: std::ptr::null_mut(),
+            MultipleTrusteeOperation: 0,
+            TrusteeForm: TRUSTEE_IS_SID,
+            TrusteeType: TRUSTEE_IS_UNKNOWN,
+            // `TRUSTEE_IS_SID` means this field is a SID, not a string.
+            ptstrName: sid.cast(),
+        },
+    }
+}
+
+/// `SetNamedSecurityInfoW` without the walk through everything below.
+///
+/// # Safety
+/// `object` is NUL-terminated, `current` is the descriptor `acl` was made from.
+unsafe fn set_folder_dacl(
+    object: &[u16],
+    current: PSECURITY_DESCRIPTOR,
+    acl: *const ACL,
+) -> io::Result<()> {
+    const INHERITED: u16 = SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED;
+    let mut control = 0;
+    let mut revision = 0;
+    let mut changed: SECURITY_DESCRIPTOR = std::mem::zeroed();
+    let changed: PSECURITY_DESCRIPTOR = (&raw mut changed).cast();
+    if GetSecurityDescriptorControl(current, &mut control, &mut revision) == 0
+        || InitializeSecurityDescriptor(changed, 1) == 0
+        || SetSecurityDescriptorDacl(changed, 1, acl, 0) == 0
+    {
+        return Err(os_error("SetSecurityDescriptorDacl"));
+    }
+    // Whether the folder inherits stays as it was.
+    if control & SE_DACL_AUTO_INHERITED != 0 {
+        control |= SE_DACL_AUTO_INHERIT_REQ;
+    }
+    if SetSecurityDescriptorControl(changed, INHERITED, control & INHERITED) == 0
+        || SetFileSecurityW(object.as_ptr(), DACL_SECURITY_INFORMATION, changed) == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// [`update_tree_access`] after the process-external lock is held.
 fn update_tree_access_locked(
     path: &Path,
@@ -745,6 +858,12 @@ fn update_tree_access_locked(
     permissions: u32,
     inheritance: u32,
 ) -> io::Result<()> {
+    let entry = access_entry(sid, mode, permissions, inheritance);
+    change_dacl_locked(path, &[entry], Reach::Tree)
+}
+
+/// Merges `entries` into the DACL of `path`, with the lock held.
+fn change_dacl_locked(path: &Path, entries: &[EXPLICIT_ACCESS_W], reach: Reach) -> io::Result<()> {
     let object = wide_path(path);
     let mut dacl: *mut ACL = std::ptr::null_mut();
     let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
@@ -776,26 +895,22 @@ fn update_tree_access_locked(
     }
     // `descriptor` owns the buffer `dacl` points into, so it is freed only
     // after `SetEntriesInAclW` has copied what it needs.
-    let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: permissions,
-        grfAccessMode: mode,
-        grfInheritance: inheritance,
-        Trustee: TRUSTEE_W {
-            pMultipleTrustee: std::ptr::null_mut(),
-            MultipleTrusteeOperation: 0,
-            TrusteeForm: TRUSTEE_IS_SID,
-            TrusteeType: TRUSTEE_IS_UNKNOWN,
-            // `TRUSTEE_IS_SID` means this field is a SID, not a string.
-            ptstrName: sid.cast(),
-        },
-    };
     let mut merged: *mut ACL = std::ptr::null_mut();
-    let combined = unsafe { SetEntriesInAclW(1, &entry, dacl, &mut merged) };
+    let combined =
+        unsafe { SetEntriesInAclW(entries.len() as u32, entries.as_ptr(), dacl, &mut merged) };
     if combined != ERROR_SUCCESS {
         unsafe {
             LocalFree(descriptor.cast());
         }
         return Err(io::Error::from_raw_os_error(combined as i32));
+    }
+    if reach == Reach::Folder {
+        let applied = unsafe { set_folder_dacl(&object, descriptor, merged) };
+        unsafe {
+            LocalFree(merged.cast());
+            LocalFree(descriptor.cast());
+        }
+        return applied;
     }
     let applied = unsafe {
         SetNamedSecurityInfoW(
@@ -827,6 +942,103 @@ fn tree_access_is_present_locked(
     permissions: u32,
     inheritance: u32,
 ) -> io::Result<bool> {
+    look_at_access(path, |entries| {
+        entries.iter().any(|entry| {
+            entry.grfAccessMode == GRANT_ACCESS
+                && entry.grfInheritance == inheritance
+                && entry.grfInheritance & INHERIT_ONLY_ACE == 0
+                && entry.grfAccessPermissions & permissions == permissions
+                && is_for(entry, sid)
+        })
+    })
+}
+
+/// Whether every user of the computer may read and run what is in `tree`, going by
+/// the folder at its top.
+fn is_readable_for_all_users(tree: &Path) -> io::Result<bool> {
+    const WANTED: u32 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+    let everybody = [
+        well_known_sid(WinBuiltinUsersSid)?,
+        well_known_sid(WinWorldSid)?,
+    ];
+    let inheritance = inheritance_for(tree)?;
+    with_dacl(tree, |dacl| {
+        // Windows may keep what counts for the folder and what its content
+        // inherits in two entries.
+        let (mut here, mut below) = (0, 0);
+        // `GetExplicitEntriesFromAclW` would leave out what comes from the folder
+        // above, which is where a program's folder has this from.
+        for index in 0..u32::from(unsafe { (*dacl).AceCount }) {
+            let mut entry: *mut std::ffi::c_void = std::ptr::null_mut();
+            if unsafe { GetAce(dacl, index, &mut entry) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let header = unsafe { *entry.cast::<ACE_HEADER>() };
+            // One that denies something, or that comes with a condition.
+            if header.AceType != ACCESS_ALLOWED_ACE_TYPE {
+                return Ok(false);
+            }
+            let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+            let sid = unsafe { &raw mut (*entry).SidStart }.cast();
+            if !everybody
+                .iter()
+                .any(|every| unsafe { EqualSid(sid, every.as_ptr() as PSID) } != 0)
+            {
+                continue;
+            }
+            let permissions = without_generic_rights(unsafe { (*entry).Mask });
+            let flags = u32::from(header.AceFlags);
+            if flags & INHERIT_ONLY_ACE == 0 {
+                here |= permissions;
+            }
+            if flags & inheritance == inheritance {
+                below |= permissions;
+            }
+        }
+        Ok(here & below & WANTED == WANTED)
+    })
+}
+
+/// What the generic rights in `permissions` stand for in a file or folder.
+fn without_generic_rights(permissions: u32) -> u32 {
+    [
+        (GENERIC_READ, FILE_GENERIC_READ),
+        (GENERIC_WRITE, FILE_GENERIC_WRITE),
+        (GENERIC_EXECUTE, FILE_GENERIC_EXECUTE),
+        (GENERIC_ALL, FILE_ALL_ACCESS),
+    ]
+    .iter()
+    .filter(|(generic, _)| permissions & generic != 0)
+    .fold(permissions, |all, (_, specific)| all | specific)
+}
+
+fn is_for(entry: &EXPLICIT_ACCESS_W, sid: PSID) -> bool {
+    entry.Trustee.TrusteeForm == TRUSTEE_IS_SID
+        && unsafe { EqualSid(entry.Trustee.ptstrName.cast(), sid) } != 0
+}
+
+fn look_at_access<T>(path: &Path, look: impl FnOnce(&[EXPLICIT_ACCESS_W]) -> T) -> io::Result<T> {
+    with_dacl(path, |dacl| {
+        let mut count = 0;
+        let mut entries: *mut EXPLICIT_ACCESS_W = std::ptr::null_mut();
+        let listed = unsafe { GetExplicitEntriesFromAclW(dacl, &mut count, &mut entries) };
+        if listed != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(listed as i32));
+        }
+        let seen = if count == 0 {
+            look(&[])
+        } else {
+            look(unsafe { std::slice::from_raw_parts(entries, count as usize) })
+        };
+        unsafe {
+            LocalFree(entries.cast());
+        }
+        Ok(seen)
+    })
+}
+
+fn with_dacl<T>(path: &Path, look: impl FnOnce(*mut ACL) -> io::Result<T>) -> io::Result<T> {
     let object = wide_path(path);
     let mut dacl: *mut ACL = std::ptr::null_mut();
     let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
@@ -845,44 +1057,18 @@ fn tree_access_is_present_locked(
     if read != ERROR_SUCCESS {
         return Err(io::Error::from_raw_os_error(read as i32));
     }
-    if dacl.is_null() {
-        unsafe {
-            LocalFree(descriptor.cast());
-        }
-        return Err(io::Error::new(
+    let seen = if dacl.is_null() {
+        Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("refusing to inspect the NULL DACL on {}", path.display()),
-        ));
-    }
-
-    let mut count = 0;
-    let mut entries: *mut EXPLICIT_ACCESS_W = std::ptr::null_mut();
-    let listed = unsafe { GetExplicitEntriesFromAclW(dacl, &mut count, &mut entries) };
-    if listed != ERROR_SUCCESS {
-        unsafe {
-            LocalFree(descriptor.cast());
-        }
-        return Err(io::Error::from_raw_os_error(listed as i32));
-    }
-    let present = if count == 0 {
-        false
+        ))
     } else {
-        unsafe { std::slice::from_raw_parts(entries, count as usize) }
-            .iter()
-            .any(|entry| {
-                entry.grfAccessMode == GRANT_ACCESS
-                    && entry.grfInheritance == inheritance
-                    && entry.grfInheritance & INHERIT_ONLY_ACE == 0
-                    && entry.grfAccessPermissions & permissions == permissions
-                    && entry.Trustee.TrusteeForm == TRUSTEE_IS_SID
-                    && unsafe { EqualSid(entry.Trustee.ptstrName.cast(), sid) } != 0
-            })
+        look(dacl)
     };
     unsafe {
-        LocalFree(entries.cast());
         LocalFree(descriptor.cast());
     }
-    Ok(present)
+    seen
 }
 
 /// Install a persistent ACE once. Subsequent calls only inspect the root and
@@ -1275,6 +1461,15 @@ pub struct ConfinedOutput {
     pub timed_out: bool,
 }
 
+/// What stands between a confined process and the user's files.
+#[derive(Clone, Copy)]
+enum Boundary<'a> {
+    /// It reaches nothing but what it was given.
+    Container(&'a AppContainer),
+    /// It uses the network, and in the user's folder only what it was given.
+    ServerLimit(&'a ServerLimit),
+}
+
 struct SpawnedConfined {
     process: OwnedHandle,
     pid: u32,
@@ -1294,6 +1489,10 @@ pub struct ConfinedChild {
     pub stderr: Option<std::fs::File>,
     _grants: Vec<AppContainerTreeGrant>,
     _container: Option<AppContainer>,
+    /// Its desktop has to stay as long as the process is on it.
+    _limit: Option<ServerLimit>,
+    /// The same for a server in an account of its own.
+    _desktop: Option<PrivateDesktop>,
     pid: u32,
 }
 
@@ -1341,6 +1540,8 @@ impl ConfinedChild {
         drop(self.job.take());
         self._grants.clear();
         drop(self._container.take());
+        drop(self._limit.take());
+        drop(self._desktop.take());
     }
 }
 
@@ -1573,13 +1774,18 @@ fn environment_block(env: &[(String, String)], extra: &[&str]) -> Vec<u16> {
 /// frames away from the cause — so they are confined to a scope that ends before
 /// the first `await`, and only `OwnedHandle`/`File`/`usize` cross it.
 fn spawn_confined(
-    container: Option<&AppContainer>,
+    boundary: Option<Boundary<'_>>,
     job: &JobConfinement,
     shell_command: &str,
     workspace_dir: &Path,
     env: &[(String, String)],
     allow_network: bool,
 ) -> io::Result<SpawnedConfined> {
+    let (container, limit) = match boundary {
+        Some(Boundary::Container(container)) => (Some(container), None),
+        Some(Boundary::ServerLimit(limit)) => (None, Some(limit)),
+        None => (None, None),
+    };
     let (stdout_read, stdout_write) = piped()?;
     let (stderr_read, stderr_write) = piped()?;
     let stdin = null_device()?;
@@ -1680,6 +1886,7 @@ fn spawn_confined(
     let startup = STARTUPINFOEXW {
         StartupInfo: STARTUPINFOW {
             cb: size_of::<STARTUPINFOEXW>() as u32,
+            lpDesktop: limit.map_or(std::ptr::null_mut(), ServerLimit::desktop),
             dwFlags: STARTF_USESTDHANDLES,
             hStdInput: stdin.as_raw_handle(),
             hStdOutput: stdout_write.as_raw_handle(),
@@ -1702,10 +1909,7 @@ fn spawn_confined(
         "cmd.exe /C {}{shell_command}",
         temp_reassignment(env)
     ));
-    let application = wide(&format!(
-        "{}\\System32\\cmd.exe",
-        std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string())
-    ));
+    let application = wide(&format!("{}\\System32\\cmd.exe", system_root()));
     let directory = wide_path(workspace_dir);
     // Only a container needs the extra keys, so a job-object-only run keeps the
     // caller's allowlist exactly as given.
@@ -1728,18 +1932,33 @@ fn spawn_confined(
     // owned by this scope, and `cb`/`flags` agree on which startup-info form this
     // is.
     let spawned = unsafe {
-        CreateProcessW(
-            application.as_ptr(),
-            command_line.as_mut_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-            flags,
-            block.as_mut_ptr().cast(),
-            directory.as_ptr(),
-            (&raw const startup).cast::<STARTUPINFOW>(),
-            &mut process,
-        )
+        match limit {
+            None => CreateProcessW(
+                application.as_ptr(),
+                command_line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+                flags,
+                block.as_mut_ptr().cast(),
+                directory.as_ptr(),
+                (&raw const startup).cast::<STARTUPINFOW>(),
+                &mut process,
+            ),
+            Some(limit) => CreateProcessAsUserW(
+                limit.token(),
+                application.as_ptr(),
+                command_line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+                flags,
+                block.as_mut_ptr().cast(),
+                directory.as_ptr(),
+                (&raw const startup).cast::<STARTUPINFOW>(),
+                &mut process,
+            ),
+        }
     };
     unsafe { DeleteProcThreadAttributeList(attribute_list) };
     if spawned == 0 {
@@ -1803,7 +2022,7 @@ pub fn spawn_confined_child(
     allow_network: bool,
 ) -> io::Result<ConfinedChild> {
     let spawned = spawn_confined(
-        Some(&container),
+        Some(Boundary::Container(&container)),
         &job,
         shell_command,
         workspace_dir,
@@ -1817,8 +2036,415 @@ pub fn spawn_confined_child(
         stderr: Some(spawned.stderr),
         _grants: grants,
         _container: Some(container),
+        _limit: None,
+        _desktop: None,
         pid: spawned.pid,
     })
+}
+
+/// The ACEs stay, like those of [`AppContainer::ensure_tree_access_persistent`]
+/// and for the same reason.
+impl ServerLimit {
+    pub fn may_write(&self, tree: &Path) -> io::Result<()> {
+        ServerFolders::for_workspace_only(self.sid()).may_write(tree)
+    }
+
+    pub fn may_read(&self, tree: &Path) -> io::Result<()> {
+        ServerFolders::for_workspace_only(self.sid()).may_read(tree)
+    }
+
+    pub fn may_see(&self, folder: &Path) -> io::Result<()> {
+        ServerFolders::for_workspace_only(self.sid()).may_see(folder)
+    }
+}
+
+/// Opens folders of the user to a dev server.
+///
+/// Windows asks twice about each file, see [`crate::windows_server_limit`]. A
+/// server that runs as the user passes the first time by that, and only the SID of
+/// the workspace has to be let in. In an account of its own it passes the first
+/// time as a member of `group`.
+pub(crate) struct ServerFolders<'a> {
+    workspace: PSID,
+    tools: Vec<u32>,
+    account: Option<ServerAccount<'a>>,
+}
+
+struct ServerAccount<'a> {
+    group: &'a [u32],
+    person: &'a [u32],
+    owner_rights: Vec<u32>,
+}
+
+impl<'a> ServerFolders<'a> {
+    fn for_workspace_only(workspace: PSID) -> Self {
+        Self {
+            workspace,
+            tools: tools_sid(),
+            account: None,
+        }
+    }
+
+    pub(crate) fn for_account(
+        workspace: &'a [u32],
+        group: &'a [u32],
+        person: &'a [u32],
+    ) -> io::Result<Self> {
+        Ok(Self {
+            workspace: as_psid(workspace),
+            tools: tools_sid(),
+            account: Some(ServerAccount {
+                group,
+                person,
+                owner_rights: well_known_sid(WinCreatorOwnerRightsSid)?,
+            }),
+        })
+    }
+
+    fn both(&self, permissions: u32) -> Vec<(PSID, u32)> {
+        self.with_account(self.workspace, permissions)
+    }
+
+    fn with_account(&self, sid: PSID, permissions: u32) -> Vec<(PSID, u32)> {
+        let mut grants = vec![(sid, permissions)];
+        if let Some(account) = &self.account {
+            grants.push((as_psid(account.group), permissions));
+        }
+        grants
+    }
+
+    pub(crate) fn may_write(&self, tree: &Path) -> io::Result<()> {
+        let mut grants = self.both(WORKSPACE_TREE_ACCESS);
+        if let Some(account) = &self.account {
+            // The servers of all projects are one user, who owns what they make.
+            // An owner may change who has access, so one project's server could
+            // open what the server of another one made. Not with this.
+            grants.push((as_psid(&account.owner_rights), READ_CONTROL));
+            // It counts for the person too, who may have had no other right to
+            // change that.
+            grants.push((as_psid(account.person), FILE_ALL_ACCESS));
+        }
+        ensure_access(&tree.canonicalize()?, &grants, Reach::Tree)
+    }
+
+    /// Does nothing where every user of the computer may read `tree` already. An
+    /// administrator could change those too, but they are large, such as all of
+    /// Visual Studio, and Windows would go through each file. Does nothing either
+    /// where the user may not change who reads it.
+    pub(crate) fn may_read(&self, tree: &Path) -> io::Result<()> {
+        let tree = tree.canonicalize()?;
+        if is_readable_for_all_users(&tree).unwrap_or(false) {
+            return Ok(());
+        }
+        let access = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+        let grants = self.with_account(as_psid(&self.tools), access);
+        if_permitted(ensure_access(&tree, &grants, Reach::Tree))
+    }
+
+    /// That `folder` is there, and nothing in it. Node looks at every folder on
+    /// the way to a file, and gives up at one that it may not even see.
+    pub(crate) fn may_see(&self, folder: &Path) -> io::Result<()> {
+        let grants = self.both(FILE_READ_ATTRIBUTES);
+        if_permitted(ensure_access(
+            &folder.canonicalize()?,
+            &grants,
+            Reach::Folder,
+        ))
+    }
+
+    /// The names in `folder`, but none of the files. esbuild reads every folder
+    /// above a project, and gives up at one that it cannot.
+    pub(crate) fn may_list(&self, folder: &Path) -> io::Result<()> {
+        let grants = self.both(FILE_GENERIC_READ);
+        if_permitted(ensure_access(
+            &folder.canonicalize()?,
+            &grants,
+            Reach::Folder,
+        ))
+    }
+}
+
+fn if_permitted(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => Ok(()),
+        result => result,
+    }
+}
+
+/// Spawn a long-lived process that `limit` confines. See
+/// [`crate::windows_server_limit`].
+pub fn spawn_limited_server(
+    limit: ServerLimit,
+    job: JobConfinement,
+    shell_command: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+) -> io::Result<ConfinedChild> {
+    let spawned = spawn_confined(
+        Some(Boundary::ServerLimit(&limit)),
+        &job,
+        shell_command,
+        cwd,
+        env,
+        true,
+    )?;
+    Ok(ConfinedChild {
+        job: Some(job),
+        process: spawned.process,
+        stdout: Some(spawned.stdout),
+        stderr: Some(spawned.stderr),
+        _grants: Vec::new(),
+        _container: None,
+        _limit: Some(limit),
+        _desktop: None,
+        pid: spawned.pid,
+    })
+}
+
+/// A program that the user starts in the account of the dev servers.
+pub(crate) struct AccountStart<'a> {
+    pub account: &'a str,
+    pub password: &'a str,
+    pub desktop: PrivateDesktop,
+    pub program: &'a Path,
+    pub arguments: &'a str,
+    /// One line for its standard input.
+    pub order: &'a str,
+}
+
+/// Starts a program in the account of the dev servers, which starts the server
+/// there, confined, and ends. See [`crate::windows_server_account`].
+///
+/// They talk through its standard streams, which the server then has. The program
+/// makes the server, suspended, and says its process ID in the first line. It lets
+/// it run once this process holds it, so its end cannot be missed.
+pub(crate) fn spawn_in_account(
+    start: AccountStart<'_>,
+    job: JobConfinement,
+) -> io::Result<ConfinedChild> {
+    let (order_read, order_write) = piped()?;
+    let (stdout_read, stdout_write) = piped()?;
+    let (stderr_read, stderr_write) = piped()?;
+    // Here the child reads.
+    for (handle, inherited) in [(&order_read, HANDLE_FLAG_INHERIT), (&order_write, 0)] {
+        if unsafe { SetHandleInformation(handle.as_raw_handle(), HANDLE_FLAG_INHERIT, inherited) }
+            == 0
+        {
+            return Err(os_error("SetHandleInformation"));
+        }
+    }
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        lpDesktop: start.desktop.name().as_ptr().cast_mut(),
+        dwFlags: STARTF_USESTDHANDLES,
+        hStdInput: order_read.as_raw_handle(),
+        hStdOutput: stdout_write.as_raw_handle(),
+        hStdError: stderr_write.as_raw_handle(),
+        ..unsafe { std::mem::zeroed() }
+    };
+    let mut command_line = wide(&format!(
+        "\"{}\" {}",
+        start.program.display(),
+        start.arguments
+    ));
+    let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+    // Without its profile: nothing that a server leaves in there can then reach
+    // the server of another project.
+    let started = unsafe {
+        CreateProcessWithLogonW(
+            wide(start.account).as_ptr(),
+            wide(".").as_ptr(),
+            wide(start.password).as_ptr(),
+            0,
+            wide_path(start.program).as_ptr(),
+            command_line.as_mut_ptr(),
+            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+            std::ptr::null(),
+            // One that the account can be in.
+            wide(&system_root()).as_ptr(),
+            &startup,
+            &mut process,
+        )
+    };
+    if started == 0 {
+        return Err(os_error("CreateProcessWithLogonW"));
+    }
+    let (starter, thread) = unsafe {
+        (
+            OwnedHandle::from_raw_handle(process.hProcess),
+            OwnedHandle::from_raw_handle(process.hThread),
+        )
+    };
+    drop((order_read, stdout_write, stderr_write));
+
+    let prepared = job
+        .without_ui_limits()
+        .and_then(|()| job.assign_raw(starter.as_raw_handle()))
+        .and_then(|()| close_to_other_servers(&[&starter, &thread]))
+        .and_then(|()| {
+            if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
+                return Err(os_error("ResumeThread"));
+            }
+            Ok(())
+        });
+    if let Err(error) = prepared {
+        let cleanup = terminate_process_result(starter.as_raw_handle());
+        return Err(with_cleanup_error(error, cleanup));
+    }
+
+    let mut order = unsafe { std::fs::File::from_raw_handle(order_write.into_raw_handle()) };
+    let mut stdout = unsafe { std::fs::File::from_raw_handle(stdout_read.into_raw_handle()) };
+    let mut stderr = unsafe { std::fs::File::from_raw_handle(stderr_read.into_raw_handle()) };
+    let taken_over = (|| {
+        writeln!(order, "{}", start.order)?;
+        let answer = first_line(&mut stdout)?;
+        let Ok(pid) = answer.parse::<u32>() else {
+            let mut said = answer;
+            stderr.read_to_string(&mut said)?;
+            return Err(io::Error::other(format!(
+                "The server could not be started in its Windows account: {}",
+                said.trim()
+            )));
+        };
+        let server = unsafe {
+            OpenProcess(
+                PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE,
+                0,
+                pid,
+            )
+        };
+        if server.is_null() {
+            return Err(os_error("OpenProcess"));
+        }
+        let server = unsafe { OwnedHandle::from_raw_handle(server) };
+        if !job.contains(pid)? {
+            return Err(io::Error::other(
+                "The server in its Windows account is outside its job",
+            ));
+        }
+        writeln!(order, "go")?;
+        Ok((server, pid))
+    })();
+    let (server, pid) = match taken_over {
+        Ok(server) => server,
+        Err(error) => return Err(with_cleanup_error(error, job.terminate_result())),
+    };
+    Ok(ConfinedChild {
+        job: Some(job),
+        process: server,
+        stdout: Some(stdout),
+        stderr: Some(stderr),
+        _grants: Vec::new(),
+        _container: None,
+        _limit: None,
+        _desktop: Some(start.desktop),
+        pid,
+    })
+}
+
+/// Byte by byte, because what follows is the output of the server.
+fn first_line(stream: &mut std::fs::File) -> io::Result<String> {
+    let mut line = Vec::new();
+    let mut byte = [0];
+    while line.len() < 4_096 && stream.read(&mut byte)? == 1 && byte[0] != b'\n' {
+        line.push(byte[0]);
+    }
+    Ok(String::from_utf8_lossy(&line).trim().to_string())
+}
+
+/// The starter is the same user as the servers and has more rights than they do.
+fn close_to_other_servers(objects: &[&OwnedHandle]) -> io::Result<()> {
+    let person = own_user()?;
+    let system = well_known_sid(WinLocalSystemSid)?;
+    let access = FullAccess::even_against_the_owner(&[as_psid(&person), as_psid(&system)])?;
+    let mut descriptor: SECURITY_DESCRIPTOR = unsafe { std::mem::zeroed() };
+    let attributes = access.attributes(&mut descriptor)?;
+    for object in objects {
+        if unsafe {
+            SetKernelObjectSecurity(
+                object.as_raw_handle(),
+                DACL_SECURITY_INFORMATION,
+                attributes.lpSecurityDescriptor,
+            )
+        } == 0
+        {
+            return Err(os_error("SetKernelObjectSecurity"));
+        }
+    }
+    Ok(())
+}
+
+/// The other side of [`spawn_in_account`]: starts the server with the standard
+/// streams of this process, and lets it run once `is_held` returns.
+pub(crate) fn start_from_account(
+    limit: &ServerLimit,
+    shell_command: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+    is_held: impl FnOnce(u32) -> io::Result<()>,
+) -> io::Result<()> {
+    let stdin = null_device()?;
+    let [stdout, stderr] = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| unsafe {
+        let handle = GetStdHandle(which);
+        SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        handle
+    });
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        lpDesktop: limit.desktop(),
+        dwFlags: STARTF_USESTDHANDLES,
+        hStdInput: stdin.as_raw_handle(),
+        hStdOutput: stdout,
+        hStdError: stderr,
+        ..unsafe { std::mem::zeroed() }
+    };
+    let mut command_line = wide(&format!(
+        "cmd.exe /C {}{shell_command}",
+        temp_reassignment(env)
+    ));
+    let mut block = environment_block(env, &[]);
+    let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+    // This process has opened nothing else that could be inherited, apart from
+    // the order it has read.
+    if unsafe {
+        CreateProcessAsUserW(
+            limit.token(),
+            wide(&format!("{}\\System32\\cmd.exe", system_root())).as_ptr(),
+            command_line.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+            CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | CREATE_SUSPENDED,
+            block.as_mut_ptr().cast(),
+            wide_path(cwd).as_ptr(),
+            &startup,
+            &mut process,
+        )
+    } == 0
+    {
+        return Err(os_error("CreateProcessAsUserW"));
+    }
+    let (server, thread) = unsafe {
+        (
+            OwnedHandle::from_raw_handle(process.hProcess),
+            OwnedHandle::from_raw_handle(process.hThread),
+        )
+    };
+    let runs = is_held(process.dwProcessId).and_then(|()| {
+        if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
+            return Err(os_error("ResumeThread"));
+        }
+        Ok(())
+    });
+    if let Err(error) = runs {
+        let cleanup = terminate_process_result(server.as_raw_handle());
+        return Err(with_cleanup_error(error, cleanup));
+    }
+    Ok(())
+}
+
+fn system_root() -> String {
+    std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string())
 }
 
 /// [`run_confined`] under a resource controller that watches the run.
@@ -1855,7 +2481,7 @@ pub async fn run_confined_supervised(
     ),
 ) -> io::Result<ConfinedOutput> {
     let spawned = spawn_confined(
-        container,
+        container.map(Boundary::Container),
         job,
         shell_command,
         workspace_dir,
@@ -1974,7 +2600,7 @@ pub async fn run_confined(
     timeout: Duration,
 ) -> io::Result<ConfinedOutput> {
     let spawned = spawn_confined(
-        container,
+        container.map(Boundary::Container),
         job,
         shell_command,
         workspace_dir,
@@ -2103,6 +2729,36 @@ pub fn app_containers_are_enforceable() -> bool {
 mod tests {
     use super::*;
     use windows_sys::Win32::Security::Authorization::GetEffectiveRightsFromAclW;
+
+    #[test]
+    fn what_all_users_may_read_is_left_as_it_is() {
+        let windows = std::env::var_os("SystemRoot").unwrap();
+        assert!(is_readable_for_all_users(&Path::new(&windows).join("System32")).unwrap());
+        let programs = std::env::var_os("ProgramFiles").unwrap();
+        let programs = Path::new(&programs).join("Common Files");
+        assert!(is_readable_for_all_users(&programs).unwrap());
+        // A file of the user stays theirs until it is opened.
+        let home = PathBuf::from(std::env::var_os("USERPROFILE").unwrap());
+        assert!(!is_readable_for_all_users(&home).unwrap());
+
+        // Most programs have it from the folder they are in.
+        let programs = home.join(format!("lm-programs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&programs).unwrap();
+        assert!(!is_readable_for_all_users(&programs).unwrap());
+        let users = well_known_sid(WinBuiltinUsersSid).unwrap();
+        ensure_tree_access(
+            &programs,
+            users.as_ptr() as PSID,
+            FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+        )
+        .unwrap();
+        let program = programs.join("program");
+        std::fs::create_dir(&program).unwrap();
+        std::fs::write(program.join("program.exe"), "").unwrap();
+        assert!(is_readable_for_all_users(&program).unwrap());
+        assert!(is_readable_for_all_users(&program.join("program.exe")).unwrap());
+        std::fs::remove_dir_all(programs).unwrap();
+    }
 
     fn sid_access_entries(path: &Path, sid: PSID) -> io::Result<Vec<(u32, u32)>> {
         let _mutation = acquire_dacl_mutation_lock()?;

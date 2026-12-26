@@ -4,12 +4,16 @@
 //! It is a background command like any other, with the same question, the same
 //! confinement, and its place in the Background Tasks panel. Only the command and
 //! the port come from the user instead of the model.
+//!
+//! On Windows a server cannot work in that confinement. There it runs in another
+//! one, `little_monkey_lib::windows_server_limit`, and the question says what that
+//! opens and is asked every time, in every mode.
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use little_monkey_lib::dev_servers::{self, DevServer};
+use little_monkey_lib::dev_servers::{self, DevServer, ServerAccount};
 use little_monkey_lib::runner_shell::{self, RunnerShell};
 use little_monkey_lib::{output_cap, workspace, AppState};
 use serde_json::{json, Value};
@@ -22,6 +26,9 @@ pub const NAME: &str = "start_dev_server";
 /// Until a server answers. The first start of a large project takes a while.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
 const LOOK_AGAIN: Duration = Duration::from_millis(300);
+/// How long a server that answers may still say that it cannot work in the
+/// confinement of Windows.
+const FIRST_WORDS: Duration = Duration::from_secs(3);
 /// How much of the output comes with the answer.
 const OUTPUT_BYTES: usize = 4_000;
 
@@ -99,10 +106,7 @@ pub async fn start(
             "note": format!("Something already answers on port {}, which this chat did not start. It may be the user's own dev server, or that of another chat. Look at the page before you rely on it.", server.port),
         }));
     }
-    if cfg!(windows) {
-        return Err(not_on_windows(&server));
-    }
-    let question = question(&server);
+    let question = question(&server, dev_servers::server_account()?);
     let task = background_shell_tool::launch(
         state,
         perms,
@@ -111,6 +115,7 @@ pub async fn start(
             cwd: Some(&folder.to_string_lossy()),
             listens: true,
             open_question: Some(&question),
+            every_time: cfg!(windows),
         },
         checkpoint_id,
     )
@@ -118,21 +123,37 @@ pub async fn start(
     wait(data_dir, task, server, false).await
 }
 
-/// See `workspace_shell::spawn_listening`: there it would run and never answer.
-fn not_on_windows(server: &DevServer) -> String {
-    format!(
-        "On Windows a command of the agent cannot accept connections, so you cannot start \"{}\". Ask the user to run {} in the Terminal panel, then use {}.",
-        server.name,
-        place(server),
-        server.address()
-    )
-}
-
-fn question(server: &DevServer) -> String {
-    format!(
+fn question(server: &DevServer, account: ServerAccount) -> String {
+    let start = format!(
         "Start the dev server \"{}\": {}",
         server.name,
         place(server)
+    );
+    let names = match account {
+        ServerAccount::NotNeeded => return start,
+        ServerAccount::Missing => "",
+        ServerAccount::SetUp => " In the folders above the project it sees names only.",
+    };
+    format!("{start}. On Windows it can use the network, read what every user of this computer can, and add files where every user can. Your user folder stays closed to it, except this project and the tools it needs.{names}")
+}
+
+/// What Node says when a tool talks to a child process through a pipe, which the
+/// confinement of Windows refuses as long as dev servers have no account of their
+/// own. See `little_monkey_lib::windows_server_limit`.
+fn needs_an_account(output: &str, account: ServerAccount) -> bool {
+    // `spawn EPERM`, or `spawnSync C:\...\node.exe EPERM`.
+    account == ServerAccount::Missing
+        && output
+            .lines()
+            .any(|line| line.contains("spawn") && line.contains(" EPERM"))
+}
+
+fn without_an_account(server: &DevServer) -> String {
+    format!(
+        "\"{}\" needs helper processes, which Windows only allows once dev servers have a Windows account of their own, so it was stopped. Do not start it again yet. Ask the user to choose \"Set up\" in Settings → Automation → Dev servers, which Windows asks an administrator for, and start it again after that. Without that, they can run {} in the Terminal panel, and you use {}.",
+        server.name,
+        place(server),
+        server.address()
     )
 }
 
@@ -183,6 +204,7 @@ async fn wait(
     was_running: bool,
 ) -> Result<Value, String> {
     tokio::task::spawn_blocking(move || {
+        let account = dev_servers::server_account()?;
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
             let task = runner_shell::get(&data_dir, &task.id)?;
@@ -192,7 +214,21 @@ async fn wait(
                 std::thread::sleep(LOOK_AGAIN);
                 continue;
             }
-            let output = runner_shell::output(&data_dir, &task, 0)?.text;
+            let read = || runner_shell::output(&data_dir, &task, 0).map(|output| output.text);
+            let mut output = read()?;
+            if account == ServerAccount::Missing && !was_running {
+                let deadline = Instant::now() + FIRST_WORDS;
+                while !over && !needs_an_account(&output, account) && Instant::now() < deadline {
+                    std::thread::sleep(LOOK_AGAIN);
+                    output = read()?;
+                }
+            }
+            if needs_an_account(&output, account) {
+                if !over {
+                    runner_shell::stop(&data_dir, &task.id)?;
+                }
+                return Err(without_an_account(&server));
+            }
             return Ok(outcome(&task, &server, was_running, answering, output));
         }
     })
@@ -246,10 +282,35 @@ mod tests {
     }
 
     #[test]
-    fn on_windows_the_user_is_told_what_to_run() {
-        let told = not_on_windows(&server("Web", "app", 5173));
+    fn a_server_that_needs_the_account_says_where_to_set_it_up() {
+        let said = "Error: spawn EPERM\n    at ChildProcess.spawn";
+        assert!(needs_an_account(said, ServerAccount::Missing));
+        assert!(needs_an_account(
+            "Error: spawnSync C:\\node.exe EPERM",
+            ServerAccount::Missing
+        ));
+        assert!(!needs_an_account(said, ServerAccount::SetUp));
+        assert!(!needs_an_account(said, ServerAccount::NotNeeded));
+        assert!(!needs_an_account(
+            "ready on port 5173",
+            ServerAccount::Missing
+        ));
+        let told = without_an_account(&server("Web", "app", 5173));
+        assert!(told.contains("Dev servers"), "{told}");
         assert!(told.contains("`npm run dev` in app"), "{told}");
         assert!(told.contains(":5173"), "{told}");
+    }
+
+    #[test]
+    fn on_windows_the_question_says_what_it_opens() {
+        let server = server("Web", "", 5173);
+        let asked = question(&server, ServerAccount::Missing);
+        assert!(asked.contains("user folder stays closed"), "{asked}");
+        assert!(asked.contains("use the network"), "{asked}");
+        assert!(asked.contains("add files"), "{asked}");
+        assert!(!asked.contains("names"), "{asked}");
+        assert!(question(&server, ServerAccount::SetUp).contains("sees names only"));
+        assert!(!question(&server, ServerAccount::NotNeeded).contains("Windows"));
     }
 
     #[test]
@@ -260,8 +321,12 @@ mod tests {
             folder: "f".repeat(dev_servers::MAX_FOLDER_CHARS),
             port: 1,
         };
-        let question = background_shell_tool::with_note(&question(&longest), true);
-        assert!(question.chars().count() <= crate::permission::MAX_QUESTION_CHARS);
+        for asked in [
+            background_shell_tool::with_note(&question(&longest, ServerAccount::NotNeeded), true),
+            question(&longest, ServerAccount::SetUp),
+        ] {
+            assert!(asked.chars().count() <= crate::permission::MAX_QUESTION_CHARS);
+        }
     }
 
     #[test]

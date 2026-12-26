@@ -438,6 +438,55 @@ pub async fn dev_servers_save(
         .map_err(|error| error.to_string())?
 }
 
+/// Whether dev servers have a Windows account of their own. See
+/// `windows_server_account`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerAccount {
+    /// Only Windows needs one.
+    NotNeeded,
+    Missing,
+    SetUp,
+}
+
+pub fn server_account() -> Result<ServerAccount, String> {
+    #[cfg(target_os = "windows")]
+    return Ok(match crate::windows_server_account::saved()? {
+        Some(_) => ServerAccount::SetUp,
+        None => ServerAccount::Missing,
+    });
+    #[cfg(not(target_os = "windows"))]
+    Ok(ServerAccount::NotNeeded)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn dev_server_account_get() -> Result<ServerAccount, String> {
+    tokio::task::spawn_blocking(server_account)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Makes the account, or removes it. Windows asks the person for it. Not a tool,
+/// so no model can call it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn dev_server_account_set(wanted: bool) -> Result<ServerAccount, String> {
+    #[cfg(target_os = "windows")]
+    tokio::task::spawn_blocking(move || {
+        let program = crate::cli_install::bundled_cli_path()
+            .ok_or_else(|| "Could not find monkey-cli, which does this".to_string())?;
+        if wanted {
+            crate::windows_server_account::set_up(&program)
+        } else {
+            crate::windows_server_account::take_down(&program)
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    #[cfg(not(target_os = "windows"))]
+    let _ = wanted;
+    dev_server_account_get().await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

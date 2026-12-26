@@ -47,6 +47,39 @@ it("changes and deletes a saved server", async () => {
   await waitFor(() => expect(saves()[1]).toEqual([]));
 });
 
+it("says what a dev server may do on Windows, and only there", async () => {
+  const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+  const view = render(<DevServersSection rootsVersion={1} />);
+  expect(screen.queryByText(/user folder stays closed/)).toBeNull();
+  agent.mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  view.rerender(<DevServersSection rootsVersion={2} />);
+  expect(screen.getByText(/user folder stays closed/)).toBeTruthy();
+  agent.mockRestore();
+});
+
+it("sets up the Windows account for dev servers, and removes it", async () => {
+  const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  const answer = invoke.getMockImplementation()!;
+  let refused = true;
+  let account = "missing";
+  invoke.mockImplementation(async (command: string, args?: { wanted: boolean }) => {
+    if (command === "dev_server_account_get") return account;
+    if (command !== "dev_server_account_set") return answer(command, args);
+    if (refused) throw "Windows was not allowed to do this";
+    account = args!.wanted ? "set_up" : "missing";
+    return account;
+  });
+  render(<DevServersSection rootsVersion={1} />);
+  fireEvent.click(await screen.findByText("Set up"));
+  expect((await screen.findByRole("alert")).textContent).toContain("not allowed");
+  refused = false;
+  fireEvent.click(screen.getByText("Set up"));
+  fireEvent.click(await screen.findByText("Remove account"));
+  expect(await screen.findByText("Set up")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  agent.mockRestore();
+});
+
 it("drops an open form when another project is opened, and says why nothing was saved", async () => {
   const view = render(<DevServersSection rootsVersion={1} />);
   fireEvent.click(await screen.findByLabelText("Edit web"));

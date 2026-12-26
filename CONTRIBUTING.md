@@ -69,8 +69,8 @@ A good report has:
 
 For this app in particular, also include:
 
-- **App version and commit SHA**, plus your OS and architecture (macOS/Windows/
-  Linux, Intel/Apple Silicon/ARM).
+- **App version and commit SHA**, plus your OS and architecture (macOS on Apple
+  Silicon, or Windows/Linux on x64/ARM64).
 - **Which runtime** was active: managed `llama.cpp`, Ollama, MLX, or a
   configured OpenAI-compatible provider — and the model.
 - **Which permission mode** was in effect (`manual`, `plan`, `acceptEdits`,

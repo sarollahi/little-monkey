@@ -103,7 +103,7 @@ Take the installer for your platform from the [**latest release**](https://githu
 
 Release bundles are designed to ship a pinned, checksum-verified `llama.cpp` runtime and install the `monkey` command on first launch without elevation. v1.12.0 publishes updater signatures, Linux detached signatures, a public key and a CycloneDX SBOM. The signing/trust policy differs by platform; **a digest or generated signature asset alone does not prove OS-level code-signing or a successful physical installation**. Validate the exact downloaded asset using its release metadata and the instructions in [Setup](docs/setup.md). Optional runtimes are listed in **[Setup](docs/setup.md)**.
 
-Intel Macs are supported through 1.13.0. Subsequent macOS releases require Apple Silicon.
+On a Mac, Little Monkey needs Apple Silicon. Intel Macs are no longer supported; 1.13.0 is the last version that runs on them.
 
 Release assets also include the versioned IDE clients: `little-monkey-vscode-1.0.0.vsix` for VS Code and `little-monkey-jetbrains-1.0.0.zip` for JetBrains IDEs. Install them from the release page; marketplace publishing is not automatic.
 
@@ -198,7 +198,7 @@ Classic Pipeline can stay completely local: local wake word → bundled Whisper 
 
 ## Security
 
-Workspace paths are canonicalized and traversal and symlink escapes refused. Agent shells run kernel-confined — macOS Seatbelt, Linux Landlock + seccomp, Windows AppContainer + job object — writable only inside the selected workspace, with a scrubbed environment. Loopback is the default for every served surface, keys live in the OS keychain, and no remote server, model output, web page, package or archive can approve its own operation.
+Workspace paths are canonicalized and traversal and symlink escapes refused. Agent shells run kernel-confined — macOS Seatbelt, Linux Landlock + seccomp, Windows AppContainer + job object — writable only inside the selected workspace, with a scrubbed environment. The one exception is a saved dev server on Windows, which runs in another confinement, if you set it up in a Windows account of its own, and can use the network; the app asks before every start. Loopback is the default for every served surface, keys live in the OS keychain, and no remote server, model output, web page, package or archive can approve its own operation.
 
 The audit trail is queryable, and each command exits non-zero on the condition that is the bug:
 
