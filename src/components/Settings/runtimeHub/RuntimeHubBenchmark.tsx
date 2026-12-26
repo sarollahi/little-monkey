@@ -538,7 +538,7 @@ export function RuntimeHubBenchmark() {
                       {sample.repeat}
                       {sample.warmup && (
                         <span className="ml-1.5 rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning">
-                          warm-up · excluded
+                          {t("RuntimeHubBenchmark.warmUp")} · {t("RuntimeHubBenchmark.excluded")}
                         </span>
                       )}
                     </th>

@@ -1,5 +1,6 @@
 import { useT } from "../../lib/i18n";
 import type { PromptEntry } from "../../store/promptStore";
+import "../../lib/i18n/settingsTexts";
 
 export type SlashCatalogEntry = PromptEntry & { builtin?: boolean };
 
@@ -55,7 +56,7 @@ export function SlashCommandAutocomplete({ entries, activeIndex, onSelect, onHov
                 }`}
               >
                 {entry.builtin
-                  ? "command"
+                  ? t("SlashCommandAutocomplete.command")
                   : entry.kind === "persona"
                   ? t("SlashCommandAutocomplete.personaBadge")
                   : entry.kind === "skill"

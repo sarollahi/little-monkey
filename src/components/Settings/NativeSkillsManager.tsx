@@ -348,7 +348,7 @@ export function NativeSkillsManager() {
                     <Package size={13} className="text-muted" />
                     <span className="font-medium text-foreground">{repoDisplayName(group.repository)}</span>
                     <span className={`rounded px-1 py-0.5 text-[10px] ${anyEnabled && allEligible ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
-                      {!anyEnabled ? "disabled" : allEligible ? group.scope : "ineligible"}
+                      {!anyEnabled ? t("NativeSkillsManager.disabled") : allEligible ? group.scope : t("NativeSkillsManager.ineligible")}
                     </span>
                     <span className="text-faint">{t(group.skills.length === 1 ? "NativeSkillsManager.skill" : "NativeSkillsManager.skills", { count: group.skills.length })}</span>
                     <div className="ml-auto flex items-center gap-1">
@@ -407,7 +407,7 @@ export function NativeSkillsManager() {
                   <span className="font-mono text-foreground">/{skill.command}</span>
                   <span className="text-muted">{skill.name} · {skill.version}</span>
                   <span className={`rounded px-1 py-0.5 text-[10px] ${skill.enabled && skill.eligibility.eligible ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
-                    {!skill.enabled ? "disabled" : skill.eligibility.eligible ? managed ? skillScope : "external" : "ineligible"}
+                    {!skill.enabled ? t("NativeSkillsManager.disabled") : skill.eligibility.eligible ? managed ? skillScope : t("NativeSkillsManager.external") : t("NativeSkillsManager.ineligible")}
                   </span>
                   {!managed && <span className="text-faint">{t("NativeSkillsManager.readOnlyAgentsSkills")}</span>}
                   {skill.learned && (
@@ -415,7 +415,7 @@ export function NativeSkillsManager() {
                       className="rounded border border-border px-1 py-0.5 text-[10px] text-muted"
                       title={t("NativeSkillsManager.learnedRunsPromoted", { sourceRunIds: skill.learned.source_run_ids.join(", "), sourceKind: skill.learned.source_kind, promotionPolicy: skill.learned.promotion_policy })}
                     >
-                      learned
+                      {t("NativeSkillsManager.learned")}
                     </span>
                   )}
                   <span className="ml-auto font-mono text-[10px] text-faint">{skill.sha256.slice(0, 12)}…</span>

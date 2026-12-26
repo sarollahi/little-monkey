@@ -159,7 +159,7 @@ export function ExtensionMarketplacePanel() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h4 className="break-all text-sm font-semibold text-foreground">{entry.extension_id}</h4>
                           <StatusPill tone="success">{t("ExtensionMarketplacePanel.m4Signed")}</StatusPill>
-                          {entry.revoked && <StatusPill tone="danger">revoked</StatusPill>}
+                          {entry.revoked && <StatusPill tone="danger">{t("ExtensionMarketplacePanel.revoked")}</StatusPill>}
                         </div>
                         <p className="mt-1 text-[11px] text-faint">{entry.version} · {entry.registry_display_name} · {entry.package_sha256.slice(0, 12)}…</p>
                         {existing && <p className="mt-2 text-xs text-muted">{t("ExtensionMarketplacePanel.installed", { displayName: existing.manifest.display_name, activeVersion: existing.active_version })}</p>}
@@ -187,7 +187,7 @@ export function ExtensionMarketplacePanel() {
             <article key={record.source.source_id} className="rounded-lg border border-border bg-surface p-3 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-foreground">{record.source.display_name}</span>
-                <StatusPill tone={record.verified ? "success" : "warning"}>{record.verified ? "verified" : t("ExtensionMarketplacePanel.notVerified")}</StatusPill>
+                <StatusPill tone={record.verified ? "success" : "warning"}>{record.verified ? t("ExtensionMarketplacePanel.verified") : t("ExtensionMarketplacePanel.notVerified")}</StatusPill>
               </div>
               <p className="mt-1 break-all font-mono text-[11px] text-faint">{record.source.location}</p>
               {record.verified && <p className="mt-1 text-[11px] text-muted">{t("ExtensionMarketplacePanel.sequence", { sequence: record.verified.snapshot.sequence })} · {t("ExtensionMarketplacePanel.snapshot", { snapshotSha256: record.verified.snapshot_sha256.slice(0, 16) })} · {t("ExtensionMarketplacePanel.expires", { value: new Date(record.verified.snapshot.expires_unix_ms).toLocaleString() })}</p>}

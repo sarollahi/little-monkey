@@ -264,7 +264,7 @@ export function RuntimeHubStudioModels() {
               <div key={file} className="grid gap-1">
                 <div className="flex justify-between gap-2 text-muted">
                   <span className="truncate font-mono">{file}</span>
-                  <span>{formatBytes(value.downloaded)} / {value.total ? formatBytes(value.total) : "unknown"}</span>
+                  <span>{formatBytes(value.downloaded)} / {value.total ? formatBytes(value.total) : t("RuntimeHubStudioModels.unknown")}</span>
                 </div>
                 <progress className="w-full" max={value.total || 1}
                   value={Math.min(value.downloaded, value.total || 1)} />

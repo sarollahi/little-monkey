@@ -773,7 +773,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
             </span>
           )}
           <span className="ml-auto rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
-            {t("VoiceSettingsSection.local")} · offline
+            {t("VoiceSettingsSection.local")} · {t("VoiceSettingsSection.offline")}
           </span>
         </div>
         <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
@@ -788,7 +788,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
                 ? t("VoiceSettingsSection.loadFailed")
                 : wakeStatus?.available
                   ? (wakeStatus.loaded ? t("VoiceSettingsSection.loadedVerified") : t("VoiceSettingsSection.filesVerifiedRuntimeNotOpened"))
-                  : 'unavailable'}
+                  : t("VoiceSettingsSection.unavailable")}
             </dd>
           </div>
           <div className="flex justify-between gap-2 sm:col-span-2">

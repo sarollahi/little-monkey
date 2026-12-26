@@ -1218,7 +1218,7 @@ export function SwarmPanel() {
             <summary className="cursor-pointer">{t("SwarmPanel.durableTransitionTrace")} · {t("SwarmPanel.recentEvents", { count: graph.events.length })}</summary>
             <div className="mt-1 max-h-56 space-y-1 overflow-auto" aria-label={t("SwarmPanel.residentSwarmTransitionTrace")}>
               {graph.events.slice(-30).map(event => <p key={event.sequence} className="break-all">
-                #{event.sequence} · {event.node_id ?? 'graph'} · {event.previous_state ?? 'new'} → {event.state}
+                #{event.sequence} · {event.node_id ?? t("SwarmPanel.graph")} · {event.previous_state ?? t("SwarmPanel.new")} → {event.state}
                 {event.job_id ? ' · ' + event.job_id.slice(0, 48) : ''}
               </p>)}
             </div>

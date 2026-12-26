@@ -104,7 +104,7 @@ const ActivityCallDetail = memo(function ActivityCallDetail({ call }: { call: Ac
             failed ? "text-danger" : "text-muted"
           }`}
         >
-          {result.text || "(no output)"}
+          {result.text || t("ActivityRow.noOutput")}
         </pre>
       ) : (
         <div className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-muted">

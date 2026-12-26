@@ -373,7 +373,7 @@ export function BackgroundAgentsPanel() {
           {/* Everything here is the operator's own configuration. Little Monkey
               ships no push project, no key and no relay, and there is nowhere
               for a notification to go that this machine did not choose. */}
-          <p className="mt-1 text-[11px] leading-4 text-muted">{t("BackgroundAgentsPanel.pushWakesDeviceSoCan")} <strong>{t("BackgroundAgentsPanel.webPushNeedsNoAccount")}</strong>{t("BackgroundAgentsPanel.runnerMintsOwnVapidIdentity")} <em>your</em> project.</p>
+          <p className="mt-1 text-[11px] leading-4 text-muted">{t("BackgroundAgentsPanel.pushWakesDeviceSoCan")} <strong>{t("BackgroundAgentsPanel.webPushNeedsNoAccount")}</strong>{t("BackgroundAgentsPanel.runnerMintsOwnVapidIdentity")} <em>{t("BackgroundAgentsPanel.your")}</em> {t("BackgroundAgentsPanel.project")}</p>
           {push === null ? <p className="mt-2 text-[11px] text-faint">{t("BackgroundAgentsPanel.refreshReadRunnersPushConfiguration")}</p> : <>
             <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
               <div><dt className="text-faint">{t("BackgroundAgentsPanel.state")}</dt><dd className={push.enabled ? "text-foreground" : "text-muted"}>{!push.configured ? t("BackgroundAgentsPanel.notConfigured") : push.enabled ? t("BackgroundAgentsPanel.enabled", { backend: push.backend ?? "" }) : t("BackgroundAgentsPanel.configuredButOff", { backend: push.backend ?? "" })}</dd></div>
@@ -421,15 +421,15 @@ export function BackgroundAgentsPanel() {
                 const pending = row.recent_commands.filter((command) => ["queued", "leased", "running"].includes(command.state));
                 return <li key={row.device_id} className="rounded-md border border-border bg-background p-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-foreground">{row.device_name}{row.revoked && <span className="ml-2 text-danger">revoked</span>}</span>
-                    <span className="text-[10px] text-faint">{online ? "online" : row.last_seen_at_ms === null ? t("BackgroundAgentsPanel.neverReported") : t("BackgroundAgentsPanel.lastSeen", { value: new Date(row.last_seen_at_ms).toLocaleString() })}</span>
+                    <span className="text-xs font-medium text-foreground">{row.device_name}{row.revoked && <span className="ml-2 text-danger">{t("BackgroundAgentsPanel.revoked")}</span>}</span>
+                    <span className="text-[10px] text-faint">{online ? t("BackgroundAgentsPanel.online") : row.last_seen_at_ms === null ? t("BackgroundAgentsPanel.neverReported") : t("BackgroundAgentsPanel.lastSeen", { value: new Date(row.last_seen_at_ms).toLocaleString() })}</span>
                   </div>
                   <p className="mt-0.5 font-mono text-[10px] text-faint">{row.device_id} · {row.platform ?? t("BackgroundAgentsPanel.unknownPlatform")} {row.platform_version ?? ""} · {t("BackgroundAgentsPanel.app", { appVersion: row.app_version ?? "?" })} · {t("BackgroundAgentsPanel.keyGeneration", { secretGeneration: row.secret_generation })}</p>
                   <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
-                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.littleMonkeyGranted")}</dt><dd className="text-muted">{row.granted.join(", ") || "none"}</dd></div>
-                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.deviceSupports")}</dt><dd className="text-muted">{row.advertised === null ? t("BackgroundAgentsPanel.notReportedYet") : row.advertised.join(", ") || "none"}</dd></div>
+                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.littleMonkeyGranted")}</dt><dd className="text-muted">{row.granted.join(", ") || t("BackgroundAgentsPanel.none2")}</dd></div>
+                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.deviceSupports")}</dt><dd className="text-muted">{row.advertised === null ? t("BackgroundAgentsPanel.notReportedYet") : row.advertised.join(", ") || t("BackgroundAgentsPanel.none2")}</dd></div>
                     <div><dt className="text-faint">{t("BackgroundAgentsPanel.osPermits")}</dt><dd className="text-muted">{row.os_permissions === null ? "not reported yet" : Object.entries(row.os_permissions).map(([capability, permission]) => `${capability}=${permission}`).join(", ") || "none"}</dd></div>
-                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.effective")}</dt><dd className="text-foreground">{row.effective.join(", ") || "none"}</dd></div>
+                    <div><dt className="text-faint">{t("BackgroundAgentsPanel.effective")}</dt><dd className="text-foreground">{row.effective.join(", ") || t("BackgroundAgentsPanel.none2")}</dd></div>
                   </dl>
                   {/* The four axes per capability, never collapsed: a camera
                       that is granted, supported and denied by the OS needs a

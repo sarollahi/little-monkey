@@ -123,7 +123,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
             <div key={`${entry.path}:${entry.line ?? 0}:${index}`} className={`rounded-md border p-2 ${entry.supports ? "border-border bg-surface" : "border-warning/40 bg-warning-soft"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono text-foreground">{entry.path}{entry.line ? `:${entry.line}` : ""}</span>
-                <StatusPill tone={entry.supports ? "success" : "warning"}>{entry.supports ? "supports" : "counterexample"}</StatusPill>
+                <StatusPill tone={entry.supports ? "success" : "warning"}>{entry.supports ? t("StandardsStudioPanelImpl.supports") : t("StandardsStudioPanelImpl.counterexample")}</StatusPill>
                 <span className="text-faint">{entry.kind}</span>
               </div>
               {entry.excerpt && <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words text-[11px] text-muted">{entry.excerpt}</pre>}
@@ -167,7 +167,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
           {checkerResults.map((result) => (
             <div key={result.commandId} className="rounded border border-border bg-background p-2">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusPill tone={result.code === 0 && !result.timedOut ? "success" : "danger"}>{result.code === 0 && !result.timedOut ? "passed" : result.timedOut ? t("StandardsStudioPanelImpl.timedOut") : "failed"}</StatusPill>
+                <StatusPill tone={result.code === 0 && !result.timedOut ? "success" : "danger"}>{result.code === 0 && !result.timedOut ? t("StandardsStudioPanelImpl.passed") : result.timedOut ? t("StandardsStudioPanelImpl.timedOut") : t("StandardsStudioPanelImpl.failed")}</StatusPill>
                 <span className="font-medium text-foreground">{result.label}</span>
                 <span className="text-faint">{t("StandardsStudioPanelImpl.ms", { durationMs: result.durationMs })}</span>
               </div>

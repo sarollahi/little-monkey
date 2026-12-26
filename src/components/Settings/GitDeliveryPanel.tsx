@@ -318,7 +318,7 @@ export function GitDeliveryPanel() {
             <div className={`${CARD} min-w-0`}>
               <Tabs tabs={[{ id: "head", label: "HEAD" }, { id: "staged", label: "Staged" }, { id: "unstaged", label: "Unstaged" }]} active={diffKind} onChange={(id) => setDiffKind(id as DiffKind)} />
               <div className="mt-3 flex items-center justify-between text-[10px] text-faint"><span>{t("GitDeliveryPanel.diff", { diffKind })}</span>{diff?.truncated && <span className="text-warning">{t("GitDeliveryPanel.truncated8Mib")}</span>}</div>
-              <pre tabIndex={0} className="mt-2 max-h-[34rem] overflow-auto whitespace-pre rounded-md border border-border bg-background p-3 font-mono text-[11px] leading-5 text-muted">{diff?.text || "No diff in this view."}</pre>
+              <pre tabIndex={0} className="mt-2 max-h-[34rem] overflow-auto whitespace-pre rounded-md border border-border bg-background p-3 font-mono text-[11px] leading-5 text-muted">{diff?.text || t("GitDeliveryPanel.noDiffView")}</pre>
             </div>
           </div>
         )
@@ -336,7 +336,7 @@ export function GitDeliveryPanel() {
               {([["Issue", store.issue], ["Pull request", store.pullRequest], ["Unresolved review threads", store.reviewThreads], ["Checks", store.checks]] as const).map(([title, value]) => (
                 <div key={title} className={CARD}>
                   <h4 className="text-xs font-semibold text-foreground">{title}</h4>
-                  <pre tabIndex={0} className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-2 text-[10px] leading-4 text-muted">{value ? JSON.stringify(value, null, 2) : "Not loaded or unavailable for this number."}</pre>
+                  <pre tabIndex={0} className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-2 text-[10px] leading-4 text-muted">{value ? JSON.stringify(value, null, 2) : t("GitDeliveryPanel.notLoadedUnavailableNumber")}</pre>
                 </div>
               ))}
             </div>

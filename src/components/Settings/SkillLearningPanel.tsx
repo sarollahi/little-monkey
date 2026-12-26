@@ -398,7 +398,7 @@ export function SkillLearningPanel() {
                       <div className="flex flex-col gap-1">
                         <span className="text-faint">{t("SkillLearningPanel.installedNow", { parentSkillSha256: shortHash(candidate.parent_skill_sha256) })}</span>
                         <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-border bg-surface p-2 font-mono text-[11px] text-muted">
-                          {candidate.parent_skill_content ?? installedBody[candidate.proposed_command] ?? "(loading the installed version…)"}
+                          {candidate.parent_skill_content ?? installedBody[candidate.proposed_command] ?? t("SkillLearningPanel.loadingInstalledVersion")}
                         </pre>
                         <span className="text-faint">{t("SkillLearningPanel.proposed", { candidateSha256: shortHash(candidate.candidate_sha256) })}</span>
                       </div>
@@ -562,7 +562,7 @@ export function SkillLearningPanel() {
                       </div>
                     ) : (
                       <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded border border-border bg-surface p-2 font-mono text-[11px] text-foreground">
-                        {candidate.proposed_skill_content || "(no draft yet — generate one to see the proposed procedure)"}
+                        {candidate.proposed_skill_content || t("SkillLearningPanel.noDraftYetGenerateOne")}
                       </pre>
                     )}
                     {(evaluations[candidate.candidate_id] ?? []).map((record) => (
@@ -721,16 +721,16 @@ export function SkillLearningPanel() {
                 <span className="font-mono text-foreground">/{summary.command}</span>
                 <span className="text-muted">{summary.version}</span>
                 <span className="rounded border border-border px-1 py-0.5 text-[10px] text-faint">{summary.scope}</span>
-                <span className="rounded bg-success-soft px-1 py-0.5 text-[10px] text-success">learned</span>
+                <span className="rounded bg-success-soft px-1 py-0.5 text-[10px] text-success">{t("SkillLearningPanel.learned")}</span>
                 {!summary.enabled && (
-                  <span className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning">disabled</span>
+                  <span className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning">{t("SkillLearningPanel.disabled")}</span>
                 )}
                 {summary.deprecated && (
                   <span
                     className="rounded bg-warning-soft px-1 py-0.5 text-[10px] text-warning"
                     title={summary.deprecation_reason ?? undefined}
                   >
-                    deprecated
+                    {t("SkillLearningPanel.deprecated")}
                   </span>
                 )}
                 <span className="ml-auto font-mono text-[10px] text-faint">{shortHash(summary.active_sha256)}</span>
@@ -779,7 +779,7 @@ export function SkillLearningPanel() {
                       return (
                         <div key={recentRun.run_id} className="flex flex-col gap-0.5">
                           <span>
-                            {recentRun.outcome === "cancelled" ? "—" : recentRun.verification_passed === true ? "✓" : recentRun.verification_passed === false ? "✕" : "!"} {recentRun.run_id.slice(0, 12)} · {recentRun.user_corrected ? "correction" : recentRun.outcome} · {new Date(recentRun.recorded_at_unix_ms).toLocaleString()}
+                            {recentRun.outcome === "cancelled" ? "—" : recentRun.verification_passed === true ? "✓" : recentRun.verification_passed === false ? "✕" : "!"} {recentRun.run_id.slice(0, 12)} · {recentRun.user_corrected ? t("SkillLearningPanel.correction3") : recentRun.outcome} · {new Date(recentRun.recorded_at_unix_ms).toLocaleString()}
                             {recentRun.failure_signature && ` · ${recentRun.failure_signature}`}
                           </span>
                           {recentRun.evidence_available && (
@@ -828,7 +828,7 @@ export function SkillLearningPanel() {
                         <span className="mt-1 font-medium text-muted">{t("SkillLearningPanel.history")}</span>
                         {summary.history.map((version) => (
                           <span key={version.sha256}>
-                            {shortHash(version.sha256)} · {version.version} · {version.sha256 === summary.active_sha256 ? "current" : "previous"} · {t(version.uses === 1 ? "SkillLearningPanel.use" : "SkillLearningPanel.uses", { uses: version.uses })} · {t(version.failures === 1 ? "SkillLearningPanel.failure2" : "SkillLearningPanel.failures2", { failures: version.failures })} · {t(version.corrections === 1 ? "SkillLearningPanel.correction2" : "SkillLearningPanel.corrections2", { corrections: version.corrections })}
+                            {shortHash(version.sha256)} · {version.version} · {version.sha256 === summary.active_sha256 ? t("SkillLearningPanel.current2") : t("SkillLearningPanel.previous")} · {t(version.uses === 1 ? "SkillLearningPanel.use" : "SkillLearningPanel.uses", { uses: version.uses })} · {t(version.failures === 1 ? "SkillLearningPanel.failure2" : "SkillLearningPanel.failures2", { failures: version.failures })} · {t(version.corrections === 1 ? "SkillLearningPanel.correction2" : "SkillLearningPanel.corrections2", { corrections: version.corrections })}
                           </span>
                         ))}
                       </>
@@ -860,7 +860,7 @@ export function SkillLearningPanel() {
                               }}
                             />
                             <span>
-                              <span className="font-mono text-muted">{item.run_id.slice(0, 12)}</span> · {item.user_corrected ? "correction" : item.outcome === "cancelled" ? "cancelled" : item.verification_passed === false ? t("SkillLearningPanel.verificationFailed") : item.verification_passed === true ? t("SkillLearningPanel.verifiedSuccess") : item.outcome}
+                              <span className="font-mono text-muted">{item.run_id.slice(0, 12)}</span> · {item.user_corrected ? t("SkillLearningPanel.correction3") : item.outcome === "cancelled" ? t("SkillLearningPanel.cancelled") : item.verification_passed === false ? t("SkillLearningPanel.verificationFailed") : item.verification_passed === true ? t("SkillLearningPanel.verifiedSuccess") : item.outcome}
                               <span className="ml-1">· {new Date(item.recorded_at_unix_ms).toLocaleString()}</span>
                               {item.summary && <span className="block">{item.summary}</span>}
                             </span>

@@ -17,6 +17,7 @@ import {
   resultLooksLikeError,
 } from "./activityTimeline";
 import { StepCopyButton, ToolStepRow, TOOL_STEP_LIST_CLASSES } from "./ToolStepRow";
+import "../../lib/i18n/settingsTexts";
 
 export interface SubagentRowProps {
   /** The session this `task` tool_call belongs to — used only to look up
@@ -198,6 +199,7 @@ export function resolveSubagentStatus(liveStatus: SubagentStatus | undefined, re
  * button — the same `ToolStepRow` chrome the parent transcript's
  * `ActivityRow` uses for its own steps. */
 const ChildToolGroupRow = memo(function ChildToolGroupRow({ group }: { group: ChildToolGroup }) {
+  const { t } = useT();
   const failed = group.calls.some((call) => call.result !== undefined && resultLooksLikeError(call.result));
   // Untitled round: its own command line is the only thing to name it by.
   const title = group.title ?? activityCallCommandLine(asActivityCall(group.calls[0]));
@@ -217,7 +219,7 @@ const ChildToolGroupRow = memo(function ChildToolGroupRow({ group }: { group: Ch
                 <StepCopyButton text={activityCallCopyText(activityCall)} />
               </div>
               <pre className="mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted">
-                {result ? result.text || "(no output)" : "…"}
+                {result ? result.text || t("SubagentRow.noOutput") : "…"}
               </pre>
             </div>
           );

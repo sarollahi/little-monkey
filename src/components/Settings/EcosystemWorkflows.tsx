@@ -632,7 +632,7 @@ export function EcosystemWorkflowDesigner() {
                 </label>}
                 {(selectedNode.kind.kind === "agent" || selectedNode.kind.kind === "subagent") && <label className="block text-xs text-muted">
                   <span className="mb-1 block">{t("EcosystemWorkflows.agentProfile")}</span>
-                  <select className={FIELD} value={selectedNode.kind.agent_profile} onChange={(event) => setAgentProfile(event.target.value)}><option value="default">default</option><option value="explore">explore</option><option value="review">review</option></select>
+                  <select className={FIELD} value={selectedNode.kind.agent_profile} onChange={(event) => setAgentProfile(event.target.value)}><option value="default">{t("EcosystemWorkflows.default")}</option><option value="explore">{t("EcosystemWorkflows.explore")}</option><option value="review">{t("EcosystemWorkflows.review")}</option></select>
                 </label>}
                 {selectedMcpKind && <div className="grid gap-2 sm:grid-cols-2">
                   <label className="text-xs text-muted"><span className="mb-1 block">{t("EcosystemWorkflows.mcpServer")}</span><select className={FIELD} value={selectedMcpKind.server_id} onChange={(event) => setMcpTarget(event.target.value)}><option value="server">{t("EcosystemWorkflows.chooseServer")}</option>{mcpServers.filter((server) => server.enabled && (server.toolAllowlist?.length ?? 0) > 0).map((server) => <option key={server.id} value={server.id}>{server.label}</option>)}</select></label>

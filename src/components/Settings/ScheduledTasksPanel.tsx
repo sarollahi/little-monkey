@@ -172,7 +172,7 @@ function ScheduleControls({ recipeName }: { recipeName: string }) {
         )}
         {entry?.enabled && (
           <StatusPill tone={scheduler.authority === "daemon" ? (scheduler.daemonRunning ? "success" : "warning") : scheduler.authority === "in_app" ? "neutral" : "warning"}>
-            {scheduler.authority === "daemon" ? "daemon" : scheduler.authority === "in_app" ? "in-app" : "paused"}
+            {scheduler.authority === "daemon" ? t("ScheduledTasksPanel.daemon") : scheduler.authority === "in_app" ? t("ScheduledTasksPanel.app") : t("ScheduledTasksPanel.paused")}
           </StatusPill>
         )}
         {entry?.lastRunAt && (

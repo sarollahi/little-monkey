@@ -604,7 +604,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
             <StatusPill tone={statusTone(state)}>{labelize(state)}</StatusPill>
           </div>
           <p className="mt-1 font-mono text-xs text-muted">
-            {runtimeId} · {labelize(runtime.descriptor.kind)} · {runtime.descriptor.managed ? "managed" : "external"}
+            {runtimeId} · {labelize(runtime.descriptor.kind)} · {runtime.descriptor.managed ? t("RuntimeHubRuntimes.managed") : t("RuntimeHubRuntimes.external")}
           </p>
         </div>
         <BusyButton
@@ -777,7 +777,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
       {showLogs && detail?.logs && (
         <div className="mt-4">
           <p className="mb-1.5 text-xs font-medium text-muted">{t(detail.logs.truncated ? "RuntimeHubRuntimes.runtimeLogTailTruncated" : "RuntimeHubRuntimes.runtimeLogTail")}</p>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-5 text-foreground">{detail.logs.text || "No log output."}</pre>
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-5 text-foreground">{detail.logs.text || t("RuntimeHubRuntimes.noLogOutput")}</pre>
         </div>
       )}
       {showMetrics && detail?.metrics && <div className="mt-4"><JsonView label={t("RuntimeHubRuntimes.liveRuntimeMetrics")} value={detail.metrics} /></div>}

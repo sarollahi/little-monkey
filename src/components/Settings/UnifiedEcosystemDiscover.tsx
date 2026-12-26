@@ -160,9 +160,9 @@ export function UnifiedEcosystemDiscover({
                     <StatusPill tone={entry.kind === "wasm" ? "warning" : entry.kind === "mcp" ? "neutral" : "success"}>
                       {KIND_LABEL[entry.kind]}
                     </StatusPill>
-                    {entry.updateState === "revoked" && <StatusPill tone="danger">revoked</StatusPill>}
-                    {entry.updateState === "update_available" && <StatusPill tone="warning">update</StatusPill>}
-                    {entry.updateState === "installed" && <StatusPill tone="success">installed</StatusPill>}
+                    {entry.updateState === "revoked" && <StatusPill tone="danger">{t("UnifiedEcosystemDiscover.revoked")}</StatusPill>}
+                    {entry.updateState === "update_available" && <StatusPill tone="warning">{t("UnifiedEcosystemDiscover.update")}</StatusPill>}
+                    {entry.updateState === "installed" && <StatusPill tone="success">{t("UnifiedEcosystemDiscover.installed")}</StatusPill>}
                   </div>
                   <p className="mt-1 text-[11px] text-faint">
                     {entry.publisher ?? t("UnifiedEcosystemDiscover.publisherResolvedDuringVerifiedRuntime")} · {entry.version}

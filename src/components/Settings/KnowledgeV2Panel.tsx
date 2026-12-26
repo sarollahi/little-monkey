@@ -1285,7 +1285,7 @@ function RetrievalInspector({
                   </StatusPill>
                 )}
                 <span>{t("KnowledgeV2Panel.estimatedTokens", { estimatedContextTokens: result.estimated_context_tokens, tokenBudget: result.token_budget })}</span>
-                <span>normalized: <code className="text-foreground">{result.normalized_query}</code></span>
+                <span>{t("KnowledgeV2Panel.normalized")} <code className="text-foreground">{result.normalized_query}</code></span>
                 <span className="font-mono">{t("KnowledgeV2Panel.query", { queryId: result.query_id.slice(0, 12) })}</span>
                 <span className="font-mono">{t("KnowledgeV2Panel.trace", { traceSha256: result.search.diagnostics.trace_sha256.slice(0, 12) })}</span>
                 <Button variant="ghost" size="sm" onClick={() => void copyBundle()}>
@@ -1315,7 +1315,7 @@ function RetrievalInspector({
                             <p className="truncate font-mono text-faint">{candidate.citation.canonical_uri}</p>
                           </div>
                           <p className="line-clamp-2 text-foreground">{candidate.content_preview}</p>
-                          <p className="truncate font-mono text-faint">{candidate.content_type || "legacy"} · {JSON.stringify(candidate.citation.location)}</p>
+                          <p className="truncate font-mono text-faint">{candidate.content_type || t("KnowledgeV2Panel.legacy")} · {JSON.stringify(candidate.citation.location)}</p>
                         </td>
                       </tr>
                     ))}

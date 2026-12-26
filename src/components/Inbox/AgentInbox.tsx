@@ -173,7 +173,7 @@ function ToolCallRow({
           <p className="truncate font-mono text-foreground">{call.toolName}</p>
           <p className="mt-0.5 text-[11px] text-faint">
             {call.connectorId ? `${call.connectorId} · ` : ""}
-            {call.mutation ? "mutates" : "read-only"}
+            {call.mutation ? t("AgentInbox.mutates") : t("AgentInbox.readOnly")}
             {call.durationMs != null ? t("AgentInbox.ms", { durationMs: call.durationMs }) : ""}
           </p>
         </div>

@@ -104,7 +104,7 @@ export function ExecutionTargetsPanel() {
         <label className="grid gap-1 text-[11px] text-muted"><span>{t("ExecutionTargetsPanel.workspaceDefault")}</span><select className="rounded-md border border-border bg-surface px-2 py-1.5 text-xs text-foreground" value={workspaceDefault} onChange={(event) => { setWorkspaceDefault(event.target.value); localStorage.setItem("little-monkey.execution-target.workspace", event.target.value); }}><option value="">{t("ExecutionTargetsPanel.useGlobal")}</option>{Object.entries(targets).map(([id, target]) => <option key={id} value={id}>{target.identity.displayName}</option>)}</select></label>
       </div>
       {error && <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
-      {Object.keys(targets).length === 0 && <p className="rounded-md border border-border p-3 text-xs text-muted">{t("ExecutionTargetsPanel.noConfiguredTargetsUse")} <code>monkey targets add docker</code> or <code>monkey targets add ssh</code>.</p>}
+      {Object.keys(targets).length === 0 && <p className="rounded-md border border-border p-3 text-xs text-muted">{t("ExecutionTargetsPanel.noConfiguredTargetsUse")} <code>monkey targets add docker</code> {t("ExecutionTargetsPanel.or")} <code>monkey targets add ssh</code>.</p>}
       <div className="space-y-2">
         {Object.entries(targets).map(([id, target]) => {
           const identity = target.identity;

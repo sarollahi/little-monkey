@@ -200,7 +200,7 @@ export function CompanionPanel() {
               onClick={() => void companionClient.revoke(grant.grantId).then(load)}
               className="rounded-full border border-border bg-background px-2 py-1 text-xs text-muted hover:text-danger"
             >
-              {grant.kind} · revoke
+              {grant.kind} · {t("CompanionPanel.revoke")}
             </button>
           ))}
         </div>
