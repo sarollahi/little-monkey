@@ -67,7 +67,8 @@ runs:
         LITTLE_MONKEY_HARNESS_GGUF: ${{ runner.temp }}/tiny.gguf
       run: |
         set -euo pipefail
-        "src-tauri/resources/managed-runtime/llama-gpu/llama-server" --list-devices
+        # The folder carries the version in its name.
+        src-tauri/resources/managed-runtime/llama-gpu-*/llama-server --list-devices
         mkdir -p "$RUNNER_TEMP/app-data"
         XDG_DATA_HOME="$RUNNER_TEMP/app-data" cargo test --locked --manifest-path src-tauri/Cargo.toml \
           --test m3_compatibility_harness chosen_cards -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/graphics-cards.log"
