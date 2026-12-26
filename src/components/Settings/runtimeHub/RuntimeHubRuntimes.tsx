@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { lazy } from "../../../app/lazy";
-import { Activity, FileText, Gauge, Play, RefreshCw, Save, Square, Wrench } from "lucide-react";
+import { Activity, FileText, Gauge, Play, RefreshCw, Save, Square, Wrench, X } from "lucide-react";
 import { Button, StatusPill } from "../../ui";
 import type {
   AdvancedSettingCapability,
@@ -503,6 +503,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
   const refreshRuntime = useRuntimeHubStore((state) => state.refreshRuntime);
   const loadModel = useRuntimeHubStore((state) => state.loadModel);
   const unloadModel = useRuntimeHubStore((state) => state.unloadModel);
+  const cancelOperation = useRuntimeHubStore((state) => state.cancelOperation);
   const saveConfig = useRuntimeHubStore((state) => state.setRuntimeConfig);
   const hardware = useRuntimeHubStore((state) => state.hardware);
   const allRuntimes = useRuntimeHubStore((state) => state.runtimes);
@@ -697,7 +698,12 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
               <RuntimeHubLoadRecoveryHistory runtimeId={runtimeId} loading={!!busy[`load:${runtimeId}`]} />
             </Suspense>
           )}
-          <div className="mt-3 flex justify-end">
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            {busy[`load:${runtimeId}`] && (
+              <Button type="button" variant="danger" className="min-h-11" onClick={() => void cancelOperation(`load:${runtimeId}`).catch(() => {})}>
+                <X size={15} aria-hidden="true" /> {t("RuntimeHubModels.cancel")}
+              </Button>
+            )}
             <BusyButton type="button" variant="primary" busy={busy[`load:${runtimeId}`]} disabled={!assetId} onClick={handleLoad}>
               <Play size={15} aria-hidden="true" /> {t("RuntimeHubRuntimes.loadModel2")}
             </BusyButton>
