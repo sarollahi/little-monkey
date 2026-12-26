@@ -26,10 +26,10 @@
 //! `knowledge_service.rs`'s `ConnectorConfig::WebDav` already does (storing
 //! `url`/`username` alongside a `credential_ref`, never the password).
 //!
-//! The catalog holds seventeen providers across five credential schemes: one
+//! The catalog holds nineteen providers across five credential schemes: one
 //! `gh`-CLI bridge (GitHub), three pasted tokens (Slack, Notion, Jira —
 //! which covers Confluence Cloud on the same Atlassian API-token scheme),
-//! one access-key pair (S3/R2), one extension-backed account, and eleven
+//! one access-key pair (S3/R2), one extension-backed account, and thirteen
 //! authorization-code OAuth providers. The OAuth half lives entirely in
 //! [`crate::connector_oauth`]: it ships no OAuth client credentials of its
 //! own (this is a public binary — anything baked in would be extractable),
@@ -107,6 +107,12 @@ pub enum ConnectorProvider {
     /// Microsoft Graph (SharePoint/OneDrive/Teams files) over
     /// authorization-code OAuth — proves the signed-in work account.
     MicrosoftGraph,
+    /// Google Calendar over authorization-code OAuth, with the app registered
+    /// for Google Drive if there is one.
+    GoogleCalendar,
+    /// The Outlook calendar, through Microsoft Graph and with the app registered
+    /// for it.
+    OutlookCalendar,
     /// Linear over authorization-code OAuth — proves the Linear viewer.
     Linear,
     /// Asana over authorization-code OAuth — proves the Asana user.
@@ -147,6 +153,8 @@ impl ConnectorProvider {
             ConnectorProvider::S3 => "s3",
             ConnectorProvider::GoogleDrive => "google_drive",
             ConnectorProvider::MicrosoftGraph => "microsoft_graph",
+            ConnectorProvider::GoogleCalendar => "google_calendar",
+            ConnectorProvider::OutlookCalendar => "outlook_calendar",
             ConnectorProvider::Linear => "linear",
             ConnectorProvider::Asana => "asana",
             ConnectorProvider::Dropbox => "dropbox",
@@ -1569,6 +1577,8 @@ pub async fn reverify_impl(
             // the one read-only identity call its spec names.
             ConnectorProvider::GoogleDrive
             | ConnectorProvider::MicrosoftGraph
+            | ConnectorProvider::GoogleCalendar
+            | ConnectorProvider::OutlookCalendar
             | ConnectorProvider::Linear
             | ConnectorProvider::Asana
             | ConnectorProvider::Dropbox
@@ -1982,6 +1992,8 @@ mod tests {
         for provider in [
             ConnectorProvider::GoogleDrive,
             ConnectorProvider::MicrosoftGraph,
+            ConnectorProvider::GoogleCalendar,
+            ConnectorProvider::OutlookCalendar,
             ConnectorProvider::Linear,
             ConnectorProvider::Asana,
             ConnectorProvider::Dropbox,

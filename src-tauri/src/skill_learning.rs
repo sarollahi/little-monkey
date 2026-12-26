@@ -4829,7 +4829,9 @@ fn sensitive_capability(tool: &str) -> Option<&'static str> {
         "write_file" | "edit_file" => Some("writes files"),
         "git_commit" => Some("mutates the repository"),
         "web_fetch" | "web_search" => Some("reaches the network"),
-        "search_accounts" | "read_account_item" => Some("reads connected accounts"),
+        "search_accounts" | "read_account_item" | "read_calendar" => {
+            Some("reads connected accounts")
+        }
         "remember" => Some("writes durable memory"),
         "task" | "workflow" => Some("dispatches further agents"),
         "generate_image" => Some("runs a generation backend"),

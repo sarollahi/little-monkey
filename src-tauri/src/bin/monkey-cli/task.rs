@@ -2350,6 +2350,7 @@ async fn autonomous_phase(
             "web_search",
             "search_accounts",
             "read_account_item",
+            "read_calendar",
         ]);
     }
     if capabilities

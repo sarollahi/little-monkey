@@ -8,12 +8,12 @@ import { type McpOAuthPhase } from "./mcpStore";
 /**
  * Mirrors the Rust `ConnectorProvider` enum (src-tauri/src/connectors.rs)
  * exactly — `#[serde(rename_all = "snake_case")]`, so each variant is its
- * lowercase string on the wire. Seventeen providers across five credential
+ * lowercase string on the wire. Nineteen providers across five credential
  * schemes: `github` rides the `gh` CLI; `slack`/`notion`/`jira` take a pasted
  * token (`jira` covers Jira and Confluence on the same Atlassian API-token +
  * email scheme); `s3` covers S3 and R2 with access keys; `extension` is
  * supplied by a sandboxed executable extension and holds no credential here;
- * and the remaining eleven connect over authorization-code OAuth against an
+ * and the remaining thirteen connect over authorization-code OAuth against an
  * app the user registers themselves (see `connector_oauth.rs`).
  */
 export type ConnectorProvider =
@@ -25,6 +25,8 @@ export type ConnectorProvider =
   | "extension"
   | "google_drive"
   | "microsoft_graph"
+  | "google_calendar"
+  | "outlook_calendar"
   | "linear"
   | "asana"
   | "dropbox"
@@ -35,7 +37,7 @@ export type ConnectorProvider =
   | "discord"
   | "gitlab";
 
-/** The eleven providers `connectors_oauth_connect` accepts. */
+/** The thirteen providers `connectors_oauth_connect` accepts. */
 export type ConnectorOAuthProvider = Exclude<
   ConnectorProvider,
   "github" | "slack" | "notion" | "jira" | "s3" | "extension"

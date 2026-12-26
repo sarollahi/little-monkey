@@ -7,6 +7,7 @@ import {
   BookOpen,
   Bot,
   Brain,
+  CalendarDays,
   ChevronRight,
   ClipboardCheck,
   Eye,
@@ -396,6 +397,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   read_chat: MessagesSquare,
   search_accounts: Plug,
   read_account_item: Plug,
+  read_calendar: CalendarDays,
   // `task` (subagent delegation) is special-cased in `buildTimeline` to
   // render as a dedicated `SubagentRow` instead of a plain `ToolCallRow` —
   // kept here anyway as the icon for the "orphaned tool result" fallback

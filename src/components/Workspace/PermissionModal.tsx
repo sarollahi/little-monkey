@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { APPROVAL_LAYER } from "../../lib/overlayLayers";
-import { AlertTriangle, Brain, FilePenLine, FileText, Folder, Globe, Plug, Search, TerminalSquare } from "lucide-react";
+import { AlertTriangle, Brain, CalendarDays, FilePenLine, FileText, Folder, Globe, Plug, Search, TerminalSquare } from "lucide-react";
 import { selectPermissionPrompting, usePermissionStore, type PermissionRequest } from "../../store/permissionStore";
 import { sessionDisplayTitle, useSessionStore } from "../../store/sessionStore";
 import { Button, StatusPill } from "../ui";
@@ -34,6 +34,7 @@ const TOOL_ICONS: Record<string, typeof AlertTriangle> = {
   web_search: Search,
   search_accounts: Plug,
   read_account_item: Plug,
+  read_calendar: CalendarDays,
 };
 
 /**

@@ -1926,6 +1926,8 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "Entfernen",
   "ConnectorsPanel.lastVerifiedLabel": "Zuletzt geprüft {{date}}",
   "ConnectorsPanel.readableHint": "Chats und Wissen können dieses Konto lesen.",
+  "ConnectorsPanel.googleCalendarCopy": "Lässt Chats deine Kalender lesen. Nutzt die App, die du bei Google für Drive registriert hast, falls vorhanden: Schalte dafür die Google Calendar API ein und lass die Client-ID leer.",
+  "ConnectorsPanel.outlookCalendarCopy": "Lässt Chats die Kalender deines Microsoft-Kontos lesen. Nutzt die App, die du bei Microsoft für Microsoft 365 registriert hast, falls vorhanden: Gib ihr die Berechtigung Calendars.Read und lass die Client-ID leer.",
   "ConnectorsPanel.reconnectToReadHint": "Verbunden, bevor Konten gelesen werden konnten. Entferne es und verbinde es erneut, damit Chats und Wissen es lesen können.",
   "ConnectorsPanel.auditHeading": "Audit-Export",
   "ConnectorsPanel.auditDescription": "Ein geschwärzter Bericht — ID, Anbieter, Bezeichnung, Berechtigungen und Prüfverlauf. Enthält nie ein Token oder eine Schlüsselbund-Referenz.",

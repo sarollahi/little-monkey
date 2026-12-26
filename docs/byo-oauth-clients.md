@@ -208,7 +208,7 @@ would send the others back to the Google console.
 
 Settings → Connectors → **Connect over OAuth** connects a work *account* (not
 an MCP server — that is the App connectors grid, a separate connection with its
-own keychain entry). None of these eleven providers supports dynamic client
+own keychain entry). None of these thirteen providers supports dynamic client
 registration, so each one needs an OAuth app you register yourself, once.
 
 The redirect URI is shown on the card **before** the client-id fields, because
@@ -220,6 +220,8 @@ so it is the same string for every account of that provider and never changes:
 | --- | --- | --- |
 | Google Drive | required | — |
 | Microsoft Graph | **never** — register a public "Mobile and desktop applications" client | tenant (defaults to `common`) |
+| Google Calendar | required, the same app as Google Drive | — |
+| Outlook Calendar | **never**, the same app as Microsoft Graph | tenant (defaults to `common`) |
 | Linear | required | — |
 | Asana | required | — |
 | Dropbox | optional | — |
@@ -239,6 +241,8 @@ one is missing.
 | --- | --- |
 | Google Drive | the Google Drive API, and the scope `https://www.googleapis.com/auth/drive.readonly`. Google counts it as restricted: keep the app in testing and add yourself as a test user |
 | Microsoft Graph | the delegated permissions `User.Read`, `Files.Read.All`, `Sites.Read.All` and `offline_access`. Some organizations let only an administrator agree to them |
+| Google Calendar | the Google Calendar API, and the scope `https://www.googleapis.com/auth/calendar.readonly` |
+| Outlook Calendar | the delegated permissions `User.Read`, `Calendars.Read` and `offline_access` |
 | Linear | nothing; the app asks for `read` |
 | Asana | `users:read`, `workspaces:read`, `workspaces.typeahead:read`, `tasks:read` and `stories:read` |
 | Dropbox | `account_info.read`, `files.metadata.read` and `files.content.read`, and access to the full Dropbox rather than an app folder |
@@ -259,6 +263,11 @@ saved against the *same* client id, a blank field keeps it rather than erasing
 it, since that one registration is what every existing account of the provider
 refreshes against. Microsoft Graph and Airtable are the two providers with no
 secret field at all; every other card shows one.
+
+Google Drive and Google Calendar are one app at Google, with one client id and
+one redirect URI, and so are Microsoft Graph and Outlook Calendar at Microsoft.
+Registering it for the one is enough for the other: switch the missing API or
+permission on and leave the client id blank.
 
 The client id and secret are saved in your keychain per *provider*, so the second
 account of the same provider only needs a label: leave both fields blank and the
