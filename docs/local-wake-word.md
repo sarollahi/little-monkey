@@ -108,7 +108,7 @@ arrangement already exists for the bundled Whisper model.
 
 The sherpa-onnx code/runtime is Apache-2.0. Upstream publishes a `no-tts`
 static archive that contains no Piper, eSpeak NG or ucd at all, and this build
-pins it for five of the six targets — so their separate licensing obligations,
+pins it for four of the five targets — so their separate licensing obligations,
 eSpeak NG's GPL-3.0 among them, are not imported rather than merely unlinked.
 1.13.3 published no `no-tts` static archive for Linux arm64, so that one target
 still carries them; its link list excludes them, and

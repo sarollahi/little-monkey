@@ -89,8 +89,8 @@ No release-readiness claim follows merely from queued tests.
 
 ## Remaining external dependencies and physical hardware
 
-- **macOS Intel and Apple Silicon:** physical Gatekeeper/signature,
-  notarization, launch and rollback; MLX only on Apple Silicon/Metal.
+- **macOS on Apple Silicon:** physical Gatekeeper/signature, notarization,
+  launch and rollback, MLX on Metal.
 - **Windows x64 and arm64:** genuine NSIS/MSI install, SmartScreen/code signing
   if configured, daemon service, keychain, in-place upgrade and rollback.
 - **Linux x86_64/aarch64:** real AppImage/deb/rpm install, native WebKit/GTK,

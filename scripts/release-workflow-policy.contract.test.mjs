@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
@@ -48,4 +48,19 @@ test("fast release gate actually executes source-commit and signing-key tests", 
   assert.match(execution, /scripts\/release-ci-source-gate\.test\.mjs/);
   assert.match(execution, /scripts\/release-trust-pins\.test\.mjs/);
   assert.match(execution, /scripts\/release-manifest-gate\.test\.mjs/);
+});
+
+test("no workflow builds for Intel Macs", () => {
+  const folder = new URL("../.github/workflows/", import.meta.url);
+  const files = readdirSync(folder).filter((name) => /\.ya?ml$/.test(name));
+  assert.ok(files.includes("release.yml"));
+  for (const file of files) {
+    // `macos-13` was the last plain name of an Intel machine; GitHub has removed it,
+    // so a job that asks for it waits a day and is then cancelled.
+    assert.doesNotMatch(
+      readFileSync(new URL(file, folder), "utf8"),
+      /x86_64-apple-darwin|macos-x86_64|darwin-x86_64|\bmacos-(?:1[0-3]|\d+-(?:intel|large))\b/,
+      file,
+    );
+  }
 });

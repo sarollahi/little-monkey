@@ -126,7 +126,7 @@ The published release contains updater artifacts and their signatures.
 
 | Platform | Updater artifact | Notes |
 | --- | --- | --- |
-| macOS | `Little.Monkey_{aarch64,x64}.app.tar.gz` | `.dmg` is install-only |
+| macOS | `Little.Monkey_aarch64.app.tar.gz` | Apple Silicon only; `.dmg` is install-only |
 | Windows | `Little.Monkey_{x64,arm64}-setup.exe` (NSIS) | `.msi` also works if preferred |
 | Linux | `Little.Monkey_{amd64,aarch64}.AppImage` | `.deb`/`.rpm` installs can never self-update — the app detects this and says so rather than failing quietly |
 

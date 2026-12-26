@@ -54,9 +54,9 @@ test("install selection respects host architecture even when other assets sort f
   const windows = ["Little.Monkey_1.12.0_arm64-setup.exe", "Little.Monkey_1.12.0_x64-setup.exe"];
   assert.equal(installPlanFor("win32", windows, "x64").asset, windows[1]);
   assert.equal(installPlanFor("win32", windows, "arm64").asset, windows[0]);
-  const mac = ["Little.Monkey_1.12.0_aarch64.dmg", "Little.Monkey_1.12.0_x64.dmg"];
+  const mac = ["Little.Monkey_1.12.0_aarch64.dmg"];
   assert.equal(installPlanFor("darwin", mac, "arm64").asset, mac[0]);
-  assert.equal(installPlanFor("darwin", mac, "x64").asset, mac[1]);
+  assert.equal(installPlanFor("darwin", mac, "x64"), null);
   assert.equal(installPlanFor("linux", linux, "riscv64"), null);
 });
 
