@@ -139,21 +139,21 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     GetExplicitEntriesFromAclW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    ACCESS_MODE, DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, REVOKE_ACCESS, SE_FILE_OBJECT,
-    TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    ACCESS_MODE, EXPLICIT_ACCESS_W, GRANT_ACCESS, REVOKE_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
+    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    CopySid, CreateWellKnownSid, EqualSid, FreeSid, GetLengthSid, GetSecurityDescriptorControl,
-    InitializeSecurityDescriptor, SetFileSecurityW, SetSecurityDescriptorControl,
-    SetSecurityDescriptorDacl, WinBuiltinUsersSid, WinCapabilityInternetClientSid,
-    WinCapabilityPrivateNetworkClientServerSid, WinWorldSid, ACL, DACL_SECURITY_INFORMATION,
-    INHERIT_ONLY_ACE, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-    SECURITY_CAPABILITIES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SE_DACL_AUTO_INHERITED,
-    SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED, SID_AND_ATTRIBUTES,
-    SUB_CONTAINERS_AND_OBJECTS_INHERIT, WELL_KNOWN_SID_TYPE,
+    CopySid, CreateWellKnownSid, EqualSid, FreeSid, GetAce, GetLengthSid,
+    GetSecurityDescriptorControl, InitializeSecurityDescriptor, SetFileSecurityW,
+    SetSecurityDescriptorControl, SetSecurityDescriptorDacl, WinBuiltinUsersSid,
+    WinCapabilityInternetClientSid, WinCapabilityPrivateNetworkClientServerSid, WinWorldSid,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE,
+    NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
+    SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SE_DACL_AUTO_INHERITED, SE_DACL_AUTO_INHERIT_REQ,
+    SE_DACL_PROTECTED, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT, WELL_KNOWN_SID_TYPE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_DELETE_CHILD,
@@ -912,34 +912,46 @@ fn tree_access_is_present_locked(
 /// the folder at its top.
 fn is_readable_for_all_users(tree: &Path) -> io::Result<bool> {
     const WANTED: u32 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
+    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
     let everybody = [
         well_known_sid(WinBuiltinUsersSid)?,
         well_known_sid(WinWorldSid)?,
     ];
     let inheritance = inheritance_for(tree)?;
-    look_at_access(tree, |entries| {
+    with_dacl(tree, |dacl| {
         // Windows may keep what counts for the folder and what its content
         // inherits in two entries.
         let (mut here, mut below) = (0, 0);
-        for entry in entries {
-            if entry.grfAccessMode == DENY_ACCESS {
-                return false;
+        // `GetExplicitEntriesFromAclW` would leave out what comes from the folder
+        // above, which is where a program's folder has this from.
+        for index in 0..u32::from(unsafe { (*dacl).AceCount }) {
+            let mut entry: *mut std::ffi::c_void = std::ptr::null_mut();
+            if unsafe { GetAce(dacl, index, &mut entry) } == 0 {
+                return Err(io::Error::last_os_error());
             }
-            let for_all = everybody
+            let header = unsafe { *entry.cast::<ACE_HEADER>() };
+            // One that denies something, or that comes with a condition.
+            if header.AceType != ACCESS_ALLOWED_ACE_TYPE {
+                return Ok(false);
+            }
+            let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+            let sid = unsafe { &raw mut (*entry).SidStart }.cast();
+            if !everybody
                 .iter()
-                .any(|sid| is_for(entry, sid.as_ptr() as PSID));
-            if entry.grfAccessMode != GRANT_ACCESS || !for_all {
+                .any(|every| unsafe { EqualSid(sid, every.as_ptr() as PSID) } != 0)
+            {
                 continue;
             }
-            let permissions = without_generic_rights(entry.grfAccessPermissions);
-            if entry.grfInheritance & INHERIT_ONLY_ACE == 0 {
+            let permissions = without_generic_rights(unsafe { (*entry).Mask });
+            let flags = u32::from(header.AceFlags);
+            if flags & INHERIT_ONLY_ACE == 0 {
                 here |= permissions;
             }
-            if entry.grfInheritance & inheritance == inheritance {
+            if flags & inheritance == inheritance {
                 below |= permissions;
             }
         }
-        here & below & WANTED == WANTED
+        Ok(here & below & WANTED == WANTED)
     })
 }
 
@@ -962,6 +974,26 @@ fn is_for(entry: &EXPLICIT_ACCESS_W, sid: PSID) -> bool {
 }
 
 fn look_at_access<T>(path: &Path, look: impl FnOnce(&[EXPLICIT_ACCESS_W]) -> T) -> io::Result<T> {
+    with_dacl(path, |dacl| {
+        let mut count = 0;
+        let mut entries: *mut EXPLICIT_ACCESS_W = std::ptr::null_mut();
+        let listed = unsafe { GetExplicitEntriesFromAclW(dacl, &mut count, &mut entries) };
+        if listed != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(listed as i32));
+        }
+        let seen = if count == 0 {
+            look(&[])
+        } else {
+            look(unsafe { std::slice::from_raw_parts(entries, count as usize) })
+        };
+        unsafe {
+            LocalFree(entries.cast());
+        }
+        Ok(seen)
+    })
+}
+
+fn with_dacl<T>(path: &Path, look: impl FnOnce(*mut ACL) -> io::Result<T>) -> io::Result<T> {
     let object = wide_path(path);
     let mut dacl: *mut ACL = std::ptr::null_mut();
     let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
@@ -980,35 +1012,18 @@ fn look_at_access<T>(path: &Path, look: impl FnOnce(&[EXPLICIT_ACCESS_W]) -> T) 
     if read != ERROR_SUCCESS {
         return Err(io::Error::from_raw_os_error(read as i32));
     }
-    if dacl.is_null() {
-        unsafe {
-            LocalFree(descriptor.cast());
-        }
-        return Err(io::Error::new(
+    let seen = if dacl.is_null() {
+        Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("refusing to inspect the NULL DACL on {}", path.display()),
-        ));
-    }
-
-    let mut count = 0;
-    let mut entries: *mut EXPLICIT_ACCESS_W = std::ptr::null_mut();
-    let listed = unsafe { GetExplicitEntriesFromAclW(dacl, &mut count, &mut entries) };
-    if listed != ERROR_SUCCESS {
-        unsafe {
-            LocalFree(descriptor.cast());
-        }
-        return Err(io::Error::from_raw_os_error(listed as i32));
-    }
-    let seen = if count == 0 {
-        look(&[])
+        ))
     } else {
-        look(unsafe { std::slice::from_raw_parts(entries, count as usize) })
+        look(dacl)
     };
     unsafe {
-        LocalFree(entries.cast());
         LocalFree(descriptor.cast());
     }
-    Ok(seen)
+    seen
 }
 
 /// Install a persistent ACE once. Subsequent calls only inspect the root and
@@ -2006,7 +2021,7 @@ impl ServerLimit {
         }
         if_permitted(ensure_tree_access(
             &tree,
-            self.sid(),
+            self.tools(),
             FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
         ))
     }
@@ -2348,8 +2363,26 @@ mod tests {
         let programs = Path::new(&programs).join("Common Files");
         assert!(is_readable_for_all_users(&programs).unwrap());
         // A file of the user stays theirs until it is opened.
-        let home = std::env::var_os("USERPROFILE").unwrap();
-        assert!(!is_readable_for_all_users(Path::new(&home)).unwrap());
+        let home = PathBuf::from(std::env::var_os("USERPROFILE").unwrap());
+        assert!(!is_readable_for_all_users(&home).unwrap());
+
+        // Most programs have it from the folder they are in.
+        let programs = home.join(format!("lm-programs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&programs).unwrap();
+        assert!(!is_readable_for_all_users(&programs).unwrap());
+        let users = well_known_sid(WinBuiltinUsersSid).unwrap();
+        ensure_tree_access(
+            &programs,
+            users.as_ptr() as PSID,
+            FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+        )
+        .unwrap();
+        let program = programs.join("program");
+        std::fs::create_dir(&program).unwrap();
+        std::fs::write(program.join("program.exe"), "").unwrap();
+        assert!(is_readable_for_all_users(&program).unwrap());
+        assert!(is_readable_for_all_users(&program.join("program.exe")).unwrap());
+        std::fs::remove_dir_all(programs).unwrap();
     }
 
     fn sid_access_entries(path: &Path, sid: PSID) -> io::Result<Vec<(u32, u32)>> {

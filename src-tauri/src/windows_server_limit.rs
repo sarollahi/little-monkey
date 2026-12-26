@@ -7,8 +7,8 @@
 //! opens must be allowed twice: to the user, and to one of the SIDs listed here.
 //! These are the groups that every user of the computer is in, which open Windows
 //! and the installed programs, and one SID that is made up for the workspace. That
-//! one stands in the ACL of the workspace, of the command's private folder, and,
-//! for reading, of tools in the user's folder.
+//! one stands in the ACL of the workspace and of the command's private folder. A
+//! second one, for reading, stands in the ACL of the tools in the user's folder.
 //!
 //! What it does not do: keep the server from the network, from what every user may
 //! read, or from making new files where every user may. That is why the person is
@@ -94,6 +94,12 @@ fn workspace_sid(workspace: &Path) -> io::Result<Vec<u32>> {
 /// share it, each with a desktop of its own.
 fn station_sid() -> Vec<u32> {
     own_sid(b"window station")
+}
+
+/// The same for every workspace: to open a tool means to go through each of its
+/// files, which takes a minute for a Rust toolchain.
+fn tools_sid() -> Vec<u32> {
+    own_sid(b"tools")
 }
 
 pub(crate) fn well_known_sid(kind: i32) -> io::Result<Vec<u32>> {
@@ -306,6 +312,7 @@ fn station_name(station: HWINSTA) -> io::Result<Vec<u16>> {
 /// What a command needs to run like this. It is held as long as the command runs.
 pub struct ServerLimit {
     sid: Vec<u32>,
+    tools: Vec<u32>,
     token: OwnedHandle,
     desktop: PrivateDesktop,
 }
@@ -320,6 +327,7 @@ impl ServerLimit {
         let user = token_user(&own)?;
         let user_sid = unsafe { (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid };
         let mut sid = workspace_sid(workspace)?;
+        let mut tools = tools_sid();
         let mut station = station_sid();
         let mut everyone = well_known_sid(WinWorldSid)?;
         let mut users = well_known_sid(WinBuiltinUsersSid)?;
@@ -327,11 +335,17 @@ impl ServerLimit {
 
         // "Everyone" is what makes `NUL` and the like work, "Users" opens Windows
         // and the installed programs.
-        let also_allowed =
-            [&mut sid, &mut station, &mut everyone, &mut users].map(|sid| SID_AND_ATTRIBUTES {
-                Sid: sid.as_mut_ptr().cast(),
-                Attributes: 0,
-            });
+        let also_allowed = [
+            &mut sid,
+            &mut tools,
+            &mut station,
+            &mut everyone,
+            &mut users,
+        ]
+        .map(|sid| SID_AND_ATTRIBUTES {
+            Sid: sid.as_mut_ptr().cast(),
+            Attributes: 0,
+        });
         let mut token: HANDLE = std::ptr::null_mut();
         if unsafe {
             CreateRestrictedToken(
@@ -373,6 +387,7 @@ impl ServerLimit {
         let desktop = PrivateDesktop::create(&station_access, &access)?;
         Ok(Self {
             sid,
+            tools,
             token,
             desktop,
         })
@@ -380,6 +395,10 @@ impl ServerLimit {
 
     pub(crate) fn sid(&self) -> PSID {
         self.sid.as_ptr() as PSID
+    }
+
+    pub(crate) fn tools(&self) -> PSID {
+        self.tools.as_ptr() as PSID
     }
 
     pub(crate) fn token(&self) -> HANDLE {
