@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, Loader2, Scale, Square, Swords, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 
 import { useT } from "../../lib/i18n";
 import { DEBATE_ROLES, cancelDebate, startDebate } from "../../lib/debateRunner";
@@ -81,7 +82,7 @@ function PositionCard({ position }: { position: DebatePosition }) {
 
 export function DebatePanel({ onClose }: DebatePanelProps) {
   const { t } = useT();
-  const runs = useDebateStore(selectDebateRuns);
+  const runs = useDebateStore(useShallow(selectDebateRuns));
   const activeRunId = useDebateStore((state) => state.activeRunId);
   const selectRun = useDebateStore((state) => state.selectRun);
   const activeRun = useDebateStore((state) => (state.activeRunId ? state.runs[state.activeRunId] ?? null : null));
