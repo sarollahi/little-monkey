@@ -765,7 +765,7 @@ fn update_tree_access(
 ) -> io::Result<()> {
     let inheritance = inheritance_for(path)?;
     let _mutation = acquire_dacl_mutation_lock()?;
-    update_tree_access_locked(path, sid, mode, permissions, inheritance, Reach::Tree)
+    update_tree_access_locked(path, sid, mode, permissions, inheritance)
 }
 
 /// How far a changed DACL goes.
