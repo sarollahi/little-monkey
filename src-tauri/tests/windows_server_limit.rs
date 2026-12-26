@@ -48,7 +48,7 @@ impl Place {
     fn env(&self) -> Vec<(String, String)> {
         let private = self.private.to_string_lossy().into_owned();
         let mut env = vec![
-            ("PATH".to_string(), std::env::var("PATH").unwrap()),
+            ("PATH".to_string(), path_of_the_user()),
             (
                 "SystemRoot".to_string(),
                 std::env::var("SystemRoot").unwrap(),
@@ -107,6 +107,7 @@ impl Place {
         use std::os::windows::process::CommandExt;
         let output = Command::new("cmd.exe")
             .raw_arg(format!("/C {command}"))
+            .env("PATH", path_of_the_user())
             .current_dir(&self.project)
             .stdin(Stdio::null())
             .output()
@@ -119,6 +120,17 @@ impl Drop for Place {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.base);
     }
+}
+
+/// `cargo test` puts every build folder of the app in front of PATH. `cmd` finds no
+/// program at all once PATH has more than 8191 characters, with or without the limit.
+fn path_of_the_user() -> String {
+    let built = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let kept = std::env::split_paths(&path).filter(|folder| !folder.starts_with(built));
+    let path = std::env::join_paths(kept).unwrap().into_string().unwrap();
+    assert!(path.len() < 8191, "cmd cannot use this PATH: {path}");
+    path
 }
 
 fn reader(mut pipe: std::fs::File) -> std::thread::JoinHandle<String> {
