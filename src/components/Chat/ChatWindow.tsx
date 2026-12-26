@@ -1061,6 +1061,15 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       await runSideQuestion(sessionId, commandArguments);
       return;
     }
+    if (command === "init") {
+      requireNoArguments();
+      if (!useWorkspaceStore.getState().roots.some((root) => root.is_primary)) {
+        throw new Error("Open a project folder first. /init writes the instructions for it.");
+      }
+      const { draftProjectInstructions } = await import("../../lib/projectInstructions");
+      draftProjectInstructions(undefined, sessionId);
+      return;
+    }
     if (command === "pm-plan") {
       if (!commandArguments) throw new Error("Use /pm-plan <product goal>.");
       onOpenPmCopilot?.();

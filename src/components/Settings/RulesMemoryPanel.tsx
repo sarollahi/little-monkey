@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { History, Pencil, Plus, Trash2 } from "lucide-react";
+import { History, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "../ui";
 import { RevisionHistoryPanel } from "./RevisionHistoryPanel";
 import {
@@ -14,6 +14,7 @@ import { useRulesStore, type MemoryFact } from "../../store/rulesStore";
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { errorMessage } from "../../lib/errors";
+import { draftProjectInstructions } from "../../lib/projectInstructions";
 
 /**
  * Filename `rules_write`'s `"project"` scope expects to find at the top of a
@@ -97,6 +98,8 @@ interface RuleEditorProps {
    */
   scope: "global" | "project";
   rootPath: string | null;
+  /** Has the agent write the file, in a new chat. */
+  onDraft?: () => void;
 }
 
 /** One MONKEY.md editor — reused for the global file and for each attached
@@ -111,6 +114,7 @@ function RuleEditor({
   onSave,
   scope,
   rootPath,
+  onDraft,
 }: RuleEditorProps) {
   const { t } = useT();
   const [content, setContent] = useState(initialContent);
@@ -202,6 +206,13 @@ function RuleEditor({
           ) : null}
         </span>
         <div className="flex items-center gap-2">
+          {onDraft && (
+            // Not over an unsaved edit: the agent would work from the older file.
+            <Button size="sm" variant="ghost" disabled={dirty} title={t("RulesMemoryPanel.draftHint")} onClick={onDraft}>
+              <Sparkles size={14} />
+              {t(exists ? "RulesMemoryPanel.improveButton" : "RulesMemoryPanel.draftButton")}
+            </Button>
+          )}
           {entityId && (
             <Button
               size="sm"
@@ -500,7 +511,7 @@ function MemorySection({ hasWorkspace }: { hasWorkspace: boolean }) {
  * `rules.rs`'s `rules_read` assembles them for the system prompt — plus
  * (slice 4) fact-memory management for the current primary root.
  */
-export function RulesMemoryPanel() {
+export function RulesMemoryPanel({ onClose }: { onClose: () => void }) {
   const { t } = useT();
   const rules = useRulesStore((s) => s.rules);
   const refreshRules = useRulesStore((s) => s.refresh);
@@ -594,6 +605,10 @@ export function RulesMemoryPanel() {
                   onSave={(content) => saveProject(rootPath, content)}
                   scope="project"
                   rootPath={rootPath}
+                  onDraft={() => {
+                    draftProjectInstructions(rootPath);
+                    onClose();
+                  }}
                 />
               );
             })}
