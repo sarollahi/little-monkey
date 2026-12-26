@@ -809,14 +809,15 @@ export function OAuthConnectForm({ info, onDone }: { info: OAuthProviderInfo; on
             className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
           />
         )}
-        {registered && !changesApp ? (
+        {registered && !changesApp && (
           <p className="flex items-center justify-between gap-2 text-[11px] leading-4 text-muted">
             {t("ConnectorsPanel.oauthRegisteredHint")}
             <Button variant="ghost" size="sm" onClick={() => setChangesApp(true)}>
               {t("ConnectorsPanel.oauthChangeAppButton")}
             </Button>
           </p>
-        ) : (
+        )}
+        {needsApp && (
           <OAuthAppFields
             secret={info.secret}
             clientId={clientId}
@@ -962,6 +963,10 @@ const HEALTH_TONE: Record<"ok" | "error" | "unverified", PillTone> = {
   unverified: "neutral",
 };
 
+/** What `connector_oauth::reconnect_error` says, and what it said before accounts
+ * could be reconnected. */
+const SIGN_IN_ENDED = /(Reconnect|connect it again) in Settings → Connectors/;
+
 export function AccountRow({ account }: { account: ConnectorAccount }) {
   const { t } = useT();
   const remove = useConnectorsStore((s) => s.remove);
@@ -982,7 +987,8 @@ export function AccountRow({ account }: { account: ConnectorAccount }) {
       : TOKEN_PROVIDERS.find((info) => info.provider === account.provider)?.tokenPlaceholderKey;
   // GitHub signs in with its own program, and an extension by itself.
   const canReconnect = oauth !== undefined || tokenPlaceholderKey !== undefined;
-  const needsReconnect = readable === "reconnect" || account.last_error !== null;
+  // A service that is down for a while is no reason to sign in again.
+  const needsReconnect = readable === "reconnect" || SIGN_IN_ENDED.test(account.last_error ?? "");
 
   const health: "ok" | "error" | "unverified" = account.last_error
     ? "error"

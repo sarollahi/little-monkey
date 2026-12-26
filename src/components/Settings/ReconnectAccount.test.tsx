@@ -115,3 +115,17 @@ it("asks for nothing but a name when an app is saved, and links to the provider 
   fireEvent.click(button("Register an app at Google Calendar")!);
   expect(vi.mocked(openUrl)).toHaveBeenCalledWith("https://console.cloud.google.com/apis/credentials");
 });
+
+it("points to it when the sign-in has ended, not when the service is down", () => {
+  const isPointedTo = (last_error: string) => {
+    render(<AccountRow account={account("gitlab", { last_error })} />);
+    const strong = button("Reconnect")!.className;
+    cleanup();
+    return strong;
+  };
+  const ended = isPointedTo("gitlab authorization was revoked or expired — choose Reconnect in Settings → Connectors (x).");
+  const old = isPointedTo("gitlab authorization was revoked or expired — remove it and connect it again in Settings → Connectors (x).");
+  const down = isPointedTo("gitlab answered HTTP 503");
+  expect(old).toBe(ended);
+  expect(down).not.toBe(ended);
+});

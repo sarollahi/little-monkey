@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async () => "http://127.0.0.1:50000/",
+  invoke: async (command: string) =>
+    command === "connectors_oauth_registered" ? false : "http://127.0.0.1:50000/",
   isTauri: () => false,
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
@@ -20,19 +21,21 @@ import { useConnectorsStore } from "../../store/connectorsStore";
 
 afterEach(cleanup);
 
-function card(provider: string) {
+async function card(provider: string) {
   const info = OAUTH_PROVIDERS.find((p) => p.provider === provider);
   if (!info) throw new Error(`no OAuth card for ${provider}`);
   render(<OAuthConnectForm info={info} onDone={() => {}} />);
+  // The fields for the app come once it is known that none is saved.
+  await screen.findByLabelText(/OAuth client ID/);
 }
 
 describe("OAuth connect card", () => {
-  it("offers the client-secret field to every provider that can take one", () => {
+  it("offers the client-secret field to every provider that can take one", async () => {
     // `optional` providers register confidential clients by default (GitLab
     // does), so a card without the field simply cannot connect them.
     for (const info of OAUTH_PROVIDERS.filter((p) => p.secret !== "never")) {
       cleanup();
-      card(info.provider);
+      await card(info.provider);
       expect(
         document.querySelector('input[type="password"]'),
         `${info.provider} (${info.secret}) must offer a client secret field`,
@@ -40,20 +43,20 @@ describe("OAuth connect card", () => {
     }
   });
 
-  it("hides the client-secret field for the providers connected as public clients", () => {
+  it("hides the client-secret field for the providers connected as public clients", async () => {
     // Airtable is here because its confidential flow wants the secret in an
     // HTTP Basic header, which this app never sends — offering the field
     // would take a secret it would then silently drop.
     const never = OAUTH_PROVIDERS.filter((p) => p.secret === "never");
     expect(never.map((p) => p.provider)).toEqual(["microsoft_graph", "outlook_calendar", "airtable"]);
     for (const provider of never) {
-      card(provider.provider);
+      await card(provider.provider);
       expect(document.querySelector('input[type="password"]')).toBeNull();
     }
   });
 
-  it("enables Connect with a label alone, so a blank client ID reuses the saved app", () => {
-    card("linear");
+  it("enables Connect with a label alone, so a blank client ID reuses the saved app", async () => {
+    await card("linear");
     const connect = screen
       .getAllByRole("button")
       .find((button) => button.textContent?.includes("Connect"));
@@ -70,13 +73,13 @@ describe("OAuth connect card", () => {
     expect((connect as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("keeps Connect disabled until a provider with no default host has one", () => {
+  it("keeps Connect disabled until a provider with no default host has one", async () => {
     // Zendesk's row is `ApiHost { default: None }` in connector_oauth.rs, so a
     // blank host is refused by the backend. Catching it in the form keeps the
     // failure out of the red status pill.
     const required = OAUTH_PROVIDERS.filter((p) => p.hostRequired).map((p) => p.provider);
     expect(required).toEqual(["zendesk"]);
-    card("zendesk");
+    await card("zendesk");
     const connect = screen
       .getAllByRole("button")
       .find((button) => button.textContent?.includes("Connect")) as HTMLButtonElement;
@@ -92,26 +95,26 @@ describe("OAuth connect card", () => {
     expect(connect.disabled).toBe(false);
   });
 
-  it("labels every field for a screen reader, not only with a placeholder", () => {
-    card("gitlab");
+  it("labels every field for a screen reader, not only with a placeholder", async () => {
+    await card("gitlab");
     for (const input of document.querySelectorAll("input")) {
       expect(input.getAttribute("aria-label"), input.getAttribute("placeholder") ?? "").toBeTruthy();
     }
   });
 
-  it("treats needs_client_id as a terminal phase, so Connect becomes usable again", () => {
+  it("treats needs_client_id as a terminal phase, so Connect becomes usable again", async () => {
     expect(CONNECTOR_OAUTH_DONE).toContain("needs_client_id");
     expect(CONNECTOR_OAUTH_DONE).not.toContain("waiting_for_browser");
   });
 
-  it("does not show an earlier attempt's status on a freshly opened card", () => {
+  it("does not show an earlier attempt's status on a freshly opened card", async () => {
     // `oauthStatus` is keyed by provider and outlives the form. Reopening the
     // card to add a *second* Linear account must not greet the user with the
     // first one's green "Connected" pill or its red error line.
     useConnectorsStore.setState({
       oauthStatus: { linear: { phase: "error", error: "consent was denied" } },
     });
-    card("linear");
+    await card("linear");
     expect(document.body.textContent).not.toContain("consent was denied");
     useConnectorsStore.setState({ oauthStatus: {} });
   });
