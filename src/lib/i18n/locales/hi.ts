@@ -1885,6 +1885,8 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "हटाएं",
   "ConnectorsPanel.lastVerifiedLabel": "अंतिम बार सत्यापित {{date}}",
   "ConnectorsPanel.readableHint": "चैट और नॉलेज इस खाते को पढ़ सकते हैं।",
+  "ConnectorsPanel.googleCalendarCopy": "चैट को आपके कैलेंडर पढ़ने देता है। यदि आपने Google में Drive के लिए ऐप पंजीकृत किया है, तो उसी का उपयोग करता है: उसके लिए Google Calendar API चालू करें और क्लाइंट ID खाली छोड़ दें।",
+  "ConnectorsPanel.outlookCalendarCopy": "चैट को आपके Microsoft खाते के कैलेंडर पढ़ने देता है। यदि आपने Microsoft में Microsoft 365 के लिए ऐप पंजीकृत किया है, तो उसी का उपयोग करता है: उसे Calendars.Read अनुमति दें और क्लाइंट ID खाली छोड़ दें।",
   "ConnectorsPanel.reconnectToReadHint": "यह खाता तब कनेक्ट किया गया था जब खाते पढ़े नहीं जा सकते थे। इसे हटाकर फिर से कनेक्ट करें, ताकि चैट और नॉलेज इसे पढ़ सकें।",
   "ConnectorsPanel.auditHeading": "ऑडिट एक्सपोर्ट",
   "ConnectorsPanel.auditDescription": "एक रिडैक्टेड रिपोर्ट — id, प्रोवाइडर, लेबल, स्कोप्स, और सत्यापन इतिहास। इसमें कभी टोकन या keychain संदर्भ शामिल नहीं होता।",

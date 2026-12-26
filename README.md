@@ -229,7 +229,7 @@ Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go
 | Arm a wake word that keeps passive audio on this machine | [Local wake-word detection](docs/local-wake-word.md) |
 | Hold a low-latency spoken conversation over WebRTC | [Realtime voice](docs/realtime-voice.md) |
 | Route a Talk microphone or speaker to another device | [Voice Everywhere](docs/voice-everywhere.md) |
-| Connect remote MCP servers and work accounts over OAuth | [BYO OAuth clients](docs/byo-oauth-clients.md) |
+| Connect remote MCP servers, work accounts and calendars over OAuth | [BYO OAuth clients](docs/byo-oauth-clients.md) |
 | Use a paired phone's camera, mic or location | [Paired devices](docs/paired-devices.md) |
 | Reach an agent by message, phone, device or peer | [Messaging, devices and phones](docs/messaging-devices-and-phones.md) |
 | Check the conformance suite | [Conformance suite](docs/conformance-suite.md) |

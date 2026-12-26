@@ -1885,6 +1885,8 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "제거",
   "ConnectorsPanel.lastVerifiedLabel": "마지막 확인 {{date}}",
   "ConnectorsPanel.readableHint": "채팅과 지식에서 이 계정을 읽을 수 있습니다.",
+  "ConnectorsPanel.googleCalendarCopy": "채팅에서 내 캘린더를 읽을 수 있게 합니다. Google에 Drive용으로 등록한 앱이 있으면 그 앱을 사용합니다. 그 앱에서 Google Calendar API를 켜고 클라이언트 ID는 비워 두세요.",
+  "ConnectorsPanel.outlookCalendarCopy": "채팅에서 내 Microsoft 계정의 캘린더를 읽을 수 있게 합니다. Microsoft에 Microsoft 365용으로 등록한 앱이 있으면 그 앱을 사용합니다. 그 앱에 Calendars.Read 권한을 주고 클라이언트 ID는 비워 두세요.",
   "ConnectorsPanel.reconnectToReadHint": "계정 읽기가 지원되기 전에 연결되었습니다. 채팅과 지식에서 읽을 수 있게 하려면 삭제한 뒤 다시 연결하세요.",
   "ConnectorsPanel.auditHeading": "감사 내보내기",
   "ConnectorsPanel.auditDescription": "수정된 보고서 — ID, 제공자, 레이블, 범위, 확인 기록. 토큰이나 키체인 참조는 절대 포함되지 않습니다.",

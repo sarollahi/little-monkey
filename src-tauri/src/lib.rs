@@ -1509,6 +1509,7 @@ pub fn run() {
             connector_reader::account_tools,
             connector_reader::tool_search_accounts,
             connector_reader::tool_read_account_item,
+            connector_reader::tool_read_calendar,
             connector_oauth::connectors_oauth_redirect_uri,
             connector_oauth::connectors_oauth_connect,
             connector_oauth::connectors_oauth_cancel,

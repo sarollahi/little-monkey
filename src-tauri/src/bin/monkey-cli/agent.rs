@@ -130,6 +130,7 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "read_chat"
             | "search_accounts"
             | "read_account_item"
+            | "read_calendar"
             | "task"
     ) || tool_name.starts_with("mcp__");
     if !untrusted {
@@ -1683,20 +1684,19 @@ async fn execute_tool_call(
         // What the user keeps in the services they connected
         // (`connector_reader.rs`): the request is checked before the prompt,
         // so that the prompt can say which account and which document.
-        "search_accounts" | "read_account_item" => {
+        "search_accounts" | "read_account_item" | "read_calendar" => {
             if !perms.allow_network() {
                 return serde_json::json!({ "error": "Network tools are disabled by this run's immutable permission snapshot." }).to_string();
             }
-            let request = if name == "search_accounts" {
-                ChatRequest::search(&args)
-            } else {
-                ChatRequest::read(&args)
-            };
-            match request {
-                Ok(request) => match perms.request(name, &request.summary()).await {
-                    Ok(()) => request.run().await,
-                    Err(e) => Err(e),
-                },
+            match ChatRequest::from_tool(name, &args) {
+                Ok(request) => {
+                    // The app shows what this says, and not only the tool's name.
+                    let question = request.summary();
+                    match perms.request_openly(name, name, &question, &question).await {
+                        Ok(()) => request.run().await,
+                        Err(e) => Err(e),
+                    }
+                }
                 Err(e) => Err(e),
             }
         }

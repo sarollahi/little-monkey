@@ -44,7 +44,7 @@ describe("OAuth connect card", () => {
     // HTTP Basic header, which this app never sends — offering the field
     // would take a secret it would then silently drop.
     const never = OAUTH_PROVIDERS.filter((p) => p.secret === "never");
-    expect(never.map((p) => p.provider)).toEqual(["microsoft_graph", "airtable"]);
+    expect(never.map((p) => p.provider)).toEqual(["microsoft_graph", "outlook_calendar", "airtable"]);
     for (const provider of never) {
       card(provider.provider);
       expect(document.querySelector('input[type="password"]')).toBeNull();

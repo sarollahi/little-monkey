@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Archive,
   Box as BoxIcon,
+  CalendarDays,
   Check,
   ChevronDown,
   CircleDot,
@@ -59,6 +60,8 @@ const PROVIDER_ICONS: Record<ConnectorProvider, LucideIcon> = {
   extension: Puzzle,
   google_drive: HardDrive,
   microsoft_graph: Cloud,
+  google_calendar: CalendarDays,
+  outlook_calendar: CalendarDays,
   linear: ListChecks,
   asana: CircleDot,
   dropbox: FolderOpen,
@@ -79,6 +82,8 @@ const PROVIDER_LABEL_KEYS: Record<ConnectorProvider, string> = {
   extension: "ConnectorsPanel.providerExtension",
   google_drive: "ConnectorsPanel.providerGoogleDrive",
   microsoft_graph: "ConnectorsPanel.providerMicrosoftGraph",
+  google_calendar: "ConnectorsPanel.providerGoogleCalendar",
+  outlook_calendar: "ConnectorsPanel.providerOutlookCalendar",
   linear: "ConnectorsPanel.providerLinear",
   asana: "ConnectorsPanel.providerAsana",
   dropbox: "ConnectorsPanel.providerDropbox",
@@ -143,6 +148,13 @@ export const OAUTH_PROVIDERS: OAuthProviderInfo[] = [
   {
     provider: "microsoft_graph",
     copyKey: "ConnectorsPanel.microsoftGraphCopy",
+    secret: "never",
+    hostPlaceholderKey: "ConnectorsPanel.oauthHostPlaceholderMicrosoft",
+  },
+  { provider: "google_calendar", copyKey: "ConnectorsPanel.googleCalendarCopy", secret: "required" },
+  {
+    provider: "outlook_calendar",
+    copyKey: "ConnectorsPanel.outlookCalendarCopy",
     secret: "never",
     hostPlaceholderKey: "ConnectorsPanel.oauthHostPlaceholderMicrosoft",
   },
@@ -1080,7 +1092,7 @@ function AuditExport() {
  *
  * - **Accounts** ("Connect a new account"): the `connectorsStore` catalog —
  *   GitHub via the `gh` CLI, Slack/Notion/Jira with a pasted token, S3/R2
- *   with access keys, and eleven providers over authorization-code OAuth
+ *   with access keys, and thirteen providers over authorization-code OAuth
  *   against an OAuth app the user registers themselves (`connector_oauth.rs`
  *   — no client credentials ship in this binary). Each one is proven with a
  *   live read-only identity call before it is saved and stored in the OS

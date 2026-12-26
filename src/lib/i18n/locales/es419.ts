@@ -1896,6 +1896,8 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "Quitar",
   "ConnectorsPanel.lastVerifiedLabel": "Última verificación {{date}}",
   "ConnectorsPanel.readableHint": "Los chats y Conocimiento pueden leer esta cuenta.",
+  "ConnectorsPanel.googleCalendarCopy": "Permite que los chats lean tus calendarios. Usa la app que registraste en Google para Drive, si la hay: activa la API de Google Calendar para ella y deja vacío el ID de cliente.",
+  "ConnectorsPanel.outlookCalendarCopy": "Permite que los chats lean los calendarios de tu cuenta de Microsoft. Usa la app que registraste en Microsoft para Microsoft 365, si la hay: dale el permiso Calendars.Read y deja vacío el ID de cliente.",
   "ConnectorsPanel.reconnectToReadHint": "Se conectó antes de que las cuentas pudieran leerse. Quítala y vuelve a conectarla para que los chats y Conocimiento puedan leerla.",
   "ConnectorsPanel.auditHeading": "Exportación de auditoría",
   "ConnectorsPanel.auditDescription": "Un informe redactado — id, proveedor, etiqueta, permisos e historial de verificación. Nunca incluye un token ni una referencia del llavero.",

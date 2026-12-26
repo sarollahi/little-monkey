@@ -1885,6 +1885,8 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "削除",
   "ConnectorsPanel.lastVerifiedLabel": "最終検証: {{date}}",
   "ConnectorsPanel.readableHint": "チャットとナレッジはこのアカウントを読み取れます。",
+  "ConnectorsPanel.googleCalendarCopy": "チャットがあなたのカレンダーを読み取れるようにします。Google で Drive 用に登録したアプリがあれば、それを使います。そのアプリで Google Calendar API を有効にし、クライアントID は空欄のままにしてください。",
+  "ConnectorsPanel.outlookCalendarCopy": "チャットがあなたの Microsoft アカウントのカレンダーを読み取れるようにします。Microsoft で Microsoft 365 用に登録したアプリがあれば、それを使います。そのアプリに Calendars.Read 権限を与え、クライアントID は空欄のままにしてください。",
   "ConnectorsPanel.reconnectToReadHint": "アカウントの読み取りに対応する前に接続されています。チャットとナレッジで読み取るには、削除してからもう一度接続してください。",
   "ConnectorsPanel.auditHeading": "監査エクスポート",
   "ConnectorsPanel.auditDescription": "編集済みレポート — ID、プロバイダー、ラベル、スコープ、検証履歴。トークンやキーチェーン参照が含まれることはありません。",

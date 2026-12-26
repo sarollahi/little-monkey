@@ -6,7 +6,7 @@ use futures_util::future::{join, join_all};
 use reqwest::Method;
 use serde_json::{json, Value};
 
-use super::{facts, file_text, list, part, parts, some, text, Api, Item, Reading};
+use super::{calendar, facts, file_text, list, part, parts, some, text, Api, Item, Reading};
 use crate::connectors::ConnectorProvider;
 
 pub(super) async fn search(
@@ -30,6 +30,9 @@ pub(super) async fn search(
         ConnectorProvider::Zendesk => search_zendesk(api, query, limit).await,
         ConnectorProvider::Hubspot => search_hubspot(api, query, limit).await,
         ConnectorProvider::Gitlab => search_gitlab(api, query, limit).await,
+        ConnectorProvider::GoogleCalendar | ConnectorProvider::OutlookCalendar => {
+            calendar::search(api, provider, chrono::Local::now(), query, limit).await
+        }
         ConnectorProvider::Discord | ConnectorProvider::S3 | ConnectorProvider::Extension => {
             Err("This account cannot be searched".to_string())
         }
@@ -56,6 +59,9 @@ pub(super) async fn read(
         ConnectorProvider::Zendesk => read_zendesk(api, id).await,
         ConnectorProvider::Hubspot => read_hubspot(api, id).await,
         ConnectorProvider::Gitlab => read_gitlab(api, id).await,
+        ConnectorProvider::GoogleCalendar | ConnectorProvider::OutlookCalendar => {
+            calendar::read(api, provider, &chrono::Local, id).await
+        }
         ConnectorProvider::Discord | ConnectorProvider::S3 | ConnectorProvider::Extension => {
             Err("This account cannot be read".to_string())
         }

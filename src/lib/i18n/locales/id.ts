@@ -1939,6 +1939,8 @@ const translated: Record<string, string> = {
   "ConnectorsPanel.removeButton": "Hapus",
   "ConnectorsPanel.lastVerifiedLabel": "Terakhir diverifikasi {{date}}",
   "ConnectorsPanel.readableHint": "Obrolan dan Pengetahuan dapat membaca akun ini.",
+  "ConnectorsPanel.googleCalendarCopy": "Memungkinkan obrolan membaca kalender Anda. Menggunakan aplikasi yang Anda daftarkan di Google untuk Drive, jika ada: aktifkan Google Calendar API untuknya dan biarkan ID klien kosong.",
+  "ConnectorsPanel.outlookCalendarCopy": "Memungkinkan obrolan membaca kalender akun Microsoft Anda. Menggunakan aplikasi yang Anda daftarkan di Microsoft untuk Microsoft 365, jika ada: beri izin Calendars.Read dan biarkan ID klien kosong.",
   "ConnectorsPanel.reconnectToReadHint": "Terhubung sebelum akun dapat dibaca. Hapus lalu hubungkan lagi agar obrolan dan Pengetahuan dapat membacanya.",
   "ConnectorsPanel.auditHeading": "Ekspor audit",
   "ConnectorsPanel.auditDescription": "Laporan yang disamarkan — id, penyedia, label, scope, dan riwayat verifikasi. Tidak pernah menyertakan token atau referensi keychain.",

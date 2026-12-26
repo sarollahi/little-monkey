@@ -1,5 +1,5 @@
 //! The connector catalog's OAuth half — a real RFC 6749 authorization-code
-//! flow (with RFC 7636 PKCE where the provider supports it) for the eleven
+//! flow (with RFC 7636 PKCE where the provider supports it) for the thirteen
 //! catalog providers that require a registered OAuth app, so none of them has
 //! to be faked with a pasted-token workaround.
 //!
@@ -70,7 +70,44 @@ const REFRESH_SKEW_MS: u64 = 60_000;
 /// makes the second Google account one click instead of another trip to the
 /// Google console.
 fn client_keychain_account(provider: ConnectorProvider) -> String {
-    format!("connector-oauth-client:{}", provider.as_str())
+    format!(
+        "connector-oauth-client:{}",
+        registered_as(provider).as_str()
+    )
+}
+
+/// The provider whose registered app `provider` uses. One app at Google serves
+/// Drive and the calendar, and one at Microsoft its files and the calendar: with
+/// the same client id and the same redirect address, so that the second of them
+/// needs nothing new to be registered.
+fn registered_as(provider: ConnectorProvider) -> ConnectorProvider {
+    match provider {
+        ConnectorProvider::GoogleCalendar => ConnectorProvider::GoogleDrive,
+        ConnectorProvider::OutlookCalendar => ConnectorProvider::MicrosoftGraph,
+        other => other,
+    }
+}
+
+/// Whether an account of another service signs in with the same app as `provider`,
+/// `identity` naming the person if it is known. Taking back what the person
+/// granted to an app takes back all of it, also what the other account needs.
+fn shares_its_grant(
+    path: &std::path::Path,
+    provider: ConnectorProvider,
+    identity: Option<&str>,
+) -> bool {
+    // An unreadable catalog counts as shared: not taking a grant back can be put
+    // right at the provider, a lost account cannot.
+    let Ok(config) = crate::connectors::load_config_impl(path) else {
+        return true;
+    };
+    config.accounts.iter().any(|other| {
+        other.provider != provider
+            && registered_as(other.provider) == registered_as(provider)
+            && (identity.is_none()
+                || other.identity.is_none()
+                || other.identity.as_deref() == identity)
+    })
 }
 
 /// The keychain *account* holding one connected account's token record —
@@ -164,7 +201,7 @@ pub(crate) enum HostField {
 }
 
 /// The one live read-only call that proves an account before it is saved,
-/// declared rather than hand-written — which is why eleven providers add
+/// declared rather than hand-written — which is why thirteen providers add
 /// zero new verification functions.
 struct VerifySpec {
     method: &'static str,
@@ -198,7 +235,7 @@ pub(crate) struct OAuthProviderSpec {
     verify: VerifySpec,
 }
 
-/// The eleven providers, each row transcribed from the provider's own
+/// The thirteen providers, each row transcribed from the provider's own
 /// published documentation (cited directly above it) and not re-verified
 /// against a live endpoint. A row is only here because all five of authorize
 /// URL, token URL, PKCE support, client-secret policy and a loopback redirect
@@ -249,6 +286,55 @@ pub(crate) const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
             "Files.Read.All",
             "Sites.Read.All",
         ],
+        extra_authorize_params: &[],
+        pkce: true,
+        secret: SecretPolicy::Never,
+        redirect_host: "127.0.0.1",
+        host_field: Some(HostField::Tenant),
+        verify: VerifySpec {
+            method: "GET",
+            url: "https://graph.microsoft.com/v1.0/me",
+            headers: &[],
+            json_body: None,
+            identity_pointers: &["/userPrincipalName", "/displayName"],
+        },
+    },
+    // Google Calendar — https://developers.google.com/workspace/calendar/api/auth
+    // The same endpoints as Google Drive above, and the same registered app (see
+    // [`registered_as`]). One permission covers the list of calendars and the
+    // events, so that the consent page has no single boxes to leave out.
+    OAuthProviderSpec {
+        provider: ConnectorProvider::GoogleCalendar,
+        authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
+        token_url: "https://oauth2.googleapis.com/token",
+        revoke: Some((
+            "POST",
+            "https://oauth2.googleapis.com/revoke",
+            RevokeBody::FormToken,
+        )),
+        scopes: &["https://www.googleapis.com/auth/calendar.readonly"],
+        extra_authorize_params: &[("access_type", "offline"), ("prompt", "consent")],
+        pkce: true,
+        secret: SecretPolicy::Required,
+        redirect_host: "127.0.0.1",
+        host_field: None,
+        verify: VerifySpec {
+            method: "GET",
+            // The person's own calendar, which has their mail address as its id.
+            url: "https://www.googleapis.com/calendar/v3/users/me/calendarList/primary",
+            headers: &[],
+            json_body: None,
+            identity_pointers: &["/id", "/summary"],
+        },
+    },
+    // Outlook calendar — the Microsoft identity platform as above, with the same
+    // registered app. https://learn.microsoft.com/graph/api/calendar-list-calendarview
+    OAuthProviderSpec {
+        provider: ConnectorProvider::OutlookCalendar,
+        authorize_url: "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize",
+        token_url: "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token",
+        revoke: None,
+        scopes: &["offline_access", "User.Read", "Calendars.Read"],
         extra_authorize_params: &[],
         pkce: true,
         secret: SecretPolicy::Never,
@@ -866,8 +952,12 @@ pub(crate) fn preferred_redirect_uri(provider: ConnectorProvider) -> Option<Stri
     Some(format!(
         "http://{}:{}/",
         spec.redirect_host,
-        crate::mcp_oauth::loopback_port_for(&cancel_key(provider))
+        redirect_port(provider)
     ))
+}
+
+fn redirect_port(provider: ConnectorProvider) -> u16 {
+    crate::mcp_oauth::loopback_port_for(&cancel_key(registered_as(provider)))
 }
 
 fn cancel_key(provider: ConnectorProvider) -> String {
@@ -1112,7 +1202,7 @@ fn refuse_client_id_swap(
             config
                 .accounts
                 .iter()
-                .filter(|account| account.provider == provider)
+                .filter(|account| registered_as(account.provider) == registered_as(provider))
                 .count()
         })
         .unwrap_or(0);
@@ -1381,7 +1471,12 @@ pub async fn revoke_and_forget(account: &ConnectorAccount) {
         },
         Err(_) => tokens,
     };
-    let _ = revoke(spec, &endpoints, false, &client, &tokens).await;
+    let shared = crate::connectors::config_file_path()
+        .map(|path| shares_its_grant(&path, account.provider, account.identity.as_deref()))
+        .unwrap_or(true);
+    if !shared {
+        let _ = revoke(spec, &endpoints, false, &client, &tokens).await;
+    }
 }
 
 // --- the connect state machine ---------------------------------------------
@@ -1399,6 +1494,9 @@ pub(crate) struct ConnectInputs<'a> {
     /// whenever anything else on the machine happened to hold it.
     pub redirect_port: Option<u16>,
     pub callback_timeout: Duration,
+    /// Whether a failed attempt hands the grant back. Not while another account
+    /// may depend on it, see [`shares_its_grant`].
+    pub revoke_on_failure: bool,
 }
 
 /// One connect attempt: bind the registered loopback port, build the
@@ -1417,7 +1515,7 @@ pub(crate) async fn run_connect_flow(
     let spec = inputs.spec;
     let port = inputs
         .redirect_port
-        .unwrap_or_else(|| crate::mcp_oauth::loopback_port_for(&cancel_key(spec.provider)));
+        .unwrap_or_else(|| redirect_port(spec.provider));
     let listener = cancellable(
         cancel,
         crate::mcp_oauth::LoopbackListener::bind_port(port, spec.redirect_host),
@@ -1510,14 +1608,16 @@ pub(crate) async fn run_connect_flow(
             // provider while nothing local will point at it. Hand it back
             // rather than leaving the user to find it in the provider's own
             // app settings. Best-effort, like every other `revoke` caller.
-            let _ = revoke(
-                spec,
-                &inputs.endpoints,
-                inputs.allow_loopback,
-                inputs.client,
-                &tokens,
-            )
-            .await;
+            if inputs.revoke_on_failure {
+                let _ = revoke(
+                    spec,
+                    &inputs.endpoints,
+                    inputs.allow_loopback,
+                    inputs.client,
+                    &tokens,
+                )
+                .await;
+            }
             Err(error)
         }
     }
@@ -1676,6 +1776,7 @@ async fn connect_inner(
     }
 
     let endpoints = resolve_endpoints(spec, host.as_deref(), &tenant)?;
+    let shared = shares_its_grant(&config_path, provider, None);
     let cancel = crate::mcp_oauth::oauth_cancel_token_for(state, &cancel_key(provider))?;
 
     let opener = {
@@ -1697,6 +1798,7 @@ async fn connect_inner(
             allow_loopback: false,
             redirect_port: None,
             callback_timeout: CALLBACK_TIMEOUT,
+            revoke_on_failure: !shared,
         },
         &cancel,
         &opener,
@@ -1717,7 +1819,7 @@ async fn connect_inner(
         &tokens,
         identity,
     );
-    if saved.is_err() {
+    if saved.is_err() && !shared {
         // `persist` rolled the local records back, so — as on the verify
         // failure above — the grant would otherwise stand at the provider
         // with nothing here pointing at it.
@@ -2046,7 +2148,10 @@ mod tests {
                 .parse()
                 .unwrap_or_else(|e| panic!("{:?}: {uri}: {e}", spec.provider));
             assert!((49152..=65535).contains(&port), "{:?} {uri}", spec.provider);
-            if let Some((other, _)) = seen.iter().find(|(_, known)| known == &uri) {
+            // The same address only where the registered app is the same.
+            if let Some((other, _)) = seen.iter().find(|(other, known)| {
+                known == &uri && registered_as(*other) != registered_as(spec.provider)
+            }) {
                 panic!("{:?} and {:?} both claim {uri}", other, spec.provider);
             }
             seen.push((spec.provider, uri));
@@ -2120,10 +2225,10 @@ mod tests {
     fn every_connector_provider_is_either_oauth_or_an_explicitly_listed_scheme() {
         // What actually catches a variant added to `ConnectorProvider` and
         // nowhere else is `as_str`'s exhaustive match (a compile error). This
-        // test guards the *counts*: the 11/6/17 split that features.md,
+        // test guards the *counts*: the 13/6/19 split that features.md,
         // limitations.md and the README row all state in prose.
-        assert_eq!(OAUTH_PROVIDERS.len(), 11);
-        assert_eq!(OAUTH_PROVIDERS.len() + NON_OAUTH_PROVIDERS.len(), 17);
+        assert_eq!(OAUTH_PROVIDERS.len(), 13);
+        assert_eq!(OAUTH_PROVIDERS.len() + NON_OAUTH_PROVIDERS.len(), 19);
         for provider in NON_OAUTH_PROVIDERS {
             assert!(spec_for(provider).is_none(), "{provider:?}");
         }
@@ -2196,7 +2301,7 @@ mod tests {
     // --- identity parsing, table-driven over the shipped specs -------------
 
     /// One canned success body and one canned provider-shaped rejection per
-    /// shipped provider. A twelfth provider added without its fixture fails
+    /// shipped provider. A provider added without its fixture fails
     /// the two tests below.
     fn identity_fixtures() -> Vec<(ConnectorProvider, &'static str, &'static str, &'static str)> {
         vec![
@@ -2208,6 +2313,18 @@ mod tests {
             ),
             (
                 ConnectorProvider::MicrosoftGraph,
+                r#"{"userPrincipalName":"ada@contoso.com","displayName":"Ada"}"#,
+                "ada@contoso.com",
+                r#"{"error":{"code":"InvalidAuthenticationToken"}}"#,
+            ),
+            (
+                ConnectorProvider::GoogleCalendar,
+                r#"{"id":"ada@example.com","summary":"Ada","primary":true}"#,
+                "ada@example.com",
+                r#"{"error":{"code":403,"message":"Google Calendar API has not been used in project 1 before or it is disabled."}}"#,
+            ),
+            (
+                ConnectorProvider::OutlookCalendar,
                 r#"{"userPrincipalName":"ada@contoso.com","displayName":"Ada"}"#,
                 "ada@contoso.com",
                 r#"{"error":{"code":"InvalidAuthenticationToken"}}"#,
@@ -2378,6 +2495,7 @@ mod tests {
             allow_loopback: true,
             redirect_port: Some(free_port()),
             callback_timeout: Duration::from_secs(5),
+            revoke_on_failure: true,
         }
     }
 
@@ -2877,6 +2995,70 @@ mod tests {
         };
         let error = crate::connectors::credential_for_account(&account).expect_err("must refuse");
         assert!(error.contains("connector_oauth::access_token"), "{error}");
+    }
+
+    #[test]
+    fn a_calendar_uses_the_app_registered_for_the_same_company() {
+        for (calendar, files) in [
+            (
+                ConnectorProvider::GoogleCalendar,
+                ConnectorProvider::GoogleDrive,
+            ),
+            (
+                ConnectorProvider::OutlookCalendar,
+                ConnectorProvider::MicrosoftGraph,
+            ),
+        ] {
+            assert_eq!(
+                client_keychain_account(calendar),
+                client_keychain_account(files)
+            );
+            assert_eq!(
+                preferred_redirect_uri(calendar),
+                preferred_redirect_uri(files)
+            );
+        }
+    }
+
+    #[test]
+    fn a_grant_that_another_account_needs_is_not_taken_back() {
+        let path = std::env::temp_dir().join(unique_id("shared-grant.json"));
+        let account = |provider, identity: &str| ConnectorAccount {
+            id: identity.to_string(),
+            provider,
+            label: "A".to_string(),
+            scopes: vec![],
+            credential_ref: None,
+            identity: Some(identity.to_string()),
+            created_at: 0,
+            last_verified_at: None,
+            last_error: None,
+            connection: None,
+        };
+        let catalog = crate::connectors::ConnectorCatalogFile {
+            version: 1,
+            accounts: vec![
+                account(ConnectorProvider::GoogleDrive, "ada@example.com"),
+                account(ConnectorProvider::Gitlab, "ada"),
+            ],
+        };
+        crate::connectors::save_config_impl(&path, &catalog).unwrap();
+        let shares = |provider, identity| shares_its_grant(&path, provider, identity);
+
+        let calendar = ConnectorProvider::GoogleCalendar;
+        assert!(shares(calendar, Some("ada@example.com")));
+        // Who signed in is not known yet, so it could be the same person.
+        assert!(shares(calendar, None));
+        assert!(!shares(calendar, Some("bob@example.com")));
+        // Its own account does not count, nor does another company's.
+        assert!(!shares(
+            ConnectorProvider::GoogleDrive,
+            Some("ada@example.com")
+        ));
+        assert!(!shares(ConnectorProvider::OutlookCalendar, None));
+        std::fs::write(&path, "not json").unwrap();
+        assert!(shares(ConnectorProvider::Gitlab, None));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

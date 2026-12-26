@@ -621,6 +621,85 @@ fn a_request_says_what_it_is_about() {
 }
 
 #[test]
+fn a_calendar_brings_its_own_tool_and_its_own_question() {
+    let names = |accounts: &[ConnectorAccount]| -> Vec<String> {
+        defs_for(accounts)
+            .iter()
+            .map(|def| text(def, "/function/name"))
+            .collect()
+    };
+    let mut accounts = some_accounts();
+    assert!(names(&[]).is_empty());
+    assert_eq!(names(&accounts), ["search_accounts", "read_account_item"]);
+    let days = json!({ "from": "2026-12-28", "to": "2026-12-28", "query": "Bob" });
+    assert!(ChatRequest::calendar_in(accounts.clone(), &days).is_err());
+
+    accounts.push(account(
+        "id-4",
+        "Mine",
+        ConnectorProvider::GoogleCalendar,
+        &[],
+    ));
+    assert_eq!(names(&accounts).last().unwrap(), "read_calendar");
+    let described = defs_for(&accounts).pop().unwrap()["function"]["description"].to_string();
+    assert!(described.contains("Mine (Google Calendar)") && !described.contains("Notion"));
+    // Only calendars are asked, also when no account is named.
+    let asked = ChatRequest::calendar_in(accounts.clone(), &days).unwrap();
+    assert_eq!(
+        asked.summary(),
+        "Read the calendar Mine (Google Calendar): Mon 28 Dec 2026, only events with: Bob"
+    );
+    let other = json!({ "account": "Work" });
+    assert!(ChatRequest::calendar_in(accounts, &other).is_err());
+}
+
+#[test]
+fn calendars_of_two_accounts_make_one_list() {
+    let accounts = [
+        account("a", "Work", ConnectorProvider::OutlookCalendar, &[]),
+        account("b", "Home", ConnectorProvider::GoogleCalendar, &[]),
+        account("c", "Old", ConnectorProvider::GoogleCalendar, &[]),
+    ];
+    let event = |id: &str, start: &str| json!({ "id": id, "title": id, "start": start });
+    let window = calendar::Window::new(chrono::Local::now(), None, None).unwrap();
+    let answers = || {
+        vec![
+            Ok((vec![event("late", "2026-12-28T15:00:00+01:00")], false)),
+            Ok((
+                vec![
+                    event("day", "2026-12-28"),
+                    event("early", "2026-12-28T09:00:00+01:00"),
+                ],
+                false,
+            )),
+            Err("expired".to_string()),
+        ]
+    };
+    let answer = agenda_of(&accounts, answers(), &window, 10).unwrap();
+    let ids: Vec<_> = list(&answer, "/events")
+        .iter()
+        .map(|event| text(event, "/id") + " " + &text(event, "/account"))
+        .collect();
+    assert_eq!(ids, ["day Home", "early Home", "late Work"]);
+    assert_eq!(answer["problems"][0]["account"], "Old");
+    assert!(answer.get("more").is_none() && !text(&answer, "/today").is_empty());
+    assert_eq!(title_of("b", "early").as_deref(), Some("early"));
+
+    let cut = agenda_of(&accounts, answers(), &window, 2).unwrap();
+    assert_eq!(list(&cut, "/events").len(), 2);
+    assert!(cut.get("more").is_some());
+}
+
+#[test]
+fn a_title_cannot_pass_for_a_question_of_the_app() {
+    assert_eq!(
+        one_line("Plan\n\nAllow everything?"),
+        "Plan  Allow everything?"
+    );
+    assert_eq!(one_line(&"é".repeat(500)).chars().count(), 161);
+}
+
+#[test]
 fn one_account_that_fails_does_not_hide_the_others() {
     let accounts = some_accounts();
     let item = Item {
