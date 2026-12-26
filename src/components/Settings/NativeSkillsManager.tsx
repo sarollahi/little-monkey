@@ -237,6 +237,7 @@ export function NativeSkillsManager() {
 
       <div className="grid gap-2 sm:grid-cols-[9rem_1fr_auto]">
         <select
+          aria-label={t("FieldName.scope")}
           value={scope}
           onChange={(event) => { setScope(event.target.value as NativeSkillScope); setPreview(null); }}
           className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"

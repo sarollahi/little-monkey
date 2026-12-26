@@ -262,6 +262,7 @@ export function SandboxPanel({ initialCommand, onClose }: SandboxPanelProps) {
                       {diff.map((entry) => (
                         <li key={entry.path} className="flex items-center gap-2 text-xs">
                           <input
+                            aria-label={entry.path}
                             type="checkbox"
                             checked={selectedFiles.includes(entry.path)}
                             onChange={() => toggleFile(entry.path)}

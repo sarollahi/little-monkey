@@ -14,6 +14,8 @@ import { primaryRoot, useWorkspaceStore } from "./store/workspaceStore";
 import { hydrateSessions, useSessionStore } from "./store/sessionStore";
 import { hydratePrompts } from "./store/promptStore";
 import { loadLocaleTranslations } from "./lib/i18n";
+import { installModalFocus } from "./lib/modalFocus";
+import { installStatusAnnouncer } from "./lib/statusAnnouncer";
 import { useLocaleStore } from "./store/localeStore";
 import { useSkillActivationPolicyStore } from "./store/skillActivationPolicyStore";
 
@@ -62,6 +64,9 @@ subscribeToSystemTheme(() => {
 if (!import.meta.env.DEV) {
   document.addEventListener("contextmenu", (event) => event.preventDefault());
 }
+
+installModalFocus();
+installStatusAnnouncer();
 
 const page = new URLSearchParams(window.location.search);
 const isDictation = page.get("dictate") === "1";

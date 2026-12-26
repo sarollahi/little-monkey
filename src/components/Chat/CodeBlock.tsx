@@ -1,11 +1,10 @@
 import { memo, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
-import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 import { Check, Copy, Play, TerminalSquare } from "lucide-react";
 
 import { translate, useT } from "../../lib/i18n";
+import { codeThemeDark, codeThemeLight } from "../../lib/codeTheme";
 import { useAppliedTheme } from "../../lib/theme";
 import { readableTerminalOutput, useTerminalStore } from "../../store/terminalStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
@@ -221,7 +220,7 @@ function CodeBlock({
           alone can't break — a long unbroken path or URL. */}
       <SyntaxHighlighter
         language={lang || "text"}
-        style={dark ? oneDark : oneLight}
+        style={dark ? codeThemeDark : codeThemeLight}
         wrapLongLines
         customStyle={{ margin: 0, padding: "0.75rem", background: "transparent", fontSize: "12px" }}
         codeTagProps={{ style: { whiteSpace: "pre-wrap", wordBreak: "break-word" } }}

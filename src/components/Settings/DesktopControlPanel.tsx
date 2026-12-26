@@ -386,6 +386,7 @@ export function DesktopControlPanel() {
               <>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <select
+                    aria-label={t("FieldName.session")}
                     className={INPUT}
                     value={testSessionId}
                     onChange={(event) => {
@@ -401,7 +402,7 @@ export function DesktopControlPanel() {
                       </option>
                     ))}
                   </select>
-                  <select className={INPUT} value={testTarget} onChange={(event) => setTestTarget(event.target.value)}>
+                  <select aria-label={t("FieldName.application")} className={INPUT} value={testTarget} onChange={(event) => setTestTarget(event.target.value)}>
                     {(activeSessions.find((session) => session.sessionId === testSessionId)?.allowedApplications ?? []).map(
                       (application) => (
                         <option key={application} value={application}>
@@ -411,7 +412,7 @@ export function DesktopControlPanel() {
                     )}
                   </select>
                 </div>
-                <select className={`${INPUT} mt-2`} value={testKind} onChange={(event) => setTestKind(event.target.value as ActionKind)}>
+                <select aria-label={t("FieldName.action")} className={`${INPUT} mt-2`} value={testKind} onChange={(event) => setTestKind(event.target.value as ActionKind)}>
                   <option value="mouse_move">{t("DesktopControlPanel.actionKindMouseMove")}</option>
                   <option value="mouse_click">{t("DesktopControlPanel.actionKindMouseClick")}</option>
                   <option value="key_press">{t("DesktopControlPanel.actionKindKeyPress")}</option>
@@ -424,6 +425,7 @@ export function DesktopControlPanel() {
                 )}
                 {testKind === "mouse_click" && (
                   <select
+                    aria-label={t("FieldName.mouseButton")}
                     className={`${INPUT} mt-2`}
                     value={testButton}
                     onChange={(event) => setTestButton(event.target.value as MouseButtonKind)}

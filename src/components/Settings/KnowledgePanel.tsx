@@ -6,6 +6,7 @@ import type { PillTone } from "../ui";
 import { KnowledgeV2Panel } from "./KnowledgeV2Panel";
 import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { useModelStore } from "../../store/modelStore";
 import { useKnowledgeV2Store, type KnowledgeV2Staleness } from "../../store/knowledgeV2Store";
 import {
@@ -239,6 +240,7 @@ export function KnowledgePanel() {
 
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <select
+            aria-label={t("KnowledgePanel.selectDownloadedModelPlaceholder")}
             value={selectedEmbedModelPath}
             onChange={(event) => setSelectedEmbedModelPath(event.target.value)}
             className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -333,6 +335,7 @@ export function KnowledgePanel() {
             />
             <div className="flex items-center gap-2">
               <select
+                aria-label={t("FieldName.embeddingSource")}
                 value={newBackend}
                 onChange={(event) => setNewBackend(event.target.value as EmbeddingBackend)}
                 className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -343,6 +346,7 @@ export function KnowledgePanel() {
               </select>
               {newBackend === "llama" ? (
                 <select
+                  aria-label={t("KnowledgePanel.modelLabel")}
                   value={newModelId}
                   onChange={(event) => setNewModelId(event.target.value)}
                   className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -357,6 +361,7 @@ export function KnowledgePanel() {
               ) : newBackend === "extension" ? (
                 <>
                   <select
+                    aria-label={t("KnowledgePanel.selectEmbeddingExtension")}
                     value={newEmbeddingCapability
                       ? `${newEmbeddingCapability.extension_id}:${newEmbeddingCapability.capability_id}`
                       : ""}

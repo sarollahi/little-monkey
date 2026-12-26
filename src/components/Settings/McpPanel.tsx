@@ -393,6 +393,7 @@ function OAuthConnectSection({ server }: { server: McpServerInfo }) {
             <div className="flex items-center gap-1.5">
               <span className="shrink-0 text-[11px] text-faint">{t("McpPanel.oauthRedirectUriLabel")}</span>
               <input
+                aria-label={t("McpPanel.oauthRedirectUriLabel")}
                 type="text"
                 value={redirectUri}
                 readOnly
