@@ -76,18 +76,31 @@ impl CardChoice {
         for card in &self.cards {
             // The names end up in one comma-separated argument.
             if card.name.is_empty()
-                || !card.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                || !card
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
             {
-                return Err(format!("\"{}\" is not the name of a graphics card", card.name));
+                return Err(format!(
+                    "\"{}\" is not the name of a graphics card",
+                    card.name
+                ));
             }
             if !names.insert(card.name.as_str()) {
                 return Err(format!("The graphics card {} was chosen twice", card.name));
             }
-            if card.share.is_some_and(|share| share == 0 || share > MAX_SHARE) {
+            if card
+                .share
+                .is_some_and(|share| share == 0 || share > MAX_SHARE)
+            {
                 return Err(format!("A share must be between 1 and {MAX_SHARE}"));
             }
         }
-        let with_share = self.cards.iter().filter(|card| card.share.is_some()).count();
+        let with_share = self
+            .cards
+            .iter()
+            .filter(|card| card.share.is_some())
+            .count();
         if with_share != 0 && with_share != self.cards.len() {
             return Err("Either every chosen graphics card has a share or none has".to_string());
         }
@@ -114,7 +127,13 @@ impl CardPlacement {
         let mut args = vec!["--device".to_string(), names.join(",")];
         if let Some(shares) = self.shares.as_ref().filter(|shares| shares.len() > 1) {
             args.push("--tensor-split".to_string());
-            args.push(shares.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
+            args.push(
+                shares
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
         }
         args
     }
@@ -148,12 +167,18 @@ impl CardPlacement {
     fn capability(&self) -> Option<AcceleratorCapability> {
         let kind = kind_of(&self.cards[0].name)?;
         let free_mib = |card: &GraphicsCard| {
-            u32::try_from(card.free_memory_bytes / (1024 * 1024)).unwrap_or(u32::MAX).max(1)
+            u32::try_from(card.free_memory_bytes / (1024 * 1024))
+                .unwrap_or(u32::MAX)
+                .max(1)
         };
         Some(AcceleratorCapability {
             kind,
             available: true,
-            device_names: self.cards.iter().map(|card| card.description.clone()).collect(),
+            device_names: self
+                .cards
+                .iter()
+                .map(|card| card.description.clone())
+                .collect(),
             total_memory_bytes: Some(self.cards.iter().map(|card| card.total_memory_bytes).sum()),
             available_memory_bytes: Some(
                 self.cards.iter().map(|card| card.free_memory_bytes).sum(),
@@ -306,9 +331,10 @@ fn find_engine(resource_dir: Option<&Path>) -> Result<Engine, String> {
     let spec = &managed_runtime::LLAMA_GPU;
     if managed_runtime::runtime_supported_here(spec) {
         if let Some(data) = crate::app_paths::data_dir() {
-            let bundled = managed_runtime::materialize_bundled_runtime_for(spec, resource_dir, &data)
-                .ok()
-                .flatten();
+            let bundled =
+                managed_runtime::materialize_bundled_runtime_for(spec, resource_dir, &data)
+                    .ok()
+                    .flatten();
             if let Some(binary) =
                 bundled.or_else(|| managed_runtime::find_managed_server(spec, Some(&data)))
             {
@@ -537,7 +563,10 @@ mod tests {
     fn the_engines_list_is_read_with_its_own_names_and_order() {
         let cards = parse_card_list(LIST);
         assert_eq!(
-            cards.iter().map(|card| card.name.as_str()).collect::<Vec<_>>(),
+            cards
+                .iter()
+                .map(|card| card.name.as_str())
+                .collect::<Vec<_>>(),
             ["Vulkan0", "Vulkan1", "Vulkan2"],
             "a helper without memory is no card"
         );
@@ -594,7 +623,10 @@ mod tests {
         );
         let found = match_cards(&choice, &parse_card_list(swapped)).unwrap();
         let shown = followed(choice, &found);
-        assert_eq!(shown.cards[0].name, "Vulkan1", "the panel ticks the same card");
+        assert_eq!(
+            shown.cards[0].name, "Vulkan1",
+            "the panel ticks the same card"
+        );
 
         let twins = CardChoice {
             cards: vec![
@@ -610,12 +642,22 @@ mod tests {
     #[test]
     fn a_choice_that_makes_no_sense_is_refused() {
         let refuse = |cards: Vec<ChosenCard>| CardChoice { cards }.validate().unwrap_err();
-        refuse(vec![chosen("Vulkan0", "A", None), chosen("Vulkan0", "A", None)]);
-        refuse(vec![chosen("Vulkan0", "A", Some(1)), chosen("Vulkan1", "B", None)]);
+        refuse(vec![
+            chosen("Vulkan0", "A", None),
+            chosen("Vulkan0", "A", None),
+        ]);
+        refuse(vec![
+            chosen("Vulkan0", "A", Some(1)),
+            chosen("Vulkan1", "B", None),
+        ]);
         refuse(vec![chosen("Vulkan0", "A", Some(0))]);
         refuse(vec![chosen("Vulkan0", "A", Some(101))]);
         refuse(vec![chosen("Vulkan0,--host", "A", None)]);
-        refuse((0..16).map(|n| chosen(&format!("Vulkan{n}"), "A", None)).collect());
+        refuse(
+            (0..16)
+                .map(|n| chosen(&format!("Vulkan{n}"), "A", None))
+                .collect(),
+        );
         assert!(CardChoice::default().validate().is_ok());
     }
 
@@ -625,12 +667,18 @@ mod tests {
         let path = directory.join(CHOICE_FILE);
         assert_eq!(read_choice(&path).unwrap(), CardChoice::default());
         let choice = CardChoice {
-            cards: vec![chosen("Vulkan0", "A", Some(2)), chosen("Vulkan1", "B", Some(1))],
+            cards: vec![
+                chosen("Vulkan0", "A", Some(2)),
+                chosen("Vulkan1", "B", Some(1)),
+            ],
         };
         write_choice(&path, &choice).unwrap();
         assert_eq!(read_choice(&path).unwrap(), choice);
         std::fs::write(&path, b"{").unwrap();
-        assert!(read_choice(&path).is_err(), "a damaged file is not \"none\"");
+        assert!(
+            read_choice(&path).is_err(),
+            "a damaged file is not \"none\""
+        );
         let _ = std::fs::remove_dir_all(directory);
     }
 
@@ -653,7 +701,11 @@ mod tests {
         let capability = place(&choice, LIST).unwrap().capability().unwrap();
         assert_eq!(capability.chosen_shares, [1, 1]);
 
-        assert_eq!(kind_of("MTL0"), None, "a Mac's memory is in the snapshot already");
+        assert_eq!(
+            kind_of("MTL0"),
+            None,
+            "a Mac's memory is in the snapshot already"
+        );
     }
 
     #[cfg(unix)]
@@ -668,7 +720,10 @@ mod tests {
             std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o700)).unwrap();
         };
         write("[ \"$1\" = --list-devices ] && echo '  CUDA0: Card (10 MiB, 9 MiB free)'");
-        assert_eq!(parse_card_list(&run_list(&engine).unwrap())[0].name, "CUDA0");
+        assert_eq!(
+            parse_card_list(&run_list(&engine).unwrap())[0].name,
+            "CUDA0"
+        );
         write("exit 3");
         assert!(run_list(&engine).unwrap_err().contains("driver"));
         let _ = std::fs::remove_dir_all(directory);
