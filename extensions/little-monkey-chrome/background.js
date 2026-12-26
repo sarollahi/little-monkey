@@ -188,7 +188,11 @@ async function page(tab, from = 0) {
 
 async function step(tab, func, args) {
   const opened = [];
-  const note = (created) => created.openerTabId === tab && opened.push(created.id);
+  // For a link that is cut off from its page, as target="_blank" is, Chrome
+  // names the tab in front instead.
+  const { windowId } = await chrome.tabs.get(tab);
+  const [front] = await chrome.tabs.query({ active: true, windowId });
+  const note = ({ id, openerTabId }) => [tab, front?.id].includes(openerTabId) && opened.push(id);
   chrome.tabs.onCreated.addListener(note);
   try {
     const wrong = await run(tab, func, args);
