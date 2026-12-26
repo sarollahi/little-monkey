@@ -39,6 +39,8 @@ const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a page gets to react to a click before it is read again.
 const SETTLE: Duration = Duration::from_millis(600);
+/// How long a page that was just loaded may take to go wrong.
+const LATE_PROBLEMS: Duration = Duration::from_millis(1_500);
 /// How long the user has to answer for a site.
 const SITE_TIMEOUT: Duration = Duration::from_secs(120);
 /// How long a page may stay after a click that leads to another one.
@@ -65,6 +67,12 @@ pub enum Action {
     Read,
     /// [`Action::Read`], with a picture of what is in view.
     Look,
+    /// Loads a page of this computer anew: the one that the panel shows of this
+    /// site, or else `url`. No model asks for this: see `page_check` in the runner.
+    Check {
+        url: String,
+        picture: bool,
+    },
     Click {
         element: u32,
     },
@@ -286,6 +294,7 @@ pub fn request(
     action: &Action,
 ) -> Result<serde_json::Value, String> {
     let mut timeout = ANSWER_TIMEOUT;
+    require_local_check(action)?;
     if let Action::Open { url } = action {
         if !is_local_page(url) {
             outside_site(url)?;
@@ -310,6 +319,14 @@ pub fn request(
         require_in_allowlist(address)?;
     }
     Ok(page)
+}
+
+/// Nobody is asked about a check, so it is for the user's own pages alone.
+fn require_local_check(action: &Action) -> Result<(), String> {
+    match action {
+        Action::Check { url, .. } if !is_local_page(url) => Err(NOT_REACHABLE.to_string()),
+        _ => Ok(()),
+    }
 }
 
 /// The sites this run may reach at all, if its user set any.
@@ -385,6 +402,7 @@ fn carry_out<R: Runtime>(
     request: &Request,
 ) -> Result<serde_json::Value, String> {
     let Request { chat, seen, action } = request;
+    require_local_check(action)?;
     if let Action::Open { url } = action {
         if !is_local_page(url) {
             let site = outside_site(url)?;
@@ -397,6 +415,7 @@ fn carry_out<R: Runtime>(
         Action::Open { url } => open(app, url)?,
         Action::Read => {}
         Action::Look => bring_into_view(app, chat)?,
+        Action::Check { url, .. } => load_anew(app, url)?,
         Action::Click { element } => {
             let webview = as_seen(ready(app, chat)?, seen.as_deref())?;
             step(&webview, &format!("({CLICK})({element})"))?;
@@ -415,9 +434,14 @@ fn carry_out<R: Runtime>(
             )?;
         }
     }
-    let webview = loaded(app, chat)?;
+    let mut webview = loaded(app, chat)?;
+    if matches!(action, Action::Check { .. }) {
+        // Much of what goes wrong does so once the page is there.
+        std::thread::sleep(LATE_PROBLEMS);
+        webview = loaded(app, chat)?;
+    }
     let mut page = own_account(read(&webview)?)?;
-    if *action == Action::Look {
+    if matches!(action, Action::Look | Action::Check { picture: true, .. }) {
         match crate::page_picture::take(&webview) {
             Ok(png) => {
                 let png = base64::engine::general_purpose::STANDARD.encode(png);
@@ -452,6 +476,43 @@ fn own_account(
 }
 
 fn open<R: Runtime>(app: &tauri::AppHandle<R>, address: &str) -> Result<(), String> {
+    match show(app, address)? {
+        Shown::OnItsWay => Ok(()),
+        Shown::WasThere(webview, url) => {
+            let wanted = Url::parse(address).map_err(|error| error.to_string())?;
+            if url == wanted {
+                Ok(())
+            } else {
+                go(&webview, &url, wanted)
+            }
+        }
+    }
+}
+
+/// See [`Action::Check`].
+fn load_anew<R: Runtime>(app: &tauri::AppHandle<R>, address: &str) -> Result<(), String> {
+    match show(app, address)? {
+        Shown::OnItsWay => Ok(()),
+        Shown::WasThere(webview, url) => {
+            mark(&webview);
+            webview.reload().map_err(|error| error.to_string())?;
+            if has_left(&webview, LOAD_TIMEOUT) {
+                Ok(())
+            } else {
+                Err(format!("{url} did not load again"))
+            }
+        }
+    }
+}
+
+enum Shown<R: Runtime> {
+    /// In a new tab.
+    OnItsWay,
+    /// A tab with a page of this site, wherever in the site that is.
+    WasThere(Webview<R>, Url),
+}
+
+fn show<R: Runtime>(app: &tauri::AppHandle<R>, address: &str) -> Result<Shown<R>, String> {
     let wanted = Url::parse(address).map_err(|error| error.to_string())?;
     let before: HashSet<String> = crate::browser_pane::tabs(app).into_iter().collect();
     app.emit(SHOW_EVENT, address)
@@ -464,16 +525,10 @@ fn open<R: Runtime>(app: &tauri::AppHandle<R>, address: &str) -> Result<(), Stri
             let is_new = !before.contains(webview.label());
             // A new tab is on its way there by itself, perhaps through a redirect.
             if is_new && matches!(url.scheme(), "http" | "https") {
-                return Ok(());
+                return Ok(Shown::OnItsWay);
             }
             if !is_new && url.origin() == wanted.origin() {
-                // The panel prefers the tab that already shows this site, wherever
-                // in the site that is.
-                return if url == wanted {
-                    Ok(())
-                } else {
-                    go(&webview, &url, wanted)
-                };
+                return Ok(Shown::WasThere(webview, url));
             }
         }
         if Instant::now() >= deadline {
@@ -917,6 +972,27 @@ mod tests {
             .iter()
             .all(|odd| parse_result(odd).is_ok_and(|value| value.is_null())));
         assert!(parse_result("").is_err());
+    }
+
+    #[test]
+    fn only_a_page_of_this_computer_is_checked() {
+        let check = |url: &str| {
+            require_local_check(&Action::Check {
+                url: url.to_string(),
+                picture: false,
+            })
+        };
+        assert!(check("http://localhost:5173/cart").is_ok());
+        for outside in [
+            "https://shop.example/",
+            "http://192.168.1.1/",
+            "file:///etc/passwd",
+            "http://localhost.shop.example/",
+        ] {
+            assert!(check(outside).is_err(), "{outside}");
+        }
+        // The others have their own rules, and their own question.
+        assert!(require_local_check(&Action::Read).is_ok());
     }
 
     #[test]

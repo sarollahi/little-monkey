@@ -294,6 +294,18 @@ describe("long turns and long chats", () => {
     useSettingsStore.setState({ visionOverrides: {} });
   });
 
+  it("has the page checked after edits unless the user turned that off", async () => {
+    const checks = async () => {
+      mocks.submitDaemonDesktopTurn.mockClear();
+      await runAgentTurn("s-1", "make the button blue");
+      return "page_check_enabled" in submittedRecipe().desktop_turn.tool_profile;
+    };
+    expect(await checks()).toBe(true);
+    useSettingsStore.setState({ pageCheckEnabled: false });
+    expect(await checks()).toBe(false);
+    useSettingsStore.setState({ pageCheckEnabled: true });
+  });
+
   it("shows a stopped turn's notice and progress report once, not as a run error", async () => {
     const notice = "Stopped after reaching the safety limit of 100 tool-calling iterations without a final answer.";
     const finished = {

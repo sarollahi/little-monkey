@@ -1545,6 +1545,8 @@ const translated: Record<string, string> = {
   "AutomationPanel.maxToolRoundsDescription": "Quanti cicli di chiamate a strumenti può usare un turno di chat prima di fermarsi con un resoconto da cui puoi continuare. Tra 5 e 500.",
   "DevServers.heading": "Server di sviluppo",
   "DevServers.description": "Ciò che l’agente avvia quando gli serve un server di questo progetto, invece di tirare a indovinare. Chiede comunque prima di avviarlo. Salvato su questo computer, non nel progetto.",
+  "DevServers.pageCheck": "Controlla la pagina dopo le modifiche",
+  "DevServers.pageCheckDescription": "Quando l’agente ha modificato dei file mentre un server di questo progetto è in esecuzione, l’app ricarica la pagina nel pannello del browser. L’agente vede gli errori segnalati dalla pagina, e un’immagine se il suo modello può vederla, e può correggerli. Ciò che hai scritto nella pagina va perso.",
   "DevServers.empty": "Nessun server salvato per questo progetto.",
   "DevServers.name": "Nome",
   "DevServers.port": "Porta",

@@ -1588,6 +1588,8 @@ const translated: Record<string, string> = {
   "AutomationPanel.maxToolRoundsDescription": "Berapa putaran pemanggilan alat yang boleh dipakai satu giliran obrolan sebelum berhenti dengan laporan kemajuan yang bisa Anda lanjutkan. Antara 5 dan 500.",
   "DevServers.heading": "Server pengembangan",
   "DevServers.description": "Yang dijalankan agen saat memerlukan server proyek ini, alih-alih menebak. Agen tetap bertanya sebelum menjalankannya. Disimpan di komputer ini, bukan di proyek.",
+  "DevServers.pageCheck": "Periksa halaman setelah perubahan",
+  "DevServers.pageCheckDescription": "Saat agen telah mengubah file ketika server proyek ini berjalan, aplikasi memuat ulang halaman di panel browser. Agen melihat galat yang dilaporkan halaman, dan gambar jika modelnya dapat melihat gambar, lalu dapat memperbaikinya. Yang Anda ketik di halaman akan hilang.",
   "DevServers.empty": "Belum ada server yang disimpan untuk proyek ini.",
   "DevServers.name": "Nama",
   "DevServers.port": "Port",

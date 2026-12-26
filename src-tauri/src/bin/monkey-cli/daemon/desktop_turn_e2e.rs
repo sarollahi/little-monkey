@@ -1,6 +1,6 @@
 //! Whole chat turns of the desktop app, from the recipe the window hands over to
 //! what the runner's own `task run` child did: one whose process dies half way,
-//! and one that works in a folder on another computer.
+//! one that works in a folder on another computer, and one that breaks its page.
 //!
 //! The harness is that of [`super::channel_agent_e2e`]: the real command line
 //! program, the real engine and an isolated home. Only the model is a stand-in,
@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use little_monkey_lib::recipes::{
@@ -160,6 +160,7 @@ fn recipe(model: &str, folder: Option<&Path>, remote: Option<RemoteWorkspaceSnap
             subagents_enabled: false,
             chat_search_enabled: false,
             pictures_enabled: false,
+            page_check_enabled: false,
         },
         mcp_servers: Vec::new(),
         attached_stack_ids: Vec::new(),
@@ -414,6 +415,140 @@ async fn cut_off(root: PathBuf) {
         "{}",
         rest[0]
     );
+}
+
+/// The page works again once a second edit has put right what the first one
+/// broke, and the turn ends only then.
+#[test]
+fn a_turn_mends_the_page_its_edit_broke() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_turn_mends_the_page_its_edit_broke",
+        |root| Box::pin(broken_page(root)),
+    );
+}
+
+/// The window's side of the browser panel. Answers with what the page is like
+/// after each edit, and returns what it was asked for.
+fn panel(directory: PathBuf, file: PathBuf) -> Arc<Mutex<Vec<Value>>> {
+    let own = little_monkey_lib::process_tree::ProcessIdentity::of(std::process::id())
+        .expect("this process");
+    std::fs::create_dir_all(&directory).expect("the panel's folder");
+    std::fs::write(
+        directory.join("helper.json"),
+        json!({ "pid": own.pid, "start_time": own.start_time }).to_string(),
+    )
+    .expect("helper.json");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(50));
+        for entry in std::fs::read_dir(&directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(".request.json") else {
+                continue;
+            };
+            let request: Value =
+                serde_json::from_slice(&std::fs::read(entry.path()).expect("a request"))
+                    .expect("a request as JSON");
+            std::fs::remove_file(entry.path()).expect("take the request");
+            let problems = match std::fs::read_to_string(&file).unwrap_or_default().trim() {
+                "broken" => json!(["cart is not defined"]),
+                _ => json!([]),
+            };
+            let url = &request["action"]["url"];
+            let page = json!({ "Ok": { "url": url, "title": "Shop", "text": "Cart", "elements": [], "problems": problems } });
+            seen.lock().expect("asked").push(request.clone());
+            let answer = directory.join(format!("{id}.answer.json"));
+            std::fs::write(answer.with_extension("new"), page.to_string()).expect("the answer");
+            std::fs::rename(answer.with_extension("new"), answer).expect("hand it over");
+        }
+    });
+    asked
+}
+
+async fn broken_page(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let page = Arc::new(Mutex::new(String::new()));
+    let address = page.clone();
+    let model = HttpFixture::spawn(move |head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response("{}");
+        }
+        let write = |content: &str| {
+            calls(
+                "write_file",
+                json!({ "path": "app.js", "content": content }),
+            )
+        };
+        let page = address.lock().expect("address").clone();
+        match (results(body), body.contains("[Page check]")) {
+            (0, _) => calls("browser_panel", json!({ "action": "open", "url": page })),
+            (1, _) => write("broken\n"),
+            (2, false) => says("The cart is ready."),
+            (2, true) => write("mended\n"),
+            _ => says("I mended the cart."),
+        }
+    })
+    .expect("the model");
+    let shop = format!("{}/shop", model.base);
+    page.lock().expect("address").clone_from(&shop);
+    let data = little_monkey_lib::app_paths::data_dir().expect("the data folder");
+    let asked = panel(data.join("browser-panel"), project.join("app.js"));
+
+    let mut runner = Runner::new();
+    let mut recipe = recipe(&model.base, Some(&project), None);
+    recipe["desktop_turn"]["tool_profile"]["page_check_enabled"] = json!(true);
+    runner.submit(&root, &recipe);
+    runner
+        .work("the turn", |runner| {
+            runner.state(0) == Some(JobState::Succeeded)
+        })
+        .await;
+
+    assert_eq!(
+        std::fs::read_to_string(project.join("app.js")).expect("app.js"),
+        "mended\n"
+    );
+    let asked: Vec<_> = asked
+        .lock()
+        .expect("asked")
+        .iter()
+        .map(|request| (request["chat"].clone(), request["action"].clone()))
+        .collect();
+    let check = json!({ "action": "check", "url": shop, "picture": false });
+    assert_eq!(
+        asked,
+        [
+            (json!(SESSION), json!({ "action": "open", "url": shop })),
+            (json!(SESSION), check.clone()),
+            (json!(SESSION), check),
+        ]
+    );
+    let questions = questions(&model);
+    assert_eq!(questions.len(), 5, "{questions:?}");
+    assert!(
+        questions[3].contains("cart is not defined"),
+        "{}",
+        questions[3]
+    );
+    let events = runner.events(0);
+    for expected in [
+        format!("{shop}: 1 problem"),
+        format!("{shop} loads without errors"),
+        "I mended the cart.".to_string(),
+    ] {
+        assert!(events.contains(&expected), "{expected}: {events}");
+    }
 }
 
 /// A chat reads and writes in the other computer's folder, and only there.

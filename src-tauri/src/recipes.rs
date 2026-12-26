@@ -204,6 +204,9 @@ pub struct DesktopToolProfileSnapshot {
     /// Left out while it cannot, like the one above.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pictures_enabled: bool,
+    /// Whether the project's page is looked at after the turn changed files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page_check_enabled: bool,
 }
 
 /// How the turn keeps its history inside the model's context window, frozen
@@ -2402,6 +2405,7 @@ mod tests {
                 subagents_enabled: false,
                 chat_search_enabled: false,
                 pictures_enabled: false,
+                page_check_enabled: false,
             },
             mcp_servers: Vec::new(),
             attached_stack_ids: vec!["stack-one".to_string()],

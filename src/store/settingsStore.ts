@@ -87,6 +87,8 @@ export interface SettingsState {
   transcriptView: TranscriptView;
   /** Whether a finished turn is followed by a small model call that suggests the user's next message. */
   suggestNextPrompt: boolean;
+  /** Whether the app loads the project's page again after a turn changed files, and tells the agent what is wrong with it. */
+  pageCheckEnabled: boolean;
   /** Whether a small model call names a new chat after its first answer. */
   nameChats: boolean;
   /** Rounds of tool calls one chat turn may take before it stops with a progress report — see `turnLimits.ts`. Range 5-500, default 100. */
@@ -210,6 +212,7 @@ export interface SettingsState {
   setTurnNotifications: (value: boolean) => void;
   setTranscriptView: (value: TranscriptView) => void;
   setSuggestNextPrompt: (value: boolean) => void;
+  setPageCheckEnabled: (value: boolean) => void;
   setNameChats: (value: boolean) => void;
   setMaxToolRounds: (value: number) => void;
   setShowPullRequest: (value: boolean) => void;
@@ -313,6 +316,7 @@ interface PersistedShape {
   turnNotifications: boolean;
   transcriptView: TranscriptView;
   suggestNextPrompt: boolean;
+  pageCheckEnabled: boolean;
   nameChats: boolean;
   maxToolRounds: number;
   showPullRequest: boolean;
@@ -358,6 +362,7 @@ function defaults(): PersistedShape {
     turnNotifications: true,
     transcriptView: "normal",
     suggestNextPrompt: false,
+    pageCheckEnabled: true,
     nameChats: true,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS,
     showPullRequest: true,
@@ -484,6 +489,7 @@ function hydrate(): PersistedShape {
       turnNotifications: parsed.turnNotifications !== false,
       transcriptView: TRANSCRIPT_VIEWS.find((view) => view === parsed.transcriptView) ?? fallback.transcriptView,
       suggestNextPrompt: parsed.suggestNextPrompt === true,
+      pageCheckEnabled: parsed.pageCheckEnabled !== false,
       nameChats: parsed.nameChats !== false,
       maxToolRounds:
         typeof parsed.maxToolRounds === "number" &&
@@ -732,6 +738,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setSuggestNextPrompt: (value) => {
     set({ suggestNextPrompt: value });
+    persist({ ...get() });
+  },
+
+  setPageCheckEnabled: (value) => {
+    set({ pageCheckEnabled: value });
     persist({ ...get() });
   },
 
