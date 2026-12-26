@@ -96,6 +96,28 @@ fn parse(args: &Value) -> Result<Action, String> {
     }
 }
 
+/// Names the tab of a step that left it out. The extension would take the one
+/// used last, and that can be another chat's: the user would be asked about one
+/// page, and the step would happen on another.
+fn on_own_page(mut action: Action, last: &Value) -> Result<Action, String> {
+    match &mut action {
+        Action::Click { tab, .. } | Action::Type { tab, .. } if tab.is_none() => {
+            *tab = number(&last["tab"]);
+            if tab.is_none() {
+                return Err(
+                    "Name the tab, and read it first to see its elements and their numbers"
+                        .to_string(),
+                );
+            }
+        }
+        Action::Read { tab, .. } | Action::Scroll { tab, .. } if tab.is_none() => {
+            *tab = number(&last["tab"]);
+        }
+        _ => {}
+    }
+    Ok(action)
+}
+
 /// What the user is asked. Names come from the page, which may say anything, so
 /// they are quoted and kept on one line.
 fn describe(action: &Action, last: &Value) -> String {
@@ -158,10 +180,12 @@ pub async fn run(perms: &mut TerminalPermissions, args: &Value) -> Result<Value,
             "This run's permissions do not allow changing anything on websites".to_string(),
         );
     }
-    let question = describe(
-        &action,
-        &LAST_PAGE.lock().unwrap_or_else(PoisonError::into_inner),
-    );
+    let (action, question) = {
+        let last = LAST_PAGE.lock().unwrap_or_else(PoisonError::into_inner);
+        let action = on_own_page(action, &last)?;
+        let question = describe(&action, &last);
+        (action, question)
+    };
     perms.request(NAME, &question).await?;
     let page = tokio::task::spawn_blocking(move || chrome_bridge::request(&action))
         .await
@@ -230,5 +254,18 @@ mod tests {
             "Click element 9 on shop.example in your Chrome"
         );
         assert!(!click(None, 4).contains('\n'));
+    }
+
+    #[test]
+    fn a_step_happens_in_the_tab_that_this_chat_saw_last() {
+        let last = json!({ "tab": 7, "url": "https://shop.example/cart" });
+        let click = |tab| Action::Click { tab, element: 3 };
+        assert_eq!(on_own_page(click(None), &last), Ok(click(Some(7))));
+        assert_eq!(on_own_page(click(Some(8)), &last), Ok(click(Some(8))));
+        assert!(on_own_page(click(None), &Value::Null).is_err());
+        let read = |tab| Action::Read { tab, from: 0 };
+        assert_eq!(on_own_page(read(None), &last), Ok(read(Some(7))));
+        // Reading changes nothing, so this may be the tab that was used last.
+        assert_eq!(on_own_page(read(None), &Value::Null), Ok(read(None)));
     }
 }
