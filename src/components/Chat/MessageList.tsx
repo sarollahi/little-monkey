@@ -1100,7 +1100,7 @@ function EmptyState({ sessionId }: { sessionId: string }) {
           size="sm"
           variant="secondary"
           className="mt-3"
-          title={t("RulesMemoryPanel.projectPlaceholder")}
+          title={t("MessageList.draftInstructionsHint")}
           onClick={() => void import("../../lib/projectInstructions").then((module) => module.draftProjectInstructions(undefined, sessionId))}
         >
           <Sparkles size={13} /> {t("MessageList.draftInstructions")}

@@ -1266,6 +1266,7 @@ const translated: Record<string, string> = {
   "MessageList.emptyStateTitle": "अभी यहां कुछ नहीं है",
   "MessageList.emptyStateDescription": "शुरू करने के लिए Little Monkey से अपने वर्कस्पेस में कुछ समझाने, लिखने या ठीक करने के लिए कहें।",
   "MessageList.draftInstructions": "इस प्रोजेक्ट के निर्देश लिखवाएँ",
+  "MessageList.draftInstructionsHint": "इस प्रोजेक्ट के लिए विशेष निर्देश, जैसे बिल्ड कमांड या आर्किटेक्चर सम्मेलन।",
   "ModeSelector.modeManualLabel": "मैनुअल",
   "ModeSelector.modeManualDescription": "हर फ़ाइल संपादन या कमांड से पहले पूछें",
   "ModeSelector.modeAcceptEditsLabel": "संपादन स्वीकार करें",

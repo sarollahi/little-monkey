@@ -1310,6 +1310,7 @@ const translated: Record<string, string> = {
   "MessageList.emptyStateTitle": "Belum ada apa pun di sini",
   "MessageList.emptyStateDescription": "Minta Little Monkey menjelaskan, menulis, atau memperbaiki sesuatu di ruang kerja Anda untuk memulai.",
   "MessageList.draftInstructions": "Tulis instruksi proyek ini",
+  "MessageList.draftInstructionsHint": "Instruksi khusus untuk proyek ini, misalnya perintah build atau konvensi arsitektur.",
   "ModeSelector.modeManualLabel": "Manual",
   "ModeSelector.modeManualDescription": "Tanya sebelum setiap pengeditan berkas atau perintah",
   "ModeSelector.modeAcceptEditsLabel": "Terima Pengeditan",

@@ -1266,6 +1266,7 @@ const translated: Record<string, string> = {
   "MessageList.emptyStateTitle": "아직 표시할 내용이 없습니다",
   "MessageList.emptyStateDescription": "Little Monkey에게 워크스페이스에서 설명, 작성 또는 수정할 작업을 요청해 시작해 보세요.",
   "MessageList.draftInstructions": "이 프로젝트의 지침 작성",
+  "MessageList.draftInstructionsHint": "이 프로젝트에 특화된 지침(예: 빌드 명령이나 아키텍처 규칙).",
   "ModeSelector.modeManualLabel": "수동",
   "ModeSelector.modeManualDescription": "모든 파일 편집이나 명령 실행 전에 확인 요청",
   "ModeSelector.modeAcceptEditsLabel": "편집 자동 승인",

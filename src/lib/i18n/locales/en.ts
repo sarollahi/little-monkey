@@ -999,6 +999,7 @@ export const en: Record<string, string> = {
   "MessageList.emptyStateTitle": "Nothing here yet",
   "MessageList.emptyStateDescription": "Ask Little Monkey to explain, write, or fix something in your workspace to get started.",
   "MessageList.draftInstructions": "Write this project's instructions",
+  "MessageList.draftInstructionsHint": "Instructions specific to this project, e.g. build commands or architectural conventions.",
   "ModeSelector.modeManualLabel": "Manual",
   "ModeSelector.modeManualDescription": "Ask before every file edit or command",
   "ModeSelector.modeAcceptEditsLabel": "Accept Edits",
