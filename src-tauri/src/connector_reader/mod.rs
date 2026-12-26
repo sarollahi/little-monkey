@@ -764,8 +764,8 @@ pub fn account_tools() -> Vec<Value> {
     tool_defs()
 }
 
-#[tauri::command(rename_all = "snake_case")]
 #[allow(clippy::too_many_arguments)]
+#[tauri::command(rename_all = "snake_case")]
 pub async fn tool_search_accounts(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
@@ -789,8 +789,8 @@ pub async fn tool_search_accounts(
     crate::web::run_network_tool(&app, state.inner(), call, request.run()).await
 }
 
-#[tauri::command(rename_all = "snake_case")]
 #[allow(clippy::too_many_arguments)]
+#[tauri::command(rename_all = "snake_case")]
 pub async fn tool_read_account_item(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppState>,
