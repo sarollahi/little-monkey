@@ -13,8 +13,9 @@ use super::problem::{Problem, ProblemCode};
 use super::trainer::Settings;
 
 const GIB: u64 = 1024 * 1024 * 1024;
-/// Python, MLX itself and its buffers.
-const TRAINER_OVERHEAD: u64 = GIB;
+/// What MLX needs besides the parts that are worked out. About 50 MB in the
+/// runs that were measured; the rest is for models that nobody has measured.
+const TRAINER_OVERHEAD: u64 = GIB / 4;
 /// Left on the disk for the rest of the computer.
 const DISK_RESERVE: u64 = GIB;
 /// The trainer pads a batch to a multiple of this.
@@ -149,8 +150,9 @@ fn estimated_memory(base: &BaseFacts, dataset: &DatasetSummary, settings: &Setti
     } else {
         tokens * kept * layers
     };
-    // The scores for every word of the vocabulary, and their gradient.
-    let scores = tokens * base.vocabulary as u64 * 8;
+    // A score for every word of the vocabulary, with what its gradient needs.
+    // 12 bytes for each is what the measured runs come to.
+    let scores = tokens * base.vocabulary as u64 * 12;
     base.weights_bytes + activations + scores + 3 * adapter_bytes(base, settings) + TRAINER_OVERHEAD
 }
 
@@ -234,6 +236,36 @@ mod tests {
         let full = Resources { free_disk: Some(GIB), ..ROOMY };
         let result = check(&base(), &dataset(200), &settings, &full, None);
         assert_eq!(codes(&result.problems), [ProblemCode::NotEnoughDisk]);
+    }
+
+    /// The highest amounts that MLX reported for SmolLM2-135M on a hosted Mac,
+    /// in the `lora-training` check on 26 December 2026.
+    #[test]
+    fn the_estimate_covers_what_was_measured_and_little_more() {
+        let base = BaseFacts {
+            layers: 30,
+            hidden_size: 576,
+            intermediate_size: 1536,
+            vocabulary: 49152,
+            quantization_bits: None,
+            weights_bytes: 269_060_381,
+            ..base()
+        };
+        for (layers, length, save_memory, megabytes) in [
+            (8, 64, false, 559),
+            (16, 64, false, 639),
+            (16, 192, false, 1162),
+            (16, 768, false, 3861),
+            (16, 768, true, 2215),
+        ] {
+            let settings = Settings { layers, save_memory, ..Settings::suggested(30, 90) };
+            let estimate = estimated_memory(&base, &dataset(length), &settings);
+            let measured = megabytes * 1_000_000;
+            assert!(
+                (measured..measured + GIB / 2).contains(&estimate),
+                "{layers} layers, {length} tokens: {estimate} for {measured}"
+            );
+        }
     }
 
     #[test]
