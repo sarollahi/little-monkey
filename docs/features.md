@@ -15,8 +15,8 @@ name suggests, the boundary is in [Limitations](limitations.md).
 - The [Autonomous Tasks](autonomous-tasks.md) feature is a bounded,
   daemon-backed objective/plan/review process with policy-controlled delivery.
   A queued task is not an accepted result, and `WAITING_USER` or insufficient
-  verification is not a passed check. Ordinary UI chat turns do not gain
-  crash-resumable execution merely because daemon tasks are durable.
+  verification is not a passed check. After a crash, an ordinary chat turn has
+  its own, narrower rules: see [Durable session recovery](durable-session-recovery.md).
 - The [release-readiness report](release-readiness-2026-11-15.md) distinguishes
   source-level checks from unverified physical installs, upgrade rollback,
   model quality and performance on real hosts.
