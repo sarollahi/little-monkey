@@ -318,6 +318,22 @@ describe("long turns and long chats", () => {
     });
   });
 
+  it("does not tell the model about the offer to revert", async () => {
+    seedSession("s-1");
+    const store = useSessionStore.getState();
+    store.addMessage("s-1", { role: "user", content: "write it" });
+    store.addMessage("s-1", { role: "assistant", content: "Done." });
+    store.addMessage("s-1", { role: "system", content: '[Checkpoint] {"id":"c-1","files":["/a"],"anchorIndex":0,"label":"x","shellRan":false}' });
+    await runAgentTurn("s-1", "and now?", []);
+
+    const { history } = submittedRecipe().desktop_turn;
+    expect(history).toEqual([
+      expect.objectContaining({ role: "user", content: "write it" }),
+      expect.objectContaining({ role: "assistant", content: "Done." }),
+      expect.objectContaining({ role: "user" }),
+    ]);
+  });
+
   it("offers once to take back what an ended turn changed", async () => {
     const answered = await mocks.watchDaemonDesktopTurn();
     mocks.watchDaemonDesktopTurn.mockResolvedValue({ ...answered, terminalStatus: "cancelled", checkpoints: ["c-1", "c-2"] });

@@ -2288,7 +2288,8 @@ async function runDaemonAgentTurn(
     content: toMessageContent(composedText, images),
   };
   const history: ChatMessage[] = [
-    ...priorMessages,
+    // For the person only, and some models refuse two user messages in a row.
+    ...priorMessages.filter((message) => !isCheckpointNotice(message)),
     ...(sourcesNotice ? [{ role: 'system' as const, content: sourcesNotice }] : []),
     wireCurrent,
   ];
