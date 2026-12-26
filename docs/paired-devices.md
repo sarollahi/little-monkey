@@ -136,8 +136,21 @@ invitation is created, beside the short `littlemonkey://pair/…` string for
 anyone without a camera. The JSON invitation, paste, and file flows all still
 work, and an old invitation keeps pairing exactly as it did.
 
+The iOS and Android app reads both the short code and the JSON invitation. It
+takes the certificate from the connection and ends that connection, before it
+sends the token, unless the SHA-256 is the one in the code. It refuses a code
+that stays valid for more than an hour, so keep `--expires-minutes` at 60 or
+less for it; the default is 15.
+
 `--json` prints the invitation path, the bootstrap URI, its byte count and the
 code as an SVG, which is what the desktop panel reads.
+
+A device may ask for less than its invitation offers, by naming what it wants in
+`requested_capabilities` when it pairs. It then gets exactly that set, and a
+device that names nothing gets everything the invitation offers. Asking for
+anything the invitation does not offer is refused with 403, and so is an empty
+list or a list that leaves out one of the invitation's run actions (`--action`),
+because the invitation froze those. A refusal does not use the invitation up.
 
 After pairing, grants are edited without re-pairing:
 

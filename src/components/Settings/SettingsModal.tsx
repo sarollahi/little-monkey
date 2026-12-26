@@ -17,6 +17,7 @@ import {
   Gauge,
   GitPullRequest,
   Globe,
+  History,
   Inbox,
   ListChecks,
   ListOrdered,
@@ -84,6 +85,7 @@ import {
 import { RulesMemoryPanel } from "./RulesMemoryPanel";
 import { StandardsStudioPanel } from "./StandardsStudioPanel";
 import { MemoryStudioPanel } from "./MemoryStudioPanel";
+import { ChangesPanel } from "./ChangesPanel";
 import { ConnectorsPanel } from "./ConnectorsPanel";
 import { PromptLibraryPanel } from "./PromptLibraryPanel";
 import { ApiServerPanel } from "./ApiServerPanel";
@@ -139,7 +141,7 @@ interface SettingsModalProps {
   initialTabRequest?: number;
 }
 
-type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "chrome" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "storage" | "updates" | "execution";
+type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "changes" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "chrome" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "storage" | "updates" | "execution";
 export type SettingsTab = StaticSettingsTab | ProviderSettingsTab;
 
 const ICONS: Record<StaticSettingsTab, LucideIcon> = {
@@ -151,6 +153,7 @@ const ICONS: Record<StaticSettingsTab, LucideIcon> = {
   rules: ScrollText,
   standards: ShieldCheck,
   memorystudio: Brain,
+  changes: History,
   connectors: PlugZap,
   prompts: MessageSquare,
   apiserver: Terminal,
@@ -189,7 +192,7 @@ const ICONS: Record<StaticSettingsTab, LucideIcon> = {
 const GROUPS: { labelKey: string; ids: StaticSettingsTab[] }[] = [
   { labelKey: "SettingsModal.groupApplication", ids: ["appearance", "updates", "security", "privacy", "diagnostics", "approvalchains", "profiles", "team", "companion", "desktopcontrol", "shortcuts", "usage", "resources", "storage", "portability"] },
   { labelKey: "SettingsModal.groupModels", ids: ["runtimehub", "local", "ollama", "providers", "comparelab"] },
-  { labelKey: "SettingsModal.groupWorkspace", ids: ["knowledge", "automation", "rules", "standards", "memorystudio", "tasks", "localapps"] },
+  { labelKey: "SettingsModal.groupWorkspace", ids: ["knowledge", "automation", "rules", "standards", "memorystudio", "changes", "tasks", "localapps"] },
   { labelKey: "SettingsModal.groupIntegrations", ids: ["extensions", "ecosystem", "chrome", "browser", "gitdelivery", "triage", "background", "execution", "connectors", "channels", "telephony", "peers", "prompts", "apiserver"] },
 ];
 
@@ -204,6 +207,7 @@ const LABEL_KEYS: Record<StaticSettingsTab, string> = {
   // the literal label below rather than showing a raw missing i18n key.
   standards: "SettingsModal.tabRules",
   memorystudio: "SettingsModal.tabMemoryStudio",
+  changes: "SettingsModal.tabChanges",
   connectors: "SettingsModal.tabConnectors",
   prompts: "SettingsModal.tabPrompts",
   apiserver: "SettingsModal.tabApiServer",
@@ -510,6 +514,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
               {tab === "rules" && <RulesMemoryPanel onClose={onClose} />}
               {tab === "standards" && <StandardsStudioPanel />}
               {tab === "memorystudio" && <MemoryStudioPanel />}
+              {tab === "changes" && <ChangesPanel />}
               {tab === "connectors" && <ConnectorsPanel />}
               {tab === "prompts" && <PromptLibraryPanel />}
               {tab === "apiserver" && <ApiServerPanel onOpenRuntimeHubPairing={openRuntimeHubPairing} />}

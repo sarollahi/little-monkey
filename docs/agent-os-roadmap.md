@@ -5559,8 +5559,27 @@ whichever saved second, with nothing recording that the other edit existed.
   itself a revision. The rules editor loads a snapshot into the textarea rather
   than writing it, so the user's own Save records it.
 
-**Remaining:** the history is per-entity, so there is still no cross-entity view
-of what a given change touched.
+**Shipped — learned memory, and one view of all changes.** Every revision
+already carried the id of the write it came from, and `monkey revisions` read
+across entities; the desktop had no such view, and `memories.json` was the last
+store without a history.
+
+- **Memory** (`memory.rs`, kind `memory`). One log per scope rather than per
+  fact: a merge or an import changes several facts at once, and only the scope
+  as a whole can be put back without leaving a merged fact beside its originals.
+  Every change goes through `save_change`; the `last_used_at` stamp does not, as
+  nobody made it. The first change also records the state before it, so facts
+  older than the history can be restored, and an import is one entry however
+  many facts it brings.
+- **Forgetting stays possible.** A history that keeps what someone forgot needs
+  a way to end that: *Clear this history* deletes the scope's log and leaves its
+  current facts.
+- **Settings → Change history** lists changes across kinds. The document a
+  prompt or a server is stored in is shown only when none of its parts changed.
+- **The desktop read the wrong profile.** Writers use the active profile's data
+  folder, the history commands used the first profile's, so in a second profile
+  the panel showed, and could restore, the first one's MCP servers. Both now use
+  the active profile.
 
 *Maps to: ROADMAP #3.*
 

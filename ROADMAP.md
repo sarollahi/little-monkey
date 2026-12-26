@@ -33,10 +33,14 @@ rejected model and the reason it lost. Policies only ever select among models
 already configured, and routing runs before the Privacy Firewall, which still
 overrides it.
 
-**Remaining:** subagent task classes (blocked on lifting target resolution out
-of `agentLoop.ts`, which the import direction forbids today), routing to managed llama.cpp
-rather than only Ollama for local-only policies, and recording the decision in
-the durable run ledger so "why this target" survives a restart.
+Subagents are routed too, as two task classes of their own: `explore` reads and
+reports, `code` changes files. A model pinned by hand for a subagent still wins.
+Every decision is recorded in the durable run ledger, so "why this target"
+survives a restart.
+
+**Settled:** local-only policies are served by Ollama, not by the managed
+llama.cpp, which no automatic switch starts unattended (K9 in
+[docs/agent-os-roadmap.md](docs/agent-os-roadmap.md)).
 
 ## 2. Real benchmarking *(built)*
 
@@ -69,9 +73,9 @@ a separate change.
 
 ## 3. Prompt and workflow version control *(built)*
 
-**Shipped:** personas, snippets, skills, and workflow definitions keep an
-append-only local revision history (`config-revisions/` in the app data
-directory). **Settings → Prompts** gives every entry a History button and the
+**Shipped:** personas, snippets, skills, workflow definitions, rules files, MCP
+servers, and what the app learned about a project keep an append-only local
+revision history (`config-revisions/` in the app data directory). **Settings → Prompts** gives every entry a History button and the
 workflow editor gives every saved workflow one: list revisions, select any two
 — including two on different branches — to diff, restore an older snapshot
 back into the editor, and fork a named branch to keep a variant instead of
@@ -79,9 +83,10 @@ overwriting it. A save that would clobber another window's (or the CLI's) is
 refused and surfaced with a choice — take theirs, or knowingly overwrite —
 rather than silently winning.
 
-**Remaining:** rules/memory files and MCP server definitions are not versioned
-yet; the history is per-entity, with no cross-entity "what did this release
-change" view.
+Rules files, MCP servers and Memory Studio have the same History button. A
+forgotten memory can be brought back from there until its history is cleared.
+**Settings → Change history** and `monkey revisions` list every change across
+all of them, newest first, and show together what one save touched.
 
 ## 4. Cost attribution and budget enforcement *(built)*
 
@@ -112,39 +117,48 @@ back across the calls that produced it — and the app never reads an invoice.
 
 **Shipped:** a real React Native/Expo app
 ([little-monkey-mobile](https://github.com/AA-Box/little-monkey-mobile))
-with pinned-TLS pairing (QR scan or paste), run/event/approval/artifact
-browsing, and a node-side `/v1/remote/mobile/*` extension serving chat
+with pinned-TLS pairing by a short code to scan or paste (the certificate comes
+over the connection and must have the fingerprint in the code), run, event,
+approval and artifact browsing, and a node-side `/v1/remote/mobile/*` extension serving chat
 sessions and messages, saved-workflow launch, capture upload, and device
 self-revocation — each behind its own explicit pairing capability, so a
-runner-only pairing can never reach them.
+runner-only pairing can never reach them. Recently viewed runs, timelines,
+chats and artifacts stay readable without the node, labelled with their age;
+queued work waits for a tap when the node is back.
 
 **Remaining:**
 
-- **Offline mode.** Captures queue offline today, but browsing is
-  online-only. Acceptance: recently viewed runs, events, and artifacts remain
-  readable with no node reachable, with every stale view labelled as such and
-  no queued action silently executing on reconnect.
 - **Push delivery.** Requires an operator-selected push provider and a
   node-side notification bridge. Local foreground notifications work today.
-- **QR pairing payload.** The mobile app scans QR codes, but the desktop
-  cannot render one: the invitation embeds the full server certificate PEM,
-  which exceeds practical QR capacity. Acceptance: a redesigned short
-  invitation (pairing handle + certificate fingerprint, certificate fetched
-  over the pinned connection) that fits a scannable code without weakening
-  pinning.
 - **Store release.** Physical-device pairing, background notification
   behavior, per-OS pinned transport, signing, and store submission remain
   release gates needing real devices and publisher credentials.
 
-## 6. Fine-tuning, adapters, and distillation
-
-**Today:** nothing. No LoRA, adapter, or training code exists. Modelfile
-Studio can declare an `ADAPTER`, but the app cannot produce one.
+## 6. Fine-tuning, adapters, and distillation *(built on Apple Silicon)*
 
 **Acceptance:** a local LoRA/QLoRA run against an installed base model with
 dataset provenance, reproducible hyperparameters, a resource preflight that
 refuses to start a run this machine cannot finish, and an adapter that then
 loads through the normal runtime contract.
+
+**Shipped — Runtime Hub → Training.** `mlx_lm` out of the signed MLX runtime
+trains an installed MLX model on files and on the chats a person ticks, in the
+macOS sandbox and without a network. The check before the start marks every number
+as measured or estimated. A run records the digests of its data, model and
+adapter, all settings, the seed and the versions, and can be repeated from that
+record. The adapter goes through the MLX runtime contract and is switched on and
+off for its model.
+
+**Remaining:**
+
+- An MLX runtime package whose service loads adapters. The service in this
+  repository does, the published package does not yet.
+- A run through the window on a person's own Mac, with a model of several
+  gigabytes. Only very small runs on a hosted Mac have been made.
+- Windows, Linux and Intel Macs. No trainer has been verified there, and
+  adapters for GGUF models are missing with it: `llama.cpp` could load one
+  through `--lora`, but the app cannot make one.
+- Distillation. Nothing of it exists.
 
 ## 7. Multi-GPU orchestration *(built, not yet tried on two real cards)*
 

@@ -133,6 +133,15 @@ const GRAPHICS_CARDS = [
   "src-tauri/tests/m3_compatibility_harness.rs",
   ".github/actions/graphics-cards/**",
 ];
+const LORA_TRAINING = [
+  "src-tauri/src/lora_training.rs",
+  "src-tauri/src/lora_training/**",
+  "packaging/mlx/service/mlx_server.py",
+  "packaging/mlx/service/runtime_router.py",
+  // Pins the versions of MLX and mlx-lm.
+  "scripts/build-mlx-package.mjs",
+  ".github/actions/lora-training/**",
+];
 
 const LINUX = "ubuntu-22.04";
 const WINDOWS = "windows-latest";
@@ -199,6 +208,7 @@ export const CHECKS = {
     ...on(LINUX, "messaging-harnesses", 60, MESSAGING_HARNESSES),
     ...on("macos-15", "imessage-harness", 30, IMESSAGE),
     ...on("macos-15", "mlx-hardware", 50, MLX),
+    ...on("macos-15", "lora-training", 90, LORA_TRAINING),
   ],
   // `sd-runtime-qualification.yml`, which decides by itself when to run.
   "sd-qualification": [

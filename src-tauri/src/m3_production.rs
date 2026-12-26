@@ -3871,7 +3871,12 @@ impl ProductionRuntimeFactory {
                     mlx.controller,
                     models,
                 )
-                .map_err(|error| M3HubError::Runtime(error.to_string()))?,
+                .map_err(|error| M3HubError::Runtime(error.to_string()))?
+                // The profile's folder is one above the models, as it is for
+                // `external_mlx_rows`.
+                .with_adapters(crate::lora_training::store_in(
+                    self.models_dir.parent().unwrap_or(&self.models_dir),
+                )),
             );
             drivers.push(
                 Arc::new(MlxM3Driver::new("mlx", adapter, self.clock.clone())?)

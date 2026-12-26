@@ -316,6 +316,21 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
          Tuner scripts in its own venv, argv composed here; each run is its own process \
          group that cancellation kills as a tree",
     ),
+    (
+        "lora_training/trainer.rs",
+        Class::ManagedService,
+        "builds the command of the LoRA trainer: the verified MLX runtime's Python on the \
+         fixed module `mlx_lm lora`, under `sandbox-exec` without network and with one \
+         writable folder. The options are numbers the app checked and paths it chose. \
+         `runner.rs` beside it starts the command in its own process group, which \
+         cancelling, a failure and closing the app end as a tree",
+    ),
+    (
+        "lora_training/hardware_tests.rs",
+        Class::HostUtility,
+        "an ignored test for Apple Silicon: the MLX service of this repository, `curl` to it \
+         on this computer, and `ps` to see that a cancelled trainer is gone",
+    ),
     // --- Bounded host utilities ---------------------------------------------
     (
         "git.rs",
