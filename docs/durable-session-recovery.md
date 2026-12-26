@@ -69,7 +69,17 @@ idempotency key. Queued jobs remain in the resident queue. On supported,
 explicitly enabled Linux live handoff, a restarted supervisor can adopt the
 **attested surviving worker** under the existing fenced lease. For a dead or
 unverifiable worker, the existing daemon reconciliation mechanism **does not
-blindly rerun** tools that may already have had external effects. Such runs
+blindly rerun** tools that may already have had external effects.
+
+A cut-off **desktop chat turn** goes on by itself in a new run of the same
+accepted turn (`daemon/interrupted_turns.rs`), at most twice and within a day,
+when the ledger shows that no step can be half done: every step that changes
+something has an outcome or was still waiting for approval, and there was no
+external mutation. The new run has the frozen context of the turn and a record of
+the earlier steps and text, not their results, which run events leave out. The
+chat keeps showing everything in one message. Any other cut-off turn stays as it
+is, names the step that may be half done, and offers **Continue**. Other origins
+(messaging channels, phone, paired devices) are not continued and
 require explicit inspection and, where appropriate, a new operator-authorized
 continuation. The existing checkpoint/permission ledger retains available
 pre-mutation images, pending approvals, diffs and verification events.

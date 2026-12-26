@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 use little_monkey_lib::channels::mutation::{MutationOutcome, MUTATION_VERIFICATION_NAME};
 use little_monkey_lib::chat_search;
 use little_monkey_lib::checkpoints;
+use little_monkey_lib::connector_reader::ChatRequest;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::run_protocol::{
     CheckpointKind, ContextSnapshot, OutputChannel, RunEvent, ToolOutcome, UsageSnapshot,
@@ -23,6 +24,11 @@ use little_monkey_lib::web;
 use little_monkey_lib::workspace;
 use little_monkey_lib::AppState;
 
+use crate::background_shell_tool;
+use crate::browser_panel_tool;
+use crate::chrome_tool;
+use crate::simulator_tool;
+use crate::remote_tools;
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
 use crate::compaction::{self, Compacted, ContextBudget};
@@ -113,11 +119,17 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "glob"
             | "grep"
             | "run_shell"
+            | "shell_output"
+            | "browser_panel"
+            | "chrome_browser"
+            | "ios_simulator"
             | "web_fetch"
             | "web_search"
             | "search_docs"
             | "search_chats"
             | "read_chat"
+            | "search_accounts"
+            | "read_account_item"
             | "task"
     ) || tool_name.starts_with("mcp__");
     if !untrusted {
@@ -1542,6 +1554,10 @@ async fn execute_tool_call(
     }
 
     let result: Result<serde_json::Value, String> = match name {
+        _ if options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name) => {
+            let remote = options.remote_workspace.as_ref().expect("just checked");
+            remote_tools::run(remote, perms, name, &args).await
+        }
         "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
             .map(serde_json::Value::Array),
@@ -1570,6 +1586,28 @@ async fn execute_tool_call(
         "edit_file" => tools_cli::edit_file(state, perms, &args, checkpoint_id)
             .await
             .map(serde_json::Value::String),
+        "run_shell" if options.beside_the_app && args["run_in_background"] == true => {
+            background_shell_tool::start(
+                state,
+                perms,
+                args["command"].as_str().unwrap_or_default(),
+                args["cwd"].as_str(),
+                args["accept_connections"] == true,
+                checkpoint_id,
+            )
+            .await
+        }
+        "shell_output" if options.beside_the_app => {
+            background_shell_tool::output(state, &args).await
+        }
+        "shell_kill" if options.beside_the_app => {
+            background_shell_tool::kill(state, &args).await
+        }
+        browser_panel_tool::NAME if options.beside_the_app => {
+            browser_panel_tool::run(perms, &args).await
+        }
+        chrome_tool::NAME if options.beside_the_app => chrome_tool::run(perms, &args).await,
+        simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {
             tools_cli::run_shell(
                 state,
@@ -1639,6 +1677,26 @@ async fn execute_tool_call(
                             serde_json::to_value(results).map_err(|e| e.to_string())
                         })
                 }
+                Err(e) => Err(e),
+            }
+        }
+        // What the user keeps in the services they connected
+        // (`connector_reader.rs`): the request is checked before the prompt,
+        // so that the prompt can say which account and which document.
+        "search_accounts" | "read_account_item" => {
+            if !perms.allow_network() {
+                return serde_json::json!({ "error": "Network tools are disabled by this run's immutable permission snapshot." }).to_string();
+            }
+            let request = if name == "search_accounts" {
+                ChatRequest::search(&args)
+            } else {
+                ChatRequest::read(&args)
+            };
+            match request {
+                Ok(request) => match perms.request(name, &request.summary()).await {
+                    Ok(()) => request.run().await,
+                    Err(e) => Err(e),
+                },
                 Err(e) => Err(e),
             }
         }
@@ -2222,6 +2280,14 @@ async fn run_tool_loop(
     if options.chat_search.is_some() {
         tools_vec.extend(tools_def::chat_search_tool_defs());
     }
+    if options.beside_the_app {
+        if options.remote_workspace.is_none() {
+            background_shell_tool::offer(&mut tools_vec, state, perms);
+        }
+        tools_vec.extend(browser_panel_tool::definition());
+        tools_vec.extend(chrome_tool::definition(perms));
+        tools_vec.extend(simulator_tool::definition());
+    }
     // `task` is offered only when `--subagents` was given — mirrors the
     // desktop app's `subagentsEnabled` toggle (default off) and the
     // `present_plan`/`search_docs` per-turn-conditional pattern just above.
@@ -2229,6 +2295,11 @@ async fn run_tool_loop(
     if options.subagents {
         tools_vec.push(tools_def::task_tool_def());
         tools_vec.push(tools_def::workflow_tool_def());
+    }
+    // Offered only when a connected account can be read, and naming the ones
+    // that can.
+    if perms.allow_network() {
+        tools_vec.extend(little_monkey_lib::connector_reader::tool_defs());
     }
     // `device_action` is offered only when this machine actually has a paired
     // device with at least one effective physical capability — the same
@@ -2244,7 +2315,10 @@ async fn run_tool_loop(
                 .get("function")
                 .and_then(|function| function.get("name"))
                 .and_then(serde_json::Value::as_str);
-            !name.is_some_and(|name| WORKSPACE_TOOL_NAMES.contains(&name))
+            !name.is_some_and(|name| {
+                WORKSPACE_TOOL_NAMES.contains(&name)
+                    && !(options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name))
+            })
         });
     }
     // Dynamic tools are appended above, so apply the node contract after all

@@ -40,6 +40,7 @@ import {
 } from './skillLearning';
 import { cachedLearningMode, skillLearningClient } from './skillLearningClient';
 import { mcpToolDefs } from './mcpTools';
+import { accountToolDefs } from './accountTools';
 import { executableExtensionToolDefs } from './executableExtensionTools';
 import { isVisionCapableLocalModel, isVisionCapableOllamaModel, isVisionCapableProviderModel } from './visionModels';
 import {
@@ -71,13 +72,14 @@ import { classifyToolCall, type RiskClassification } from './riskJudge';
 import { ComputerUseRunBudget } from './taskCoordinator';
 import {
   composeReferencedText,
+  isWorkspaceReference,
   extractMentionPaths,
   formatDirListing,
   type DirEntry,
   type ResolvedTextReference,
 } from './mentions';
 import { currentSystemPrompt, ULTRACODE_SYSTEM_SECTION, type AttachedStackPromptInfo } from './systemPrompt';
-import { freezeStandardsForTask } from './standardsExecution';
+import { EMPTY_FROZEN_STANDARDS_CONTEXT, freezeStandardsForTask } from './standardsExecution';
 import { planVerificationCommands } from './verificationPlan';
 import { composeSkillCatalog, composeSkillSystemPrompt, skillRankingSignalsFor, MAX_MODEL_SKILLS, MAX_SKILLS_PER_TURN, type SkillInvocationSnapshot, type SlashSkill } from './skills';
 import { composeSavedWorkflowCatalog } from './workflow';
@@ -1531,7 +1533,7 @@ export async function resolveReferences(
           path: attachment.path,
           isDir: false,
           content: attachment.content,
-          source: 'terminal',
+          source: /^https?:/.test(attachment.path) ? 'web' : 'terminal',
         });
       }
       continue;
@@ -1826,19 +1828,22 @@ export async function runAgentTurn(
         ? { ...candidate, activationPolicy: skillActivationPolicyFor(candidate.policyKey) }
         : candidate);
     }
-    const mutationRequired = !changesOptional && requiresWorkspaceMutation(
-      userText,
-      usePermissionStore.getState().mode,
-    );
     const sessionState = useSessionStore.getState();
     const activeWorkspacePath = primaryRoot(useWorkspaceStore.getState().roots)?.path ?? null;
     const session = sessionState.sessions.find((entry) => entry.id === sessionId);
+    const remote = session?.remoteWorkspace ?? null;
+    // Whether files changed is only checked in folders on this computer.
+    const mutationRequired = !changesOptional && remote === null && requiresWorkspaceMutation(
+      userText,
+      usePermissionStore.getState().mode,
+    );
     // A blank compose slate may have been created before the user selected a
     // different folder. Bind that still-empty session to the folder active at
     // its first turn; once a transcript exists, the binding is immutable and
     // the mismatch preflight below protects against editing another project.
     if (
       session
+      && remote === null
       && session.messages.length === 0
       && activeWorkspacePath !== null
       && session.workspacePath !== activeWorkspacePath
@@ -1884,6 +1889,10 @@ export async function runAgentTurn(
     // run it. A packaged desktop never reaches it: `daemonDesktopRoute` refuses
     // rather than routing a turn away from a runner that is missing, stopped,
     // stale or kill-switched, and `runTurnGuarded` refuses again on its own.
+    if (remote !== null && route !== 'daemon') {
+      // The loop in this window would work in the folder open here instead.
+      throw new Error('A chat on another computer needs the background runner.');
+    }
     if (route === 'daemon') {
       await runDaemonAgentTurn(
         sessionId,
@@ -2183,10 +2192,12 @@ async function runDaemonAgentTurn(
   const anchorIndex = sessionMessages(sessionId).indexOf(sentMessage);
   const priorMessages = sessionMessages(sessionId).slice(0, anchorIndex);
 
-  const { textRefs, images, unresolved } = await resolveReferences(userText, attachments);
-  const frozenStandards = await freezeStandardsForTask(
+  const remote = store.sessions.find((entry) => entry.id === sessionId)?.remoteWorkspace ?? null;
+  // A path in the text of a chat on another computer means a file there.
+  const { textRefs, images, unresolved } = await resolveReferences(remote ? '' : userText, attachments);
+  const frozenStandards = remote ? EMPTY_FROZEN_STANDARDS_CONTEXT : await freezeStandardsForTask(
     userText,
-    textRefs.filter((reference) => reference.source !== 'terminal').map((reference) => reference.path),
+    textRefs.filter(isWorkspaceReference).map((reference) => reference.path),
   );
   if (images.length > 0) {
     store.updateMessageAt(sessionId, anchorIndex, { content: toMessageContent(userText, images) });
@@ -2378,13 +2389,15 @@ async function runDaemonAgentTurn(
         interactive,
         session?.answerStyle ?? null,
         groupInstructions(useSessionStore.getState().groups, session),
+        remote !== null,
       ),
       skillInvocations,
     ),
     history: targetHistory,
     resolvedTarget,
     targetSnapshot,
-    roots: useWorkspaceStore.getState().roots,
+    roots: remote ? [] : useWorkspaceStore.getState().roots,
+    remoteWorkspace: remote,
     permissionMode: mode,
     allowNetwork: settings.webToolsEnabled,
     memoryEnabled: settings.memoryEnabled,
@@ -2468,11 +2481,11 @@ export function hasDesktopTurnController(sessionId: string): boolean {
 }
 
 /** Detaches (never cancels) a recovery observer still watching an older run
- * of `sessionId`, so discovery can attach the newer authoritative one.
- * Returns true when an observer was detached. */
-export function detachStaleRecoveredObserver(sessionId: string, runId: string): boolean {
+ * of `sessionId`, so discovery can attach the newer authoritative one. `runIds`
+ * are the runs of the newest turn. Returns true when an observer was detached. */
+export function detachStaleRecoveredObserver(sessionId: string, runIds: readonly string[]): boolean {
   const watching = recoveredObserverRuns.get(sessionId);
-  if (watching === undefined || watching === runId) return false;
+  if (watching === undefined || runIds.includes(watching)) return false;
   turnControllers.get(sessionId)?.abort();
   return true;
 }
@@ -2512,7 +2525,7 @@ export function observeRecoveredDesktopTurn(
 }
 
 /** When `artifactAutoPreview` (see `settingsStore.ts`) is on, opens the
- * newest previewable artifact (html/svg/mermaid fence, see `artifacts.ts`)
+ * newest artifact with a preview (see `artifacts.ts`)
  * produced by the turn that just finished — filtered to `ref.messageIndex >=
  * anchorIndex` so an artifact already sitting earlier in the transcript from
  * a previous turn is never re-opened just because this turn happened to run.
@@ -2540,7 +2553,10 @@ export function maybeAutoPreviewNewestArtifact(sessionId: string, anchorIndex: n
   if (!useSettingsStore.getState().artifactAutoPreview) return;
   const active = useArtifactStore.getState().active;
   if (active && active.sessionId !== sessionId) return;
-  const artifacts = extractArtifacts(sessionMessages(sessionId)).filter((a) => a.ref.messageIndex >= anchorIndex);
+  const artifacts = extractArtifacts(sessionMessages(sessionId)).filter(
+    // Long code is readable where it stands.
+    (a) => a.ref.messageIndex >= anchorIndex && a.kind !== 'code',
+  );
   if (artifacts.length === 0) return;
   useArtifactStore.getState().open(sessionId, artifacts[artifacts.length - 1].ref);
 }
@@ -2762,7 +2778,7 @@ async function runAgentTurnBody(
   const { textRefs, images, unresolved } = await resolveReferences(userText, attachments);
   const frozenStandards = await freezeStandardsForTask(
     userText,
-    textRefs.filter((reference) => reference.source !== 'terminal').map((reference) => reference.path),
+    textRefs.filter(isWorkspaceReference).map((reference) => reference.path),
   );
 
   if (images.length > 0) {
@@ -3152,7 +3168,10 @@ async function runAgentTurnBody(
   // this turn's model was already offered, so it's threaded through to
   // `executeToolCall` explicitly rather than read back out of shared state.
   const { defs: mcpDefs, registry: mcpRegistry } = mcpToolDefs();
-  const { defs: extensionDefs, registry: extensionRegistry } = await executableExtensionToolDefs();
+  const [{ defs: extensionDefs, registry: extensionRegistry }, accountDefs] = await Promise.all([
+    executableExtensionToolDefs(),
+    accountToolDefs(),
+  ]);
 
   // This session's attached knowledge stacks (see `ChatSession.attachedStackIds`,
   // `StackPicker.tsx`), resolved against the current stack registry once per
@@ -3272,6 +3291,7 @@ async function runAgentTurnBody(
           GENERATE_IMAGE_TOOL,
           ...mcpDefs,
           ...extensionDefs,
+          ...accountDefs,
           ...(programmaticCapabilities.healthy ? [PROGRAMMATIC_TOOL] : []),
         ],
         mode,

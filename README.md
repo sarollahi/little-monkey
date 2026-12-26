@@ -47,7 +47,7 @@ There is not yet a checked-in recording of a real desktop run. The [recording pr
 | :-- | :-- |
 | **Local or BYOK models** | Use the managed `llama.cpp` runtime, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
 | **Inspectable execution** | File edits, commands and tool calls are subject to explicit permissions and workspace boundaries; see [Security](docs/security.md). |
-| **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. An ordinary desktop chat turn is **not** a crash-resumable live agent loop; see [Limitations](docs/limitations.md). |
+| **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. A chat turn that a crash cut off goes on by itself when no step can be half done, and otherwise names the step and asks you; see [Durable session recovery](docs/durable-session-recovery.md). |
 | **Review rather than blind trust** | See file changes, tool activity and verification evidence. Tests should be independently rerun before relying on a result. |
 
 Little Monkey is also an extensible local agent platform with voice, Studio, knowledge, workflows, swarms and IDE clients. Those are documented in the [full feature inventory](docs/features.md); this introduction focuses on the coding workflow instead of treating every feature as the main product.
@@ -149,17 +149,21 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 
 | | |
 | :-- | :-- |
-| **Chat &amp; collaboration** | Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, set up models from the searchable picker itself, and paste big blobs as editable Markdown cards |
-| **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary |
-| **Workspace** | Code review over real git porcelain, acceptance-criteria mapping whose citations are checked against the diff, a real PTY terminal, a tabbed browser pane |
-| **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools — every one behind the permission gate, with checkpoints you can rewind |
-| **Knowledge 2.0** | Ingest files, sites, chats and WebDAV; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
+| **Chat &amp; collaboration** | Queue the next message while the agent works, answer its questions with a click, start a chat in its own Git worktree, and use a group of chats as a project with its own instructions, folder and knowledge. Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, pick an answer style, set up models from the searchable picker itself, and work in a folder on another computer over SSH or in WSL |
+| **Long tasks** | Up to 500 rounds of tool calls in a turn, summaries that keep a long turn inside the context window, a breakdown of what fills that window, and chat turns that go on after a crash when no step can be half done |
+| **Artifacts** | Pages, React components, documents, tables, diagrams and long code open beside the chat, in a frame without network; one library lists everything your chats made |
+| **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary. Dictate into any other app with one key, if you turn it on |
+| **Workspace** | Code review over real git porcelain, with your comments on diff lines and a model's findings next to them; acceptance-criteria mapping whose citations are checked against the diff; a file editor with previews of PDF and Office files; a real PTY terminal; a tabbed browser pane; dev servers that keep running after the answer; panels you can rearrange and open in windows of their own; and an iOS Simulator panel on a Mac with Xcode |
+| **Pull requests** | Create one from the chat, see its checks, review and comments above the message box, hand failed checks, conflicts or comments to the agent, and merge it, or let GitHub merge it when it is ready |
+| **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools; real Word, Excel, PowerPoint and PDF files; your connected work accounts; the page it is building, in the browser pane; your own Chrome, through an extension; and your older chats, if you allow it — every one behind the permission gate, with checkpoints you can rewind |
+| **Knowledge 2.0** | Ingest files, sites, chats, WebDAV and connected accounts; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
 | **Runtime hub** | Offload planning from a live hardware snapshot, versioned runtime components, a Driver Doctor that says what *executes*, MLX chat with safetensors repositories installed straight from a Hugging Face URL, and image reading on models whose own files prove a vision tower |
 | **Studio** | Native MFLUX image generation on Apple Silicon, managed `sd-server` image/video, MLX video, gallery export and local speech, from weights on your own disk |
 | **Skills &amp; workflows** | Digest-approved skills, signed packages, MCP Apps, and typed workflow DAGs with triggers, replay and human-approval nodes |
 | **Standards** | Evidence-backed Standards Studio: deterministic discovery of the repository's own conventions, explicit approval, per-turn selection frozen into the run, executable checker gates, and drift tracking |
-| **Extensions** | Sandboxed WASM extensions with a full `monkey extensions` developer loop, a signed static-registry marketplace with fail-closed updates, and one unified Ecosystem catalog |
+| **Extensions** | Sandboxed WASM extensions with a full `monkey extensions` developer loop, a signed static-registry marketplace with fail-closed updates, MCP servers from a single `.mcpb` file, and one unified Ecosystem catalog |
 | **Runs &amp; limits** | Ten tracked process kinds, durable stop/suspend/resume from anywhere, and budgets that record *which* limit fired |
+| **On your desktop** | A tray or menu bar icon, a shortcut that starts a chat from anywhere, notifications when a chat is done or needs you, a computer that stays awake while an agent works, and a page that shows what the app keeps on disk |
 
 Every one of these has its boundary written down: **[full feature list](docs/features.md)** · **[what each stops short of](docs/limitations.md)**
 

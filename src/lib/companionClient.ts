@@ -240,6 +240,8 @@ export interface CompanionComposePayload {
   utteranceId: string | null;
   /** Quick entry: goes to a new chat and is sent right away; see `quickEntry.ts`. */
   newChat?: boolean;
+  /** The web page a question from Chrome is about. */
+  page?: { url: string; title: string; selection: string; text: string };
 }
 
 export interface ImageProgressPayload {

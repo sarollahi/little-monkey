@@ -12,8 +12,7 @@ import {
 } from "../../lib/agentLoop";
 import { selectTurnRunning, sessionMessages, useSessionStore } from "../../store/sessionStore";
 import { useCheckpointStore, type CheckpointInfo } from "../../store/checkpointStore";
-import { CheckpointCompareModal } from "./CheckpointCompareModal";
-import { CheckpointPreviewModal } from "../../app/lazyComponents";
+import { CheckpointCompareModal, CheckpointPreviewModal } from "../../app/lazyComponents";
 import { errorMessage } from "../../lib/errors";
 
 /** The three restore scopes offered per row — same semantics as
@@ -421,7 +420,9 @@ export function CheckpointTimeline({ sessionId }: { sessionId: string }) {
         </Suspense>
       )}
       {comparing && checkpoints.length >= 2 && (
-        <CheckpointCompareModal checkpoints={checkpoints} onClose={() => setComparing(false)} />
+        <Suspense fallback={null}>
+          <CheckpointCompareModal checkpoints={checkpoints} onClose={() => setComparing(false)} />
+        </Suspense>
       )}
     </div>
   );

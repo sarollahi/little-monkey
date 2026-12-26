@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+
+import { ChromePanel } from "./ChromePanel";
+
+const none = { folder: null, browsers: ["Google Chrome", "Brave"], connected: false };
+const added = { ...none, folder: "/data/chrome/extension" };
+let answers: Record<string, unknown>;
+
+beforeEach(() => {
+  answers = { chrome_extension_view: none, chrome_extension_set_up: added, chrome_extension_remove: none };
+  invoke.mockReset().mockImplementation((command: string) =>
+    answers[command] instanceof Error ? Promise.reject(answers[command]) : Promise.resolve(answers[command]));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+it("sets the extension up, says how to add it, and takes it away again", async () => {
+  render(<ChromePanel />);
+  expect(await screen.findByText("Found: Google Chrome, Brave")).toBeTruthy();
+  expect(screen.queryByText("chrome://extensions")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+  expect(await screen.findByText("/data/chrome/extension")).toBeTruthy();
+  expect(screen.getByText("chrome://extensions")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show folder" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("reveal_in_finder", { path: "/data/chrome/extension" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  expect(await screen.findByRole("button", { name: "Set up" })).toBeTruthy();
+});
+
+it("notices when the browser connects", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  answers.chrome_extension_view = added;
+  render(<ChromePanel />);
+  expect(await screen.findByText("Chrome is not connected.")).toBeTruthy();
+  answers.chrome_extension_view = { ...added, connected: true };
+  vi.advanceTimersByTime(2000);
+  expect(await screen.findByText("Chrome is connected.")).toBeTruthy();
+});
+
+it("says when there is no such browser, or when it could not be set up", async () => {
+  answers.chrome_extension_view = { ...none, browsers: [] };
+  const { unmount } = render(<ChromePanel />);
+  expect(await screen.findByText(/^No Chrome, Edge, Brave/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+  unmount();
+
+  answers.chrome_extension_view = none;
+  answers.chrome_extension_set_up = new Error("Brave could not be set up: read-only");
+  render(<ChromePanel />);
+  fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("read-only");
+});

@@ -512,6 +512,27 @@ impl DaemonStore {
         }))
     }
 
+    /// [`Self::accepted_ingress_turn`] for the turn that `job_id` runs.
+    pub fn accepted_ingress_turn_for_job(
+        &self,
+        job_id: &str,
+    ) -> Result<Option<PendingIngressTurn>, String> {
+        let ingress_id: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT ingress_id FROM ingress_turns WHERE job_id=?1
+                 ORDER BY created_at_ms DESC LIMIT 1",
+                [job_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        match ingress_id {
+            Some(ingress_id) => self.accepted_ingress_turn(&ingress_id),
+            None => Ok(None),
+        }
+    }
+
     /// Continuations of one accepted turn, oldest first.
     pub fn ingress_continuations(
         &self,

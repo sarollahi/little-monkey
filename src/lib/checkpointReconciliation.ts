@@ -51,7 +51,8 @@ export type ExternalEffectKind =
  * checkpointed workspace, and the kind each one is:
  * - `run_shell`: arbitrary shell/process side effects (the manifest's
  *   `shellRan` already tracks this coarsely; this adds the specific name).
- * - `web_fetch`/`web_search`: network calls — an HTTP request already
+ * - `web_fetch`/`web_search` and the two that read connected accounts
+ *   (`search_accounts`, `read_account_item`): network calls — a request already
  *   happened and can't be un-sent.
  * - `remember`: writes to this app's own persistent memory store, a form of
  *   state that lives outside the checkpointed workspace files.
@@ -72,6 +73,8 @@ const EXTERNAL_TOOL_KINDS: Record<string, ExternalEffectKind> = {
   run_shell: 'shell',
   web_fetch: 'network',
   web_search: 'network',
+  search_accounts: 'network',
+  read_account_item: 'network',
   remember: 'memory',
   spawn_task: 'task-suggestion',
   device_action: 'device',

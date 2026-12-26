@@ -1,0 +1,239 @@
+//! A chat's folder on another computer, with the real command line program on both
+//! ends. Only `ssh` is a stand-in: it takes the same arguments and starts what it
+//! was told to start in another home, as a login over SSH would.
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+const MONKEY: &str = env!("CARGO_BIN_EXE_monkey-cli");
+
+/// Also used by `daemon/desktop_turn_e2e.rs`.
+const SSH: &str = include_str!("stand-in-ssh.sh");
+
+struct World {
+    root: PathBuf,
+}
+
+impl World {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("lm-remote-folder-{}", uuid::Uuid::new_v4()));
+        for folder in ["here/bin", "there/bin", "there/home/project"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let world = Self {
+            root: root.canonicalize().unwrap(),
+        };
+        let ssh = world.root.join("here/bin/ssh");
+        std::fs::write(&ssh, SSH).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(MONKEY, world.root.join("there/bin/monkey")).unwrap();
+        for host in ["box", "bare", "away"] {
+            let added = world.monkey(&[
+                "targets",
+                "add",
+                "ssh",
+                host,
+                host,
+                "--known-hosts",
+                "/dev/null",
+                "--name",
+                &format!("The {host}"),
+            ]);
+            assert!(added.status.success(), "{added:?}");
+        }
+        world
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let here = self.root.join("here");
+        let path = std::env::var("PATH").unwrap_or_default();
+        let mut command = Command::new(MONKEY);
+        command
+            .args(args)
+            .env("HOME", &here)
+            .env("XDG_DATA_HOME", here.join("data"))
+            .env(
+                little_monkey_lib::app_paths::AGENT_HOME_ENV,
+                here.join("agent-home"),
+            )
+            .env("PATH", format!("{}:{path}", here.join("bin").display()))
+            .env("LM_TEST_SSH_LOG", self.root.join("ssh.log"))
+            .env("LM_TEST_THERE", self.root.join("there"));
+        command
+    }
+
+    fn monkey(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    fn check(&self, computer: &str, folder: &str) -> Result<Value, String> {
+        let output = self.monkey(&["runner", "check-folder", computer, folder]);
+        if output.status.success() {
+            Ok(serde_json::from_slice(&output.stdout).unwrap())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    }
+
+    fn project(&self) -> PathBuf {
+        self.root.join("there/home/project")
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[test]
+fn a_folder_on_another_computer_is_found_or_the_reason_is_told() {
+    let world = World::new();
+
+    let listed = world.monkey(&["runner", "computers"]);
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "id": "ssh:box", "label": "The box" })),
+        "{listed}"
+    );
+
+    // The welcome text of the login does not get in the way.
+    let project = world.project();
+    for folder in [project.to_str().unwrap(), "~/project"] {
+        let opened = world.check("ssh:box", folder).unwrap();
+        assert_eq!(opened["folder"], project.to_str().unwrap());
+        assert_eq!(opened["platform"], std::env::consts::OS);
+    }
+    let called = std::fs::read_to_string(world.root.join("ssh.log")).unwrap();
+    assert!(
+        called
+            .lines()
+            .all(|line| line.ends_with("box monkey runner tools")),
+        "{called}"
+    );
+
+    for (computer, folder, reason) in [
+        ("ssh:box", "~/nothing", "cannot be opened"),
+        ("ssh:box", "project", "must be a full path"),
+        ("ssh:bare", "~/project", "must be installed there"),
+        ("ssh:away", "~/project", "Connection refused"),
+        ("ssh:unknown", "~/project", "unknown target"),
+    ] {
+        let told = world.check(computer, folder).unwrap_err();
+        assert!(told.contains(reason), "{computer} {folder}: {told}");
+    }
+}
+
+/// The other side, as the connection starts it.
+struct Served {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl Served {
+    fn start(world: &World) -> Self {
+        let mut child = world
+            .command(&["runner", "tools"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut served = Self {
+            stdin: child.stdin.take(),
+            stdout: BufReader::new(child.stdout.take().unwrap()),
+            child,
+        };
+        served.send(json!({ "folder": world.project() }));
+        assert!(served.answer()["Ok"]["folder"].is_string());
+        served
+    }
+
+    fn send(&mut self, line: Value) {
+        writeln!(self.stdin.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    fn answer(&mut self) -> Value {
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|_| panic!("no answer: {line:?}"))
+    }
+
+    fn call(&mut self, tool: &str, args: Value) -> Value {
+        self.send(json!({ "tool": tool, "args": args }));
+        self.answer()
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Whether the process that wrote its number into `file` is still there.
+fn alive(file: &Path) -> bool {
+    let pid = std::fs::read_to_string(file).unwrap();
+    Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[test]
+fn a_command_ends_with_the_connection_that_asked_for_it() {
+    let world = World::new();
+    let mut served = Served::start(&world);
+
+    let wrote = served.call("write_file", json!({ "path": "a.txt", "content": "one\n" }));
+    assert!(wrote["Ok"].is_string(), "{wrote}");
+    assert_eq!(
+        std::fs::read_to_string(world.project().join("a.txt")).unwrap(),
+        "one\n"
+    );
+    let outside = served.call("read_file", json!({ "path": "../../../here/bin/ssh" }));
+    assert!(outside["Err"].is_string(), "{outside}");
+
+    let ran = served.call("run_shell", json!({ "command": "cat a.txt; exit 3" }));
+    if ran["Err"]
+        .as_str()
+        .is_some_and(|error| error.contains("confinement is unavailable"))
+    {
+        eprintln!("skipped: this machine cannot confine a shell");
+        return;
+    }
+    assert!(ran["Ok"].to_string().contains("one"), "{ran}");
+
+    // The connection breaks while a command runs.
+    let pid = world.project().join("pid");
+    served.send(json!({ "tool": "run_shell", "args": { "command": "echo $$ > pid; sleep 100" } }));
+    wait_for("the command to start", || {
+        std::fs::read_to_string(&pid).is_ok_and(|text| text.ends_with('\n'))
+    });
+    assert!(alive(&pid));
+    drop(served.stdin.take());
+    wait_for("the other side to exit", || {
+        served.child.try_wait().unwrap().is_some()
+    });
+    wait_for("the command to end", || !alive(&pid));
+}

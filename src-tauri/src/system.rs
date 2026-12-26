@@ -307,7 +307,8 @@ pub fn open_session_window(
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
-    builder.build().map_err(|e| e.to_string())?;
+    let window = builder.build().map_err(|e| e.to_string())?;
+    crate::linux_microphone::allow(window.as_ref());
     Ok(())
 }
 

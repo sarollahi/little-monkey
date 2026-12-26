@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { asRemoteWorkspace, type RemoteWorkspace } from "../lib/remoteWorkspace";
 import { hasDraft } from "../lib/composerDrafts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -50,7 +51,7 @@ const PERSIST_DEBOUNCE_MS = 400;
 
 /** Default title assigned to a freshly created session, before its first
  * user message (if any) derives a real one. */
-const DEFAULT_TITLE = "New session";
+export const DEFAULT_TITLE = "New session";
 
 /** Max length (in characters, before the ellipsis) a title derived from a
  * user message is truncated to. */
@@ -102,6 +103,8 @@ export interface ChatSession {
    * app-global and can change after a session is created. Falls back to
    * the current primary root at click time if null (older sessions). */
   workspacePath: string | null;
+  /** Set instead of `workspacePath` when the chat works on another computer. */
+  remoteWorkspace?: RemoteWorkspace | null;
   /** Address of the pull request this chat last worked on, so that the chat
    * can be archived with it. */
   pullRequestUrl?: string | null;
@@ -560,6 +563,8 @@ export interface SessionStore {
   /** Sets (or clears with `null`) the persona applied to `sessionId`'s system
    * prompt — see `ChatSession.personaId`. */
   setSessionPersona: (sessionId: string, personaId: string | null) => void;
+  /** Moves a chat that has not started to another computer, or back with `null`. */
+  setSessionRemoteWorkspace: (sessionId: string, remoteWorkspace: RemoteWorkspace | null) => void;
   /** Sets the chat's answer style, `null` for the normal one. */
   setSessionAnswerStyle: (sessionId: string, answerStyle: AnswerStyle | null) => void;
   /** Toggles whether `stackId` is attached to `sessionId` — see
@@ -821,6 +826,7 @@ function cloneSessionAsFork(source: ChatSession): ChatSession {
     comparisonBranch: null,
     crewRun: null,
     workspacePath: source.workspacePath,
+    remoteWorkspace: source.remoteWorkspace ?? null,
     personaId: source.personaId,
     answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
@@ -859,6 +865,7 @@ function cloneComparisonBranch(source: ChatSession, groupId: string, index: numb
     },
     crewRun: null,
     workspacePath: source.workspacePath,
+    remoteWorkspace: source.remoteWorkspace ?? null,
     personaId: source.personaId,
     answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
@@ -888,6 +895,7 @@ function clonePromotedBranch(source: ChatSession): ChatSession {
     comparisonBranch: null,
     crewRun: null,
     workspacePath: source.workspacePath,
+    remoteWorkspace: source.remoteWorkspace ?? null,
     personaId: source.personaId,
     answerStyle: source.answerStyle,
     attachedStackIds: [...source.attachedStackIds],
@@ -920,6 +928,7 @@ function cloneCrewSession(source: ChatSession, run: CrewRun): ChatSession {
     comparisonBranch: null,
     crewRun: structuredClone(run),
     workspacePath: source.workspacePath,
+    remoteWorkspace: source.remoteWorkspace ?? null,
     personaId: run.coordinator.persona?.id ?? null,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
@@ -974,6 +983,7 @@ function clonePromotedCrew(source: ChatSession, run: CrewRun): ChatSession {
     comparisonBranch: null,
     crewRun: null,
     workspacePath: source.workspacePath,
+    remoteWorkspace: source.remoteWorkspace ?? null,
     personaId: run.coordinator.persona?.id ?? null,
     attachedStackIds: [...source.attachedStackIds],
     docChatMode: source.docChatMode,
@@ -1537,6 +1547,7 @@ function normalizeSession(raw: Partial<ChatSession>, interruptRunning: boolean):
     comparisonBranch: normalizeComparisonBranch(raw.comparisonBranch, interruptRunning),
     crewRun: normalizeCrewRun(raw.crewRun, interruptRunning),
     workspacePath: raw.workspacePath ?? null,
+    remoteWorkspace: asRemoteWorkspace(raw.remoteWorkspace),
     pullRequestUrl: typeof raw.pullRequestUrl === "string" ? raw.pullRequestUrl : null,
     personaId: typeof raw.personaId === "string" ? raw.personaId : null,
     answerStyle: asAnswerStyle(raw.answerStyle),
@@ -2196,6 +2207,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       pinned: target.pinned,
       groupId: target.groupId,
       workspacePath: target.workspacePath,
+      remoteWorkspace: target.remoteWorkspace ?? null,
       personaId: target.personaId,
       attachedStackIds: [...target.attachedStackIds],
       docChatMode: target.docChatMode,
@@ -2671,6 +2683,16 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   moveSessionsToFolder: (from, to) => {
     set((state) => {
       const sessions = state.sessions.map((s) => (s.workspacePath === from ? { ...s, workspacePath: to } : s));
+      persist(sessions, state.activeSessionId, state.groups);
+      return { sessions };
+    });
+  },
+
+  setSessionRemoteWorkspace: (sessionId, remoteWorkspace) => {
+    set((state) => {
+      const workspacePath = remoteWorkspace ? null : primaryRoot(useWorkspaceStore.getState().roots)?.path ?? null;
+      const sessions = state.sessions.map((s) =>
+        s.id === sessionId && s.messages.length === 0 ? { ...s, remoteWorkspace, workspacePath } : s);
       persist(sessions, state.activeSessionId, state.groups);
       return { sessions };
     });

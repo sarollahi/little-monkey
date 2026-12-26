@@ -22,8 +22,8 @@
 //! Everything about the browser round trip is *borrowed*, not copied, from
 //! `mcp_oauth.rs`: [`crate::mcp_oauth::LoopbackListener`] (via its
 //! `bind_port`), `loopback_port_for`, `await_callback`, `CallbackParams`,
-//! `cancellable_oauth_step`, `oauth_cancel_token_for`,
-//! `release_oauth_cancel_token` and `refresh_lock_for`. The one deliberate
+//! `cancellable_oauth_step`, `oauth_cancel_token_for` and
+//! `release_oauth_cancel_token`. The one deliberate
 //! difference is the port: it is derived from the **provider**, not from an
 //! account id, so the redirect URI is a single stable string the user
 //! registers once and every account of that provider reuses. The cost of that
@@ -183,7 +183,7 @@ pub(crate) struct OAuthProviderSpec {
     authorize_url: &'static str,
     token_url: &'static str,
     revoke: Option<(&'static str, &'static str, RevokeBody)>,
-    scopes: &'static [&'static str],
+    pub(crate) scopes: &'static [&'static str],
     extra_authorize_params: &'static [(&'static str, &'static str)],
     /// Whether to send `code_challenge`/`code_challenge_method=S256`.
     pub pkce: bool,
@@ -204,7 +204,7 @@ pub(crate) struct OAuthProviderSpec {
 /// URL, token URL, PKCE support, client-secret policy and a loopback redirect
 /// are documented; anything the documentation leaves open is named as an
 /// exclusion in `docs/limitations.md` instead of guessed at.
-const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
+pub(crate) const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
     // Google — https://developers.google.com/identity/protocols/oauth2/native-app
     // `access_type=offline` + `prompt=consent` are what make Google issue a
     // refresh token at all (the same note `mcp_oauth.rs`'s
@@ -218,7 +218,7 @@ const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
             "https://oauth2.googleapis.com/revoke",
             RevokeBody::FormToken,
         )),
-        scopes: &["https://www.googleapis.com/auth/drive.metadata.readonly"],
+        scopes: &["https://www.googleapis.com/auth/drive.readonly"],
         extra_authorize_params: &[("access_type", "offline"), ("prompt", "consent")],
         pkce: true,
         secret: SecretPolicy::Required,
@@ -289,8 +289,9 @@ const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
         },
     },
     // Asana — https://developers.asana.com/docs/oauth
-    // `users:read` is Asana's granular read-only scope; it is what
-    // `/users/me` needs and nothing more.
+    // Asana's granular read-only scopes: `users:read` is what `/users/me`
+    // needs, the others are what reading tasks needs. An app has to have the
+    // same ones switched on in Asana's developer console.
     OAuthProviderSpec {
         provider: ConnectorProvider::Asana,
         authorize_url: "https://app.asana.com/-/oauth_authorize",
@@ -300,7 +301,13 @@ const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
             "https://app.asana.com/-/oauth_revoke",
             RevokeBody::FormToken,
         )),
-        scopes: &["users:read"],
+        scopes: &[
+            "users:read",
+            "workspaces:read",
+            "workspaces.typeahead:read",
+            "tasks:read",
+            "stories:read",
+        ],
         extra_authorize_params: &[],
         pkce: true,
         secret: SecretPolicy::Required,
@@ -326,7 +333,11 @@ const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
             "https://api.dropboxapi.com/2/auth/token/revoke",
             RevokeBody::BearerEmpty,
         )),
-        scopes: &["account_info.read", "files.metadata.read"],
+        scopes: &[
+            "account_info.read",
+            "files.metadata.read",
+            "files.content.read",
+        ],
         extra_authorize_params: &[("token_access_type", "offline")],
         pkce: true,
         secret: SecretPolicy::Optional,
@@ -382,7 +393,7 @@ const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
         authorize_url: "https://airtable.com/oauth2/v1/authorize",
         token_url: "https://airtable.com/oauth2/v1/token",
         revoke: None,
-        scopes: &["user.email:read", "schema.bases:read"],
+        scopes: &["user.email:read", "schema.bases:read", "data.records:read"],
         extra_authorize_params: &[],
         pkce: true,
         secret: SecretPolicy::Never,
@@ -436,7 +447,12 @@ const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
         authorize_url: "https://app.hubspot.com/oauth/authorize",
         token_url: "https://api.hubapi.com/oauth/v1/token",
         revoke: None,
-        scopes: &["oauth"],
+        scopes: &[
+            "oauth",
+            "crm.objects.contacts.read",
+            "crm.objects.companies.read",
+            "crm.objects.deals.read",
+        ],
         extra_authorize_params: &[],
         pkce: false,
         secret: SecretPolicy::Required,
@@ -486,7 +502,7 @@ const OAUTH_PROVIDERS: &[OAuthProviderSpec] = &[
         authorize_url: "https://{host}/oauth/authorize",
         token_url: "https://{host}/oauth/token",
         revoke: Some(("POST", "https://{host}/oauth/revoke", RevokeBody::FormToken)),
-        scopes: &["read_user"],
+        scopes: &["read_user", "read_api"],
         extra_authorize_params: &[],
         pkce: true,
         secret: SecretPolicy::Optional,
@@ -1177,7 +1193,31 @@ fn account_host_and_tenant(
     }
 }
 
+/// Where a GitLab or Zendesk account's instance is, `https://<host>`.
+pub(crate) fn instance_origin(account: &ConnectorAccount) -> Result<String, String> {
+    let spec = spec_for(account.provider)
+        .ok_or_else(|| format!("Connector '{}' is not an OAuth account", account.id))?;
+    let (host, _) = account_host_and_tenant(spec, account)?;
+    let host = host.ok_or_else(|| format!("Connector '{}' has no instance host", account.id))?;
+    Ok(format!("https://{}", normalize_host(&host)?))
+}
+
 // --- access tokens ----------------------------------------------------------
+
+/// The one lock under which an account's tokens are refreshed. For the whole
+/// process rather than part of `AppState`, because knowledge indexing reads
+/// accounts without one.
+fn refresh_lock(account_id: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    type Locks = std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>;
+    static LOCKS: std::sync::LazyLock<std::sync::Mutex<Locks>> =
+        std::sync::LazyLock::new(Default::default);
+    LOCKS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(account_id.to_string())
+        .or_default()
+        .clone()
+}
 
 /// Refreshes `tokens` when they are within [`REFRESH_SKEW_MS`] of expiring.
 /// `Ok(None)` means the stored access token is still good and nothing was
@@ -1243,16 +1283,13 @@ async fn refresh_if_expired(
 /// stored one has expired.
 ///
 /// The refresh is serialized per account through
-/// `mcp_oauth::refresh_lock_for(state, "connector:<id>")` and the record is
+/// [`refresh_lock`] and the record is
 /// re-read *inside* the lock, so two concurrent callers redeem a rotating
 /// refresh token once rather than racing and having the loser's request
 /// rejected. The new record is written with a single `set_password`; unlike
 /// `mcp_oauth`'s `StagedOAuthExchange` there is no second record to keep in
 /// step, because a refresh never rewrites the client registration.
-pub(crate) async fn access_token(
-    state: &AppState,
-    account: &ConnectorAccount,
-) -> Result<String, String> {
+pub(crate) async fn access_token(account: &ConnectorAccount) -> Result<String, String> {
     let spec = spec_for(account.provider)
         .ok_or_else(|| format!("Connector '{}' is not an OAuth account", account.id))?;
     let tokens = load_tokens(&account.id)?;
@@ -1264,7 +1301,7 @@ pub(crate) async fn access_token(
         return Ok(tokens.access_token);
     }
 
-    let lock = crate::mcp_oauth::refresh_lock_for(state, &format!("connector:{}", account.id));
+    let lock = refresh_lock(&account.id);
     let _guard = lock.lock().await;
     // Re-read inside the lock: another task may have refreshed while this one
     // was waiting, in which case its rotated refresh token is now the only
@@ -1290,13 +1327,10 @@ pub(crate) async fn access_token(
 
 /// `reverify_impl`'s OAuth arm: a fresh access token plus the one read-only
 /// identity call.
-pub(crate) async fn verify_account(
-    state: &AppState,
-    account: &ConnectorAccount,
-) -> Result<String, String> {
+pub(crate) async fn verify_account(account: &ConnectorAccount) -> Result<String, String> {
     let spec = spec_for(account.provider)
         .ok_or_else(|| format!("Connector '{}' is not an OAuth account", account.id))?;
-    let token = access_token(state, account).await?;
+    let token = access_token(account).await?;
     let (host, tenant) = account_host_and_tenant(spec, account)?;
     let endpoints = resolve_endpoints(spec, host.as_deref(), &tenant)?;
     verify_identity(spec, &endpoints, false, &token).await
@@ -1314,10 +1348,10 @@ pub(crate) async fn verify_account(
 /// fails is ignored: the stale token is still tried, and nothing stops the
 /// removal either way.
 ///
-/// That refresh runs under the same `connector:<id>` lock [`access_token`]
+/// That refresh runs under the same [`refresh_lock`] that [`access_token`]
 /// takes, so a removal racing a reverify in this process cannot redeem a
 /// rotating refresh token twice.
-pub async fn revoke_and_forget(state: &AppState, account: &ConnectorAccount) {
+pub async fn revoke_and_forget(account: &ConnectorAccount) {
     let Some(spec) = spec_for(account.provider) else {
         return;
     };
@@ -1331,7 +1365,7 @@ pub async fn revoke_and_forget(state: &AppState, account: &ConnectorAccount) {
     ) else {
         return;
     };
-    let lock = crate::mcp_oauth::refresh_lock_for(state, &format!("connector:{}", account.id));
+    let lock = refresh_lock(&account.id);
     let _guard = lock.lock().await;
     let tokens = match crate::run_commands::unix_time_ms() {
         Ok(now) => match refresh_if_expired(spec, &endpoints, false, &client, &tokens, now).await {
@@ -1902,7 +1936,7 @@ mod tests {
         assert_eq!(pairs["code_challenge_method"], "S256");
         assert_eq!(
             pairs["scope"],
-            "https://www.googleapis.com/auth/drive.metadata.readonly"
+            "https://www.googleapis.com/auth/drive.readonly"
         );
     }
 
@@ -2770,12 +2804,11 @@ mod tests {
         // `concurrent_get_access_token_calls_for_the_same_server_id_are_serialized_not_parallel`:
         // `access_token` short-circuits before the lock when no credential is
         // stored, so what is exercised is the lock keying itself.
-        let state = AppState::default();
         let id = unique_id("refresh-lock");
-        let a = crate::mcp_oauth::refresh_lock_for(&state, &format!("connector:{id}"));
-        let b = crate::mcp_oauth::refresh_lock_for(&state, &format!("connector:{id}"));
+        let a = refresh_lock(&id);
+        let b = refresh_lock(&id);
         assert!(Arc::ptr_eq(&a, &b));
-        let other = crate::mcp_oauth::refresh_lock_for(&state, &format!("connector:{id}-other"));
+        let other = refresh_lock(&format!("{id}-other"));
         assert!(!Arc::ptr_eq(&a, &other));
         let guard = a.lock().await;
         assert!(b.try_lock().is_err(), "the second caller must block");
@@ -2885,7 +2918,7 @@ mod tests {
             last_error: None,
             connection: None,
         };
-        revoke_and_forget(&AppState::default(), &account).await;
+        revoke_and_forget(&account).await;
     }
 
     #[test]

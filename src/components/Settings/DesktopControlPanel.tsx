@@ -8,6 +8,7 @@ import {
   type MouseButtonKind,
 } from "../../store/desktopControlStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
 

@@ -28,6 +28,7 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
   const [asking, setAsking] = useState(false);
   const [merging, setMerging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
   const open = pullRequest.state === "OPEN";
   const unfinished = checks.failed + checks.pending + checks.cancelled > 0;
 
@@ -57,6 +58,20 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
     setMerging(false);
   }
 
+  async function mergeWhenReady(on: boolean) {
+    setSwitching(true);
+    setError(null);
+    try {
+      if (on && !(await confirm(t("PullRequestBar.confirmMergeWhenReady", { number, base }), { kind: "warning" }))) return;
+      await invoke("pull_request_merge_when_ready", { url, on });
+      await usePullRequestStore.getState().refresh();
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setSwitching(false);
+    }
+  }
+
   const facts: [text: string, color: string][] = [];
   if (pullRequest.state !== "OPEN") facts.push([t(pullRequest.state === "MERGED" ? "PullRequestBar.merged" : "PullRequestBar.closed"), "text-muted"]);
   else {
@@ -68,6 +83,7 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
     if (pullRequest.review_decision === "APPROVED") facts.push([t("PullRequestBar.approved"), "text-success"]);
     if (pullRequest.review_decision === "CHANGES_REQUESTED") facts.push([t("PullRequestBar.changesRequested"), "text-danger"]);
     if (comments) facts.push([t("PullRequestBar.openComments", { count: comments }), "text-muted"]);
+    if (pullRequest.merges_when_ready) facts.push([t("PullRequestBar.mergesWhenReady"), "text-accent"]);
   }
 
   return (
@@ -99,6 +115,15 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
             >
               <Wrench size={13} />
             </IconButton>
+            {pullRequest.merges_when_ready ? (
+              <Button size="sm" variant="secondary" disabled={switching} onClick={() => void mergeWhenReady(false)}>
+                {t("PullRequestBar.stopMergeWhenReady")}
+              </Button>
+            ) : pullRequest.can_merge_when_ready && !pullRequest.can_merge && !pullRequest.is_draft && (
+              <Button size="sm" variant="secondary" disabled={switching} onClick={() => void mergeWhenReady(true)}>
+                <GitMerge size={13} /> {t("PullRequestBar.mergeWhenReady")}
+              </Button>
+            )}
             {pullRequest.can_merge && !pullRequest.is_draft && (
               <Button size="sm" variant={unfinished ? "secondary" : "primary"} disabled={asking || merging} onClick={() => void merge()}>
                 <GitMerge size={13} /> {t(merging ? "PullRequestBar.merging" : "PullRequestBar.merge")}

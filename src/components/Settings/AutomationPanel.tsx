@@ -21,6 +21,7 @@ import { useWebStore, type FetchProvider, type SearchProvider } from "../../stor
 import { useCliInstallStore } from "../../store/cliInstallStore";
 import { providerModelKey } from "../../lib/visionModels";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { errorMessage } from "../../lib/errors";
 import {
   ROUTING_TASK_CLASSES,

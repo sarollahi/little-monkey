@@ -98,7 +98,7 @@ import {
 } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
-import { usePullRequestStore } from "../../store/pullRequestStore";
+import { isAboutFolder, usePullRequestStore } from "../../store/pullRequestStore";
 import { useSideChatStore } from "../../store/sideChatStore";
 import SideChatPanel from "./SideChatPanel";
 import { TASK_TOOL, PRESENT_PLAN_TOOL, buildTools, toolsForWorkspace } from "../../lib/tools";
@@ -258,6 +258,7 @@ function activeModelDescription(): string {
 
 /** Loaded with the first realtime conversation; most chats never have one. */
 const PullRequestBar = lazy(() => import("./PullRequestBar").then((module) => ({ default: module.PullRequestBar })));
+const NewPullRequestBar = lazy(() => import("./NewPullRequestBar").then((module) => ({ default: module.NewPullRequestBar })));
 const RealtimeTalkBar = lazy(() => import("./RealtimeTalkBar").then((module) => ({ default: module.RealtimeTalkBar })));
 
 /** Whether a message written now has to wait. */
@@ -409,14 +410,11 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   );
   const showPullRequest = useSettingsStore((state) => state.showPullRequest);
   const openPullRequest = usePullRequestStore((state) => state.pullRequest);
+  const hasUnpublishedWork = usePullRequestStore((state) => state.unpublished !== null);
   const pullRequestRoot = usePullRequestStore((state) => state.root);
-  // A chat about another folder has nothing to do with it. One without
-  // messages will be about the open folder.
-  const pullRequest = useSessionStore((state) => {
-    const session = state.sessions.find(({ id }) => id === sessionId);
-    return Boolean(session && !session.recoveryOnly
-      && (session.messages.length === 0 || session.workspacePath === pullRequestRoot));
-  }) && showPullRequest ? openPullRequest : null;
+  const isAboutOpenFolder = useSessionStore((state) =>
+    isAboutFolder(state.sessions.find(({ id }) => id === sessionId), pullRequestRoot));
+  const pullRequest = isAboutOpenFolder && showPullRequest ? openPullRequest : null;
   const sessionCollaborationEnabled=useSettingsStore((state)=>state.sessionCollaborationEnabled);
   // Read persisted SQLite inbox rows while this chat is idle and visible.
   // The mailbox NEVER starts an autonomous model execution.
@@ -1865,6 +1863,11 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         {pullRequest && (
           <Suspense fallback={null}>
             <PullRequestBar sessionId={sessionId} pullRequest={pullRequest} />
+          </Suspense>
+        )}
+        {hasUnpublishedWork && isAboutOpenFolder && showPullRequest && (
+          <Suspense fallback={null}>
+            <NewPullRequestBar sessionId={sessionId} />
           </Suspense>
         )}
         <QueuedMessages

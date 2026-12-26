@@ -9,7 +9,7 @@
 use std::time::{Duration, SystemTime};
 
 use globset::GlobBuilder;
-use little_monkey_lib::{checkpoints, file_tools, memory, workspace, AppState};
+use little_monkey_lib::{checkpoints, document_writer, file_tools, memory, workspace, AppState};
 use regex::Regex;
 use walkdir::WalkDir;
 
@@ -236,7 +236,13 @@ pub async fn write_file(
     // before a prompt is even shown.
     let (resolved, root) = workspace::resolve_path_and_root(state, path)?;
 
-    let detail = format!("Write {} bytes to {}", content.len(), path);
+    let document = document_writer::prepare(std::path::Path::new(path), content, &|picture| {
+        workspace::resolve_path_and_root(state, picture).map(|(resolved, _)| resolved)
+    })?;
+    let detail = match &document {
+        Some(document) => document.describe_for_permission(path, resolved.exists()),
+        None => format!("Write {} bytes to {}", content.len(), path),
+    };
     perms
         .request_with_path("write_file", &detail, &resolved, &root)
         .await?;
@@ -246,8 +252,14 @@ pub async fn write_file(
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create parent directories for '{path}': {e}"))?;
     }
-    std::fs::write(&resolved, content).map_err(|e| format!("Failed to write '{path}': {e}"))?;
-    Ok(format!("Wrote {} bytes to {}", content.len(), path))
+    let bytes = document
+        .as_ref()
+        .map_or(content.as_bytes(), |document| &document.bytes);
+    std::fs::write(&resolved, bytes).map_err(|e| format!("Failed to write '{path}': {e}"))?;
+    Ok(match &document {
+        Some(document) => document.describe_result(path),
+        None => format!("Wrote {} bytes to {}", content.len(), path),
+    })
 }
 
 /// Every replacement an `edit_file` call asks for: `old_string`/`new_string`/
@@ -264,6 +276,16 @@ fn edits_from_args(args: &serde_json::Value) -> Result<Vec<file_tools::EditReque
         args["replace_all"].as_bool().unwrap_or(false),
         additional,
     )
+}
+
+/// What `edit_file` would change, as its permission question shows it.
+pub fn describe_edit(state: &AppState, args: &serde_json::Value) -> Result<String, String> {
+    let path = args["path"].as_str().unwrap_or_default();
+    let edits = edits_from_args(args)?;
+    let (resolved, _) = workspace::resolve_path_and_root(state, path)?;
+    let current =
+        std::fs::read_to_string(&resolved).map_err(|e| format!("Failed to read '{path}': {e}"))?;
+    Ok(file_tools::describe_for_permission(path, &file_tools::plan_edits(path, &current, &edits)?))
 }
 
 /// `args` is the model's own tool call. `checkpoint_id`: see `write_file`

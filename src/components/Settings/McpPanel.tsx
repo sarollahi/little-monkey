@@ -20,6 +20,7 @@ import {
   type McpStatus,
 } from "../../store/mcpStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { AddMcpServerForm, type McpServerDraft } from "./AddMcpServerForm";
 import { McpBundleInstall } from "./McpBundleInstall";
 import { errorMessage } from "../../lib/errors";

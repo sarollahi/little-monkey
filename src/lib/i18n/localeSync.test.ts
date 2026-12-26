@@ -34,7 +34,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { en } from "./locales/en";
+import { en } from "./locales/enAll";
 import { ALL_TRANSLATIONS } from "./allTranslations";
 import { LOCALES, DEFAULT_LOCALE, type LocaleCode } from "./locales";
 import { deTranslatedKeys } from "./locales/de";

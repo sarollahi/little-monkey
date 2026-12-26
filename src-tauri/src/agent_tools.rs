@@ -17,7 +17,7 @@ pub fn tool_definitions() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "read_file",
-                "description": "Read a text file in the workspace. Every line comes back as its line number, a tab, then the text; long files are returned in parts, ending with a note that names the next start_line. Pass start_line and end_line to read only the lines you need, for example around a grep match. Path is resolved relative to the workspace root and must not escape it.",
+                "description": "Read a text file in the workspace. Every line comes back as its line number, a tab, then the text; long files are returned in parts, ending with a note that names the next start_line. Pass start_line and end_line to read only the lines you need, for example around a grep match. Word, Excel and PowerPoint files come as Markdown. Path is resolved relative to the workspace root and must not escape it.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -34,7 +34,7 @@ pub fn tool_definitions() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "write_file",
-                "description": "Create or overwrite a file in the workspace with the given content, creating parent directories as needed. Requires user permission.",
+                "description": "Create or overwrite a file in the workspace with the given content, creating parent directories as needed. A path ending in .docx, .pdf, .pptx or .xlsx makes a real document out of Markdown content. In a .pptx a line of --- starts the next slide. In an .xlsx each # heading starts a sheet that holds a Markdown table or CSV, and cells may hold formulas like =SUM(B2:B9). Requires user permission.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -415,6 +415,51 @@ pub fn chat_search_tool_defs() -> Vec<serde_json::Value> {
                         "from_message": { "type": "integer", "description": "The message number to start at (default 0, the beginning)." }
                     },
                     "required": ["chat_id"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+    ]
+}
+
+/// The `search_accounts` and `read_account_item` tools, which look into the
+/// services the user has connected (see [`crate::connector_reader`]). Offered
+/// only when there is an account to read, and naming the ones there are; not
+/// published in the contract, for the reason [`chat_search_tool_defs`] is not.
+pub fn account_tool_defs(accounts: &[String]) -> Vec<serde_json::Value> {
+    let accounts = accounts.join(", ");
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "search_accounts",
+                "description": format!("Search what the user keeps in the services they connected: files, pages, issues, tasks, tickets, records. Connected: {accounts}. Returns results with an account, id, title, kind, url and date; read one with read_account_item. In Slack it finds channels and in Airtable tables, by name, because neither can be searched. Requires user permission."),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "A few words that are likely in the title or text. Leave empty for what changed last." },
+                        "account": { "type": "string", "description": "Only this account, by the name the user gave it, or a service such as Notion. Default: all of them." },
+                        "max_results": { "type": "integer", "description": "Results per account (default 8, maximum 25)." }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "read_account_item",
+                "description": "Read one result of search_accounts: the text of a document, page or file, an issue or ticket with its comments, the latest messages of a Slack channel, or an Airtable table as CSV. Paginate long ones with start_index/max_chars when the result says truncated. Requires user permission.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "account": { "type": "string", "description": "The account of the result, exactly as search_accounts gave it." },
+                        "id": { "type": "string", "description": "The id of the result, exactly as search_accounts gave it." },
+                        "start_index": { "type": "integer", "description": "Character offset to start at (default 0)." },
+                        "max_chars": { "type": "integer", "description": "Maximum characters to return (default 20000, maximum 100000)." }
+                    },
+                    "required": ["account", "id"],
                     "additionalProperties": false
                 }
             }

@@ -363,15 +363,14 @@ pub(crate) enum RequestBody<'a> {
 ///
 /// # Why the run scope is entered here
 ///
-/// Identical to [`verified_call`]'s: this is a `scoped`, so it *shadows* an
-/// outer scope. Every caller — the thirteen connector/triage ones through
+/// Nearly every caller — the thirteen connector/triage ones through
 /// [`verified_call`], plus `connector_oauth.rs`'s code exchange, refresh,
 /// revoke and identity verification — is a person clicking something in
 /// Settings (connect, reverify, remove), so
-/// [`crate::run_scope::Unattributed::UserAction`] is honest for all of them.
-/// `connectors::read_credential` refuses an OAuth account precisely so a
-/// durable run can never drive a token refresh through here and have its
-/// egress silently relabelled as a user action.
+/// [`crate::run_scope::Unattributed::UserAction`] is honest for them. The one
+/// other caller is `connector_reader.rs`, which may have to refresh a token
+/// in the middle of a run: a scope that is already there is therefore kept, so
+/// that the refresh is recorded as the run's and not as the user's.
 pub(crate) async fn verified_call_with_body(
     method: reqwest::Method,
     url: &Url,
@@ -381,27 +380,57 @@ pub(crate) async fn verified_call_with_body(
     basic_auth: Option<(&str, &str)>,
     body: RequestBody<'_>,
 ) -> Result<Vec<u8>, String> {
+    let call = verified_call_within_scope(
+        method,
+        url,
+        allowed_origin,
+        allow_loopback,
+        headers,
+        basic_auth,
+        body,
+    );
+    if crate::run_scope::current().is_some() {
+        return call.await;
+    }
     crate::run_scope::scoped(
         crate::run_scope::RunScope::Unattributed(crate::run_scope::Unattributed::UserAction),
-        verified_call_within_scope(
-            method,
-            url,
-            allowed_origin,
-            allow_loopback,
-            headers,
-            basic_auth,
-            body,
-        ),
+        call,
     )
     .await
 }
 
-/// [`verified_call`]'s body, with the scope already established.
-///
-/// Split out rather than wrapping the body in an `async` block for the reason
-/// `web.rs`'s `fetch_within_scope` was: the `scoped` call stays one readable frame
-/// and this function's own diff stays empty. The refusal is raised while this
-/// future is being polled, which is what puts it inside the scope.
+/// How long a [`pinned_request`] may take, how much it may bring back, and what
+/// its errors call it.
+pub(crate) struct RequestLimits {
+    pub what: &'static str,
+    pub timeout: Duration,
+    pub max_bytes: usize,
+}
+
+/// What a [`pinned_request`] brought back. A redirect has a `location` and no
+/// body; whether to go there is the caller's decision.
+pub(crate) struct PinnedAnswer {
+    pub status: reqwest::StatusCode,
+    pub location: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// The start of an error answer. It is provider-controlled, stored in
+/// `last_error`, printed raw by `monkey connectors list` and included in the
+/// audit export — so a control character in it could forge a line or emit ANSI
+/// in an operator's terminal. Same rule `connector_oauth::checked_identity`
+/// applies to the identity string.
+pub(crate) fn error_snippet(body: &[u8]) -> String {
+    String::from_utf8_lossy(body)
+        .chars()
+        .take(300)
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
+/// [`verified_call`]'s body, with the scope already established. The refusal is
+/// raised while this future is being polled, which is what puts it inside the
+/// scope.
 async fn verified_call_within_scope(
     method: reqwest::Method,
     url: &Url,
@@ -411,6 +440,49 @@ async fn verified_call_within_scope(
     basic_auth: Option<(&str, &str)>,
     body: RequestBody<'_>,
 ) -> Result<Vec<u8>, String> {
+    let limits = RequestLimits {
+        what: "Verification",
+        timeout: VERIFY_TIMEOUT,
+        max_bytes: MAX_VERIFY_BYTES,
+    };
+    let answer = pinned_request(
+        method,
+        url,
+        allowed_origin,
+        allow_loopback,
+        headers,
+        basic_auth,
+        body,
+        &limits,
+    )
+    .await?;
+    if answer.status.is_redirection() {
+        return Err("Verification response was a redirect — refusing to follow".to_string());
+    }
+    if !answer.status.is_success() {
+        return Err(format!(
+            "Verification failed with HTTP {}: {}",
+            answer.status,
+            error_snippet(&answer.body)
+        ));
+    }
+    Ok(answer.body)
+}
+
+/// One request to one address that was checked first and cannot change
+/// afterwards. Enters no run scope: that is the caller's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn pinned_request(
+    method: reqwest::Method,
+    url: &Url,
+    allowed_origin: &str,
+    allow_loopback: bool,
+    headers: &[(&'static str, String)],
+    basic_auth: Option<(&str, &str)>,
+    body: RequestBody<'_>,
+    allowed: &RequestLimits,
+) -> Result<PinnedAnswer, String> {
+    let what = allowed.what;
     let policy =
         crate::knowledge_pipeline::UrlSourcePolicy::new([allowed_origin], allow_loopback, false)
             .map_err(|e| e.to_string())?;
@@ -429,7 +501,7 @@ async fn verified_call_within_scope(
     let socket = SocketAddr::new(addresses[0], port);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(VERIFY_TIMEOUT)
+        .timeout(allowed.timeout)
         .resolve(host, socket)
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
@@ -449,39 +521,40 @@ async fn verified_call_within_scope(
 
     let response = crate::egress::send(request)
         .await
-        .map_err(|e| format!("Verification request failed: {e}"))?;
-    if response.status().is_redirection() {
-        return Err("Verification response was a redirect — refusing to follow".to_string());
-    }
+        .map_err(|e| format!("{what} request failed: {e}"))?;
     let status = response.status();
+    if status.is_redirection() {
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        return Ok(PinnedAnswer {
+            status,
+            location,
+            body: Vec::new(),
+        });
+    }
+    let too_large = || format!("{what} response exceeds the size limit");
     if let Some(length) = response.content_length() {
-        if length as usize > MAX_VERIFY_BYTES {
-            return Err("Verification response exceeds the size limit".to_string());
+        if length as usize > allowed.max_bytes {
+            return Err(too_large());
         }
     }
     let mut stream = response.bytes_stream();
     let mut body = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Verification response stream failed: {e}"))?;
-        if body.len().saturating_add(chunk.len()) > MAX_VERIFY_BYTES {
-            return Err("Verification response exceeds the size limit".to_string());
+        let chunk = chunk.map_err(|e| format!("{what} response stream failed: {e}"))?;
+        if body.len().saturating_add(chunk.len()) > allowed.max_bytes {
+            return Err(too_large());
         }
         body.extend_from_slice(&chunk);
     }
-    if !status.is_success() {
-        // The body is provider-controlled and this snippet is stored in
-        // `last_error`, printed raw by `monkey connectors list` and included
-        // in the audit export — so a control character in it could forge a
-        // line or emit ANSI in an operator's terminal. Same rule
-        // `connector_oauth::checked_identity` applies to the identity string.
-        let snippet: String = String::from_utf8_lossy(&body)
-            .chars()
-            .take(300)
-            .map(|c| if c.is_control() { '\u{fffd}' } else { c })
-            .collect();
-        return Err(format!("Verification failed with HTTP {status}: {snippet}"));
-    }
-    Ok(body)
+    Ok(PinnedAnswer {
+        status,
+        location: None,
+        body,
+    })
 }
 
 async fn verify_slack(token: &str) -> Result<String, String> {
@@ -830,10 +903,7 @@ pub fn credential_for_account(account: &ConnectorAccount) -> Result<String, Stri
 pub(crate) fn read_credential(account: &ConnectorAccount) -> Result<String, String> {
     // An OAuth account's keychain entry holds a token *record* (access token,
     // refresh token, expiry), not a bearer credential, and reading it raw
-    // would skip the refresh. Refusing here also keeps a durable run
-    // (knowledge sync, triage) from triggering a refresh inside
-    // `verified_call`'s `Unattributed::UserAction` scope and mislabelling
-    // that run's egress — see `verified_call_with_body`'s run-scope note.
+    // would skip the refresh.
     if crate::connector_oauth::spec_for(account.provider).is_some() {
         return Err(format!(
             "'{}' is an OAuth account — read its token through connector_oauth::access_token, which refreshes it",
@@ -1404,7 +1474,7 @@ pub async fn remove_account(state: &AppState, path: &Path, id: &str) -> Result<(
         .into_iter()
         .find(|account| account.id == id);
     if let Some(account) = &removed {
-        crate::connector_oauth::revoke_and_forget(state, account).await;
+        crate::connector_oauth::revoke_and_forget(account).await;
     }
     // The per-provider OAuth app registration is deliberately *kept*: it is
     // shared by every account of that provider, and both the Connectors panel
@@ -1507,9 +1577,7 @@ pub async fn reverify_impl(
             | ConnectorProvider::Zendesk
             | ConnectorProvider::Hubspot
             | ConnectorProvider::Discord
-            | ConnectorProvider::Gitlab => {
-                crate::connector_oauth::verify_account(state, &account).await
-            }
+            | ConnectorProvider::Gitlab => crate::connector_oauth::verify_account(&account).await,
             // Reverifying an extension connector asks the runtime, not a
             // remote service: the question is whether the capability this
             // account was bound to is still owned by the same installation and
