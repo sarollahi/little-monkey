@@ -2062,6 +2062,17 @@ async fn real_llama_completion_is_spread_over_chosen_cards() {
             &context,
         )
         .await;
+    // The load returns once the engine's port is open. The engine opens it first
+    // and reads the model afterwards, so its own health answer has to be awaited.
+    let health = format!("{endpoint}/health");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut ready = false;
+    while loaded.is_ok() && !ready && std::time::Instant::now() < deadline {
+        ready = matches!(http_client().get(&health).send().await, Ok(answer) if answer.status().is_success());
+        if !ready {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+    }
     let log = adapter
         .tail_logs(
             &RuntimeLogRequest {
@@ -2073,6 +2084,7 @@ async fn real_llama_completion_is_spread_over_chosen_cards() {
         .map(|tail| tail.text)
         .unwrap_or_default();
     loaded.unwrap_or_else(|error| panic!("the engine did not start: {error}\n{log}"));
+    assert!(ready, "the engine never finished loading:\n{log}");
     for card in &before.cards[..2] {
         let held = log
             .lines()
