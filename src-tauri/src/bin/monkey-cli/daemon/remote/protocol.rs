@@ -3288,6 +3288,29 @@ mod tests {
         );
     }
 
+    /// The phone app reads this same text in its `__tests__/pairing.test.ts`. A
+    /// change here that the app does not know makes every new code unreadable
+    /// for it, so it needs a new protocol version.
+    #[test]
+    fn compact_pairing_code_is_the_text_the_phone_app_reads() {
+        let code = "littlemonkey://pair/eyJ2IjoxLCJyIjoicnVubmVyLWV4YW1wbGUiLCJ1IjoiaHR0cHM6\
+             Ly9ub2RlLmV4YW1wbGU6ODQ0MyIsInAiOiJwYWlyLWV4YW1wbGUiLCJ0IjoiZXhhbXBsZS10\
+             b2tlbi0wMTIzNDU2Nzg5LTAxMjM0NTY3ODkiLCJmIjoiYWJhYmFiYWJhYmFiYWJhYmFiYWJh\
+             YmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiIsImUiOjE5MDAw\
+             MDAwMDAwMDB9";
+        let bootstrap = PairingBootstrap {
+            protocol_version: 1,
+            runner_id: "runner-example".into(),
+            runner_url: "https://node.example:8443".into(),
+            pairing_id: "pair-example".into(),
+            pairing_token: "example-token-0123456789-0123456789".into(),
+            certificate_sha256: "ab".repeat(32),
+            expires_at_ms: 1_900_000_000_000,
+        };
+        assert_eq!(bootstrap.to_uri().unwrap(), code);
+        assert_eq!(PairingBootstrap::from_uri(code).unwrap(), bootstrap);
+    }
+
     #[test]
     fn a_device_result_cannot_smuggle_an_oversized_artifact() {
         let result = DeviceCommandResult {

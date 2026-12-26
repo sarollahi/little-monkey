@@ -112,26 +112,19 @@ back across the calls that produced it — and the app never reads an invoice.
 
 **Shipped:** a real React Native/Expo app
 ([little-monkey-mobile](https://github.com/AA-Box/little-monkey-mobile))
-with pinned-TLS pairing (QR scan or paste), run/event/approval/artifact
-browsing, and a node-side `/v1/remote/mobile/*` extension serving chat
+with pinned-TLS pairing by a short code to scan or paste (the certificate comes
+over the connection and must have the fingerprint in the code), run, event,
+approval and artifact browsing, and a node-side `/v1/remote/mobile/*` extension serving chat
 sessions and messages, saved-workflow launch, capture upload, and device
 self-revocation — each behind its own explicit pairing capability, so a
-runner-only pairing can never reach them.
+runner-only pairing can never reach them. Recently viewed runs, timelines,
+chats and artifacts stay readable without the node, labelled with their age;
+queued work waits for a tap when the node is back.
 
 **Remaining:**
 
-- **Offline mode.** Captures queue offline today, but browsing is
-  online-only. Acceptance: recently viewed runs, events, and artifacts remain
-  readable with no node reachable, with every stale view labelled as such and
-  no queued action silently executing on reconnect.
 - **Push delivery.** Requires an operator-selected push provider and a
   node-side notification bridge. Local foreground notifications work today.
-- **QR pairing payload.** The mobile app scans QR codes, but the desktop
-  cannot render one: the invitation embeds the full server certificate PEM,
-  which exceeds practical QR capacity. Acceptance: a redesigned short
-  invitation (pairing handle + certificate fingerprint, certificate fetched
-  over the pinned connection) that fits a scannable code without weakening
-  pinning.
 - **Store release.** Physical-device pairing, background notification
   behavior, per-OS pinned transport, signing, and store submission remain
   release gates needing real devices and publisher credentials.
