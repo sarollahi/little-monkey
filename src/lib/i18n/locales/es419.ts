@@ -1,87 +1,9 @@
 import { en } from "./enAll";
-import { crewLocale } from "./crew";
-import { runLocale } from "./runs";
-import { searchLocale } from "./search";
-import { translationLocale } from "./translation";
-import { portabilityLocale } from "./portability";
-import { diagnosticsLocale } from "./diagnostics";
-import { teamModeLocale } from "./teamMode";
-import { knowledgeGraphExplorerLocale } from "./knowledgeGraphExplorer";
-import { spreadsheetCopilotLocale } from "./spreadsheetCopilot";
-import { issueToPrLocale } from "./issueToPr";
-import { triageLocale } from "./triage";
-import { approvalChainsLocale } from "./approvalChains";
-import { securityAutofixLocale } from "./securityAutofix";
-import { trustScorecardsLocale } from "./trustScorecards";
-import { sopCompilerLocale } from "./sopCompiler";
-import { mcpGeneratorLocale } from "./mcpGenerator";
-import { connectorBuilderLocale } from "./connectorBuilder";
-import { onboardingLocale } from "./onboarding";
-import { specScorerLocale } from "./specScorer";
-import { dailyBriefLocale } from "./dailyBrief";
-import { apiContractDiffLabLocale } from "./apiContractDiffLab";
-import { migrationAgentLocale } from "./migrationAgent";
-import { dataNotebookLocale } from "./dataNotebook";
-import { syntheticMonitoringLocale } from "./syntheticMonitoring";
-import { crossRepoIntelligenceLocale } from "./crossRepoIntelligence";
-import { workCanvasLocale } from "./workCanvas";
-import { pmCopilotLocale } from "./pmCopilot";
-import { deepResearchLocale } from "./deepResearch";
-import { briefStudioLocale } from "./briefStudio";
-import { crossRepoChangePlannerLocale } from "./crossRepoChangePlanner";
-import { visualEditModeLocale } from "./visualEditMode";
-import { localAppsLocale } from "./localApps";
-import { dbAdminGuardrailsLocale } from "./dbAdminGuardrails";
-import { developerLocale } from "./developer";
-import { ecosystemLocale } from "./ecosystem";
-import { inboxLocale } from "./inbox";
-import { paletteLocale } from "./palette";
-import { privacyFirewallLocale } from "./privacyFirewall";
-import { redTeamLabLocale } from "./redTeamLab";
-import { sandboxLocale } from "./sandbox";
+import { es419More } from "./es419More";
 
-/** What this locale says in its own words — everything else falls back to English. */
+/** What this language says in its own words: every key of `enAll.ts`, or `localeSync.test.ts` fails. */
 const translated: Record<string, string> = {
-  ...dbAdminGuardrailsLocale,
-  ...developerLocale,
-  ...ecosystemLocale,
-  ...inboxLocale,
-  ...paletteLocale,
-  ...privacyFirewallLocale,
-  ...redTeamLabLocale,
-  ...sandboxLocale,
-  ...syntheticMonitoringLocale,
-  ...crewLocale,
-  ...runLocale,
-  ...searchLocale,
-  ...translationLocale,
-  ...portabilityLocale,
-  ...diagnosticsLocale,
-  ...teamModeLocale,
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  ...trustScorecardsLocale,
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
-  ...specScorerLocale,
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  ...pmCopilotLocale,
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  ...apiContractDiffLabLocale,
-  ...briefStudioLocale,
-  ...localAppsLocale,
+  ...es419More,
   "SettingsModal.tabDiagnostics": "Diagnósticos",
   "DiagnosticsPanel.title": "Diagnósticos autorreparables",
   "DiagnosticsPanel.description": "Verifica si los servicios que Little Monkey administra por sí mismo están realmente accesibles: modelos locales, el servidor API local, los servidores MCP, el llavero del sistema operativo, los índices de conocimiento y la automatización en segundo plano. Las verificaciones son de solo lectura; las reparaciones siempre son un paso separado y explícito.",
@@ -123,8 +45,7 @@ const translated: Record<string, string> = {
   "DiagnosticsPanel.subsystemKeychain": "Llavero del sistema operativo",
   "DiagnosticsPanel.subsystemConnectors": "Conectores",
   "DiagnosticsPanel.subsystemRemotePairing": "Emparejamiento remoto / móvil",
-  ...teamModeLocale,
-  // Team, Family, and Organization Mode (ROADMAP.md Phase 6) — real translations overriding the English `teamModeLocale` defaults spread above.
+  // Team, Family, and Organization Mode (ROADMAP.md Phase 6)
   "SettingsModal.tabTeamMode": "Equipo",
   "TeamModePanel.membersHeading": "Miembros del equipo",
   "TeamModePanel.membersDescription": "Un selector de perfil local con nombre para saber quién está usando este dispositivo en este momento; no es un límite de autenticación. Cualquiera con acceso local a esta aplicación ya tiene control total sobre ella; esto solo cambia la atribución de auditoría y quién puede responder a las solicitudes de permiso.",
@@ -149,9 +70,7 @@ const translated: Record<string, string> = {
   "TeamModePanel.roleSelectAriaLabel": "Rol de {{name}}",
   "TeamModePanel.removeButton": "Eliminar a {{name}}",
   "TeamModePanel.removeConfirm": "¿Eliminar a {{name}} de este equipo? Esta acción no se puede deshacer.",
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  // Knowledge Graph Explorer (ROADMAP.md Phase 7) — real translations overriding the English `knowledgeGraphExplorerLocale` defaults spread above.
+  // Knowledge Graph Explorer (ROADMAP.md Phase 7)
   "AppMenu.knowledgeGraphExplorer": "Explorador de grafo de conocimiento",
   "KnowledgeGraphExplorer.title": "Explorador de grafo de conocimiento",
   "KnowledgeGraphExplorer.subtitle": "Genera un grafo de entidades y relaciones a partir de tus stacks de conocimiento y el chat actual, y luego responde \"¿cómo se relaciona X con Y?\" con la evidencia de origen detrás de la respuesta.",
@@ -168,7 +87,7 @@ const translated: Record<string, string> = {
   "KnowledgeGraphExplorer.evidenceHeading": "Evidencia",
   "KnowledgeGraphExplorer.evidenceEmpty": "Haz una pregunta de relación arriba para ver aquí el camino y su evidencia de origen.",
   "KnowledgeGraphExplorer.noEvidence": "No se registraron fragmentos de evidencia para este camino.",
-  // Spreadsheet Copilot (ROADMAP.md Phase 7) — real translations overriding the English `spreadsheetCopilotLocale` defaults spread above.
+  // Spreadsheet Copilot (ROADMAP.md Phase 7)
   "AppMenu.spreadsheetCopilot": "Copiloto de hojas de cálculo",
   "SpreadsheetCopilot.title": "Copiloto de hojas de cálculo",
   "SpreadsheetCopilot.subtitle": "Carga un CSV, describe una columna calculada, un paso de limpieza o un resumen, y revisa las celdas exactas citadas antes de aprobar la escritura.",
@@ -191,11 +110,7 @@ const translated: Record<string, string> = {
   "SpreadsheetCopilot.gridCitedCell": "Citada por la propuesta pendiente",
   "SpreadsheetCopilot.gridEmptyHeader": "en blanco",
   "SpreadsheetCopilot.gridTruncated": "Mostrando las primeras {{shown}} de {{total}} filas.",
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  // AI Security Autofix Pipeline (ROADMAP.md Phase 7) — real translations overriding the English `securityAutofixLocale` defaults spread above.
+  // AI Security Autofix Pipeline (ROADMAP.md Phase 7)
   "AppMenu.securityAutofix": "Autofix de seguridad",
   "SecurityAutofix.title": "Pipeline de autofix de seguridad con IA",
   "SecurityAutofix.subtitle": "Escanea vulnerabilidades de dependencias y secretos codificados, revisa una corrección propuesta con su nota de explotabilidad y aplica una corrección aprobada en una rama aislada y verificada.",
@@ -213,7 +128,6 @@ const translated: Record<string, string> = {
   "SecurityAutofix.severityHigh": "Alta",
   "SecurityAutofix.severityModerate": "Moderada",
   "SecurityAutofix.severityLow": "Baja",
-  "SecurityAutofix.severityInfo": "Info",
   "SecurityAutofix.proposeButton": "Proponer corrección",
   "SecurityAutofix.proposing": "Proponiendo…",
   "SecurityAutofix.proposalHeading": "Corrección propuesta",
@@ -248,8 +162,7 @@ const translated: Record<string, string> = {
   "SecurityAutofix.fileLabel": "Archivo",
   "SecurityAutofix.ruleLabel": "Regla coincidente",
   "SecurityAutofix.snippetLabel": "Fragmento censurado",
-  ...trustScorecardsLocale,
-  // Trust Scorecards (ROADMAP.md Phase 7) — real translations overriding the English `trustScorecardsLocale` defaults spread above.
+  // Trust Scorecards (ROADMAP.md Phase 7)
   "AppMenu.trustScorecards": "Tarjetas de confianza",
   "TrustScorecards.title": "Tarjetas de confianza",
   "TrustScorecards.subtitle": "Compara la calidad, el costo, la privacidad, la seguridad, la confiabilidad y la procedencia de cada modelo, conector, servidor MCP, skill, flujo de trabajo y plugin, con la evidencia exacta de la que se derivó cada puntuación.",
@@ -269,7 +182,6 @@ const translated: Record<string, string> = {
   "TrustScorecards.kind.model": "Modelo",
   "TrustScorecards.kind.connector": "Conector",
   "TrustScorecards.kind.mcp_server": "Servidor MCP",
-  "TrustScorecards.kind.skill": "Skill",
   "TrustScorecards.kind.workflow": "Flujo de trabajo",
   "TrustScorecards.kind.plugin": "Plugin",
   "TrustScorecards.dimension.quality": "Calidad",
@@ -282,12 +194,6 @@ const translated: Record<string, string> = {
   "TrustScorecards.level.fair": "Regular",
   "TrustScorecards.level.poor": "Deficiente",
   "TrustScorecards.level.unknown": "Evidencia insuficiente",
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
-  // Real Latin American Spanish translations of the onboarding wizard,
-  // overriding the English fallback spread in just above.
   "AppMenu.restartOnboarding": "Reiniciar configuración inicial",
   "Onboarding.skipButton": "Omitir configuración inicial",
   "Onboarding.backButton": "Atrás",
@@ -360,8 +266,7 @@ const translated: Record<string, string> = {
   "Onboarding.finishBody": "Eso es todo lo que cubre este asistente. Cada elección que hiciste se puede editar más tarde desde Configuración, y este asistente siempre está a un clic de distancia desde la fila \"Reiniciar configuración inicial\" del menú de la aplicación.",
   "Onboarding.finishTemplateSummary": "Tu contenido inicial de \"{{template}}\" ya está listo para revisar en Prompts (y en Automatización, si se creó una receta).",
   "Onboarding.finishReopenHint": "Vuelve a abrir este asistente cuando quieras desde la fila \"Reiniciar configuración inicial\" del menú de la aplicación.",
-  ...specScorerLocale,
-  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4) — real translations overriding the English `specScorerLocale` defaults spread above.
+  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4)
   "SpecScorer.scoringLabel": "Comprobando qué tan listo está este issue para un agente…",
   "SpecScorer.bannerHeading": "Este issue podría ser demasiado vago para una ejecución autónoma",
   "SpecScorer.bannerIntro": "Puntuación de preparación para el agente: {{score}}/100 — {{summary}}",
@@ -377,7 +282,7 @@ const translated: Record<string, string> = {
   "SpecScorer.advisoryNote": "Solo es informativo: aún puedes iniciar una ejecución de todos modos.",
   "SpecScorer.rescoreButton": "Volver a verificar",
   "SpecScorer.errorNote": "No se pudo verificar la preparación de este issue en este momento.",
-  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3) — real translations overriding the English `issueToPrLocale` defaults spread above.
+  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3)
   "AppMenu.issueToPr": "Issue-to-PR",
   "IssueToPr.title": "Flujo del agente Issue-to-PR",
   "IssueToPr.subtitle": "Pega la URL de un issue de GitHub y observa cómo Little Monkey planifica, implementa, verifica y prepara un PR borrador en su propia rama.",
@@ -413,7 +318,7 @@ const translated: Record<string, string> = {
   "IssueToPr.worktreeLabel": "Rama propia",
   "IssueToPr.branchLabel": "Rama",
   "IssueToPr.repositoryLabel": "Repositorio",
-  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24) — real translations overriding the English `sopCompilerLocale` defaults spread above.
+  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24)
   "AppMenu.sopCompiler": "Compilador de SOP a agente",
   "SopCompiler.title": "Compilador de SOP a agente",
   "SopCompiler.subtitle": "Pega o importa un SOP, runbook, lista de verificación o documento de capacitación y compílalo en un borrador de flujo de trabajo con entradas, controles de política, pruebas y requisitos de evidencia.",
@@ -440,7 +345,7 @@ const translated: Record<string, string> = {
   "SopCompiler.sendToReviewButton": "Enviar a Propuestas de habilidades para revisión",
   "SopCompiler.alreadySentButton": "Ya enviado para revisión",
   "SopCompiler.discardButton": "Descartar",
-  // MCP Server Generator and Simulator (ROADMAP.md Phase 7) — real translations overriding the English `mcpGeneratorLocale` defaults spread above.
+  // MCP Server Generator and Simulator (ROADMAP.md Phase 7)
   "AppMenu.mcpGenerator": "Generador de MCP",
   "McpGenerator.title": "Generador y simulador de servidores MCP",
   "McpGenerator.subtitle": "Describe una API local, una herramienta de línea de comandos, un script o un flujo de trabajo como herramientas tipadas, genera un archivo de servidor MCP independiente y luego simula llamadas adversarias contra él antes de guardarlo para instalar.",
@@ -492,11 +397,7 @@ const translated: Record<string, string> = {
   "McpGenerator.statusReady": "Listo para instalar",
   "McpGenerator.statusNotClean": "No está limpio según el simulador",
   "McpGenerator.statusNotSimulated": "No simulado",
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  // Migration and Upgrade Agent (ROADMAP.md Phase 7) — real Latin American
-  // Spanish translations, overriding the English `migrationAgentLocale`
-  // defaults spread above.
+  // Migration and Upgrade Agent (ROADMAP.md Phase 7)
   "AppMenu.migrationAgent": "Agente de migración",
   "MigrationAgent.title": "Agente de migración y actualización",
   "MigrationAgent.subtitle": "Planifica una migración de framework, runtime, dependencia o API en fragmentos seguros y luego intenta el primero de verdad",
@@ -550,10 +451,7 @@ const translated: Record<string, string> = {
   "MigrationAgent.viewCapsuleButton": "Ver Run Capsule",
   "MigrationAgent.errorHeading": "Error",
   "MigrationAgent.nonGoalsNote": "El merge, el force-push, la eliminación de ramas y la ejecución de cualquier fragmento más allá del primero quedan fuera del alcance de este flujo y a cargo de un revisor humano.",
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  // Infinite Work Canvas (ROADMAP.md Phase 7) — real Latin American Spanish translations, overriding every workCanvasLocale key above.
+  // Infinite Work Canvas (ROADMAP.md Phase 7)
   "AppMenu.workCanvas": "Lienzo de trabajo",
   "WorkCanvasPanel.title": "Lienzo de trabajo",
   "WorkCanvasPanel.subtitle": "Un tablero espacial para chats, archivos, tareas y notas: conéctalos en planes, tableros de investigación y mapas de arquitectura.",
@@ -592,8 +490,6 @@ const translated: Record<string, string> = {
   "WorkCanvasPanel.node.noteLabel": "Nota",
   "WorkCanvasPanel.edge.remove": "Haz clic para quitar esta conexión",
   "WorkCanvasPanel.helpHint": "Arrastra el fondo para desplazarte, usa el scroll para hacer zoom, arrastra una tarjeta para moverla, arrastra desde el punto de una tarjeta hasta otra para conectarlas.",
-  ...pmCopilotLocale,
-  // Real Latin American Spanish translations, overriding every pmCopilotLocale key above.
   "AppMenu.pmCopilot": "Copiloto de Product Manager",
   "PmCopilotPanel.title": "Copiloto de Product Manager",
   "PmCopilotPanel.subtitle": "Convierte un objetivo de producto en un plan de trabajo delimitado y verificable",
@@ -644,10 +540,6 @@ const translated: Record<string, string> = {
   "PmCopilotPanel.savingButton": "Guardando…",
   "PmCopilotPanel.savedMessage": "Guardado en {{path}}",
   "PmCopilotPanel.saveError": "No se pudo guardar el plan: {{error}}",
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  // Real Latin American Spanish translations, overriding every dailyBriefLocale key above.
   "AppMenu.dailyBrief": "Resumen diario",
   "DailyBriefPanel.title": "Resumen diario",
   "DailyBriefPanel.subtitle": "Lo que necesita tu atención, lo que se está ejecutando y lo que quedó estancado, antes de empezar",
@@ -736,7 +628,6 @@ const translated: Record<string, string> = {
   "DailyBriefPanel.runtime.storage": "{{used}} usados de {{quota}} de almacenamiento de modelos",
   "DailyBriefPanel.runtime.open": "Abrir en Configuración › Runtime Hub",
   "DailyBriefPanel.runtime.error": "No se pudo actualizar el resumen del Runtime Hub: {{error}}",
-  // Real Latin American Spanish translations, overriding every crossRepoChangePlannerLocale key above.
   "AppMenu.crossRepoChangePlanner": "Planificador de cambios entre repos",
   "CrossRepoChangePlanner.title": "Planificador de cambios entre repos",
   "CrossRepoChangePlanner.subtitle": "Describe un cambio coordinado una vez. Revisa un plan ordenado por carpeta con notas de riesgo y reversión, y apruébalo antes de que se toque cualquier repositorio.",
@@ -769,38 +660,9 @@ const translated: Record<string, string> = {
   "CrossRepoChangePlanner.confirmCancel": "Cancelar",
   "CrossRepoChangePlanner.confirmExecute": "Confirmar",
   "CrossRepoChangePlanner.pushFollowUpNote": "Esto solo crea ramas locales propias de la app. Subir una rama y abrir un PR en borrador sigue siendo una acción manual posterior en Configuración → Entrega de Git, con el mismo paso de confirmar escribiendo la frase, igual que el flujo de Issue-to-PR.",
-  "ComparePicker.toolsBadge": "Tools",
-  "ComparePicker.visionBadge": "Vision",
-  "ComparePicker.capabilitySupported": "supported",
-  "ComparePicker.capabilityUnsupported": "unsupported",
-  "ComparePicker.capabilityUnknown": "unknown",
   "ComparePicker.capabilityAriaLabel": "{{capability}}: {{state}}",
-  "ComparePicker.capabilityTitle": "{{capability}} is {{state}}. {{evidence}}",
-  "ComparePicker.compareLabel": "Compare",
-  "ComparePicker.compareCountLabel": "Compare {{count}}",
-  "ComparePicker.title": "Compare models",
-  "ComparePicker.description": "Send one frozen prompt to 2–4 explicit models. Tools are disabled.",
-  "ComparePicker.searchLabel": "Search models",
-  "ComparePicker.searchPlaceholder": "Search models or providers…",
-  "ComparePicker.noResultsTitle": "No models found",
-  "ComparePicker.noResultsDescription": "Try a different search or connect another model provider.",
   "ComparePicker.localSectionLabel": "Local llama.cpp",
   "ComparePicker.ollamaSectionLabel": "Ollama",
-  "ComparePicker.unavailableBadge": "Unavailable",
-  "ComparePicker.selectedCount": "{{count}} of {{max}} selected",
-  "ComparePicker.maximumSelectionError": "Maximum {{max}} models",
-  "ComparePicker.unavailableSelectionError": "A selected model is unavailable",
-  "ComparePicker.minimumSelectionHint": "Select at least {{min}} models",
-  "ComparePicker.readyHint": "Ready to compare",
-  "ComparePicker.normalChatAction": "Normal chat",
-  "ComparePicker.cancelAction": "Cancel",
-  "ComparePicker.applyAction": "Apply",
-  "ComparePicker.memoryEstimateTitle": "Estimated resident memory, including runtime overhead.",
-  "ComparePicker.memoryEstimate": "~{{amount}} memory",
-  "ComparePicker.memoryChecking": "Checking available memory before choosing a launch strategy…",
-  "ComparePicker.memoryQueued": "Local branches will queue (~{{estimate}} estimated; {{available}} available). Remote branches still run together.",
-  "ComparePicker.memoryUnknown": "unknown",
-  "ComparePicker.memoryConcurrent": "Local branches can run together (~{{estimate}} estimated; {{available}} available).",
   "ChatSessionList.draft": "Borrador: {{text}}",
   "Companion.placeholder": "Pregunta lo que quieras…",
   "Companion.hint": "Intro lo envía a un chat nuevo, Mayús+Intro empieza otra línea y Esc cierra esta ventana.",
@@ -823,40 +685,7 @@ const translated: Record<string, string> = {
   "DictateSettings.shortcut": "Combinación de teclas",
   "DictateSettings.saveShortcut": "Guardar",
   "DictateSettings.command": "En este escritorio solo el sistema puede reservar una tecla. En su configuración de teclado, asigna una a este comando:",
-  "CompareView.title": "Model comparison",
-  "CompareView.readOnlyBadge": "Read-only · tools off",
   "CompareView.tokens": "{{count}} tokens",
-  "CompareView.status.idle": "Queued",
-  "CompareView.status.queued": "Queued",
-  "CompareView.status.running": "Running",
-  "CompareView.status.completed": "Complete",
-  "CompareView.status.failed": "Failed",
-  "CompareView.status.cancelled": "Stopped",
-  "CompareView.stopBranch": "Stop",
-  "CompareView.retryBranch": "Retry",
-  "CompareView.promoteBranch": "Promote",
-  "CompareView.openBranch": "Open {{model}} branch",
-  "CompareView.stopAll": "Stop {{count}}",
-  "CompareView.missing": "This saved comparison is incomplete.",
-  "CompareView.memoryQueue": "Local branches are running one at a time to protect system memory (~{{estimate}} estimated; {{available}} available). Remote branches are unaffected.",
-  "CompareView.synthesisTitle": "Synthesis",
-  "CompareView.synthesisDescription": "Combine completed answers with a selected model. Tools stay off.",
-  "CompareView.synthesisModel": "Model",
-  "CompareView.synthesisStatus.idle": "Ready",
-  "CompareView.synthesisStatus.running": "Running",
-  "CompareView.synthesisStatus.completed": "Complete",
-  "CompareView.synthesisStatus.failed": "Failed",
-  "CompareView.synthesisStatus.cancelled": "Stopped",
-  "CompareView.synthesisStatus.stale": "Stale",
-  "CompareView.stopSynthesis": "Stop",
-  "CompareView.retrySynthesis": "Retry frozen",
-  "CompareView.synthesize": "Synthesize",
-  "CompareView.synthesizeAgain": "Synthesize current",
-  "CompareView.synthesisDisabled": "Wait for every branch and complete at least two answers.",
-  "CompareView.synthesisStale": "A source branch was retried. This synthesis still shows the frozen earlier answers; synthesize current results to refresh it.",
-  "CompareView.synthesisSources": "Frozen synthesis sources",
-  "CompareView.synthesisRunning": "Comparing the frozen branch answers…",
-  "CompareView.synthesisEmpty": "No synthesis text was returned.",
   "AppMenu.integratedTerminal": "Terminal integrada",
   "AppMenu.evidenceBoard": "Panel de evidencia",
   "AppMenu.goldenDatasetBuilder": "Generador de Conjunto de Datos de Referencia",
@@ -1968,11 +1797,9 @@ const translated: Record<string, string> = {
   "AddMcpServerForm.helpText": "Los servidores stdio se ejecutan como un proceso hijo en tu máquina; los servidores HTTP se conectan a un endpoint remoto.",
   "AddMcpServerForm.addButton": "Agregar servidor",
   "AddMcpServerForm.addingButton": "Agregando…",
-  "SettingsModal.tabPrompts": "Prompts",
   "PromptLibraryPanel.description": "Guarda snippets de prompts reutilizables y personas, luego insértalos al instante escribiendo \"/\" en el campo de chat.",
   "PromptLibraryPanel.emptyState": "Aún no hay prompts guardados. Agrega un snippet o una persona abajo.",
   "PromptLibraryPanel.personaBadge": "Persona",
-  "PromptLibraryPanel.snippetBadge": "Snippet",
   "PromptLibraryPanel.editButton": "Editar",
   "PromptLibraryPanel.defaultBadge": "Predeterminado",
   "PromptLibraryPanel.setDefaultButton": "Establecer como predeterminado",
@@ -2005,7 +1832,6 @@ const translated: Record<string, string> = {
   "PromptLibraryPanel.importSuccess": "Se importaron {{count}} prompt(s).",
   "SlashCommandAutocomplete.noMatches": "No hay prompts coincidentes",
   "SlashCommandAutocomplete.personaBadge": "Persona",
-  "SlashCommandAutocomplete.snippetBadge": "Snippet",
   "PersonaSelector.noneLabel": "Ninguna",
   "PersonaSelector.emptyState": "Aún no hay personas guardadas — agrega una en la pestaña Prompts.",
   "PersonaSelector.managePromptsLabel": "Administrar prompts…",
@@ -2217,7 +2043,7 @@ const translated: Record<string, string> = {
   "ApiServerPanel.widgetSnippetLabel": "Fragmento de inserción",
   "ApiServerPanel.widgetCopySnippetButton": "Copiar fragmento",
   "ApiServerPanel.widgetSnippetHint": "Little Monkey nunca vuelve a revelar el texto plano de un token después de crearlo — pégalo tú mismo si estás insertando un token más antiguo.",
-  // Inbox Triage Agents (ROADMAP.md Phase 3) — real translations overriding the English `triageLocale` defaults spread above.
+  // Inbox Triage Agents (ROADMAP.md Phase 3)
   "SettingsModal.tabTriage": "Triage de bandeja de entrada",
   "TriagePanel.description": "Colas clasificadas de solo lectura para issues/PR de GitHub, canales de Slack e incidencias de Jira, con generación de borradores de respuesta/comentario/actualización de estado únicamente. Nada se publica, envía o actualiza sin tu aprobación explícita.",
   "TriagePanel.nonGoalNotice": "El triage de Gmail y Outlook no es compatible: ambos solo exponen una bandeja de entrada real mediante una aplicación OAuth registrada, algo que esta versión basada solo en tokens/llavero no utiliza. Aquí solo están implementados GitHub, Slack y Jira.",
@@ -2252,7 +2078,7 @@ const translated: Record<string, string> = {
   "TriagePanel.sendingButton": "Enviando…",
   "TriagePanel.discardButton": "Descartar",
   "TriagePanel.discardedNotice": "Descartado de la vista de esta sesión.",
-  // Human Approval Chains (ROADMAP.md Phase 3) — real translations overriding the English `approvalChainsLocale` defaults spread above.
+  // Human Approval Chains (ROADMAP.md Phase 3)
   "SettingsModal.tabApprovalChains": "Cadenas de aprobación",
   "ApprovalChainsPanel.templatesHeading": "Plantillas de cadena",
   "ApprovalChainsPanel.description": "Flujos de aprobación de varios pasos construidos sobre la solicitud de permiso de un solo paso: cada etapa debe aprobarse en orden, y un rechazo o tiempo de espera agotado en cualquier etapa detiene toda la cadena.",
@@ -2286,7 +2112,7 @@ const translated: Record<string, string> = {
   "KeepAwakeCard.alwaysDescription": "Evita la suspensión mientras Little Monkey esté abierto, para que las tareas programadas empiecen a tiempo. La pantalla puede apagarse igualmente.",
   "KeepAwakeCard.active": "La computadora se mantiene activa en este momento.",
   "KeepAwakeCard.failed": "No se pudo mantener activa la computadora: {{error}}",
-  // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
+  // Local App Builder (ROADMAP.md Phase 3)
   "SettingsModal.tabLocalApps": "Apps locales",
   "LocalAppsPanel.description": "Publica una Recipe guardada como una pequeña página local — un token con alcance limitado le permite ejecutar solo esa receta, nunca otra cosa en tu espacio de trabajo.",
   "LocalAppsPanel.publishedHeading": "Apps publicadas",
@@ -2486,8 +2312,7 @@ const translated: Record<string, string> = {
   "DbAdminGuardrails.confirmApproveText": "Esto respaldará el archivo y aplicará la escritura de verdad. ¿Estás seguro?",
   "DbAdminGuardrails.confirmApproveButton": "Sí, aplicar ahora",
   "DbAdminGuardrails.cancelButton": "Cancelar",
-  ...apiContractDiffLabLocale,
-  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23) — real Latin American Spanish translations, overriding every apiContractDiffLabLocale key above.
+  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23)
   "AppMenu.apiContractDiffLab": "Diff de contratos de API y laboratorio de mocks",
   "ApiContractDiffLab.title": "Diff de contratos de API y laboratorio de mocks",
   "ApiContractDiffLab.subtitle": "Compara dos versiones de una especificación OpenAPI, señala los cambios disruptivos y genera mocks, un esqueleto de prueba de contrato y notas de impacto para los clientes.",
@@ -2531,7 +2356,7 @@ const translated: Record<string, string> = {
   "ApiContractDiffLab.kind.response-added": "Respuesta agregada",
   "ApiContractDiffLab.kind.enum-value-removed": "Valor de enum eliminado",
   "ApiContractDiffLab.kind.enum-value-added": "Valor de enum agregado",
-  // Connector Builder Studio (ROADMAP.md Phase 7) — real translations overriding the English `connectorBuilderLocale` defaults spread above.
+  // Connector Builder Studio (ROADMAP.md Phase 7)
   "AppMenu.connectorBuilder": "Generador de conectores",
   "ConnectorBuilder.title": "Estudio de generación de conectores",
   "ConnectorBuilder.subtitle": "Genera un conector a partir de una especificación OpenAPI, revisa su configuración de autenticación, esquemas y sugerencias de límite de velocidad, y luego simula llamadas adversariales antes de que quede disponible para los agentes.",
@@ -2630,7 +2455,6 @@ const translated: Record<string, string> = {
   "GoldenDatasetBuilder.privacyFinding.phone": "Número de teléfono",
   "GoldenDatasetBuilder.privacyFinding.ssn": "Número similar a SSN",
   "GoldenDatasetBuilder.privacyFinding.creditCard": "Número similar a tarjeta de crédito",
-  // Real Latin American Spanish translations, overriding every dataNotebookLocale key above.
   "AppMenu.dataNotebook": "Cuaderno de datos",
   "DataNotebookPanel.title": "Cuaderno de datos y laboratorio SQL",
   "DataNotebookPanel.subtitle": "Celdas SQL y Markdown sobre un conjunto de datos CSV/JSON local, reproducibles desde la fuente guardada",
@@ -2674,7 +2498,7 @@ const translated: Record<string, string> = {
   "DataNotebookPanel.reportModal.copy": "Copiar al portapapeles",
   "DataNotebookPanel.reportModal.copied": "¡Copiado!",
 
-  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17) — real translations overriding the English `syntheticMonitoringLocale` defaults spread above.
+  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17)
   "AppMenu.syntheticMonitoring": "Monitoreo sintético",
   "SyntheticMonitoring.title": "Agente de monitoreo sintético",
   "SyntheticMonitoring.subtitle": "Programa recorridos de navegador contra URL locales y públicas, captura evidencia de capturas de pantalla, consola y red, y obtén un diagnóstico propuesto en cuanto uno falle.",
@@ -2730,7 +2554,6 @@ const translated: Record<string, string> = {
   "SyntheticMonitoring.failureReasonHeading": "Motivo del fallo",
   "SyntheticMonitoring.diagnosisHeading": "Diagnóstico propuesto",
   "SyntheticMonitoring.diagnosisNoneState": "No se generó ningún diagnóstico para esta ejecución (no había un modelo disponible o la llamada expiró).",
-  // Real Latin American Spanish translations, overriding every crossRepoIntelligenceLocale key above.
   "AppMenu.crossRepoIntelligence": "Inteligencia entre repos",
   "CrossRepoIntelligencePanel.title": "Inteligencia de código entre repos",
   "CrossRepoIntelligencePanel.subtitle": "Busca símbolos en todos los repos conectados y luego rastrea el impacto: archivos afectados, responsables, pruebas y pasos de migración.",
@@ -2769,8 +2592,7 @@ const translated: Record<string, string> = {
   "CrossRepoIntelligencePanel.impact.migrationSteps": "Pasos de migración probables",
   "CrossRepoIntelligencePanel.impact.clear": "Borrar",
   "CrossRepoIntelligencePanel.footnote": "Alcance MVP: indexa las raíces del espacio de trabajo conectadas (primaria + secundarias) mediante extracción de símbolos basada en reglas y búsqueda de texto, no un AST/grafo de llamadas multilenguaje completo.",
-  // Real translations for Deep Research Workspace (ROADMAP Phase 7),
-  // overriding the English deepResearchLocale spread above.
+  // Deep Research Workspace (ROADMAP Phase 7)
   "AppMenu.deepResearch": "Investigación profunda",
   "DeepResearchWorkspacePanel.title": "Espacio de investigación profunda",
   "DeepResearchWorkspacePanel.subtitle": "Planifica y ejecuta una pregunta de investigación de varios pasos en la web, tus archivos del espacio de trabajo y las bases de conocimiento; cada conclusión cita su evidencia.",
@@ -2798,8 +2620,7 @@ const translated: Record<string, string> = {
   "DeepResearchWorkspacePanel.droppedClaims": "Se descartaron {{count}} afirmación(es) por no citar evidencia válida.",
   "DeepResearchWorkspacePanel.openQuestionsTitle": "Preguntas abiertas",
   "DeepResearchWorkspacePanel.emptyState": "Escribe una pregunta de investigación arriba para comenzar.",
-  ...briefStudioLocale,
-  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7) — real Latin American Spanish translations overriding the English `briefStudioLocale` defaults spread above.
+  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7)
   "AppMenu.briefStudio": "Estudio de Resúmenes",
   "BriefStudio.title": "Estudio de Resúmenes Basados en Fuentes",
   "BriefStudio.subtitle": "Convierte un documento, un chat o un conjunto de conocimiento en un resumen ejecutivo citado, un esquema de diapositivas, un cuestionario, tarjetas de estudio o una guía de estudio.",
@@ -2844,8 +2665,7 @@ const translated: Record<string, string> = {
   "BriefStudio.citationVerified": "Verificada",
   "BriefStudio.citationUnverified": "No verificada — no se encontró textualmente en la fuente",
   "BriefStudio.unverifiedWarning": "No se pudieron verificar {{count}} cita(s) contra el texto de origen — revísalas antes de confiar en ellas.",
-  // Permission-Aware Universal Search (ROADMAP.md Phase 7) — real Latin
-  // American Spanish translations, overriding the searchLocale keys above.
+  // Permission-Aware Universal Search (ROADMAP.md Phase 7)
   "GlobalSearch.source.session": "Chat",
   "GlobalSearch.source.task": "Tarea",
   "GlobalSearch.source.workspace_file": "Archivo",
@@ -2853,7 +2673,6 @@ const translated: Record<string, string> = {
   "GlobalSearch.source.browser_evidence": "Evidencia del navegador",
   "GlobalSearch.source.connected_app": "Aplicación conectada",
   "GlobalSearch.accessFilteredNotice": "Se omitieron algunos resultados porque tu acceso actual al dispositivo o al espacio de trabajo no los cubre ({{count}} ocultos).",
-  // Real Latin American Spanish translations, overriding every visualEditModeLocale key above.
   "AppMenu.visualEditMode": "Modo de edición visual de diseño",
   "VisualEditModePanel.title": "Modo de edición visual de diseño",
   "VisualEditModePanel.subtitle": "Elige un elemento en Browser Workbench, describe el cambio, revisa el parche del código fuente",
@@ -3089,10 +2908,6 @@ const translated: Record<string, string> = {
   "Studio.loadPreview": "Cargar vista previa",
   "Studio.unsupported.title": "Studio no está disponible en esta computadora",
   "Studio.unsupported.body": "El motor de generación se distribuye precompilado para Mac con Apple silicon y para Windows y Linux x86-64. Chat y Código no se ven afectados.",
-  // Talk — voz en el compositor de chat (talk.ts), traducciones reales al
-  // español latinoamericano que sustituyen los valores en inglés de
-  // `talkLocale` esparcidos vía `en`. «Talk» se conserva como nombre propio de
-  // la función, igual que «Studio».
   "ChatWindow.talkAriaLabel": "Talk",
   "ChatWindow.talkStopAriaLabel": "Finalizar Talk",
   "ChatWindow.talkAwaitingWakePhrase": "esperando la frase de activación",
@@ -3138,32 +2953,12 @@ const translated: Record<string, string> = {
 };
 
 /**
- * Every key, so this locale's key set is identical to the base's *by
- * construction* (roadmap K22).
- *
- * Before this, each locale carried only the keys somebody had translated, so
- * the sets diverged by over a thousand entries and nothing could be enforced: a
- * key renamed in `en` left ten locales pointing at one that no longer existed,
- * and no check failed. `useT()` already fell back to English for a missing key,
- * so **no user-visible text changes** — what changes is that the divergence is
- * now impossible rather than merely unmeasured, and `localeSync.test.ts` holds
- * it that way.
- *
- * `en` is imported by `index.ts` unconditionally as the runtime fallback, so
- * spreading it here costs nothing at the bundle: those bytes were already
- * loaded for every locale.
- *
- * The real translation gap stays countable: `TRANSLATED_KEYS` below is what this
- * locale actually says in its own words, and everything else is showing English.
+ * The English texts come first only so that a text added while the app is being
+ * worked on shows in English instead of as a bare key. Nothing ships that way:
+ * `localeSync.test.ts` fails as long as one is missing from `translated`.
  */
 export const es419: Record<string, string> = { ...en, ...translated };
 
-/**
- * The keys this locale genuinely translates.
- *
- * Exported so the count of what is *not* translated is exact rather than
- * inferred from "the string happens to equal English" — many real translations
- * legitimately do ("OK", "Studio", a product name).
- */
+/** The keys with a text of this language's own, for `localeSync.test.ts`. */
 export const es419TranslatedKeys: readonly string[] = Object.keys(translated);
 

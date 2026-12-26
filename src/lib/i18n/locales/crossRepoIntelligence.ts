@@ -1,10 +1,7 @@
 /**
- * Cross-Repo Code Intelligence (ROADMAP.md Phase 7) — English source of
- * truth for the `CrossRepoIntelligencePanel.*` / `AppMenu.crossRepoIntelligence`
- * key namespace. Copied and spread into every other locale file, then every
- * key below is overridden there with a real translation (see de.ts/fr.ts/
- * etc.) — mirrors the structure every other feature locale slice in this
- * directory uses.
+ * Cross-Repo Code Intelligence (ROADMAP.md Phase 7): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const crossRepoIntelligenceLocale: Record<string, string> = {
   "AppMenu.crossRepoIntelligence": "Cross-Repo Intelligence",

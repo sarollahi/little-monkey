@@ -1,10 +1,7 @@
 /**
- * Data Notebook and SQL Lab (ROADMAP.md Phase 7, item 18) — English source
- * of truth for the `DataNotebookPanel.*` / `AppMenu.dataNotebook` key
- * namespace. Copied and spread into every other locale file, then every key
- * below is overridden there with a real translation (see de.ts/fr.ts/etc.)
- * — mirrors the structure every other feature locale slice in this
- * directory uses (see dailyBrief.ts).
+ * Data Notebook and SQL Lab (ROADMAP.md Phase 7, item 18): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const dataNotebookLocale: Record<string, string> = {
   "AppMenu.dataNotebook": "Data Notebook",

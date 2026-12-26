@@ -1,8 +1,7 @@
 /**
- * Studio — image and video generation over the managed stable-diffusion.cpp
- * runtime. English source of truth for the `Studio.*` / `App.section.*` key
- * namespace, spread into every other locale file and overridden there with a
- * real translation, like every other feature slice in this directory.
+ * Studio: image, video and audio generation: the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const studioLocale: Record<string, string> = {
   "App.section.switcher": "Section",

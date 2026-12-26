@@ -1,87 +1,9 @@
 import { en } from "./enAll";
-import { crewLocale } from "./crew";
-import { runLocale } from "./runs";
-import { searchLocale } from "./search";
-import { translationLocale } from "./translation";
-import { portabilityLocale } from "./portability";
-import { diagnosticsLocale } from "./diagnostics";
-import { teamModeLocale } from "./teamMode";
-import { knowledgeGraphExplorerLocale } from "./knowledgeGraphExplorer";
-import { spreadsheetCopilotLocale } from "./spreadsheetCopilot";
-import { issueToPrLocale } from "./issueToPr";
-import { triageLocale } from "./triage";
-import { approvalChainsLocale } from "./approvalChains";
-import { securityAutofixLocale } from "./securityAutofix";
-import { trustScorecardsLocale } from "./trustScorecards";
-import { sopCompilerLocale } from "./sopCompiler";
-import { mcpGeneratorLocale } from "./mcpGenerator";
-import { connectorBuilderLocale } from "./connectorBuilder";
-import { onboardingLocale } from "./onboarding";
-import { specScorerLocale } from "./specScorer";
-import { dailyBriefLocale } from "./dailyBrief";
-import { apiContractDiffLabLocale } from "./apiContractDiffLab";
-import { migrationAgentLocale } from "./migrationAgent";
-import { dataNotebookLocale } from "./dataNotebook";
-import { syntheticMonitoringLocale } from "./syntheticMonitoring";
-import { crossRepoIntelligenceLocale } from "./crossRepoIntelligence";
-import { workCanvasLocale } from "./workCanvas";
-import { pmCopilotLocale } from "./pmCopilot";
-import { deepResearchLocale } from "./deepResearch";
-import { briefStudioLocale } from "./briefStudio";
-import { crossRepoChangePlannerLocale } from "./crossRepoChangePlanner";
-import { visualEditModeLocale } from "./visualEditMode";
-import { localAppsLocale } from "./localApps";
-import { dbAdminGuardrailsLocale } from "./dbAdminGuardrails";
-import { developerLocale } from "./developer";
-import { ecosystemLocale } from "./ecosystem";
-import { inboxLocale } from "./inbox";
-import { paletteLocale } from "./palette";
-import { privacyFirewallLocale } from "./privacyFirewall";
-import { redTeamLabLocale } from "./redTeamLab";
-import { sandboxLocale } from "./sandbox";
+import { koMore } from "./koMore";
 
-/** What this locale says in its own words — everything else falls back to English. */
+/** What this language says in its own words: every key of `enAll.ts`, or `localeSync.test.ts` fails. */
 const translated: Record<string, string> = {
-  ...dbAdminGuardrailsLocale,
-  ...developerLocale,
-  ...ecosystemLocale,
-  ...inboxLocale,
-  ...paletteLocale,
-  ...privacyFirewallLocale,
-  ...redTeamLabLocale,
-  ...sandboxLocale,
-  ...syntheticMonitoringLocale,
-  ...crewLocale,
-  ...runLocale,
-  ...searchLocale,
-  ...translationLocale,
-  ...portabilityLocale,
-  ...diagnosticsLocale,
-  ...teamModeLocale,
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  ...trustScorecardsLocale,
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
-  ...specScorerLocale,
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  ...pmCopilotLocale,
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  ...apiContractDiffLabLocale,
-  ...briefStudioLocale,
-  ...localAppsLocale,
+  ...koMore,
   "SettingsModal.tabDiagnostics": "진단",
   "DiagnosticsPanel.title": "자가 복구 진단",
   "DiagnosticsPanel.description": "Little Monkey가 직접 관리하는 서비스가 실제로 연결 가능한지 확인합니다 — 로컬 모델, 로컬 API 서버, MCP 서버, OS 키체인, 지식 인덱스, 백그라운드 자동화. 점검은 읽기 전용이며, 수정은 항상 별도의 명시적 단계입니다.",
@@ -123,8 +45,7 @@ const translated: Record<string, string> = {
   "DiagnosticsPanel.subsystemKeychain": "OS 키체인",
   "DiagnosticsPanel.subsystemConnectors": "커넥터",
   "DiagnosticsPanel.subsystemRemotePairing": "원격 페어링 / 모바일",
-  ...teamModeLocale,
-  // Team, Family, and Organization Mode (ROADMAP.md Phase 6) — real translations overriding the English `teamModeLocale` defaults spread above.
+  // Team, Family, and Organization Mode (ROADMAP.md Phase 6)
   "SettingsModal.tabTeamMode": "팀",
   "TeamModePanel.membersHeading": "팀 구성원",
   "TeamModePanel.membersDescription": "지금 이 기기를 사용하고 있는 사람이 누구인지 나타내는 이름 지정 로컬 프로필 전환기입니다 — 인증 경계가 아닙니다. 이 앱에 로컬로 접근할 수 있는 사람은 이미 모든 작업을 수행할 수 있으며, 이는 감사 귀속과 권한 요청에 응답할 수 있는 사람만 변경합니다.",
@@ -149,9 +70,7 @@ const translated: Record<string, string> = {
   "TeamModePanel.roleSelectAriaLabel": "{{name}}의 역할",
   "TeamModePanel.removeButton": "{{name}} 제거",
   "TeamModePanel.removeConfirm": "{{name}}을(를) 이 팀에서 제거하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
-  ...knowledgeGraphExplorerLocale,
-  ...spreadsheetCopilotLocale,
-  // Knowledge Graph Explorer (ROADMAP.md Phase 7) — real translations overriding the English `knowledgeGraphExplorerLocale` defaults spread above.
+  // Knowledge Graph Explorer (ROADMAP.md Phase 7)
   "AppMenu.knowledgeGraphExplorer": "지식 그래프 탐색기",
   "KnowledgeGraphExplorer.title": "지식 그래프 탐색기",
   "KnowledgeGraphExplorer.subtitle": "지식 스택과 현재 채팅에서 개체/관계 그래프를 구축한 다음, \"X는 Y와 어떻게 관련되어 있나요?\"라는 질문에 근거가 되는 출처 증거와 함께 답합니다.",
@@ -168,7 +87,7 @@ const translated: Record<string, string> = {
   "KnowledgeGraphExplorer.evidenceHeading": "증거",
   "KnowledgeGraphExplorer.evidenceEmpty": "위에서 관계 질문을 하면 여기에 경로와 그 출처 증거가 표시됩니다.",
   "KnowledgeGraphExplorer.noEvidence": "이 경로에 대해 기록된 증거 구간이 없습니다.",
-  // Spreadsheet Copilot (ROADMAP.md Phase 7) — real translations overriding the English `spreadsheetCopilotLocale` defaults spread above.
+  // Spreadsheet Copilot (ROADMAP.md Phase 7)
   "AppMenu.spreadsheetCopilot": "스프레드시트 코파일럿",
   "SpreadsheetCopilot.title": "스프레드시트 코파일럿",
   "SpreadsheetCopilot.subtitle": "CSV를 불러오고 계산된 열, 정리 단계 또는 요약을 설명하면, 쓰기를 승인하기 전에 인용된 정확한 셀을 검토할 수 있습니다.",
@@ -191,11 +110,7 @@ const translated: Record<string, string> = {
   "SpreadsheetCopilot.gridCitedCell": "대기 중인 제안에서 인용됨",
   "SpreadsheetCopilot.gridEmptyHeader": "빈 값",
   "SpreadsheetCopilot.gridTruncated": "전체 {{total}}행 중 처음 {{shown}}행을 표시하고 있습니다.",
-  ...issueToPrLocale,
-  ...triageLocale,
-  ...approvalChainsLocale,
-  ...securityAutofixLocale,
-  // AI Security Autofix Pipeline (ROADMAP.md Phase 7) — real translations overriding the English `securityAutofixLocale` defaults spread above.
+  // AI Security Autofix Pipeline (ROADMAP.md Phase 7)
   "AppMenu.securityAutofix": "보안 자동 수정",
   "SecurityAutofix.title": "AI 보안 자동 수정 파이프라인",
   "SecurityAutofix.subtitle": "의존성 취약점과 하드코딩된 비밀 정보를 스캔하고, 악용 가능성 메모와 함께 제안된 수정을 검토한 다음, 승인된 수정을 격리되고 검증된 브랜치에 적용합니다.",
@@ -248,8 +163,7 @@ const translated: Record<string, string> = {
   "SecurityAutofix.fileLabel": "파일",
   "SecurityAutofix.ruleLabel": "일치한 규칙",
   "SecurityAutofix.snippetLabel": "마스킹된 스니펫",
-  ...trustScorecardsLocale,
-  // Trust Scorecards (ROADMAP.md Phase 7) — real translations overriding the English `trustScorecardsLocale` defaults spread above.
+  // Trust Scorecards (ROADMAP.md Phase 7)
   "AppMenu.trustScorecards": "신뢰 스코어카드",
   "TrustScorecards.title": "신뢰 스코어카드",
   "TrustScorecards.subtitle": "모든 모델, 커넥터, MCP 서버, 스킬, 워크플로, 플러그인의 품질, 비용, 개인정보 보호, 보안, 안정성, 출처를 비교하고, 각 점수를 산출한 정확한 근거도 함께 확인하세요.",
@@ -282,10 +196,6 @@ const translated: Record<string, string> = {
   "TrustScorecards.level.fair": "보통",
   "TrustScorecards.level.poor": "미흡",
   "TrustScorecards.level.unknown": "근거 부족",
-  ...sopCompilerLocale,
-  ...mcpGeneratorLocale,
-  ...connectorBuilderLocale,
-  ...onboardingLocale,
   // 온보딩 마법사의 실제 한국어 번역. 위에서 스프레드한 영어 대체 문자열을
   // 재정의한다.
   "AppMenu.restartOnboarding": "온보딩 다시 시작",
@@ -360,8 +270,7 @@ const translated: Record<string, string> = {
   "Onboarding.finishBody": "이 마법사가 다루는 내용은 여기까지입니다. 여기서 한 모든 선택은 나중에 설정에서 편집할 수 있으며, 이 마법사는 앱 메뉴의 \"온보딩 다시 시작\" 항목을 통해 언제든지 클릭 한 번으로 다시 열 수 있습니다.",
   "Onboarding.finishTemplateSummary": "\"{{template}}\" 시작 콘텐츠는 프롬프트에서 확인할 수 있습니다(레시피가 생성된 경우 자동화에서도 확인할 수 있습니다).",
   "Onboarding.finishReopenHint": "앱 메뉴의 \"온보딩 다시 시작\" 항목을 통해 언제든지 이 마법사를 다시 열 수 있습니다.",
-  ...specScorerLocale,
-  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4) — real translations overriding the English `specScorerLocale` defaults spread above.
+  // Agent-Ready Spec Scorer (ROADMAP.md Phase 7, item 4)
   "SpecScorer.scoringLabel": "이 이슈가 에이전트에게 얼마나 준비되어 있는지 확인하는 중…",
   "SpecScorer.bannerHeading": "이 이슈는 자율 실행을 하기에는 너무 모호할 수 있습니다",
   "SpecScorer.bannerIntro": "에이전트 준비도 점수: {{score}}/100 — {{summary}}",
@@ -377,7 +286,7 @@ const translated: Record<string, string> = {
   "SpecScorer.advisoryNote": "참고용입니다 — 그래도 실행을 시작할 수 있습니다.",
   "SpecScorer.rescoreButton": "다시 확인",
   "SpecScorer.errorNote": "지금은 이 이슈의 에이전트 준비도를 확인할 수 없습니다.",
-  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3) — real translations overriding the English `issueToPrLocale` defaults spread above.
+  // Issue-to-PR Agent Flow (ROADMAP.md Phase 3)
   "AppMenu.issueToPr": "이슈-투-PR",
   "IssueToPr.title": "이슈-투-PR 에이전트 흐름",
   "IssueToPr.subtitle": "GitHub 이슈 URL을 붙여넣으면 Little Monkey가 자체 소유 브랜치에서 계획, 구현, 점검을 수행하고 초안 PR을 준비하는 과정을 볼 수 있습니다.",
@@ -413,7 +322,7 @@ const translated: Record<string, string> = {
   "IssueToPr.worktreeLabel": "소유 브랜치",
   "IssueToPr.branchLabel": "브랜치",
   "IssueToPr.repositoryLabel": "저장소",
-  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24) — real translations overriding the English `sopCompilerLocale` defaults spread above.
+  // SOP-to-Agent Compiler (ROADMAP.md Phase 7, item 24)
   "AppMenu.sopCompiler": "SOP-투-에이전트 컴파일러",
   "SopCompiler.title": "SOP-투-에이전트 컴파일러",
   "SopCompiler.subtitle": "SOP, 런북, 체크리스트, 교육 문서를 붙여넣거나 가져와서 입력, 정책 게이트, 테스트, 증빙 요구사항이 포함된 초안 워크플로로 컴파일하세요.",
@@ -440,7 +349,7 @@ const translated: Record<string, string> = {
   "SopCompiler.sendToReviewButton": "검토를 위해 스킬 제안으로 보내기",
   "SopCompiler.alreadySentButton": "이미 검토를 위해 전송됨",
   "SopCompiler.discardButton": "삭제",
-  // MCP Server Generator and Simulator (ROADMAP.md Phase 7) — real translations overriding the English `mcpGeneratorLocale` defaults spread above.
+  // MCP Server Generator and Simulator (ROADMAP.md Phase 7)
   "AppMenu.mcpGenerator": "MCP 생성기",
   "McpGenerator.title": "MCP 서버 생성기 및 시뮬레이터",
   "McpGenerator.subtitle": "로컬 API, CLI 도구, 스크립트 또는 워크플로를 타입이 지정된 도구로 설명하고, 독립 실행형 MCP 서버 파일을 생성한 다음, 설치용으로 저장하기 전에 그 파일에 대해 적대적 호출을 시뮬레이션하세요.",
@@ -492,10 +401,6 @@ const translated: Record<string, string> = {
   "McpGenerator.statusReady": "설치 준비 완료",
   "McpGenerator.statusNotClean": "시뮬레이터 기준 미통과",
   "McpGenerator.statusNotSimulated": "시뮬레이션되지 않음",
-  ...dailyBriefLocale,
-  ...migrationAgentLocale,
-  // 마이그레이션 및 업그레이드 에이전트(ROADMAP.md 7단계) — 위에서 스프레드한 영어
-  // `migrationAgentLocale` 대체 문자열을 재정의하는 실제 한국어 번역.
   "AppMenu.migrationAgent": "마이그레이션 에이전트",
   "MigrationAgent.title": "마이그레이션 및 업그레이드 에이전트",
   "MigrationAgent.subtitle": "프레임워크, 런타임, 의존성 또는 API 마이그레이션을 안전한 조각으로 나누고 첫 번째 조각을 실제로 시도합니다",
@@ -549,10 +454,7 @@ const translated: Record<string, string> = {
   "MigrationAgent.viewCapsuleButton": "Run Capsule 보기",
   "MigrationAgent.errorHeading": "오류",
   "MigrationAgent.nonGoalsNote": "병합, force-push, 브랜치 삭제, 그리고 첫 번째 조각 이후의 실행은 이 흐름의 범위를 벗어나며 사람 검토자에게 맡겨집니다.",
-  ...dataNotebookLocale,
-  ...crossRepoIntelligenceLocale,
-  ...workCanvasLocale,
-  // Infinite Work Canvas (ROADMAP.md Phase 7) — real Korean translations, overriding every workCanvasLocale key above.
+  // Infinite Work Canvas (ROADMAP.md Phase 7)
   "AppMenu.workCanvas": "워크 캔버스",
   "WorkCanvasPanel.title": "워크 캔버스",
   "WorkCanvasPanel.subtitle": "채팅, 파일, 작업, 메모를 위한 공간형 보드입니다 — 계획, 리서치 보드, 아키텍처 맵으로 서로 연결하세요.",
@@ -591,8 +493,6 @@ const translated: Record<string, string> = {
   "WorkCanvasPanel.node.noteLabel": "메모",
   "WorkCanvasPanel.edge.remove": "클릭하여 이 연결을 제거",
   "WorkCanvasPanel.helpHint": "배경을 드래그해 이동하고, 스크롤로 확대/축소하며, 카드를 드래그해 이동하고, 카드의 점을 다른 카드로 드래그해 연결하세요.",
-  ...pmCopilotLocale,
-  // Real Korean translations, overriding every pmCopilotLocale key above.
   "AppMenu.pmCopilot": "프로덕트 매니저 코파일럿",
   "PmCopilotPanel.title": "프로덕트 매니저 코파일럿",
   "PmCopilotPanel.subtitle": "제품 목표를 범위가 명확하고 테스트 가능한 작업 계획으로 바꿔줍니다",
@@ -643,10 +543,6 @@ const translated: Record<string, string> = {
   "PmCopilotPanel.savingButton": "저장 중…",
   "PmCopilotPanel.savedMessage": "{{path}}에 저장됨",
   "PmCopilotPanel.saveError": "계획을 저장하지 못했습니다: {{error}}",
-  ...deepResearchLocale,
-  ...crossRepoChangePlannerLocale,
-  ...visualEditModeLocale,
-  // Real Korean translations, overriding every dailyBriefLocale key above.
   "AppMenu.dailyBrief": "데일리 브리핑",
   "DailyBriefPanel.title": "데일리 브리핑",
   "DailyBriefPanel.subtitle": "시작하기 전에 — 무엇이 당신을 기다리고 있는지, 무엇이 실행 중인지, 무엇이 정체되었는지 한눈에 확인하세요",
@@ -735,7 +631,6 @@ const translated: Record<string, string> = {
   "DailyBriefPanel.runtime.storage": "모델 저장소 사용량: {{quota}} 중 {{used}}",
   "DailyBriefPanel.runtime.open": "설정 › 런타임 허브에서 열기",
   "DailyBriefPanel.runtime.error": "런타임 허브 개요 새로고침 실패: {{error}}",
-  // Real Korean translations, overriding every crossRepoChangePlannerLocale key above.
   "AppMenu.crossRepoChangePlanner": "크로스 레포 변경 플래너",
   "CrossRepoChangePlanner.title": "크로스 레포 변경 플래너",
   "CrossRepoChangePlanner.subtitle": "조율이 필요한 변경 사항을 한 번만 설명하세요. 루트 폴더별로 위험 및 롤백 참고 사항이 포함된 순서가 지정된 계획을 검토한 다음, 어떤 저장소든 손대기 전에 승인하세요.",
@@ -768,38 +663,9 @@ const translated: Record<string, string> = {
   "CrossRepoChangePlanner.confirmCancel": "취소",
   "CrossRepoChangePlanner.confirmExecute": "확인",
   "CrossRepoChangePlanner.pushFollowUpNote": "이 작업은 앱이 소유한 로컬 브랜치만 생성합니다. 브랜치 푸시와 초안 PR 열기는 Issue-to-PR 흐름과 동일한 확인 문구 입력 단계를 거쳐 설정 → Git 전달에서 수동으로 이어서 진행해야 합니다.",
-  "ComparePicker.toolsBadge": "Tools",
-  "ComparePicker.visionBadge": "Vision",
-  "ComparePicker.capabilitySupported": "supported",
-  "ComparePicker.capabilityUnsupported": "unsupported",
-  "ComparePicker.capabilityUnknown": "unknown",
   "ComparePicker.capabilityAriaLabel": "{{capability}}: {{state}}",
-  "ComparePicker.capabilityTitle": "{{capability}} is {{state}}. {{evidence}}",
-  "ComparePicker.compareLabel": "Compare",
-  "ComparePicker.compareCountLabel": "Compare {{count}}",
-  "ComparePicker.title": "Compare models",
-  "ComparePicker.description": "Send one frozen prompt to 2–4 explicit models. Tools are disabled.",
-  "ComparePicker.searchLabel": "Search models",
-  "ComparePicker.searchPlaceholder": "Search models or providers…",
-  "ComparePicker.noResultsTitle": "No models found",
-  "ComparePicker.noResultsDescription": "Try a different search or connect another model provider.",
   "ComparePicker.localSectionLabel": "Local llama.cpp",
   "ComparePicker.ollamaSectionLabel": "Ollama",
-  "ComparePicker.unavailableBadge": "Unavailable",
-  "ComparePicker.selectedCount": "{{count}} of {{max}} selected",
-  "ComparePicker.maximumSelectionError": "Maximum {{max}} models",
-  "ComparePicker.unavailableSelectionError": "A selected model is unavailable",
-  "ComparePicker.minimumSelectionHint": "Select at least {{min}} models",
-  "ComparePicker.readyHint": "Ready to compare",
-  "ComparePicker.normalChatAction": "Normal chat",
-  "ComparePicker.cancelAction": "Cancel",
-  "ComparePicker.applyAction": "Apply",
-  "ComparePicker.memoryEstimateTitle": "Estimated resident memory, including runtime overhead.",
-  "ComparePicker.memoryEstimate": "~{{amount}} memory",
-  "ComparePicker.memoryChecking": "Checking available memory before choosing a launch strategy…",
-  "ComparePicker.memoryQueued": "Local branches will queue (~{{estimate}} estimated; {{available}} available). Remote branches still run together.",
-  "ComparePicker.memoryUnknown": "unknown",
-  "ComparePicker.memoryConcurrent": "Local branches can run together (~{{estimate}} estimated; {{available}} available).",
   "ChatSessionList.draft": "초안: {{text}}",
   "Companion.placeholder": "무엇이든 물어보세요…",
   "Companion.hint": "Enter는 새 채팅으로 보내고, Shift+Enter는 줄을 바꾸고, Escape는 이 창을 닫습니다.",
@@ -822,40 +688,6 @@ const translated: Record<string, string> = {
   "DictateSettings.shortcut": "키 조합",
   "DictateSettings.saveShortcut": "저장",
   "DictateSettings.command": "이 데스크톱에서는 시스템만 키를 예약할 수 있습니다. 시스템의 키보드 설정에서 다음 명령에 키를 지정하세요:",
-  "CompareView.title": "Model comparison",
-  "CompareView.readOnlyBadge": "Read-only · tools off",
-  "CompareView.tokens": "{{count}} tokens",
-  "CompareView.status.idle": "Queued",
-  "CompareView.status.queued": "Queued",
-  "CompareView.status.running": "Running",
-  "CompareView.status.completed": "Complete",
-  "CompareView.status.failed": "Failed",
-  "CompareView.status.cancelled": "Stopped",
-  "CompareView.stopBranch": "Stop",
-  "CompareView.retryBranch": "Retry",
-  "CompareView.promoteBranch": "Promote",
-  "CompareView.openBranch": "Open {{model}} branch",
-  "CompareView.stopAll": "Stop {{count}}",
-  "CompareView.missing": "This saved comparison is incomplete.",
-  "CompareView.memoryQueue": "Local branches are running one at a time to protect system memory (~{{estimate}} estimated; {{available}} available). Remote branches are unaffected.",
-  "CompareView.synthesisTitle": "Synthesis",
-  "CompareView.synthesisDescription": "Combine completed answers with a selected model. Tools stay off.",
-  "CompareView.synthesisModel": "Model",
-  "CompareView.synthesisStatus.idle": "Ready",
-  "CompareView.synthesisStatus.running": "Running",
-  "CompareView.synthesisStatus.completed": "Complete",
-  "CompareView.synthesisStatus.failed": "Failed",
-  "CompareView.synthesisStatus.cancelled": "Stopped",
-  "CompareView.synthesisStatus.stale": "Stale",
-  "CompareView.stopSynthesis": "Stop",
-  "CompareView.retrySynthesis": "Retry frozen",
-  "CompareView.synthesize": "Synthesize",
-  "CompareView.synthesizeAgain": "Synthesize current",
-  "CompareView.synthesisDisabled": "Wait for every branch and complete at least two answers.",
-  "CompareView.synthesisStale": "A source branch was retried. This synthesis still shows the frozen earlier answers; synthesize current results to refresh it.",
-  "CompareView.synthesisSources": "Frozen synthesis sources",
-  "CompareView.synthesisRunning": "Comparing the frozen branch answers…",
-  "CompareView.synthesisEmpty": "No synthesis text was returned.",
   "AppMenu.integratedTerminal": "통합 터미널",
   "AppMenu.evidenceBoard": "증거 보드",
   "AppMenu.goldenDatasetBuilder": "골든 데이터셋 빌더",
@@ -1454,8 +1286,6 @@ const translated: Record<string, string> = {
   "AutomationPanel.modelPlaceholderOption": "모델…",
   "AutomationPanel.markVisionButton": "비전으로 표시",
   "AutomationPanel.markTextOnlyButton": "텍스트 전용으로 표시",
-  "AutomationPanel.visionBadge": "VISION",
-  "AutomationPanel.textOnlyBadge": "TEXT-ONLY",
   "AutomationPanel.clearButton": "지우기",
   "ChatWindow.queueMessage": "에이전트가 끝나면 보내기",
   "ChatWindow.dropFiles": "놓아서 첨부",
@@ -1613,7 +1443,6 @@ const translated: Record<string, string> = {
   "ProviderCard.removeKey": "키 제거",
   "ProviderCard.filterModelsPlaceholder": "{{count}}개 모델 필터링…",
   "ProviderCard.noModelsMatch": "\"{{filter}}\"와(과) 일치하는 모델이 없습니다.",
-  "ProviderCard.vision": "VISION",
   "ProviderCard.confirmRemoveKey": "{{label}}에 저장된 API 키를 제거하시겠습니까?",
   "ProviderCard.confirmRemoveProvider": "\"{{label}}\"을(를) 제거하시겠습니까? 저장된 키도 함께 삭제됩니다.",
   "OpenRouterModelsPanel.description": "모델 선택기에 표시할 {{provider}} 모델을 선택하세요.",
@@ -1965,7 +1794,6 @@ const translated: Record<string, string> = {
   "AddMcpServerForm.helpText": "stdio 서버는 사용자 컴퓨터에서 자식 프로세스로 실행됩니다. HTTP 서버는 원격 엔드포인트에 연결됩니다.",
   "AddMcpServerForm.addButton": "서버 추가",
   "AddMcpServerForm.addingButton": "추가 중…",
-  "SettingsModal.tabPrompts": "프롬프트",
   "PromptLibraryPanel.description": "재사용 가능한 프롬프트 스니펫과 페르소나를 저장한 후 채팅 입력창에 \"/\"를 입력하여 즉시 삽입하세요.",
   "PromptLibraryPanel.emptyState": "저장된 프롬프트가 아직 없습니다. 아래에서 스니펫이나 페르소나를 추가하세요.",
   "PromptLibraryPanel.personaBadge": "페르소나",
@@ -2214,7 +2042,7 @@ const translated: Record<string, string> = {
   "ApiServerPanel.widgetSnippetLabel": "임베드 스니펫",
   "ApiServerPanel.widgetCopySnippetButton": "스니펫 복사",
   "ApiServerPanel.widgetSnippetHint": "Little Monkey는 생성 후 토큰의 평문을 다시 표시하지 않습니다 — 이전 토큰을 임베드하는 경우 직접 붙여넣으세요.",
-  // Inbox Triage Agents (ROADMAP.md Phase 3) — real translations overriding the English `triageLocale` defaults spread above.
+  // Inbox Triage Agents (ROADMAP.md Phase 3)
   "SettingsModal.tabTriage": "받은편지함 트리아지",
   "TriagePanel.description": "GitHub 이슈/PR, Slack 채널, Jira 이슈에 대한 읽기 전용 우선순위 대기열과 답장/댓글/상태 업데이트 초안 생성만 제공합니다. 명시적으로 승인하지 않으면 아무것도 게시, 전송, 업데이트되지 않습니다.",
   "TriagePanel.nonGoalNotice": "Gmail 및 Outlook 트리아지는 지원되지 않습니다. 둘 다 등록된 OAuth 앱을 통해서만 실제 받은편지함에 접근할 수 있는데, 이 빌드는 토큰/키체인만 사용합니다. 여기서는 GitHub, Slack, Jira만 구현되어 있습니다.",
@@ -2249,7 +2077,7 @@ const translated: Record<string, string> = {
   "TriagePanel.sendingButton": "전송 중…",
   "TriagePanel.discardButton": "삭제",
   "TriagePanel.discardedNotice": "이 세션 화면에서 삭제되었습니다.",
-  // Human Approval Chains (ROADMAP.md Phase 3) — real translations overriding the English `approvalChainsLocale` defaults spread above.
+  // Human Approval Chains (ROADMAP.md Phase 3)
   "SettingsModal.tabApprovalChains": "승인 체인",
   "ApprovalChainsPanel.templatesHeading": "체인 템플릿",
   "ApprovalChainsPanel.description": "단일 권한 확인 위에 구축된 다단계 승인 워크플로입니다. 각 단계는 순서대로 승인되어야 하며, 어느 단계에서든 거부되거나 시간이 초과되면 전체 체인이 중단됩니다.",
@@ -2283,7 +2111,7 @@ const translated: Record<string, string> = {
   "KeepAwakeCard.alwaysDescription": "Little Monkey가 열려 있는 동안 절전 모드를 막아 예약된 작업이 제시간에 시작되도록 합니다. 화면은 꺼질 수 있습니다.",
   "KeepAwakeCard.active": "지금 컴퓨터의 절전 모드를 막고 있습니다.",
   "KeepAwakeCard.failed": "절전 모드를 막을 수 없습니다: {{error}}",
-  // Local App Builder (ROADMAP.md Phase 3) — real translations overriding the English `localAppsLocale` defaults spread above.
+  // Local App Builder (ROADMAP.md Phase 3)
   "SettingsModal.tabLocalApps": "로컬 앱",
   "LocalAppsPanel.description": "저장된 레시피를 작은 로컬 페이지로 게시합니다 — 범위가 제한된 토큰을 통해 해당 레시피만 실행할 수 있으며, 워크스페이스의 다른 어떤 것도 실행할 수 없습니다.",
   "LocalAppsPanel.publishedHeading": "게시된 앱",
@@ -2485,8 +2313,7 @@ const translated: Record<string, string> = {
   "DbAdminGuardrails.confirmApproveText": "이렇게 하면 파일을 백업하고 쓰기를 실제로 적용합니다. 계속하시겠습니까?",
   "DbAdminGuardrails.confirmApproveButton": "예, 지금 적용",
   "DbAdminGuardrails.cancelButton": "취소",
-  ...apiContractDiffLabLocale,
-  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23) — real Korean translations, overriding every apiContractDiffLabLocale key above.
+  // API Contract Diff & Mock Lab (ROADMAP.md Phase 7, item 23)
   "AppMenu.apiContractDiffLab": "API 계약 비교 및 목 랩",
   "ApiContractDiffLab.title": "API 계약 비교 및 목 랩",
   "ApiContractDiffLab.subtitle": "두 OpenAPI 스펙 버전을 비교하고, 호환성이 깨지는 변경 사항을 표시하며, 목(mock), 계약 테스트 스텁, 클라이언트 영향 노트를 생성합니다.",
@@ -2530,7 +2357,7 @@ const translated: Record<string, string> = {
   "ApiContractDiffLab.kind.response-added": "응답 추가됨",
   "ApiContractDiffLab.kind.enum-value-removed": "enum 값 제거됨",
   "ApiContractDiffLab.kind.enum-value-added": "enum 값 추가됨",
-  // Connector Builder Studio (ROADMAP.md Phase 7) — real translations overriding the English `connectorBuilderLocale` defaults spread above.
+  // Connector Builder Studio (ROADMAP.md Phase 7)
   "AppMenu.connectorBuilder": "커넥터 빌더",
   "ConnectorBuilder.title": "커넥터 빌더 스튜디오",
   "ConnectorBuilder.subtitle": "OpenAPI 스펙으로부터 커넥터를 생성하고, 인증 설정과 스키마, 속도 제한 힌트를 검토한 다음, 에이전트가 사용할 수 있게 되기 전에 적대적 호출을 시뮬레이션합니다.",
@@ -2629,7 +2456,6 @@ const translated: Record<string, string> = {
   "GoldenDatasetBuilder.privacyFinding.phone": "전화번호",
   "GoldenDatasetBuilder.privacyFinding.ssn": "주민등록번호 유사 번호",
   "GoldenDatasetBuilder.privacyFinding.creditCard": "신용카드 유사 번호",
-  // Real Korean translations, overriding every dataNotebookLocale key above.
   "AppMenu.dataNotebook": "데이터 노트북",
   "DataNotebookPanel.title": "데이터 노트북 및 SQL 랩",
   "DataNotebookPanel.subtitle": "로컬 CSV/JSON 데이터셋에 대한 SQL 및 마크다운 셀, 저장된 소스에서 재현 가능",
@@ -2673,7 +2499,7 @@ const translated: Record<string, string> = {
   "DataNotebookPanel.reportModal.copy": "클립보드에 복사",
   "DataNotebookPanel.reportModal.copied": "복사됨!",
 
-  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17) — real translations overriding the English `syntheticMonitoringLocale` defaults spread above.
+  // Synthetic Monitoring Agent (ROADMAP.md Phase 7, item 17)
   "AppMenu.syntheticMonitoring": "합성 모니터링",
   "SyntheticMonitoring.title": "합성 모니터링 에이전트",
   "SyntheticMonitoring.subtitle": "로컬 및 공개 URL에 대해 브라우저 여정을 예약하고, 스크린샷/콘솔/네트워크 증거를 캡처하며, 실패하는 즉시 제안된 진단을 받아보세요.",
@@ -2729,7 +2555,6 @@ const translated: Record<string, string> = {
   "SyntheticMonitoring.failureReasonHeading": "실패 원인",
   "SyntheticMonitoring.diagnosisHeading": "제안된 진단",
   "SyntheticMonitoring.diagnosisNoneState": "이 실행에 대한 진단이 생성되지 않았습니다(사용 가능한 모델이 없었거나 호출 시간이 초과되었습니다).",
-  // Real Korean translations, overriding every crossRepoIntelligenceLocale key above.
   "AppMenu.crossRepoIntelligence": "크로스 레포 인텔리전스",
   "CrossRepoIntelligencePanel.title": "크로스 레포 코드 인텔리전스",
   "CrossRepoIntelligencePanel.subtitle": "연결된 모든 레포에서 심볼을 검색한 다음 영향 범위(영향받는 파일, 담당자, 테스트, 마이그레이션 단계)를 추적하세요.",
@@ -2768,8 +2593,7 @@ const translated: Record<string, string> = {
   "CrossRepoIntelligencePanel.impact.migrationSteps": "예상 마이그레이션 단계",
   "CrossRepoIntelligencePanel.impact.clear": "지우기",
   "CrossRepoIntelligencePanel.footnote": "MVP 범위: 규칙 기반 심볼 추출과 텍스트 검색을 사용해 연결된 워크스페이스 루트(기본 + 보조)를 인덱싱합니다 — 완전한 다국어 AST/호출 그래프가 아닙니다.",
-  // Real translations for Deep Research Workspace (ROADMAP Phase 7),
-  // overriding the English deepResearchLocale spread above.
+  // Deep Research Workspace (ROADMAP Phase 7)
   "AppMenu.deepResearch": "심층 리서치",
   "DeepResearchWorkspacePanel.title": "심층 리서치 워크스페이스",
   "DeepResearchWorkspacePanel.subtitle": "웹, 작업 공간 파일, 지식 스택에 걸친 다단계 리서치 질문을 계획하고 실행하세요 — 모든 결론은 근거 자료를 인용합니다.",
@@ -2797,8 +2621,7 @@ const translated: Record<string, string> = {
   "DeepResearchWorkspacePanel.droppedClaims": "유효한 근거를 인용하지 않아 {{count}}개의 주장이 폐기되었습니다.",
   "DeepResearchWorkspacePanel.openQuestionsTitle": "미해결 질문",
   "DeepResearchWorkspacePanel.emptyState": "시작하려면 위에 리서치 질문을 입력하세요.",
-  ...briefStudioLocale,
-  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7) — real Korean translations overriding the English `briefStudioLocale` defaults spread above.
+  // Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7)
   "AppMenu.briefStudio": "브리프 스튜디오",
   "BriefStudio.title": "출처 기반 브리프 스튜디오",
   "BriefStudio.subtitle": "문서, 채팅, 지식 스택을 출처가 표시된 경영진 브리프, 슬라이드 개요, 퀴즈, 플래시카드, 학습 가이드로 변환하세요.",
@@ -2843,8 +2666,7 @@ const translated: Record<string, string> = {
   "BriefStudio.citationVerified": "검증됨",
   "BriefStudio.citationUnverified": "검증되지 않음 — 소스에서 그대로 찾을 수 없음",
   "BriefStudio.unverifiedWarning": "{{count}}개의 인용을 소스 텍스트와 대조하여 검증할 수 없었습니다 — 신뢰하기 전에 검토하세요.",
-  // Permission-Aware Universal Search (ROADMAP.md Phase 7) — real Korean
-  // translations, overriding the searchLocale keys above.
+  // Permission-Aware Universal Search (ROADMAP.md Phase 7)
   "GlobalSearch.source.session": "채팅",
   "GlobalSearch.source.task": "작업",
   "GlobalSearch.source.workspace_file": "파일",
@@ -2852,7 +2674,6 @@ const translated: Record<string, string> = {
   "GlobalSearch.source.browser_evidence": "브라우저 증거",
   "GlobalSearch.source.connected_app": "연결된 앱",
   "GlobalSearch.accessFilteredNotice": "현재 기기 또는 워크스페이스 접근 권한이 포함하지 않아 일부 결과가 제외되었습니다 ({{count}}개 숨김).",
-  // Real Korean translations, overriding every visualEditModeLocale key above.
   "AppMenu.visualEditMode": "비주얼 디자인 편집 모드",
   "VisualEditModePanel.title": "비주얼 디자인 편집 모드",
   "VisualEditModePanel.subtitle": "Browser Workbench에서 요소를 선택하고, 변경 사항을 설명하고, 소스 패치를 검토하세요",
@@ -3092,7 +2913,6 @@ const translated: Record<string, string> = {
   "Studio.loadPreview": "미리보기 불러오기",
   "Studio.unsupported.title": "이 컴퓨터에서는 스튜디오를 쓸 수 없습니다",
   "Studio.unsupported.body": "생성 엔진은 Apple 실리콘 Mac 과 x86-64 Windows·Linux 용으로 미리 빌드되어 배포됩니다. 채팅과 코드에는 영향이 없습니다.",
-  // Talk — 작성기 안의 음성 표면과 실시간 엔진 상태 라벨 (`talkLocale` 의 영어 기본값을 덮어씁니다).
   "ChatWindow.talkAriaLabel": "음성 대화",
   "ChatWindow.talkStopAriaLabel": "음성 대화 종료",
   "ChatWindow.talkAwaitingWakePhrase": "호출어를 기다리는 중",
@@ -3138,32 +2958,12 @@ const translated: Record<string, string> = {
 };
 
 /**
- * Every key, so this locale's key set is identical to the base's *by
- * construction* (roadmap K22).
- *
- * Before this, each locale carried only the keys somebody had translated, so
- * the sets diverged by over a thousand entries and nothing could be enforced: a
- * key renamed in `en` left ten locales pointing at one that no longer existed,
- * and no check failed. `useT()` already fell back to English for a missing key,
- * so **no user-visible text changes** — what changes is that the divergence is
- * now impossible rather than merely unmeasured, and `localeSync.test.ts` holds
- * it that way.
- *
- * `en` is imported by `index.ts` unconditionally as the runtime fallback, so
- * spreading it here costs nothing at the bundle: those bytes were already
- * loaded for every locale.
- *
- * The real translation gap stays countable: `TRANSLATED_KEYS` below is what this
- * locale actually says in its own words, and everything else is showing English.
+ * The English texts come first only so that a text added while the app is being
+ * worked on shows in English instead of as a bare key. Nothing ships that way:
+ * `localeSync.test.ts` fails as long as one is missing from `translated`.
  */
 export const ko: Record<string, string> = { ...en, ...translated };
 
-/**
- * The keys this locale genuinely translates.
- *
- * Exported so the count of what is *not* translated is exact rather than
- * inferred from "the string happens to equal English" — many real translations
- * legitimately do ("OK", "Studio", a product name).
- */
+/** The keys with a text of this language's own, for `localeSync.test.ts`. */
 export const koTranslatedKeys: readonly string[] = Object.keys(translated);
 

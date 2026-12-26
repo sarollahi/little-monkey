@@ -1,9 +1,7 @@
 /**
- * Team, Family, and Organization Mode (ROADMAP.md Phase 6) — the Settings
- * "Team" tab's strings. English defaults; every other locale file imports
- * this same slice and overrides every key below with a real translation
- * (see de.ts/fr.ts for the pattern this repo follows for a new locale
- * slice).
+ * Team, Family, and Organization Mode (ROADMAP.md Phase 6), the Settings "Team" tab: the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const teamModeLocale: Record<string, string> = {
   "SettingsModal.tabTeamMode": "Team",

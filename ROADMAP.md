@@ -173,8 +173,11 @@ Rust and npm advisory audit, and publishes a CycloneDX SBOM, which is also
 attached to every release. What is missing: signing beyond macOS (Windows needs
 a code-signing certificate; Linux has no OS-level signature to produce),
 clean-machine install/upgrade tests, an accessibility audit in CI, and a release
-penetration test. The ten non-English locales each fall back to English for
-roughly a third of their keys.
+penetration test. All ten non-English languages have their own text for every
+key, and a build with one missing fails. Still open there: some 2,200 texts are
+written directly in the components, most of them in the technical settings
+panels, so they have no key and show in English everywhere; and no native speaker
+has read the translations through yet.
 
 **Acceptance:** signed, verifiable in-app updates with rollback on every
 supported platform; signed/notarized installers per platform; clean-machine

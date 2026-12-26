@@ -1,10 +1,7 @@
 /**
- * Visual Design Edit Mode (ROADMAP.md Phase 7: "Market-Defining
- * Differentiators") — English source of truth for the
- * `VisualEditModePanel.*` / `AppMenu.visualEditMode` key namespace. Copied
- * and spread into every other locale file, then every key below is
- * overridden there with a real translation (see de.ts/fr.ts/etc.) — mirrors
- * the structure every other feature locale slice in this directory uses.
+ * Visual Design Edit Mode (ROADMAP.md Phase 7): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const visualEditModeLocale: Record<string, string> = {
   "AppMenu.visualEditMode": "Visual Design Edit Mode",
