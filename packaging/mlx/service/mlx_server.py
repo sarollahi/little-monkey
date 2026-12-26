@@ -64,8 +64,11 @@ def _is_vision_model(config: dict) -> bool:
     return isinstance(config.get("vision_config"), dict)
 
 
-def _load_model(model_path: str):
+def _load_model(model_path: str, adapter_path: str | None = None):
     """Loads the weights before the port opens, with the stack this model needs.
+
+    `adapter_path` is a LoRA adapter that this app trained with `mlx_lm`. It is
+    put onto the model here and never merged into its files.
 
     Imports are deferred to here so that `--help` and argument errors do not pay
     for importing MLX, and so a broken install reports the missing dependency
@@ -74,6 +77,8 @@ def _load_model(model_path: str):
     ready and a user is waiting on a reply.
     """
     config = _read_config(model_path)
+    if adapter_path and _is_vision_model(config):
+        raise ValueError("an adapter can only be loaded with a text model")
     if _is_vision_model(config):
         from mlx_vlm import load  # noqa: PLC0415 - deliberate: see docstring
 
@@ -93,7 +98,12 @@ def _load_model(model_path: str):
             sys.stderr.flush()
     from mlx_lm import load  # noqa: PLC0415 - deliberate: see docstring
 
-    model, tokenizer = load(model_path)
+    if adapter_path:
+        model, tokenizer = load(model_path, adapter_path=adapter_path)
+        sys.stderr.write("mlx-service adapter=loaded\n")
+        sys.stderr.flush()
+    else:
+        model, tokenizer = load(model_path)
     return _TextRuntime(model, tokenizer)
 
 
@@ -385,13 +395,13 @@ class _GenerationWorker:
     reader block the supervisor's next connection entirely.
     """
 
-    def __init__(self, model_path: str) -> None:
+    def __init__(self, model_path: str, adapter_path: str | None = None) -> None:
         self.runtime = None
         self._failure: BaseException | None = None
         self._loaded = threading.Event()
         self._jobs: queue.Queue = queue.Queue()
         self._thread = threading.Thread(
-            target=self._run, args=(model_path,), name="mlx-generate", daemon=True
+            target=self._run, args=(model_path, adapter_path), name="mlx-generate", daemon=True
         )
         self._thread.start()
 
@@ -408,9 +418,9 @@ class _GenerationWorker:
     def submit(self, job: _Job) -> None:
         self._jobs.put(job)
 
-    def _run(self, model_path: str) -> None:
+    def _run(self, model_path: str, adapter_path: str | None) -> None:
         try:
-            self.runtime = _load_model(model_path)
+            self.runtime = _load_model(model_path, adapter_path)
         except BaseException as error:  # noqa: BLE001 - reported by wait_until_loaded
             self._failure = error
             self._loaded.set()
@@ -598,6 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--model", required=True)
+    parser.add_argument("--adapter-path")
     arguments = parser.parse_args(argv)
 
     if arguments.host != "127.0.0.1":
@@ -605,7 +616,7 @@ def main(argv: list[str] | None = None) -> int:
         # tampered argument vector cannot turn this into a network service.
         parser.error("--host must be 127.0.0.1")
 
-    worker = _GenerationWorker(arguments.model)
+    worker = _GenerationWorker(arguments.model, arguments.adapter_path)
     worker.wait_until_loaded()
     _Handler.worker = worker
     _Handler.runtime = worker.runtime

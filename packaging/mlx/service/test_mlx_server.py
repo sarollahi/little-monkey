@@ -446,6 +446,38 @@ def check_a_vision_model_the_vlm_stack_cannot_read_falls_back_to_text():
     print("ok: a vision model the VLM stack cannot read is served as text")
 
 
+def check_an_adapter_is_loaded_with_its_model_and_never_dropped():
+    """A reply without the adapter would look like one with it."""
+    folder = Path(tempfile.mkdtemp())
+    (folder / "config.json").write_text(json.dumps({"model_type": "llama"}))
+    fake = sys.modules["mlx_lm"]
+    previous = fake.load
+    asked = []
+
+    def load(path, adapter_path=None):
+        asked.append((path, adapter_path))
+        return ("model", _Tokenizer())
+
+    fake.load = load
+    try:
+        worker = mlx_server._GenerationWorker(str(folder), "/adapters/mine")
+        worker.wait_until_loaded()
+        assert asked == [(str(folder), "/adapters/mine")], asked
+
+        (folder / "config.json").write_text(json.dumps({"vision_config": {"depth": 2}}))
+        worker = mlx_server._GenerationWorker(str(folder), "/adapters/mine")
+        try:
+            worker.wait_until_loaded()
+        except ValueError as error:
+            assert "text model" in str(error), error
+        else:
+            raise AssertionError("a vision model was served without its adapter")
+        assert len(asked) == 1, asked
+    finally:
+        fake.load = previous
+    print("ok: an adapter is loaded with its model, or the start fails")
+
+
 def check_generation_failure_still_terminates():
     """A model that dies mid-stream must still close the protocol.
 
@@ -526,6 +558,7 @@ if __name__ == "__main__":
     check_only_inline_images_are_accepted()
     check_vision_models_are_detected_from_their_own_config()
     check_a_vision_model_the_vlm_stack_cannot_read_falls_back_to_text()
+    check_an_adapter_is_loaded_with_its_model_and_never_dropped()
     check_generation_failure_still_terminates()
     check_prompt_cache_key_is_bounded()
     check_rejects_non_loopback_host()
