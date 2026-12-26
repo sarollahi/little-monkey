@@ -88,13 +88,14 @@ fn registered_as(provider: ConnectorProvider) -> ConnectorProvider {
     }
 }
 
-/// Whether an account of another service signs in with the same app as `provider`,
+/// Whether another account than `except` signs in with the same app as `provider`,
 /// `identity` naming the person if it is known. Taking back what the person
 /// granted to an app takes back all of it, also what the other account needs.
 fn shares_its_grant(
     path: &std::path::Path,
     provider: ConnectorProvider,
     identity: Option<&str>,
+    except: Option<&str>,
 ) -> bool {
     // An unreadable catalog counts as shared: not taking a grant back can be put
     // right at the provider, a lost account cannot.
@@ -102,7 +103,7 @@ fn shares_its_grant(
         return true;
     };
     config.accounts.iter().any(|other| {
-        other.provider != provider
+        Some(other.id.as_str()) != except
             && registered_as(other.provider) == registered_as(provider)
             && (identity.is_none()
                 || other.identity.is_none()
@@ -908,12 +909,12 @@ fn truncated(value: &str) -> String {
 /// The marker every [`reconnect_error`] carries, and the only thing
 /// [`is_reconnect_error`] matches on — so the CLI and the UI can recognise
 /// this failure without parsing provider prose.
-const RECONNECT_MARKER: &str = "remove it and connect it again in Settings → Connectors";
+const RECONNECT_MARKER: &str = "choose Reconnect in Settings → Connectors";
+/// What it was before accounts could be reconnected, in rows saved then.
+const OLD_RECONNECT_MARKER: &str = "remove it and connect it again in Settings → Connectors";
 
-/// The one shape every "your consent is gone" failure takes. It says *remove
-/// and reconnect* rather than *reconnect*, because there is no in-place
-/// reconnect: a new connect mints a new account row (`docs/limitations.md`
-/// says the same).
+/// The one shape every "your consent is gone" failure takes. The account can be
+/// connected again in place, see [`connectors_oauth_reconnect`].
 pub fn reconnect_error(provider: ConnectorProvider, detail: &str) -> String {
     format!(
         "{} authorization was revoked or expired — {RECONNECT_MARKER} ({detail}).",
@@ -923,7 +924,7 @@ pub fn reconnect_error(provider: ConnectorProvider, detail: &str) -> String {
 
 /// True for a `last_error` produced by [`reconnect_error`].
 pub fn is_reconnect_error(message: &str) -> bool {
-    message.contains(RECONNECT_MARKER)
+    message.contains(RECONNECT_MARKER) || message.contains(OLD_RECONNECT_MARKER)
 }
 
 /// True when the token endpoint actually *refused the grant*, as opposed to
@@ -1187,11 +1188,14 @@ fn delete_tokens(id: &str) {
 /// other accounts of this provider still refresh against. Unreadable catalog
 /// counts as zero accounts: the only use is refusing an overwrite, and
 /// refusing on an unreadable file would strand the user with no way forward.
+/// The account that is being connected again, `except`, does not count, as it
+/// gets its new tokens from the new app.
 fn refuse_client_id_swap(
     path: &std::path::Path,
     provider: ConnectorProvider,
     stored: Option<&ClientRegistration>,
     pasted: &ClientRegistration,
+    except: Option<&str>,
 ) -> Result<(), String> {
     let Some(stored) = stored else { return Ok(()) };
     if stored.client_id == pasted.client_id {
@@ -1202,7 +1206,10 @@ fn refuse_client_id_swap(
             config
                 .accounts
                 .iter()
-                .filter(|account| registered_as(account.provider) == registered_as(provider))
+                .filter(|account| {
+                    registered_as(account.provider) == registered_as(provider)
+                        && Some(account.id.as_str()) != except
+                })
                 .count()
         })
         .unwrap_or(0);
@@ -1472,7 +1479,10 @@ pub async fn revoke_and_forget(account: &ConnectorAccount) {
         Err(_) => tokens,
     };
     let shared = crate::connectors::config_file_path()
-        .map(|path| shares_its_grant(&path, account.provider, account.identity.as_deref()))
+        .map(|path| {
+            let identity = account.identity.as_deref();
+            shares_its_grant(&path, account.provider, identity, Some(&account.id))
+        })
         .unwrap_or(true);
     if !shared {
         let _ = revoke(spec, &endpoints, false, &client, &tokens).await;
@@ -1659,6 +1669,12 @@ pub fn connectors_oauth_redirect_uri(provider: ConnectorProvider) -> Result<Stri
         .ok_or_else(|| format!("{} does not connect over OAuth", provider.as_str()))
 }
 
+/// Whether an app is saved for `provider`, so that nothing has to be pasted.
+#[tauri::command(rename_all = "snake_case")]
+pub fn connectors_oauth_registered(provider: ConnectorProvider) -> Result<bool, String> {
+    Ok(load_client(provider)?.is_some())
+}
+
 fn cleaned(value: Option<String>) -> Option<String> {
     value
         .map(|raw| raw.trim().to_string())
@@ -1686,56 +1702,80 @@ pub async fn connectors_oauth_connect(
     client_id: Option<String>,
     client_secret: Option<String>,
 ) -> Result<ConnectorAccount, String> {
-    let result = connect_inner(
-        &app,
-        state.inner(),
-        provider,
-        label,
-        host,
-        client_id,
-        client_secret,
-    )
-    .await;
-    match &result {
-        Ok(_) => emit_progress(&app, provider, "connected", None),
+    let row = Row::New { label, host };
+    let state = state.inner();
+    let result = connect_inner(&app, state, provider, row, client_id, client_secret).await;
+    report(&app, provider, &result);
+    result
+}
+
+/// Repeats the sign-in of an account that exists, for new tokens or permissions
+/// it did not have. It stays the same account with the same instance, and only
+/// the person it belongs to can sign in.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn connectors_oauth_reconnect(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+    client_id: Option<String>,
+    client_secret: Option<String>,
+) -> Result<ConnectorAccount, String> {
+    let account = crate::connectors::account_by_id(&id)?;
+    let provider = account.provider;
+    let row = Row::Again(Box::new(account));
+    let state = state.inner();
+    let result = connect_inner(&app, state, provider, row, client_id, client_secret).await;
+    report(&app, provider, &result);
+    result
+}
+
+/// How a sign-in ended, for the window.
+fn report(
+    app: &tauri::AppHandle,
+    provider: ConnectorProvider,
+    result: &Result<ConnectorAccount, String>,
+) {
+    match result {
+        Ok(_) => emit_progress(app, provider, "connected", None),
         Err(message) if message == OAUTH_CANCELLED_MESSAGE => {
-            emit_progress(&app, provider, "cancelled", None)
+            emit_progress(app, provider, "cancelled", None)
         }
         Err(message) if message == CONNECTOR_CLIENT_ID_REQUIRED_MESSAGE => {
-            emit_progress(&app, provider, "needs_client_id", Some(message.clone()))
+            emit_progress(app, provider, "needs_client_id", Some(message.clone()))
         }
-        Err(message) => emit_progress(&app, provider, "error", Some(message.clone())),
+        Err(message) => emit_progress(app, provider, "error", Some(message.clone())),
     }
-    result
+}
+
+/// The account that a sign-in is for.
+enum Row {
+    New { label: String, host: Option<String> },
+    Again(Box<ConnectorAccount>),
 }
 
 async fn connect_inner(
     app: &tauri::AppHandle,
     state: &AppState,
     provider: ConnectorProvider,
-    label: String,
-    host: Option<String>,
+    row: Row,
     client_id: Option<String>,
     client_secret: Option<String>,
 ) -> Result<ConnectorAccount, String> {
     let spec = spec_for(provider)
         .ok_or_else(|| format!("{} does not connect over OAuth", provider.as_str()))?;
-    let label = label.trim().to_string();
-    if label.is_empty() || label.len() > 200 {
-        return Err("Label must be non-empty and at most 200 characters".to_string());
-    }
-
-    let (host, tenant) = match spec.host_field {
-        Some(HostField::ApiHost { default }) => {
-            let raw = cleaned(host).or_else(|| default.map(str::to_string));
-            let raw = raw
-                .ok_or_else(|| format!("{} needs the host of your instance", provider.as_str()))?;
-            (Some(normalize_host(&raw)?), "common".to_string())
+    let (host, tenant) = match &row {
+        Row::Again(account) => account_host_and_tenant(spec, account)?,
+        Row::New { label, host } => {
+            let label = label.trim();
+            if label.is_empty() || label.len() > 200 {
+                return Err("Label must be non-empty and at most 200 characters".to_string());
+            }
+            chosen_host_and_tenant(spec, host.clone())?
         }
-        // Microsoft reuses the same field for the directory; `common` is the
-        // multi-tenant default the docs recommend for a desktop app.
-        Some(HostField::Tenant) => (None, cleaned(host).unwrap_or_else(|| "common".to_string())),
-        None => (None, "common".to_string()),
+    };
+    let again = match &row {
+        Row::Again(account) => Some(account.id.clone()),
+        Row::New { .. } => None,
     };
 
     // Pasted wins; otherwise reuse this provider's stored registration, so a
@@ -1754,7 +1794,13 @@ async fn connect_inner(
             // it out under them would break their next refresh with a message
             // that names consent rather than the real cause — so refuse here,
             // before the browser is opened, not after.
-            refuse_client_id_swap(&config_path, provider, stored.as_ref(), &pasted)?;
+            refuse_client_id_swap(
+                &config_path,
+                provider,
+                stored.as_ref(),
+                &pasted,
+                again.as_deref(),
+            )?;
             merge_client(stored, pasted)
         }
         // The `needs_client_id` phase is emitted by the caller's terminal
@@ -1776,7 +1822,9 @@ async fn connect_inner(
     }
 
     let endpoints = resolve_endpoints(spec, host.as_deref(), &tenant)?;
-    let shared = shares_its_grant(&config_path, provider, None);
+    // An account that is connected again counts too: until the new sign-in is
+    // saved, the old one may still work.
+    let shared = shares_its_grant(&config_path, provider, None, None);
     let cancel = crate::mcp_oauth::oauth_cancel_token_for(state, &cancel_key(provider))?;
 
     let opener = {
@@ -1808,21 +1856,34 @@ async fn connect_inner(
     crate::mcp_oauth::release_oauth_cancel_token(state, &cancel_key(provider));
     let (tokens, identity) = flow?;
 
-    let saved = persist(
-        state,
-        &config_path,
-        spec,
-        label,
-        host.as_deref(),
-        &tenant,
-        &client,
-        &tokens,
-        identity,
-    );
+    // Nobody may refresh the old tokens while the new ones take their place: the
+    // result would be saved over them.
+    let lock = again.as_deref().map(refresh_lock);
+    let _not_refreshing = match &lock {
+        Some(lock) => Some(lock.lock().await),
+        None => None,
+    };
+    let same_person = match &row {
+        Row::Again(account) => crate::connectors::ensure_same_identity(account, &identity),
+        Row::New { .. } => Ok(()),
+    };
+    let shared = shares_its_grant(&config_path, provider, Some(&identity), None);
+    let saved = same_person.and_then(|()| {
+        persist(
+            state,
+            &config_path,
+            spec,
+            row,
+            host.as_deref(),
+            &tenant,
+            &client,
+            &tokens,
+            identity,
+        )
+    });
     if saved.is_err() && !shared {
-        // `persist` rolled the local records back, so — as on the verify
-        // failure above — the grant would otherwise stand at the provider
-        // with nothing here pointing at it.
+        // Nothing here points at the grant, so — as on the verify failure
+        // above — it would otherwise stand at the provider for nothing.
         if let Ok(endpoints) = resolve_endpoints(spec, host.as_deref(), &tenant) {
             let _ = revoke(spec, &endpoints, false, &client, &tokens).await;
         }
@@ -1830,12 +1891,35 @@ async fn connect_inner(
     saved
 }
 
+/// The instance or directory for a new account.
+fn chosen_host_and_tenant(
+    spec: &OAuthProviderSpec,
+    host: Option<String>,
+) -> Result<(Option<String>, String), String> {
+    match spec.host_field {
+        Some(HostField::ApiHost { default }) => {
+            let raw = cleaned(host)
+                .or_else(|| default.map(str::to_string))
+                .ok_or_else(|| {
+                    format!("{} needs the host of your instance", spec.provider.as_str())
+                })?;
+            Ok((Some(normalize_host(&raw)?), "common".to_string()))
+        }
+        // Microsoft reuses the same field for the directory; `common` is the
+        // multi-tenant default the docs recommend for a desktop app.
+        Some(HostField::Tenant) => {
+            Ok((None, cleaned(host).unwrap_or_else(|| "common".to_string())))
+        }
+        None => Ok((None, "common".to_string())),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn persist(
     state: &AppState,
     path: &std::path::Path,
     spec: &OAuthProviderSpec,
-    label: String,
+    row: Row,
     host: Option<&str>,
     tenant: &str,
     client: &ClientRegistration,
@@ -1845,42 +1929,63 @@ fn persist(
     let previous_client = load_client(spec.provider).ok().flatten();
     save_client(spec.provider, client)?;
 
-    let id = uuid::Uuid::new_v4().to_string();
-    if let Err(error) = save_tokens(&id, tokens) {
-        restore_client(spec.provider, previous_client);
-        return Err(error);
-    }
-
-    let now = crate::run_commands::unix_time_ms()?;
-    let account = ConnectorAccount {
-        id: id.clone(),
-        provider: spec.provider,
-        label,
-        scopes: tokens.scopes.clone(),
-        // Points at the token record, so `remove_impl`'s existing keychain
-        // cleanup deletes it — see `token_keychain_account`.
-        credential_ref: Some(token_keychain_account(&id)),
-        identity: Some(identity),
-        created_at: now,
-        last_verified_at: Some(now),
-        last_error: None,
-        connection: connection_metadata(spec, host, tenant),
+    let (id, previous_tokens) = match &row {
+        Row::New { .. } => (uuid::Uuid::new_v4().to_string(), None),
+        Row::Again(account) => (account.id.clone(), load_tokens(&account.id).ok()),
     };
+    let saved = save_tokens(&id, tokens).and_then(|()| match row {
+        Row::New { label, .. } => {
+            let now = crate::run_commands::unix_time_ms()?;
+            add_row(
+                state,
+                path,
+                ConnectorAccount {
+                    id: id.clone(),
+                    provider: spec.provider,
+                    label: label.trim().to_string(),
+                    scopes: tokens.scopes.clone(),
+                    // Points at the token record, so `remove_impl`'s existing
+                    // keychain cleanup deletes it — see `token_keychain_account`.
+                    credential_ref: Some(token_keychain_account(&id)),
+                    identity: Some(identity),
+                    created_at: now,
+                    last_verified_at: Some(now),
+                    last_error: None,
+                    connection: connection_metadata(spec, host, tenant),
+                },
+            )
+        }
+        Row::Again(_) => crate::connectors::renew_row(state, path, &id, |account| {
+            account.scopes = tokens.scopes.clone();
+            account.credential_ref = Some(token_keychain_account(&id));
+            account.identity = Some(identity);
+        }),
+    });
+    if saved.is_err() {
+        match previous_tokens {
+            Some(previous) => {
+                let _ = save_tokens(&id, &previous);
+            }
+            None => delete_tokens(&id),
+        }
+        restore_client(spec.provider, previous_client);
+    }
+    saved
+}
 
-    let guard = state
+fn add_row(
+    state: &AppState,
+    path: &std::path::Path,
+    account: ConnectorAccount,
+) -> Result<ConnectorAccount, String> {
+    let _guard = state
         .connectors_config_lock
         .lock()
         .map_err(|_| "Connector catalog lock poisoned".to_string())?;
     let mut config = crate::connectors::load_config_impl(path)?;
     config.version = 1;
     config.accounts.push(account.clone());
-    let saved = crate::connectors::save_config_impl(path, &config);
-    drop(guard);
-    if let Err(error) = saved {
-        delete_tokens(&id);
-        restore_client(spec.provider, previous_client);
-        return Err(error);
-    }
+    crate::connectors::save_config_impl(path, &config)?;
     Ok(account)
 }
 
@@ -2416,6 +2521,10 @@ mod tests {
         let message = reconnect_error(ConnectorProvider::Linear, "invalid_grant");
         assert!(is_reconnect_error(&message), "{message}");
         assert!(!is_reconnect_error("some unrelated failure"));
+        // A row that was saved by an earlier version still says the old words.
+        assert!(is_reconnect_error(
+            "linear authorization was revoked or expired — remove it and connect it again in Settings → Connectors (x)."
+        ));
     }
 
     // --- user-supplied host validation -------------------------------------
@@ -2853,9 +2962,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_transient_refresh_failure_is_reported_verbatim_not_as_a_revoked_grant() {
-        // A provider outage must not tell the user to destroy a working
-        // account: `reconnect_error` says "remove it and connect it again",
-        // and both the panel and `monkey connectors list` repeat that.
+        // A provider outage must not send the user to sign in again for an
+        // account that works: `reconnect_error` says so, and both the panel and
+        // `monkey connectors list` repeat it.
         for status in [429u16, 500, 503] {
             let (addr, _) = spawn_fixture_status(vec![(
                 status,
@@ -3043,18 +3152,19 @@ mod tests {
             ],
         };
         crate::connectors::save_config_impl(&path, &catalog).unwrap();
-        let shares = |provider, identity| shares_its_grant(&path, provider, identity);
+        let shares = |provider, identity| shares_its_grant(&path, provider, identity, None);
 
         let calendar = ConnectorProvider::GoogleCalendar;
         assert!(shares(calendar, Some("ada@example.com")));
         // Who signed in is not known yet, so it could be the same person.
         assert!(shares(calendar, None));
         assert!(!shares(calendar, Some("bob@example.com")));
-        // Its own account does not count, nor does another company's.
-        assert!(!shares(
-            ConnectorProvider::GoogleDrive,
-            Some("ada@example.com")
-        ));
+        // The same person may be connected twice. The account itself does not
+        // count, nor does another company's.
+        let drive = ConnectorProvider::GoogleDrive;
+        let ada = Some("ada@example.com");
+        assert!(shares(drive, ada));
+        assert!(!shares_its_grant(&path, drive, ada, ada));
         assert!(!shares(ConnectorProvider::OutlookCalendar, None));
         std::fs::write(&path, "not json").unwrap();
         assert!(shares(ConnectorProvider::Gitlab, None));
@@ -3132,14 +3242,38 @@ mod tests {
         };
         crate::connectors::save_config_impl(&path, &config).unwrap();
 
-        let error = refuse_client_id_swap(&path, ConnectorProvider::Gitlab, Some(&stored), &pasted)
-            .expect_err("must refuse");
+        let error = refuse_client_id_swap(
+            &path,
+            ConnectorProvider::Gitlab,
+            Some(&stored),
+            &pasted,
+            None,
+        )
+        .expect_err("must refuse");
         assert!(error.contains("1 connected account"), "{error}");
         // The same id is not a swap; a provider with no account may re-register;
         // and nothing stored means nothing to protect.
-        refuse_client_id_swap(&path, ConnectorProvider::Gitlab, Some(&stored), &stored).unwrap();
-        refuse_client_id_swap(&path, ConnectorProvider::Dropbox, Some(&stored), &pasted).unwrap();
-        refuse_client_id_swap(&path, ConnectorProvider::Gitlab, None, &pasted).unwrap();
+        refuse_client_id_swap(
+            &path,
+            ConnectorProvider::Gitlab,
+            Some(&stored),
+            &stored,
+            None,
+        )
+        .unwrap();
+        refuse_client_id_swap(
+            &path,
+            ConnectorProvider::Dropbox,
+            Some(&stored),
+            &pasted,
+            None,
+        )
+        .unwrap();
+        refuse_client_id_swap(&path, ConnectorProvider::Gitlab, None, &pasted, None).unwrap();
+        // and the only account may move to another app when it is connected again.
+        let except = Some(config.accounts[0].id.as_str());
+        let provider = ConnectorProvider::Gitlab;
+        refuse_client_id_swap(&path, provider, Some(&stored), &pasted, except).unwrap();
         let _ = std::fs::remove_file(&path);
     }
 

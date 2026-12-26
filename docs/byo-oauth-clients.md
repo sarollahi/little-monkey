@@ -199,10 +199,9 @@ use **Manual bearer token** in the same disclosure.
 **Disconnect** clears the first two together, so a later connect starts clean
 rather than silently reusing a client you may have revoked.
 
-Removing a connector account deletes its `connector-oauth:<account id>` entry,
-and deletes the shared `connector-oauth-client:<provider>` entry only once no
-account of that provider is left — otherwise disconnecting one Google account
-would send the others back to the Google console.
+Removing a connector account deletes its `connector-oauth:<account id>` entry.
+The shared `connector-oauth-client:<provider>` entry stays, so that connecting
+again needs no trip to the provider's console.
 
 ## Connector accounts
 
@@ -255,7 +254,8 @@ one is missing.
 
 An account that was connected before reading existed was never asked for these.
 Settings → Connectors says so under its name: switch the permissions on, then
-remove the account and connect it again.
+choose **Reconnect**. It repeats the sign-in for the same account, which keeps
+its name, its instance and everything that uses it.
 
 Leave the secret blank for a public PKCE client — sending an empty secret is not
 the same request as sending none, and the app sends none. If a secret is already
@@ -270,11 +270,12 @@ Registering it for the one is enough for the other: switch the missing API or
 permission on and leave the client id blank.
 
 The client id and secret are saved in your keychain per *provider*, so the second
-account of the same provider only needs a label: leave both fields blank and the
-card reuses the registration (blank with nothing saved comes back as "needs a
-client ID"). Because that one registration is what every account of the provider
+account of the same provider only needs a label: the card says that it uses the
+app you already registered, and shows the fields only if you choose **Use another
+app**. Because that one registration is what every account of the provider
 refreshes against, pasting a *different* client id while accounts registered
-against the old one still exist is refused — remove them first.
+against the old one still exist is refused — remove them first. If there is only
+one, **Reconnect** can move it to the other app.
 
 Consent is desktop-only: it opens your system browser and streams progress to
 the Settings window. `monkey connectors list|reverify|remove` manages accounts

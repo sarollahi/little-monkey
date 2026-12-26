@@ -14,7 +14,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
-import { OAUTH_PROVIDERS, CONNECTOR_OAUTH_DONE, OAuthConnectForm } from "./ConnectorsPanel";
+import { OAUTH_PROVIDERS, OAuthConnectForm } from "./ConnectorsPanel";
+import { CONNECTOR_OAUTH_DONE } from "./connectorOAuthPhase";
 import { useConnectorsStore } from "../../store/connectorsStore";
 
 afterEach(cleanup);
