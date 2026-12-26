@@ -22,7 +22,7 @@ import type { DeliveryMutation, WorktreeCreateRequest } from "../../lib/gitDeliv
 import { validateCreateRequest } from "../../lib/gitDelivery";
 import { useGitDeliveryStore } from "../../store/gitDeliveryStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
-import { Button, Tabs } from "../ui";
+import { Button, Tabs, Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
@@ -374,7 +374,7 @@ export function GitDeliveryPanel() {
               <Button disabled={busy || !prNumber} onClick={() => run(store.refreshReports(prNumber))}><RefreshCw size={14} /> {t("GitDeliveryPanel.reports")}</Button>
             </div>
             <div className="rounded-md border border-border bg-background p-3 text-[11px] leading-5 text-muted">
-              {t("GitDeliveryPanel.prTitleDiffSentOnly")} <code>127.0.0.1:11434</code>{t("GitDeliveryPanel.findingsMustMapNewSide")}
+              <Phrase text={t("GitDeliveryPanel.prTitleDiffSentOnly")} parts={{ address: <code>127.0.0.1:11434</code> }} />
             </div>
             {store.reports.length === 0 && <p className="rounded-md border border-dashed border-border p-6 text-center text-xs text-faint">{t("GitDeliveryPanel.noStoredReportPr")}</p>}
             {store.reports.map((report) => (

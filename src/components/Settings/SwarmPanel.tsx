@@ -58,6 +58,7 @@ import { useSessionStore } from '../../store/sessionStore';
 import { useMcpStore } from '../../store/mcpStore';
 import { selectWorkflowRunList, useWorkflowStore } from '../../store/workflowStore';
 import { Button } from '../ui';
+import { Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
@@ -813,7 +814,7 @@ export function SwarmPanel() {
             onChange={event=>{void toggleContinuousQuality(event.target.checked)}} />
           {t("SwarmPanel.enableUnattendedIndependentQualityMonito")}
         </label>
-        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.importMeasurementsProduced")} <code>pnpm test:swarm-models:live</code> {t("SwarmPanel.realConfiguredModelsResultsOperator")}</p>
+        <p className="mt-1 text-xs text-muted"><Phrase text={t("SwarmPanel.importMeasurementsProduced")} parts={{ command: <code>pnpm test:swarm-models:live</code> }} /></p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" disabled={benchmarkBusy} onClick={() => void importLiveBenchmark()}>{t("SwarmPanel.importRealModelBenchmarkJson")}</Button>
           {benchmark && <Button size="sm" disabled={benchmarkBusy} onClick={deleteBenchmark}>{t("SwarmPanel.clearMeasurements")}</Button>}
@@ -903,11 +904,11 @@ export function SwarmPanel() {
           </label>
         </div>
         <p className="mt-1 text-xs text-muted">
-          Four-agent token forecast:
-          {forecast?.projectedTokens == null ? 'Insufficient measured usage (minimum three agent samples)' :
-            ' '+forecast.projectedTokens.toLocaleString()+' tokens'}
-          {forecast?.projectedUsd != null ? ' · estimated $'+forecast.projectedUsd.toFixed(4) : ''}
-          {forecast?.overTokenBudget ? ' · Above advisory token budget' : ''}
+          {forecast?.projectedTokens == null
+            ? t("SwarmPanel.fourAgentForecastUnavailable")
+            : t("SwarmPanel.fourAgentForecast", { tokens: forecast.projectedTokens.toLocaleString() })}
+          {forecast?.projectedUsd != null && <> · {t("SwarmPanel.forecastCost", { usd: forecast.projectedUsd.toFixed(4) })}</>}
+          {forecast?.overTokenBudget && <> · {t("SwarmPanel.aboveAdvisoryBudget")}</>}
           {' '}· {t("SwarmPanel.observationsForecastOnlyNotEnforced", { sampleAgents: forecast?.sampleAgents ?? 0 })}
         </p>
         {mission.missions.slice(0,8).map(row=><details key={row.id} className="mt-2 rounded border border-border p-2 text-xs text-muted">
@@ -973,7 +974,7 @@ export function SwarmPanel() {
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
         <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.verifiedSpecialistQuality")} · {t("SwarmPanel.allFiveDomains")}</h4>
-        <p className="mt-1 text-xs text-muted">{t("SwarmPanel.independentRealModelSourceTests")} <code>pnpm test:swarm-specialists:live -- --domain DOMAIN --target ollama:MODEL</code>{t("SwarmPanel.reviewOptSeparately")}</p>
+        <p className="mt-1 text-xs text-muted"><Phrase text={t("SwarmPanel.independentRealModelSourceTests")} parts={{ command: <code>pnpm test:swarm-specialists:live -- --domain DOMAIN --target ollama:MODEL</code> }} /></p>
         <label className="mt-3 flex items-center gap-2 text-xs text-foreground">
           {t("SwarmPanel.domain")}
           <select className="rounded border border-border bg-surface px-2 py-1" value={specialistQualityDomain}

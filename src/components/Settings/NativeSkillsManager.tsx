@@ -17,7 +17,7 @@ import {
   useSkillActivationPolicyStore,
   type SkillActivationPolicy,
 } from "../../store/skillActivationPolicyStore";
-import { Button } from "../ui";
+import { Button, Phrase } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
@@ -277,8 +277,7 @@ export function NativeSkillsManager() {
         <div className="rounded-md border border-border bg-background p-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-muted">
-              {t(gitCandidates.list.length === 1 ? "NativeSkillsManager.skillFoundCommit" : "NativeSkillsManager.skillsFoundCommit", { count: gitCandidates.list.length })}
-              <span className="font-mono">{gitCandidates.pinnedCommit.slice(0, 12)}…</span> {t("NativeSkillsManager.installsOnePackage")}
+              <Phrase text={t(gitCandidates.list.length === 1 ? "NativeSkillsManager.skillFoundCommit" : "NativeSkillsManager.skillsFoundCommit", { count: gitCandidates.list.length })} parts={{ commit: <span className="font-mono">{gitCandidates.pinnedCommit.slice(0, 12)}…</span> }} />
             </p>
             <Button
               variant="secondary"

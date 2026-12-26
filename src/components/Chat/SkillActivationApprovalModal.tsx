@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { APPROVAL_LAYER } from "../../lib/overlayLayers";
 import { ShieldCheck, X } from "lucide-react";
 import { useSkillActivationApprovalStore } from "../../store/skillActivationApprovalStore";
-import { Button } from "../ui";
+import { Button, Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
@@ -32,7 +32,7 @@ export function SkillActivationApprovalModal() {
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning"><ShieldCheck size={18} /></div>
           <div>
             <h2 id="skill-activation-approval-title" className="text-sm font-semibold text-foreground">{t("SkillActivationApprovalModal.allowSkillOnce")}</h2>
-            <p className="mt-1 text-xs text-muted">{t("SkillActivationApprovalModal.modelRequested")} <span className="font-mono">/{pending.command}</span> ({pending.name}).</p>
+            <p className="mt-1 text-xs text-muted"><Phrase text={t("SkillActivationApprovalModal.modelRequested", { name: pending.name })} parts={{ command: <span className="font-mono">/{pending.command}</span> }} /></p>
             {pending.description && <p className="mt-2 text-xs text-muted">{pending.description}</p>}
           </div>
         </div>

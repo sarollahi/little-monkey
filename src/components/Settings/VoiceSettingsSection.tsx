@@ -26,6 +26,7 @@ import {
 } from '../../lib/companionClient';
 import { dictationClient, type DictationCapabilities } from '../../lib/dictationClient';
 import { errorMessage } from '../../lib/errors';
+import { Phrase } from "../ui";
 import { useT } from '../../lib/i18n';
 import '../../lib/i18n/settingsTexts';
 import {
@@ -854,7 +855,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         </dl>
         {wakeStatus && !wakeStatus.available && (
           <p role="alert" className="mt-2 text-[11px] text-danger">
-            {t("VoiceSettingsSection.checksumVerifiedKwsModelMissing")} <code>pnpm stage:wake-word</code> {t("VoiceSettingsSection.rebuildTalkWillNotClaim")}
+            <Phrase text={t("VoiceSettingsSection.checksumVerifiedKwsModelMissing")} parts={{ command: <code>pnpm stage:wake-word</code> }} />
           </p>
         )}
         {wakeStatus?.lastError && (

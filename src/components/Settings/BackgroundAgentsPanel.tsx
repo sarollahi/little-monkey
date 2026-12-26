@@ -46,7 +46,7 @@ import {
 } from "../../lib/daemonClient";
 import { useRecipeStore } from "../../store/recipeStore";
 import { useRunStore } from "../../store/runStore";
-import { Button, Tabs } from "../ui";
+import { Button, Tabs, Phrase } from "../ui";
 // The dedicated swarm and MCP management surface is intentionally split out
 // of the SettingsModal chunk to respect the production bundle budget.
 const SwarmPanel = lazy(() => import("./SwarmPanel").then(mod => ({ default: mod.SwarmPanel })));
@@ -373,7 +373,7 @@ export function BackgroundAgentsPanel() {
           {/* Everything here is the operator's own configuration. Little Monkey
               ships no push project, no key and no relay, and there is nowhere
               for a notification to go that this machine did not choose. */}
-          <p className="mt-1 text-[11px] leading-4 text-muted">{t("BackgroundAgentsPanel.pushWakesDeviceSoCan")} <strong>{t("BackgroundAgentsPanel.webPushNeedsNoAccount")}</strong>{t("BackgroundAgentsPanel.runnerMintsOwnVapidIdentity")} <em>{t("BackgroundAgentsPanel.your")}</em> {t("BackgroundAgentsPanel.project")}</p>
+          <p className="mt-1 text-[11px] leading-4 text-muted">{t("BackgroundAgentsPanel.pushWakesDeviceSoCan")} <strong>{t("BackgroundAgentsPanel.webPushNeedsNoAccount")}</strong><Phrase text={t("BackgroundAgentsPanel.runnerMintsOwnVapidIdentity")} parts={{ your: <em>{t("BackgroundAgentsPanel.your")}</em> }} /></p>
           {push === null ? <p className="mt-2 text-[11px] text-faint">{t("BackgroundAgentsPanel.refreshReadRunnersPushConfiguration")}</p> : <>
             <dl className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
               <div><dt className="text-faint">{t("BackgroundAgentsPanel.state")}</dt><dd className={push.enabled ? "text-foreground" : "text-muted"}>{!push.configured ? t("BackgroundAgentsPanel.notConfigured") : push.enabled ? t("BackgroundAgentsPanel.enabled", { backend: push.backend ?? "" }) : t("BackgroundAgentsPanel.configuredButOff", { backend: push.backend ?? "" })}</dd></div>
@@ -406,7 +406,7 @@ export function BackgroundAgentsPanel() {
         <div className="rounded-lg border border-border bg-surface p-3"><div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => void act("devices", remotePairList, (value) => setDevices(String(value)))}>{t("BackgroundAgentsPanel.listDevices")}</Button><input placeholder={t("BackgroundAgentsPanel.deviceId")} value={deviceId} onChange={(event) => setDeviceId(event.target.value)} className="rounded-md border border-border bg-background px-2 text-xs" /><Button size="sm" variant="danger" disabled={!deviceId} onClick={async () => { if (await confirmAction(`Revoke ${deviceId} immediately?`)) void act("revoke", () => remotePairRevoke(deviceId, "revoked from desktop")); }}><Ban size={12} /> {t("BackgroundAgentsPanel.revoke")}</Button><Button size="sm" disabled={!deviceId} onClick={async () => { const output = await save({ defaultPath: `${deviceId}-rotation.json`, filters: [{ name: "JSON", extensions: ["json"] }] }); if (output) void act("rotate", () => remotePairRotate(deviceId, output)); }}><RotateCw size={12} /> {t("BackgroundAgentsPanel.rotateKey")}</Button><Button size="sm" onClick={() => void act("audit", () => remoteAudit(100), setAudit)}>{t("BackgroundAgentsPanel.audit")}</Button></div>{devices && <pre className="mt-2 whitespace-pre-wrap rounded-md bg-background p-2 text-[10px] text-muted">{devices}</pre>}{audit !== null && <pre className="mt-2 max-h-52 overflow-auto rounded-md bg-background p-2 text-[10px] text-muted">{JSON.stringify(audit, null, 2)}</pre>}</div>
         <div className="rounded-lg border border-border bg-surface p-3">
           <div className="flex items-center justify-between"><h4 className="flex items-center gap-1 text-xs font-semibold text-foreground"><Smartphone size={13} /> {t("BackgroundAgentsPanel.pairedDevices")}</h4><Button size="sm" disabled={busy !== null} onClick={() => void refreshDevices()}><RefreshCw size={12} /> {t("BackgroundAgentsPanel.refresh")}</Button></div>
-          <p className="mt-1 text-[11px] leading-4 text-muted">{t("BackgroundAgentsPanel.actionNeedsAllFourLittle")} <em>{t("BackgroundAgentsPanel.effective")}</em> {t("BackgroundAgentsPanel.refusedOneReasonApplies")} <em>{t("BackgroundAgentsPanel.supported")}</em> {t("BackgroundAgentsPanel.ownNotAvailability")}</p>
+          <p className="mt-1 text-[11px] leading-4 text-muted"><Phrase text={t("BackgroundAgentsPanel.actionNeedsAllFourLittle")} parts={{ effective: <em>{t("BackgroundAgentsPanel.effective")}</em>, supported: <em>{t("BackgroundAgentsPanel.supported")}</em> }} /></p>
           {deviceRows === null ? <p className="mt-2 text-[11px] text-faint">{t("BackgroundAgentsPanel.refreshListPairedDevices")}</p>
             : deviceRows.length === 0 ? <p className="mt-2 text-[11px] text-faint">{t("BackgroundAgentsPanel.noDevicesPairedRunner")}</p>
             : <ul className="mt-2 space-y-2">
@@ -473,7 +473,7 @@ export function BackgroundAgentsPanel() {
         </div>
         <div className="rounded-lg border border-border bg-surface p-3">
           <div className="flex items-center justify-between"><h4 className="text-xs font-semibold text-foreground">{t("BackgroundAgentsPanel.remoteDesktopControlSessions")}</h4><Button size="sm" onClick={() => void refreshRuns()}><RefreshCw size={12} /> {t("BackgroundAgentsPanel.refresh")}</Button></div>
-          <p className="mt-1 text-[11px] leading-4 text-muted">{t("BackgroundAgentsPanel.everyRemoteDesktopControlSession")} <code>monkey daemon desktop-control emergency-stop</code>{t("BackgroundAgentsPanel.killSwitchRevokingDevice")}</p>
+          <p className="mt-1 text-[11px] leading-4 text-muted"><Phrase text={t("BackgroundAgentsPanel.everyRemoteDesktopControlSession")} parts={{ command: <code>monkey daemon desktop-control emergency-stop</code> }} /></p>
           {controlSessions.length === 0 ? <p className="mt-2 text-[11px] text-faint">{t("BackgroundAgentsPanel.noRemoteDesktopControlSessions")}</p> : <ul className="mt-2 space-y-1">
             {controlSessions.map((run) => {
               const screenshots = (eventsByRun[run.spec.run_id] ?? []).filter((envelope) => envelope.event.type === "artifact_added");

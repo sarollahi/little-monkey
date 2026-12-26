@@ -223,7 +223,7 @@ export function CreatorHubPanel() {
       </>}
 
       {portableTrainer && trainerCapabilities && <>
-        <p className="mt-1 text-[11px] text-muted">Windows/Linux training uses pinned {trainerCapabilities.sourceVersion} in a profile-scoped venv. {trainerCapabilities.gpuName ? `${trainerCapabilities.gpuName}${trainerCapabilities.vramMib ? ` · ${(trainerCapabilities.vramMib / 1024).toFixed(1)} GiB VRAM` : ""}${trainerCapabilities.computeCapability ? ` · compute ${trainerCapabilities.computeCapability}` : ""}.` : ""}</p>
+        <p className="mt-1 text-[11px] text-muted">{t("CreatorHubPanel.pinnedTraining", { version: trainerCapabilities.sourceVersion })}{trainerCapabilities.gpuName ? ` ${trainerCapabilities.gpuName}${trainerCapabilities.vramMib ? ` · ${(trainerCapabilities.vramMib / 1024).toFixed(1)} GiB VRAM` : ""}${trainerCapabilities.computeCapability ? ` · compute ${trainerCapabilities.computeCapability}` : ""}` : ""}</p>
 
         {trainerCapabilities.supported && !trainerCapabilities.setupReady && <div className="mt-2 rounded border border-border p-2"><p className="text-[11px] text-muted">{t("CreatorHubPanel.trainerSourceCudaPythonEnvironment")}</p><div className="mt-2 flex gap-2"><Button size="sm" disabled={busy !== null || portableBusy} onClick={() => void setupPortableTrainer()}>{busy === "trainer-setup" || portableTraining?.status === "setting_up" ? t("CreatorHubPanel.settingUp") : t("CreatorHubPanel.setUpTrainer")}</Button>{portableTraining?.status === "setting_up" && <Button size="sm" variant="secondary" onClick={() => void cancelPortableTraining()}>{t("CreatorHubPanel.cancel")}</Button>}</div></div>}
 

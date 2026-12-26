@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Copy, Link2, Save, Shield, ShieldOff, Trash2 } from "lucide-react";
-import { Button, StatusPill } from "../../ui";
+import { Button, StatusPill, Phrase } from "../../ui";
 import type {
   ApiBackend,
   ApiScope,
@@ -336,7 +336,7 @@ function PolicyEditor() {
 
       {showDisable && (
         <div className="mt-4 rounded-md border border-danger/30 bg-danger-soft p-3">
-          <p className="text-xs leading-5 text-danger">{t("RuntimeHubLan.disablingLanApiRevokesAll")} <code className="font-mono font-semibold">DISABLE LAN API</code> {t("RuntimeHubLan.continue")}</p>
+          <p className="text-xs leading-5 text-danger"><Phrase text={t("RuntimeHubLan.disablingLanApiRevokesAll")} parts={{ words: <code className="font-mono font-semibold">DISABLE LAN API</code> }} /></p>
           <input value={disableConfirmation} onChange={(event) => setDisableConfirmation(event.target.value)} className={`${CONTROL_CLASS} mt-3 font-mono`} aria-label={t("RuntimeHubLan.disableLanApiConfirmation")} autoComplete="off" />
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button type="button" className="min-h-11" onClick={() => { setShowDisable(false); setDisableConfirmation(""); }}>{t("RuntimeHubLan.keepEnabled")}</Button>

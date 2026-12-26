@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArchiveRestore, Download, Eraser, ExternalLink, GitCompareArrows, RefreshCw, Search, ShieldCheck, Trash2, X } from "lucide-react";
-import { Button, StatusPill } from "../../ui";
+import { Button, StatusPill, Phrase } from "../../ui";
 import {
   gateCapabilities,
   type AcceleratorKind,
@@ -497,7 +497,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
       {confirmingPrune && (
         <div className="mt-4 rounded-md border border-warning/30 bg-warning-soft p-3">
           <p className="text-xs leading-5 text-warning">
-            {t(model.versions.length === 2 ? "RuntimeHubModels.keepsActiveVersionPermanentlyRemoves" : "RuntimeHubModels.keepsActiveVersionPermanentlyRemoves2", { value: Math.max(0, model.versions.length - 1) })} <code className="font-mono font-semibold">{expectedPrune}</code> {t("RuntimeHubModels.continue")}
+            <Phrase text={t(model.versions.length === 2 ? "RuntimeHubModels.keepsActiveVersionPermanentlyRemoves" : "RuntimeHubModels.keepsActiveVersionPermanentlyRemoves2", { value: Math.max(0, model.versions.length - 1) })} parts={{ words: <code className="font-mono font-semibold">{expectedPrune}</code> }} />
           </p>
           <input
             value={pruneConfirmation}
@@ -526,7 +526,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
       {confirming ? (
         <div className="mt-4 rounded-md border border-danger/30 bg-danger-soft p-3">
           <p className="text-xs leading-5 text-danger">
-            {t("RuntimeHubModels.removesEveryLocallyStoredVersion")} <code className="font-mono font-semibold">{expected}</code> {t("RuntimeHubModels.continue")}
+            <Phrase text={t("RuntimeHubModels.removesEveryLocallyStoredVersion")} parts={{ words: <code className="font-mono font-semibold">{expected}</code> }} />
           </p>
           <input
             value={confirmation}

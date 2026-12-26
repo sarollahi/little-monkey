@@ -3,7 +3,7 @@ import { Download, RefreshCw, Search, ShieldCheck, Store } from "lucide-react";
 
 import type { PermissionGrant, PermissionRisk, PermissionView } from "../../lib/executableExtensionsClient";
 import { useExtensionMarketplaceStore, type ExtensionUpdatePolicy } from "../../store/extensionMarketplaceStore";
-import { Button, StatusPill, type PillTone } from "../ui";
+import { Button, StatusPill, type PillTone, Phrase } from "../ui";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
@@ -147,7 +147,7 @@ export function ExtensionMarketplacePanel() {
           {registryRecords.length === 0 ? (
             <p className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">{t("ExtensionMarketplacePanel.noM4RegistrySourcesConfigured")}</p>
           ) : visible.length === 0 ? (
-            <p className="py-5 text-center text-xs text-muted">{t("ExtensionMarketplacePanel.noExecutableExtensionReleasesWere")} <code>extension.&lt;id&gt;</code> {t("ExtensionMarketplacePanel.packageNamespace")}</p>
+            <p className="py-5 text-center text-xs text-muted"><Phrase text={t("ExtensionMarketplacePanel.noExecutableExtensionReleasesWere")} parts={{ namespace: <code>extension.&lt;id&gt;</code> }} /></p>
           ) : (
             <div className="grid gap-3 xl:grid-cols-2">
               {visible.map((entry) => {
