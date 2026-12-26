@@ -40,8 +40,9 @@ use windows_sys::Win32::NetworkManagement::NetManagement::{
     UF_SCRIPT, USER_INFO_1, USER_PRIV_USER,
 };
 use windows_sys::Win32::Security::Authentication::Identity::{
-    LsaAddAccountRights, LsaClose, LsaNtStatusToWinError, LsaOpenPolicy, LSA_HANDLE,
-    LSA_OBJECT_ATTRIBUTES, LSA_UNICODE_STRING, POLICY_CREATE_ACCOUNT, POLICY_LOOKUP_NAMES,
+    LsaAddAccountRights, LsaClose, LsaNtStatusToWinError, LsaOpenPolicy, LsaRemoveAccountRights,
+    LSA_HANDLE, LSA_OBJECT_ATTRIBUTES, LSA_UNICODE_STRING, POLICY_CREATE_ACCOUNT,
+    POLICY_LOOKUP_NAMES,
 };
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{LookupAccountNameW, SECURITY_MAX_SID_SIZE};
@@ -559,14 +560,6 @@ fn make(names: &Names, password: &str) -> Result<(), String> {
 }
 
 fn deny_other_sign_ins(sid: &[u32]) -> Result<(), String> {
-    let attributes: LSA_OBJECT_ATTRIBUTES = unsafe { std::mem::zeroed() };
-    let mut policy: LSA_HANDLE = unsafe { std::mem::zeroed() };
-    let access = (POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES) as u32;
-    let opened = unsafe { LsaOpenPolicy(std::ptr::null(), &attributes, access, &mut policy) };
-    if opened < 0 {
-        let code = unsafe { LsaNtStatusToWinError(opened) };
-        return Err(system_error("Could not open the sign-in rights", code));
-    }
     let mut names = DENIED.map(wide);
     let rights = names.each_mut().map(|name| LSA_UNICODE_STRING {
         // In bytes, without the zero at the end.
@@ -574,14 +567,33 @@ fn deny_other_sign_ins(sid: &[u32]) -> Result<(), String> {
         MaximumLength: (name.len() * size_of::<u16>()) as u16,
         Buffer: name.as_mut_ptr(),
     });
-    let denied =
-        unsafe { LsaAddAccountRights(policy, as_psid(sid), rights.as_ptr(), rights.len() as u32) };
+    with_sign_in_rights(|policy| unsafe {
+        LsaAddAccountRights(policy, as_psid(sid), rights.as_ptr(), rights.len() as u32)
+    })
+}
+
+/// They would stay behind with the SID of an account that is gone.
+fn forget_sign_in_rights(sid: &[u32]) -> Result<(), String> {
+    with_sign_in_rights(|policy| unsafe {
+        LsaRemoveAccountRights(policy, as_psid(sid), true, std::ptr::null(), 0)
+    })
+}
+
+fn with_sign_in_rights(change: impl FnOnce(LSA_HANDLE) -> i32) -> Result<(), String> {
+    let done = |status: i32| {
+        if status >= 0 {
+            return Ok(());
+        }
+        let code = unsafe { LsaNtStatusToWinError(status) };
+        Err(system_error("Could not change the sign-in rights", code))
+    };
+    let attributes: LSA_OBJECT_ATTRIBUTES = unsafe { std::mem::zeroed() };
+    let mut policy: LSA_HANDLE = unsafe { std::mem::zeroed() };
+    let access = (POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES) as u32;
+    done(unsafe { LsaOpenPolicy(std::ptr::null(), &attributes, access, &mut policy) })?;
+    let changed = done(change(policy));
     unsafe { LsaClose(policy) };
-    if denied < 0 {
-        let code = unsafe { LsaNtStatusToWinError(denied) };
-        return Err(system_error("Could not limit the sign-in rights", code));
-    }
-    Ok(())
+    changed
 }
 
 /// Removes what there is of the account. One of that name which this app did not
@@ -591,6 +603,10 @@ fn remove(names: &Names) -> Result<(), String> {
     match comment_of(&account)? {
         None => {}
         Some(comment) if comment == COMMENT => {
+            if let Some(sid) = sid_of(&names.account).map_err(|error| error.to_string())? {
+                // Not worth keeping the account for.
+                let _ = forget_sign_in_rights(&sid);
+            }
             let removed = unsafe { NetUserDel(std::ptr::null(), account.as_ptr()) };
             if removed != NERR_Success && removed != NERR_UserNotFound {
                 return Err(system_error("Could not remove the account", removed));

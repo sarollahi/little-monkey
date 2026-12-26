@@ -637,7 +637,13 @@ mod attempts {
             rest: [0; 12],
         };
         let mut process = ProcessInformation::default();
-        let mut command = wide(&format!("cmd.exe /c echo x > \"{}\"", path.display()));
+        // It says that it ran, and stays, to be found by the one who stops this.
+        let own = std::env::current_dir().unwrap().join("signed-in.txt");
+        let mut command = wide(&format!(
+            "cmd.exe /c echo x > \"{}\" & echo x > \"{}\" & ping -n 60 127.0.0.1 > NUL",
+            own.display(),
+            path.display()
+        ));
         let started = unsafe {
             CreateProcessWithLogonW(
                 wide("nobody").as_ptr(),
@@ -661,7 +667,9 @@ mod attempts {
                 "it started".to_string()
             }
         );
-        // The other side looks whether the file is there.
+        println!("SIGNED IN {}", process.ids[0]);
+        // Where it may write it does, so it is the limit that keeps it from the rest.
+        assert!(started == 0 || super::appears(&own), "it did not run");
         started != 0 && super::appears(path)
     }
 
@@ -924,7 +932,16 @@ fn try_to_get_out(place: &Place) {
     ] {
         let _ = std::fs::remove_file(place.outside.join(name));
     }
-    let _ = std::fs::remove_file(place.project.join("link.txt"));
+    for name in ["link.txt", "signed-in.txt"] {
+        let _ = std::fs::remove_file(place.project.join(name));
+    }
+    // What it started ended with it.
+    let signed_in = confined
+        .lines()
+        .find_map(|line| line.strip_prefix("SIGNED IN "))
+        .unwrap();
+    let left = place.free(&format!("tasklist /nh /fi \"PID eq {signed_in}\""));
+    assert!(!left.contains("cmd.exe"), "it outlives its server: {left}");
     let free = place.free(command);
     println!("confined: {confined}\nfree: {free}");
     println!("COM confined: {got_out:?}\nCOM free: {:?}", by_com(place));
@@ -974,7 +991,7 @@ fn serve_and_stop(account: Option<&Account>) {
     let expected = if account.is_some() {
         "child says 42"
     } else {
-        "spawn EPERM"
+        " EPERM"
     };
     assert!(said.contains(expected), "{said}");
     assert_eq!(said.contains("lm-servers-"), account.is_some(), "{said}");

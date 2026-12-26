@@ -141,7 +141,11 @@ fn question(server: &DevServer, account: ServerAccount) -> String {
 /// confinement of Windows refuses as long as dev servers have no account of their
 /// own. See `little_monkey_lib::windows_server_limit`.
 fn needs_an_account(output: &str, account: ServerAccount) -> bool {
-    account == ServerAccount::Missing && output.contains("spawn EPERM")
+    // `spawn EPERM`, or `spawnSync C:\...\node.exe EPERM`.
+    account == ServerAccount::Missing
+        && output
+            .lines()
+            .any(|line| line.contains("spawn") && line.contains(" EPERM"))
 }
 
 fn without_an_account(server: &DevServer) -> String {
@@ -281,6 +285,10 @@ mod tests {
     fn a_server_that_needs_the_account_says_where_to_set_it_up() {
         let said = "Error: spawn EPERM\n    at ChildProcess.spawn";
         assert!(needs_an_account(said, ServerAccount::Missing));
+        assert!(needs_an_account(
+            "Error: spawnSync C:\\node.exe EPERM",
+            ServerAccount::Missing
+        ));
         assert!(!needs_an_account(said, ServerAccount::SetUp));
         assert!(!needs_an_account(said, ServerAccount::NotNeeded));
         assert!(!needs_an_account(

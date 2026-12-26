@@ -109,5 +109,5 @@ fn a_saved_server_starts_answers_and_stops() {
         (!now.is_running()).then_some(now)
     });
     let said = runner_shell::output(&data, &refused, 0).unwrap().text;
-    assert!(said.contains("spawn EPERM"), "{said}");
+    assert!(said.contains("spawn") && said.contains(" EPERM"), "{said}");
 }
