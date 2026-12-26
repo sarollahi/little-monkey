@@ -516,10 +516,10 @@ pub mod sandbox_linux;
 // CreateProcess path needed to apply both at spawn.
 #[cfg(target_os = "windows")]
 pub mod sandbox_windows;
-// The looser Windows confinement of a saved dev server, which cannot work in an
-// AppContainer: it reads and connects like the user, and writes in the project only.
+// The Windows confinement of a saved dev server, which cannot work in an
+// AppContainer: it may use the network, and of the user's folder only the project.
 #[cfg(target_os = "windows")]
-pub mod windows_write_limit;
+pub mod windows_server_limit;
 // Local, single-machine "Team, Family, and Organization Mode" (ROADMAP.md
 // Phase 6): a named local profile switcher, capability-checked roles, and a
 // redacted audit export layered over `run_ledger`/`permissions`. See the

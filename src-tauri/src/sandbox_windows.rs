@@ -130,7 +130,7 @@ use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::windows_write_limit::WriteLimit;
+use crate::windows_server_limit::ServerLimit;
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Foundation::{
     CloseHandle, LocalFree, SetHandleInformation, ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION,
@@ -146,16 +146,18 @@ use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    CopySid, CreateWellKnownSid, EqualSid, FreeSid, GetLengthSid, WinCapabilityInternetClientSid,
+    CopySid, CreateWellKnownSid, EqualSid, FreeSid, GetLengthSid, GetSecurityDescriptorControl,
+    InitializeSecurityDescriptor, SetFileSecurityW, SetSecurityDescriptorControl,
+    SetSecurityDescriptorDacl, WinCapabilityInternetClientSid,
     WinCapabilityPrivateNetworkClientServerSid, ACL, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE,
     NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES,
-    SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    WELL_KNOWN_SID_TYPE,
+    SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SE_DACL_AUTO_INHERITED, SE_DACL_AUTO_INHERIT_REQ,
+    SE_DACL_PROTECTED, SID_AND_ATTRIBUTES, SUB_CONTAINERS_AND_OBJECTS_INHERIT, WELL_KNOWN_SID_TYPE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, DELETE, FILE_ALL_ACCESS, FILE_ATTRIBUTE_NORMAL, FILE_DELETE_CHILD,
-    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    OPEN_ALWAYS, OPEN_EXISTING,
+    FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicUIRestrictions,
@@ -735,7 +737,64 @@ fn update_tree_access(
 ) -> io::Result<()> {
     let inheritance = inheritance_for(path)?;
     let _mutation = acquire_dacl_mutation_lock()?;
-    update_tree_access_locked(path, sid, mode, permissions, inheritance)
+    update_tree_access_locked(path, sid, mode, permissions, inheritance, Reach::Tree)
+}
+
+/// How far a changed DACL goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// Windows passes it on to everything below.
+    Tree,
+    /// Only this folder, without a walk through what may be a whole profile.
+    Folder,
+}
+
+/// Lets `sid` see that `folder` is there, and nothing in it.
+fn ensure_folder_is_visible(folder: &Path, sid: PSID) -> io::Result<()> {
+    let _mutation = acquire_dacl_mutation_lock()?;
+    if tree_access_is_present_locked(folder, sid, FILE_READ_ATTRIBUTES, NO_INHERITANCE)? {
+        return Ok(());
+    }
+    update_tree_access_locked(
+        folder,
+        sid,
+        GRANT_ACCESS,
+        FILE_READ_ATTRIBUTES,
+        NO_INHERITANCE,
+        Reach::Folder,
+    )
+}
+
+/// `SetNamedSecurityInfoW` without the walk through everything below.
+///
+/// # Safety
+/// `object` is NUL-terminated, `current` is the descriptor `acl` was made from.
+unsafe fn set_folder_dacl(
+    object: &[u16],
+    current: PSECURITY_DESCRIPTOR,
+    acl: *const ACL,
+) -> io::Result<()> {
+    const INHERITED: u16 = SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED;
+    let mut control = 0;
+    let mut revision = 0;
+    let mut changed: SECURITY_DESCRIPTOR = std::mem::zeroed();
+    let changed: PSECURITY_DESCRIPTOR = (&raw mut changed).cast();
+    if GetSecurityDescriptorControl(current, &mut control, &mut revision) == 0
+        || InitializeSecurityDescriptor(changed, 1) == 0
+        || SetSecurityDescriptorDacl(changed, 1, acl, 0) == 0
+    {
+        return Err(os_error("SetSecurityDescriptorDacl"));
+    }
+    // Whether the folder inherits stays as it was.
+    if control & SE_DACL_AUTO_INHERITED != 0 {
+        control |= SE_DACL_AUTO_INHERIT_REQ;
+    }
+    if SetSecurityDescriptorControl(changed, INHERITED, control & INHERITED) == 0
+        || SetFileSecurityW(object.as_ptr(), DACL_SECURITY_INFORMATION, changed) == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// [`update_tree_access`] after the process-external lock is held.
@@ -745,6 +804,7 @@ fn update_tree_access_locked(
     mode: ACCESS_MODE,
     permissions: u32,
     inheritance: u32,
+    reach: Reach,
 ) -> io::Result<()> {
     let object = wide_path(path);
     let mut dacl: *mut ACL = std::ptr::null_mut();
@@ -797,6 +857,14 @@ fn update_tree_access_locked(
             LocalFree(descriptor.cast());
         }
         return Err(io::Error::from_raw_os_error(combined as i32));
+    }
+    if reach == Reach::Folder {
+        let applied = unsafe { set_folder_dacl(&object, descriptor, merged) };
+        unsafe {
+            LocalFree(merged.cast());
+            LocalFree(descriptor.cast());
+        }
+        return applied;
     }
     let applied = unsafe {
         SetNamedSecurityInfoW(
@@ -894,7 +962,14 @@ fn ensure_tree_access(path: &Path, sid: PSID, permissions: u32) -> io::Result<()
     if tree_access_is_present_locked(path, sid, permissions, inheritance)? {
         return Ok(());
     }
-    update_tree_access_locked(path, sid, GRANT_ACCESS, permissions, inheritance)
+    update_tree_access_locked(
+        path,
+        sid,
+        GRANT_ACCESS,
+        permissions,
+        inheritance,
+        Reach::Tree,
+    )
 }
 
 /// An owned AppContainer SID and the profile that defines it.
@@ -1281,8 +1356,8 @@ pub struct ConfinedOutput {
 enum Boundary<'a> {
     /// It reaches nothing but what it was given.
     Container(&'a AppContainer),
-    /// It reads and connects like the user, and writes only where it was let.
-    WriteLimit(&'a WriteLimit),
+    /// It uses the network, and in the user's folder only what it was given.
+    ServerLimit(&'a ServerLimit),
 }
 
 struct SpawnedConfined {
@@ -1305,7 +1380,7 @@ pub struct ConfinedChild {
     _grants: Vec<AppContainerTreeGrant>,
     _container: Option<AppContainer>,
     /// Its desktop has to stay as long as the process is on it.
-    _limit: Option<WriteLimit>,
+    _limit: Option<ServerLimit>,
     pid: u32,
 }
 
@@ -1595,7 +1670,7 @@ fn spawn_confined(
 ) -> io::Result<SpawnedConfined> {
     let (container, limit) = match boundary {
         Some(Boundary::Container(container)) => (Some(container), None),
-        Some(Boundary::WriteLimit(limit)) => (None, Some(limit)),
+        Some(Boundary::ServerLimit(limit)) => (None, Some(limit)),
         None => (None, None),
     };
     let (stdout_read, stdout_write) = piped()?;
@@ -1698,7 +1773,7 @@ fn spawn_confined(
     let startup = STARTUPINFOEXW {
         StartupInfo: STARTUPINFOW {
             cb: size_of::<STARTUPINFOEXW>() as u32,
-            lpDesktop: limit.map_or(std::ptr::null_mut(), WriteLimit::desktop),
+            lpDesktop: limit.map_or(std::ptr::null_mut(), ServerLimit::desktop),
             dwFlags: STARTF_USESTDHANDLES,
             hStdInput: stdin.as_raw_handle(),
             hStdOutput: stdout_write.as_raw_handle(),
@@ -1856,24 +1931,51 @@ pub fn spawn_confined_child(
     })
 }
 
-/// Spawn a long-lived process that reads and connects like the user, and changes
-/// files only in `writable`. See [`crate::windows_write_limit`].
-///
-/// The ACE on each of `writable` stays, like the one of
-/// [`AppContainer::ensure_tree_access_persistent`] and for the same reason.
-pub fn spawn_write_limited_child(
-    limit: WriteLimit,
+/// The ACEs stay, like those of [`AppContainer::ensure_tree_access_persistent`]
+/// and for the same reason.
+impl ServerLimit {
+    pub fn may_write(&self, tree: &Path) -> io::Result<()> {
+        ensure_tree_access(&tree.canonicalize()?, self.sid(), WORKSPACE_TREE_ACCESS)
+    }
+
+    /// Does nothing where the user may not change who reads `tree`. What every
+    /// user of the computer may read is readable without it.
+    pub fn may_read(&self, tree: &Path) -> io::Result<()> {
+        if_permitted(ensure_tree_access(
+            &tree.canonicalize()?,
+            self.sid(),
+            FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
+        ))
+    }
+
+    /// Node looks at every folder on the way to a file, and gives up at one that
+    /// it may not even see.
+    pub fn may_see(&self, folder: &Path) -> io::Result<()> {
+        if_permitted(ensure_folder_is_visible(
+            &folder.canonicalize()?,
+            self.sid(),
+        ))
+    }
+}
+
+fn if_permitted(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => Ok(()),
+        result => result,
+    }
+}
+
+/// Spawn a long-lived process that `limit` confines. See
+/// [`crate::windows_server_limit`].
+pub fn spawn_limited_server(
+    limit: ServerLimit,
     job: JobConfinement,
-    writable: &[&Path],
     shell_command: &str,
     cwd: &Path,
     env: &[(String, String)],
 ) -> io::Result<ConfinedChild> {
-    for tree in writable {
-        ensure_tree_access(&tree.canonicalize()?, limit.sid(), WORKSPACE_TREE_ACCESS)?;
-    }
     let spawned = spawn_confined(
-        Some(Boundary::WriteLimit(&limit)),
+        Some(Boundary::ServerLimit(&limit)),
         &job,
         shell_command,
         cwd,

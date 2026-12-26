@@ -9,7 +9,7 @@ export const enSettings: Record<string, string> = {
   "DictateSettings.command": "Only the system can reserve a key on this desktop. In its keyboard settings, bind one to this command:",
   "DevServers.heading": "Dev servers",
   "DevServers.description": "What the agent starts when it needs a server of this project, instead of guessing. It still asks before it starts one. Saved on this computer, not in the project.",
-  "DevServers.onWindows": "On Windows, a dev server that the agent starts can read all your files and use the network. It can change files only in the project. The agent therefore asks before every start, whatever the permission mode. Some tools, such as Next.js, do not start this way; run those in the terminal yourself.",
+  "DevServers.onWindows": "On Windows, a dev server that the agent starts can use the network and read what every user of this computer can read. Your user folder stays closed to it, except the project and the tools it needs. The agent asks before every start, whatever the permission mode. Some tools, such as Next.js, do not start this way; run those in the terminal yourself.",
   "DevServers.pageCheck": "Check the page after edits",
   "DevServers.pageCheckDescription": "When the agent has changed files while a dev server of this project runs, the app loads the page again in the browser panel. The agent sees the errors the page reports, and a picture if its model can see pictures, and can fix them. What you typed into the page is lost.",
   "DevServers.empty": "No dev server saved for this project yet.",

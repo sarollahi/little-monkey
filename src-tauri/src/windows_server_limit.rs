@@ -1,18 +1,25 @@
-//! The looser confinement of a dev server on Windows: it reads and connects like
-//! the user, and changes files only where this module lets it.
+//! The confinement of a dev server on Windows: it may use the network, and of the
+//! user's own folder it sees the project and what it needs to run.
 //!
 //! An AppContainer, which holds every other command of the agent, gets no
 //! connections from outside itself, and Node does not start in one. So a saved
-//! dev server runs with a *write-restricted* copy of the user's own token. Every
-//! write must be allowed twice: to the user, and to one of the SIDs listed here.
-//! One of them is made up for the workspace and stands in the ACL of the
-//! workspace and of the command's private folder, and nowhere else.
+//! dev server runs with a *restricted* copy of the user's own token. Everything it
+//! opens must be allowed twice: to the user, and to one of the SIDs listed here.
+//! These are the groups that every user of the computer is in, which open Windows
+//! and the installed programs, and one SID that is made up for the workspace. That
+//! one stands in the ACL of the workspace, of the command's private folder, and,
+//! for reading, of tools in the user's folder.
 //!
-//! What it does not do: hide the user's files or the network. That is why the
-//! person is asked each time, in every mode; see `dev_server_tool`.
+//! What it does not do: keep the server from the network, from what every user may
+//! read, or from making new files where every user may. That is why the person is
+//! asked each time, in every mode; see `dev_server_tool`.
+//!
+//! A token that is restricted for writing only would be simpler, and hold less:
+//! with one, the server can ask the Explorer of the user to open a script, which
+//! then runs without any limits. `tests/windows_server_limit.rs` tries that.
 //!
 //! The command also gets a window station of its own. Without one it could type
-//! into the user's windows, and so have another program write for it.
+//! into the user's windows, and so have another program act for it.
 //!
 //! Named pipes that a program makes without saying who may use them are writable
 //! for the user only, which this token does not satisfy. Node makes such pipes
@@ -33,10 +40,10 @@ use windows_sys::Win32::Security::Authorization::{
 };
 use windows_sys::Win32::Security::{
     CreateRestrictedToken, CreateWellKnownSid, GetTokenInformation, InitializeSecurityDescriptor,
-    SetSecurityDescriptorDacl, SetTokenInformation, TokenDefaultDacl, TokenUser, WinLocalSystemSid,
-    WinWorldSid, ACL, DISABLE_MAX_PRIVILEGE, LUA_TOKEN, NO_INHERITANCE, PSID, SECURITY_ATTRIBUTES,
-    SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES, TOKEN_ALL_ACCESS,
-    TOKEN_DEFAULT_DACL, TOKEN_USER, WRITE_RESTRICTED,
+    SetSecurityDescriptorDacl, SetTokenInformation, TokenDefaultDacl, TokenUser,
+    WinBuiltinUsersSid, WinLocalSystemSid, WinWorldSid, ACL, DISABLE_MAX_PRIVILEGE, LUA_TOKEN,
+    NO_INHERITANCE, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE,
+    SID_AND_ATTRIBUTES, TOKEN_ALL_ACCESS, TOKEN_DEFAULT_DACL, TOKEN_USER,
 };
 use windows_sys::Win32::System::StationsAndDesktops::{
     CloseDesktop, CloseWindowStation, CreateDesktopW, CreateWindowStationW,
@@ -49,7 +56,7 @@ const GENERIC_ALL: u32 = 0x1000_0000;
 const SECURITY_DESCRIPTOR_REVISION: u32 = 1;
 /// Bump it to give every workspace a new SID, which leaves the old ones without
 /// any use.
-const POLICY_VERSION: &[u8] = b"workspace-write-limit-v1";
+const POLICY_VERSION: &[u8] = b"workspace-server-limit-v1";
 
 fn os_error(call: &str) -> io::Error {
     let error = io::Error::last_os_error();
@@ -76,8 +83,7 @@ fn own_sid(name: &[u8]) -> Vec<u32> {
     sid
 }
 
-/// Two workspaces never share one, so a server of the one cannot write in the
-/// other.
+/// Two workspaces never share one, so a server of the one cannot reach the other.
 fn workspace_sid(workspace: &Path) -> io::Result<Vec<u32>> {
     Ok(own_sid(
         workspace.canonicalize()?.as_os_str().as_encoded_bytes(),
@@ -298,13 +304,13 @@ fn station_name(station: HWINSTA) -> io::Result<Vec<u16>> {
 }
 
 /// What a command needs to run like this. It is held as long as the command runs.
-pub struct WriteLimit {
+pub struct ServerLimit {
     sid: Vec<u32>,
     token: OwnedHandle,
     desktop: PrivateDesktop,
 }
 
-impl WriteLimit {
+impl ServerLimit {
     pub fn for_workspace(workspace: &Path) -> io::Result<Self> {
         let mut own: HANDLE = std::ptr::null_mut();
         if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut own) } == 0 {
@@ -316,25 +322,27 @@ impl WriteLimit {
         let mut sid = workspace_sid(workspace)?;
         let mut station = station_sid();
         let mut everyone = well_known_sid(WinWorldSid)?;
+        let mut users = well_known_sid(WinBuiltinUsersSid)?;
         let mut system = well_known_sid(WinLocalSystemSid)?;
 
-        // "Everyone" is what makes `NUL` and the like work. It is not a way out:
-        // what everyone may change, every program of every user may.
-        let writers = [&mut sid, &mut station, &mut everyone].map(|sid| SID_AND_ATTRIBUTES {
-            Sid: sid.as_mut_ptr().cast(),
-            Attributes: 0,
-        });
+        // "Everyone" is what makes `NUL` and the like work, "Users" opens Windows
+        // and the installed programs.
+        let also_allowed =
+            [&mut sid, &mut station, &mut everyone, &mut users].map(|sid| SID_AND_ATTRIBUTES {
+                Sid: sid.as_mut_ptr().cast(),
+                Attributes: 0,
+            });
         let mut token: HANDLE = std::ptr::null_mut();
         if unsafe {
             CreateRestrictedToken(
                 own.as_raw_handle(),
-                DISABLE_MAX_PRIVILEGE | LUA_TOKEN | WRITE_RESTRICTED,
+                DISABLE_MAX_PRIVILEGE | LUA_TOKEN,
                 0,
                 std::ptr::null(),
                 0,
                 std::ptr::null(),
-                writers.len() as u32,
-                writers.as_ptr(),
+                also_allowed.len() as u32,
+                also_allowed.as_ptr(),
                 &mut token,
             )
         } == 0

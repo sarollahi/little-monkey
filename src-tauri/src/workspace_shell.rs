@@ -675,10 +675,25 @@ fn spawn_windows_server(
         fs::create_dir_all(&folder)?;
         env.push((key.to_string(), folder.to_string_lossy().into_owned()));
     }
-    crate::sandbox_windows::spawn_write_limited_child(
-        crate::windows_write_limit::WriteLimit::for_workspace(&runtime.workspace_root)?,
+    let limit = crate::windows_server_limit::ServerLimit::for_workspace(&runtime.workspace_root)?;
+    let home = dirs::home_dir().and_then(|home| crate::sandbox::plain_canonical(&home).ok());
+    for tree in [&runtime.workspace_root, &runtime.root] {
+        limit.may_write(tree)?;
+        // Outside the user's folder every user may see the folders anyway.
+        let above = tree.ancestors().skip(1);
+        for folder in above.take_while(|folder| {
+            home.as_deref()
+                .is_some_and(|home| *folder != home && folder.starts_with(home))
+        }) {
+            limit.may_see(folder)?;
+        }
+    }
+    for tool in &runtime.readable_roots {
+        limit.may_read(tool)?;
+    }
+    crate::sandbox_windows::spawn_limited_server(
+        limit,
         controller.windows_job_for_spawn()?,
-        &[&runtime.workspace_root, &runtime.root],
         shell_command,
         &runtime.cwd,
         &env,
@@ -942,8 +957,8 @@ pub(crate) fn spawn_background(
 ///
 /// Except on Windows, where an AppContainer gets no connections from outside
 /// itself without an exemption that only an administrator can set. There the
-/// command reads and connects like the user, and only its writing is confined:
-/// see [`crate::windows_write_limit`]. The caller has to ask the person each time.
+/// command runs in another confinement, with the whole network open to it: see
+/// [`crate::windows_server_limit`]. The caller has to ask the person each time.
 pub(crate) fn spawn_listening(
     workspace_root: &Path,
     cwd: &Path,

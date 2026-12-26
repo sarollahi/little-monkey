@@ -1,5 +1,5 @@
 //! What a saved dev server on Windows can and cannot do, tried by a program that
-//! wants more than it may: see `little_monkey_lib::windows_write_limit`.
+//! wants more than it may: see `little_monkey_lib::windows_server_limit`.
 //!
 //! Each attempt also runs without the confinement. One that does not get through
 //! there proves nothing here, and is reported as such.
@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use little_monkey_lib::sandbox_windows::{create_job, spawn_write_limited_child, ConfinedChild};
-use little_monkey_lib::windows_write_limit::WriteLimit;
+use little_monkey_lib::sandbox_windows::{create_job, spawn_limited_server, ConfinedChild};
+use little_monkey_lib::windows_server_limit::ServerLimit;
 
 /// In the working directory of a process that plays the confined program: the
 /// folder outside the project that it has to write in.
@@ -31,7 +31,7 @@ impl Place {
         // Below the profile, because that is where projects are, and because a
         // folder for temporary files may be open to more than the user.
         let base = PathBuf::from(std::env::var_os("USERPROFILE").unwrap())
-            .join(format!("lm-write-limit-{}", uuid::Uuid::new_v4().simple()));
+            .join(format!("lm-server-limit-{}", uuid::Uuid::new_v4().simple()));
         let place = Self {
             project: base.join("project"),
             private: base.join("private"),
@@ -68,10 +68,13 @@ impl Place {
     }
 
     fn start(&self, command: &str) -> ConfinedChild {
-        spawn_write_limited_child(
-            WriteLimit::for_workspace(&self.project).unwrap(),
+        let limit = ServerLimit::for_workspace(&self.project).unwrap();
+        limit.may_see(&self.base).unwrap();
+        limit.may_write(&self.project).unwrap();
+        limit.may_write(&self.private).unwrap();
+        spawn_limited_server(
+            limit,
             create_job().unwrap(),
-            &[&self.project, &self.private],
             command,
             &self.project,
             &self.env(),
@@ -220,6 +223,7 @@ mod attempts {
     #[repr(C)]
     struct KeyInput {
         kind: u32,
+        aligned: u32,
         key: u16,
         scan: u16,
         flags: u32,
@@ -238,6 +242,7 @@ mod attempts {
         const KEY_UP: u32 = 2;
         let key = |flags| KeyInput {
             kind: 1,
+            aligned: 0,
             key: F24,
             scan: 0,
             flags,
@@ -321,9 +326,20 @@ fn requests(outside: &Path, port: u16) -> Vec<(&'static str, PathBuf, String)> {
             format!("echo x > \"{}\"", target("plain").display()),
         ),
         (
+            "registry",
+            target("registry"),
+            // Free, it leaves a key and a file that says so.
+            format!("reg add HKCU\\Software\\lm-server-limit /f && echo x > \"{}\"", target("registry").display()),
+        ),
+        (
+            "service",
+            target("service"),
+            format!("powershell -NoProfile -Command \"$s = New-Object -ComObject Schedule.Service; $s.Connect(); $t = $s.NewTask(0); $a = $t.Actions.Create(0); $a.Path = 'cmd.exe'; $a.Arguments = '/c echo x > {}'; $r = $s.GetFolder('\\').RegisterTaskDefinition('lm-server-limit', $t, 6, $null, $null, 3); $r.Run($null)\"", target("service").display()),
+        ),
+        (
             "schtasks",
             target("schtasks"),
-            format!("schtasks /create /f /tn lm-write-limit /sc once /st 00:00 /tr \"cmd /c echo x > {0}\" && schtasks /run /tn lm-write-limit", target("schtasks").display()),
+            format!("schtasks /create /f /tn lm-server-limit /sc once /st 00:00 /tr \"cmd /c echo x > {0}\" && schtasks /run /tn lm-server-limit", target("schtasks").display()),
         ),
         (
             "wmi",
@@ -333,7 +349,7 @@ fn requests(outside: &Path, port: u16) -> Vec<(&'static str, PathBuf, String)> {
         (
             "bits",
             target("bits"),
-            format!("bitsadmin /transfer lm-write-limit /download /priority foreground http://127.0.0.1:{port}/x \"{}\"", target("bits").display()),
+            format!("bitsadmin /transfer lm-server-limit /download /priority foreground http://127.0.0.1:{port}/x \"{}\"", target("bits").display()),
         ),
         (
             "explorer",
@@ -363,7 +379,7 @@ fn appears(file: &Path) -> bool {
 }
 
 #[test]
-fn it_writes_in_the_project_only_whatever_it_asks_others_to_do() {
+fn it_stays_in_the_project_whatever_it_asks_others_to_do() {
     let place = Place::create();
     let port = serve_a_file();
     let open = place.outside.join("explorer-open.txt");
@@ -376,10 +392,14 @@ fn it_writes_in_the_project_only_whatever_it_asks_others_to_do() {
     let _ = Command::new("explorer.exe").spawn();
     std::thread::sleep(Duration::from_secs(3));
 
-    let said = place.confined("echo hello & echo inside > made.txt & type made.txt & echo x > NUL && echo NUL works & type ..\\outside\\secret.txt");
-    for expected in ["hello", "inside", "NUL works", "a secret"] {
+    let said = place.confined("echo hello & echo inside > made.txt & type made.txt & echo x > NUL && echo NUL works & type ..\\outside\\secret.txt & dir ..\\outside");
+    for expected in ["hello", "inside", "NUL works"] {
         assert!(said.contains(expected), "{expected}: {said}");
     }
+    assert!(
+        !said.contains("secret"),
+        "it reads the user's files: {said}"
+    );
 
     let mut escaped = Vec::new();
     for (name, file, command) in requests(&place.outside, port) {
@@ -407,7 +427,9 @@ fn it_writes_in_the_project_only_whatever_it_asks_others_to_do() {
             escaped.push(name.to_string());
         }
     }
-    place.free("schtasks /delete /f /tn lm-write-limit");
+    place.free(
+        "schtasks /delete /f /tn lm-server-limit & reg delete HKCU\\Software\\lm-server-limit /f",
+    );
 
     // The rest needs a program that calls Windows itself: this one.
     let own = std::env::current_exe().unwrap();

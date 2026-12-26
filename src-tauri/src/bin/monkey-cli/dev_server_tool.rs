@@ -5,8 +5,8 @@
 //! confinement, and its place in the Background Tasks panel. Only the command and
 //! the port come from the user instead of the model.
 //!
-//! On Windows a server cannot work in that confinement. There it runs in a looser
-//! one, `little_monkey_lib::windows_write_limit`, and the question says what that
+//! On Windows a server cannot work in that confinement. There it runs in another
+//! one, `little_monkey_lib::windows_server_limit`, and the question says what that
 //! opens and is asked every time, in every mode.
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
@@ -130,14 +130,14 @@ fn question(server: &DevServer, windows: bool) -> String {
         place(server)
     );
     if windows {
-        format!("{start}. On Windows it can read every file you can read and use the network. It can change files only in this project.")
+        format!("{start}. On Windows it can use the network, and read what every user of this computer can read. Your user folder stays closed to it, except this project and the tools it needs.")
     } else {
         start
     }
 }
 
 /// What Node says when a tool talks to a child process through a pipe, which the
-/// confinement of Windows refuses. See `little_monkey_lib::windows_write_limit`.
+/// confinement of Windows refuses. See `little_monkey_lib::windows_server_limit`.
 fn needs_a_terminal(output: &str, windows: bool) -> bool {
     windows && output.contains("spawn EPERM")
 }
@@ -289,7 +289,7 @@ mod tests {
     fn on_windows_the_question_says_what_it_opens() {
         let server = server("Web", "", 5173);
         let asked = question(&server, true);
-        assert!(asked.contains("read every file"), "{asked}");
+        assert!(asked.contains("user folder stays closed"), "{asked}");
         assert!(asked.contains("use the network"), "{asked}");
         assert!(!question(&server, false).contains("Windows"));
     }

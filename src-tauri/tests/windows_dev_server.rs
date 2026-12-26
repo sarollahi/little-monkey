@@ -1,6 +1,6 @@
 //! A saved dev server on Windows from its start to its end: the real `monkey-cli`
 //! looks after it, Node serves a page, and stopping it closes the port. What it
-//! must not be able to do is in `windows_write_limit.rs`.
+//! must not be able to do is in `windows_server_limit.rs`.
 //!
 //! Only on a CI machine: Windows gives a program no other folder for its data
 //! than the user's, and this must not write into that of a person.
