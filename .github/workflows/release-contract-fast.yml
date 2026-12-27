@@ -47,6 +47,8 @@ jobs:
             scripts/first-run-live-e2e.mjs
             scripts/first-run-live-e2e.contract.test.mjs
             scripts/test-fixtures/fake-monkey-first-run-e2e.mjs
+            scripts/install-smoke.mjs
+            scripts/install-smoke.test.mjs
             scripts/lib/installSmoke.mjs
             scripts/lib/installSmoke.test.mjs
             scripts/lib/systemInstall.mjs
@@ -96,6 +98,7 @@ jobs:
             scripts/autonomous-task-live-eval.contract.test.mjs \
             scripts/first-run-acceptance.contract.test.mjs \
             scripts/first-run-live-e2e.contract.test.mjs \
+            scripts/install-smoke.test.mjs \
             scripts/lib/installSmoke.test.mjs \
             scripts/lib/systemInstall.test.mjs \
             scripts/lib/attack/attacks.test.mjs \
