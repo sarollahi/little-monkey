@@ -135,7 +135,7 @@ const PACKAGED_PROGRAMS = [
 ];
 
 /**
- * Whether the package contains only programs that belong into it.
+ * Whether the package contains only programs that belong in it.
  *
  * Up to 1.13.0 the packages for Windows and for Linux on ARM each had a program
  * that only the tests need. Nothing was missing and everything worked, so no
@@ -152,11 +152,11 @@ export function checkPrograms(programs) {
     return {
       outcome: OUTCOME.Fail,
       reason:
-        `the install has ${unexpected.length} program(s) that do not belong into it: ${unexpected.join(", ")}` +
+        `the install has ${unexpected.length} program(s) that do not belong in it: ${unexpected.join(", ")}` +
         " (the expected ones are in scripts/lib/installSmoke.mjs)",
     };
   }
-  return { outcome: OUTCOME.Pass, reason: `all ${programs.length} programs belong into the install` };
+  return { outcome: OUTCOME.Pass, reason: `all ${programs.length} programs belong in the install` };
 }
 
 /**

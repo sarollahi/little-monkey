@@ -76,7 +76,7 @@ test("a missing payload file is a failure, not a skip", () => {
   assert.equal(checkPayload(expected, expected).outcome, OUTCOME.Pass);
 });
 
-test("a program that does not belong into a package is a failure", () => {
+test("a program that does not belong in a package is a failure", () => {
   const engine = "resources/managed-runtime/llama-b9637/llama-server";
   // What 1.13.0 had: the first one on Windows, the second one on Linux for ARM.
   const windows = checkPrograms(["little-monkey.exe", "computer-use-e2e.exe", "uninstall.exe", `${engine}.exe`]);
