@@ -36,9 +36,9 @@ export const MANAGED_TTS_VERSION = "b10278";
 // Latest published stable-diffusion.cpp release at integration time. It is
 // deliberately pinned to a release rather than moving master; newer master-only
 // fixes are tracked separately and are not claimed as part of this runtime.
-export const MANAGED_SD_VERSION = "master-1307-0a45f1e";
+export const MANAGED_SD_VERSION = "master-1339-75c49f8";
 export const MANAGED_SD_SOURCE_COMMIT =
-  "0a45f1ec4c4dde81ac8fe1b231bed42756498649";
+  "75c49f8551fd1c9fb2b7747a78311a138a7e29e6";
 
 const llamaBase = `https://github.com/ggml-org/llama.cpp/releases/download/${MANAGED_LLAMA_VERSION}`;
 const ttsBase = `https://github.com/ggml-org/llama.cpp/releases/download/${MANAGED_TTS_VERSION}`;
@@ -118,8 +118,8 @@ export const MANAGED_TTS_ASSETS = Object.freeze({
 // remaining unpublished architectures use CPU baselines.
 export const MANAGED_SD_ASSETS = Object.freeze({
   "aarch64-apple-darwin": {
-    archive: "sd-master-0a45f1e-bin-Darwin-macOS-26.7.3-arm64.zip",
-    sha256: "01c76ce533a1b1071a6e9c790de6a48f0cbdf254b19f039948e4b94caa6b3b11",
+    archive: "sd-master-75c49f8-bin-Darwin-macOS-26.7.3-arm64.zip",
+    sha256: "d6f85fd373d21e0105792248a3ef4dda2ab15e14222c7ff245c9cdcf2e6754ce",
   },
   "aarch64-unknown-linux-gnu": {
     sourceCommit: MANAGED_SD_SOURCE_COMMIT,
@@ -139,8 +139,8 @@ export const MANAGED_SD_ASSETS = Object.freeze({
     cmakeArgs: ["-T", "ClangCL"],
   },
   "x86_64-pc-windows-msvc": {
-    archive: "sd-master-0a45f1e-bin-win-vulkan-x64.zip",
-    sha256: "c5243240d92027d2b59e835e8e863d83bfad5494b2ba551707189767ef56b8f8",
+    archive: "sd-master-75c49f8-bin-win-vulkan-x64.zip",
+    sha256: "3b4370718652aa5590baa383454e9448ac58d2126f2208dbcd081f494f9db9cf",
   },
 });
 
