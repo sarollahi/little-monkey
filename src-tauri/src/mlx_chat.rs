@@ -532,7 +532,7 @@ pub async fn mlx_chat_start(
         )
     };
 
-    let _owner = m3.mlx_ownership.acquire().await;
+    let _owner = m3.mlx_ownership.acquire().await?;
     state.generation_engine.stop()?;
     // A bundle installed — or a folder added — since the drivers were last
     // built is not in the MLX adapter's model map yet, and the driver refuses a
@@ -572,7 +572,7 @@ pub async fn mlx_chat_stop(
     if !status.running {
         return Ok(());
     }
-    let _owner = m3.mlx_ownership.acquire().await;
+    let _owner = m3.mlx_ownership.acquire().await?;
     let context = M3OperationContext::default();
     m3.hub
         .unload_model(

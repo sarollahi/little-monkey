@@ -1,4 +1,4 @@
-import { useEffect, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, type KeyboardEvent } from "react";
 import { RefreshCw, ServerCog } from "lucide-react";
 import { useRuntimeHubStore, type RuntimeHubSection } from "../../store/runtimeHubStore";
 import { BusyButton, ErrorNotice } from "./runtimeHub/RuntimeHubShared";
@@ -18,6 +18,8 @@ import { RuntimeHubUpstreamWatcher } from "./runtimeHub/RuntimeHubUpstreamWatche
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
+const RuntimeHubTraining = lazy(() => import("./runtimeHub/RuntimeHubTraining"));
+
 const SECTIONS: Array<{ id: RuntimeHubSection; labelKey: string }> = [
   { id: "overview", labelKey: "RuntimeHubPanel.overview" },
   { id: "models", labelKey: "RuntimeHubPanel.models" },
@@ -25,6 +27,7 @@ const SECTIONS: Array<{ id: RuntimeHubSection; labelKey: string }> = [
   { id: "catalogs", labelKey: "RuntimeHubPanel.catalogs" },
   { id: "runtimes", labelKey: "RuntimeHubPanel.runtimes" },
   { id: "quantization", labelKey: "RuntimeHubPanel.quantization" },
+  { id: "training", labelKey: "RuntimeHubPanel.training" },
   { id: "api", labelKey: "RuntimeHubPanel.api" },
   { id: "compatibility", labelKey: "RuntimeHubPanel.compatibility" },
   { id: "lan", labelKey: "RuntimeHubPanel.lan" },
@@ -120,6 +123,11 @@ export function RuntimeHubPanel() {
           {section === "catalogs" && <RuntimeHubCatalogs />}
           {section === "runtimes" && <RuntimeHubRuntimes />}
           {section === "quantization" && <RuntimeHubQuantization />}
+          {section === "training" && (
+            <Suspense fallback={null}>
+              <RuntimeHubTraining />
+            </Suspense>
+          )}
           {section === "api" && <RuntimeHubApi />}
           {section === "compatibility" && <RuntimeHubCompatibilityMatrix />}
           {section === "lan" && <RuntimeHubLan />}

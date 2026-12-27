@@ -74,6 +74,7 @@ export type RuntimeHubSection =
   | "compatibility"
   | "lan"
   | "quantization"
+  | "training"
   | "telemetry"
   | "benchmark"
   | "agents"

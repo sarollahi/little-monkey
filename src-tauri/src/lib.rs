@@ -68,6 +68,7 @@ pub(crate) mod studio_vdn;
 pub(crate) mod studio_vdn_jobs;
 pub mod studio_parity;
 pub mod character_trainer;
+pub mod lora_training;
 pub mod studio_tools;
 // The two generation backends the app talks to but never ships: a ComfyUI the
 // user installed, and hosted OpenAI-compatible image APIs. HTTP only.
@@ -1155,6 +1156,7 @@ pub fn run() {
         .manage(dictate_anywhere_state)
         .manage(desktop_control_state)
         .manage(keep_awake::KeepAwakeState::default())
+        .manage(std::sync::Arc::new(lora_training::LoraTrainingState::default()))
         .setup(move |app| {
             if full_product_e2e {
                 app.add_capability(FULL_PRODUCT_E2E_CAPABILITY)
@@ -2325,6 +2327,16 @@ pub fn run() {
             character_trainer::character_portable_training_start,
             character_trainer::character_training_status,
             character_trainer::character_training_cancel,
+            lora_training::lora_training_overview,
+            lora_training::lora_training_inspect_dataset,
+            lora_training::lora_training_preflight,
+            lora_training::lora_training_start,
+            lora_training::lora_training_repeat,
+            lora_training::lora_training_status,
+            lora_training::lora_training_cancel,
+            lora_training::lora_training_delete_run,
+            lora_training::lora_adapter_delete,
+            lora_training::lora_adapter_set_active,
             studio_parity::studio_workflow_run,
             generation_commands::studio_tools_running,
             generation_commands::studio_tool_import_catalog,
@@ -2442,6 +2454,10 @@ pub fn run() {
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();
+
+            app_handle
+                .state::<std::sync::Arc<lora_training::LoraTrainingState>>()
+                .interrupt_and_wait(std::time::Duration::from_secs(5));
 
             let m3 = app_handle.state::<m3_commands::M3CommandState>();
             let _ = m3.cancel_all_and_shutdown_owned(std::time::Duration::from_secs(5));
