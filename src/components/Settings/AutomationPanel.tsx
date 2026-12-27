@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { Button, StatusPill } from "../ui";
+import { CommandsOnWindows } from "./CommandsOnWindows";
 import { DevServersSection } from "./DevServersSection";
 import {
   MAX_CHECKPOINT_RETENTION,
@@ -1337,6 +1338,8 @@ export function AutomationPanel() {
           </div>
         </div>
       </section>
+
+      <CommandsOnWindows />
 
       <section>
         <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("DevServers.heading")}</h3>

@@ -657,7 +657,7 @@ mod tests {
         // predates the currently staged one legitimately gets `refused` — a fact
         // about that machine, not about the IPC wiring under test. What the
         // verdict is made of is covered by `self_integrity`'s own tests.
-        assert_eq!(report.components.len(), 4, "signature plus three runtimes");
+        assert_eq!(report.components.len(), 5, "signature plus four runtimes");
     }
 
     #[test]

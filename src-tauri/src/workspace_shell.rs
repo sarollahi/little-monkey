@@ -645,19 +645,34 @@ fn spawn_windows(
         let _ = container.ensure_tree_read_access_if_permitted_persistent(root)?;
     }
     let grants = vec![container.grant_tree_access_scoped(&runtime.root)?];
+    let mut env = runtime.env.clone();
+    crate::windows_commands::prepare(&container, &runtime.workspace_root, &runtime.root, &mut env)?;
     // The job comes from the controller, so its memory and process ceilings are
     // this process's effective limits rather than fixed constants. The spawn site
     // still creates the process suspended and assigns it before resuming, which is
     // what makes the bound hold from the first instruction.
-    crate::sandbox_windows::spawn_confined_child(
-        container,
-        controller.windows_job_for_spawn()?,
-        grants,
-        shell_command,
-        &runtime.cwd,
-        &runtime.env,
-        false,
-    )
+    let job = controller.windows_job_for_spawn()?;
+    let order = serde_json::to_string(&crate::windows_commands::Order {
+        container: container.name().to_vec(),
+        command: shell_command.to_string(),
+        cwd: runtime.cwd.clone(),
+        env: env.clone(),
+    })?;
+    match crate::windows_commands::session() {
+        Some(starter) => {
+            crate::sandbox_windows::spawn_in_session(starter, container, job, grants, &order)
+        }
+        // As confined, only that less works in there.
+        None => crate::sandbox_windows::spawn_confined_child(
+            container,
+            job,
+            grants,
+            shell_command,
+            &runtime.cwd,
+            &env,
+            false,
+        ),
+    }
 }
 
 /// See [`spawn_listening`].
@@ -711,6 +726,75 @@ fn spawn_windows_server(
         &runtime.cwd,
         &env,
     )
+}
+
+/// Whether commands of the agent see the folders above every project. Git and Node do
+/// not work without, and on Windows an administrator has to allow it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FoldersAbove {
+    /// Only Windows closes them.
+    NotNeeded,
+    Closed,
+    Open,
+}
+
+pub fn folders_above() -> Result<FoldersAbove, String> {
+    #[cfg(target_os = "windows")]
+    return Ok(if crate::windows_commands::sees_folders_above()? {
+        FoldersAbove::Open
+    } else {
+        FoldersAbove::Closed
+    });
+    #[cfg(not(target_os = "windows"))]
+    Ok(FoldersAbove::NotNeeded)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn command_folders_get() -> Result<FoldersAbove, String> {
+    tokio::task::spawn_blocking(folders_above)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Opens them, or closes them again. Windows asks the person for it. Not a tool, so
+/// no model can call it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn command_folders_set(open: bool) -> Result<FoldersAbove, String> {
+    #[cfg(target_os = "windows")]
+    tokio::task::spawn_blocking(move || {
+        let program = crate::cli_install::bundled_cli_path()
+            .ok_or_else(|| "Could not find monkey-cli, which does this".to_string())?;
+        crate::windows_commands::set_sees_folders_above(&program, open)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    #[cfg(not(target_os = "windows"))]
+    let _ = open;
+    command_folders_get().await
+}
+
+/// What a command wrote to its error output, and what the agent should do if it
+/// failed only because of [`FoldersAbove::Closed`]. What Node and Git say by themselves
+/// does not lead there.
+pub fn with_advice(mut error_output: String) -> String {
+    if gives_up_above_the_project(&error_output) && folders_above() == Ok(FoldersAbove::Closed) {
+        error_output.push_str(FOLDERS_ADVICE);
+    }
+    error_output
+}
+
+const FOLDERS_ADVICE: &str = "\n[Little Monkey] Git and Node cannot work in a confined command yet, because Windows does not let them see the folders above the project. Do not try other ways to start them. Ask the user to choose \"Allow\" in Settings → Automation → Commands on Windows, which Windows asks an administrator for, and run the command again after that. Without that, they can run the command in the Terminal panel.\n";
+
+/// `Error: EPERM: operation not permitted, lstat 'C:\'` from Node, or what Git says.
+fn gives_up_above_the_project(error_output: &str) -> bool {
+    let node = error_output.split(" lstat '").skip(1).any(|rest| {
+        let mut path = rest.chars();
+        path.next()
+            .is_some_and(|letter| letter.is_ascii_alphabetic())
+            && path.as_str().starts_with(":\\'")
+    }) && error_output.contains("EPERM");
+    node || error_output.contains("unable to get current working directory: Permission denied")
 }
 
 /// Resolve what this shell will actually run under.
@@ -1252,6 +1336,26 @@ mod tests {
         shell_command: &str,
     ) -> io::Result<BackgroundSpawn> {
         spawn_background(workspace_root, cwd, shell_command, ProcessLimits::default())
+    }
+
+    #[test]
+    fn only_a_program_that_may_not_see_the_drive_gets_advice() {
+        let said = |path: &str| {
+            format!(
+                "Error: EPERM: operation not permitted, lstat '{path}'\n    at Object.realpathSync"
+            )
+        };
+        assert!(gives_up_above_the_project(&said("C:\\")));
+        assert!(gives_up_above_the_project(&said("d:\\")));
+        assert!(gives_up_above_the_project(
+            "fatal: unable to get current working directory: Permission denied\n"
+        ));
+        for other in ["C:\\Users\\me\\secret", "/", ""] {
+            assert!(!gives_up_above_the_project(&said(other)), "{other}");
+        }
+        assert!(!gives_up_above_the_project("ENOENT: no such file, lstat 'Q:\\'"));
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(with_advice(said("C:\\")), said("C:\\"));
     }
 
     struct TestTree(PathBuf);

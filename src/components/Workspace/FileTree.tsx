@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { ChevronRight, FileText, Folder, FolderOpen, ListTodo, Maximize2, Pencil, RefreshCw } from "lucide-react";
 import { IconButton } from "../ui";
 import { DocumentPreview } from "./DocumentPreview";
@@ -10,6 +9,8 @@ import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { draftKey, isChanged, lineEnd, useFileDraftStore } from "../../store/fileDraftStore";
 import { buildSelectedFilesSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
+import { lookInFolder, useRemoteFolder } from "../../lib/chatFolder";
+import type { RemoteWorkspace } from "../../lib/remoteWorkspace";
 import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
@@ -70,6 +71,7 @@ function TreeNode({
   entry,
   path,
   depth,
+  remote,
   selectedPath,
   unsaved,
   sizes,
@@ -78,6 +80,7 @@ function TreeNode({
   entry: DirEntry;
   path: string;
   depth: number;
+  remote: RemoteWorkspace | null;
   selectedPath: string | null;
   /** Files with changes that are not saved. */
   unsaved: ReadonlySet<string>;
@@ -95,7 +98,7 @@ function TreeNode({
     setLoading(true);
     setError(null);
     try {
-      const result = await invoke<DirEntry[]>("tool_list_dir", { path });
+      const result = await lookInFolder<DirEntry[]>(remote, "tool_list_dir", path);
       setChildren(sortEntries(result));
     } catch (err) {
       setError(formatError(err));
@@ -192,6 +195,7 @@ function TreeNode({
                 entry={child}
                 path={joinPath(path, child.name)}
                 depth={depth + 1}
+                remote={remote}
                 selectedPath={selectedPath}
                 unsaved={unsaved}
                 sizes={sizes}
@@ -206,6 +210,7 @@ function TreeNode({
 
 export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
   const primary = useWorkspaceStore((s) => primaryRoot(s.roots));
+  const remote = useRemoteFolder();
   const activeChatSessionId = useSessionStore((state) => state.activeSessionId);
   const [rootLabel, setRootLabel] = useState<string | null>(null);
   const [rootEntries, setRootEntries] = useState<DirEntry[] | null>(null);
@@ -227,13 +232,13 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
     setRootLoading(true);
     setRootError(null);
     try {
-      if (!primary) {
+      if (!primary && !remote) {
         setRootLabel(null);
         setRootEntries(null);
         return;
       }
-      setRootLabel(primary.label);
-      const entries = await invoke<DirEntry[]>("tool_list_dir", { path: "." });
+      setRootLabel(remote ? `${remote.label}: ${remote.path}` : (primary?.label ?? null));
+      const entries = await lookInFolder<DirEntry[]>(remote, "tool_list_dir", ".");
       setRootEntries(sortEntries(entries));
       // Only this folder was read again.
       setSizes((prev) => new Map([...prev].filter(([path]) => path.includes("/"))));
@@ -258,6 +263,8 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
     latestPath.current = path;
     setPreviewError(null);
     if (previewKind(path)) {
+      // Those are read here, from this computer.
+      if (remote) setPreviewError(t("FileTree.notShownFromElsewhere"));
       // `DocumentPreview` reads these files itself.
       setPreviewContent(null);
       setPreviewTruncated(false);
@@ -266,7 +273,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
     }
     setPreviewLoading(true);
     try {
-      const content = await invoke<string>("tool_read_file", { path });
+      const content = await lookInFolder<string>(remote, "tool_read_file", path);
       if (latestPath.current !== path) return;
       const truncated = content.length > MAX_PREVIEW_CHARS;
       setPreviewContent(truncated ? content.slice(0, MAX_PREVIEW_CHARS) : content);
@@ -290,7 +297,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
     }));
   }
 
-  const showsDocument = selectedPath !== null && previewKind(selectedPath) !== null;
+  const showsDocument = !remote && selectedPath !== null && previewKind(selectedPath) !== null;
 
   const drafts = useFileDraftStore((state) => state.drafts);
   const draftPrefix = draftKey(primary?.path ?? "", "");
@@ -304,7 +311,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
     [drafts, draftPrefix],
   );
   const draftId = draftPrefix + selectedPath;
-  const draft = selectedPath !== null && !showsDocument ? drafts[draftId] : undefined;
+  const draft = selectedPath !== null && !showsDocument && !remote ? drafts[draftId] : undefined;
   const readable = previewContent !== null && !previewLoading && !previewError && !previewTruncated;
   const mixedLineEnds = readable && lineEnd(previewContent) === null;
 
@@ -342,6 +349,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               entry={entry}
               path={entry.name}
               depth={0}
+              remote={remote}
               selectedPath={selectedPath}
               unsaved={unsaved}
               sizes={sizes}
@@ -370,7 +378,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
                   <Maximize2 size={13} />
                 </IconButton>
               )}
-              {!showsDocument && !draft && (
+              {!showsDocument && !draft && !remote && (
                 <IconButton
                   size="sm"
                   variant="ghost"
@@ -384,16 +392,18 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
                   <Pencil size={13} />
                 </IconButton>
               )}
-              <IconButton
-                size="sm"
-                variant="ghost"
-                onClick={startSideTaskFromSelection}
-                disabled={previewContent === null || previewLoading || Boolean(previewError)}
-                aria-label={t("FileTree.startSideTaskSelectedFile")}
-                title={t("FileTree.startSideTaskSelectedFile")}
-              >
-                <ListTodo size={13} />
-              </IconButton>
+              {!remote && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={startSideTaskFromSelection}
+                  disabled={previewContent === null || previewLoading || Boolean(previewError)}
+                  aria-label={t("FileTree.startSideTaskSelectedFile")}
+                  title={t("FileTree.startSideTaskSelectedFile")}
+                >
+                  <ListTodo size={13} />
+                </IconButton>
+              )}
               <button
                 type="button"
                 onClick={() => {

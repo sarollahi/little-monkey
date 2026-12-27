@@ -1494,6 +1494,7 @@ fn adaptive_llama_settings(
     plan: &OffloadPlan,
     verified_block_count: Option<u64>,
     replacing_resident: bool,
+    cards_chosen: bool,
 ) -> (BTreeMap<String, SettingValue>, Vec<String>) {
     let mut settings = original.clone();
     let mut decisions = Vec::new();
@@ -1533,6 +1534,7 @@ fn adaptive_llama_settings(
     );
     if !settings.contains_key("gpu_layers")
         && discrete_gpu
+        && !cards_chosen
         && plan.available_vram_bytes > 0
         && plan.gpu_layers < plan.estimated_total_layers
         && plan.estimated_total_layers > 0
@@ -1556,6 +1558,14 @@ fn adaptive_llama_settings(
                     .to_string(),
             );
         }
+    }
+    if cards_chosen && !settings.contains_key("gpu_layers") {
+        // A layer count, however good, switches off llama.cpp's own fitting,
+        // which measures the chosen cards instead of estimating them.
+        decisions.push(
+            "Left the GPU layers to llama.cpp, which fits them into the chosen graphics cards."
+                .to_string(),
+        );
     }
     (settings, decisions)
 }
@@ -4141,7 +4151,18 @@ impl M3RuntimeHub {
         // snapshot and the local GGUF's own header; otherwise the driver owns
         // the fallbacks. Explicit settings are never silently overwritten.
         let (applied, mut decisions) =
-            adaptive_llama_settings(settings, &offload, verified_block_count, replace_existing);
+            adaptive_llama_settings(
+                settings,
+                &offload,
+                verified_block_count,
+                replace_existing,
+                input
+                    .hardware
+                    .platform
+                    .accelerators
+                    .iter()
+                    .any(|entry| !entry.chosen_shares.is_empty()),
+            );
         result.effective_settings = applied;
         result.decisions.append(&mut decisions);
         result.offload = Some(offload);
@@ -8505,7 +8526,7 @@ mod tests {
             improvement_suggestions: Vec::new(),
         };
         let empty = BTreeMap::new();
-        let (effective, notes) = adaptive_llama_settings(&empty, &plan, Some(40), false);
+        let (effective, notes) = adaptive_llama_settings(&empty, &plan, Some(40), false, false);
         assert_eq!(
             effective.get("context_size"),
             Some(&SettingValue::Integer { value: 2_048 })
@@ -8516,7 +8537,7 @@ mod tests {
         );
         assert_eq!(notes.len(), 2);
 
-        let (unknown_layers, notes) = adaptive_llama_settings(&empty, &plan, None, false);
+        let (unknown_layers, notes) = adaptive_llama_settings(&empty, &plan, None, false, false);
         assert!(!unknown_layers.contains_key("gpu_layers"));
         assert!(notes.iter().any(|text| text.contains("No verified GGUF")));
 
@@ -8524,10 +8545,13 @@ mod tests {
             ("context_size".to_string(), SettingValue::Integer { value: 16_384 }),
             ("gpu_layers".to_string(), SettingValue::Integer { value: -1 }),
         ]);
-        let (unchanged, _) = adaptive_llama_settings(&explicit, &plan, Some(40), false);
+        let (on_cards, notes) = adaptive_llama_settings(&empty, &plan, Some(40), false, true);
+        assert!(!on_cards.contains_key("gpu_layers"), "{notes:?}");
+        assert!(notes.iter().any(|note| note.contains("chosen graphics cards")));
+        let (unchanged, _) = adaptive_llama_settings(&explicit, &plan, Some(40), false, false);
         assert_eq!(unchanged, explicit);
 
-        let (replacing, _) = adaptive_llama_settings(&empty, &plan, Some(40), true);
+        let (replacing, _) = adaptive_llama_settings(&empty, &plan, Some(40), true, false);
         assert_eq!(replacing, empty);
     }
 
@@ -8550,7 +8574,7 @@ mod tests {
             rationale: Vec::new(),
             improvement_suggestions: Vec::new(),
         };
-        let (settings, _) = adaptive_llama_settings(&BTreeMap::new(), &plan, Some(40), false);
+        let (settings, _) = adaptive_llama_settings(&BTreeMap::new(), &plan, Some(40), false, false);
         assert!(settings.is_empty());
     }
 
@@ -9158,6 +9182,7 @@ mod tests {
                     total_memory_bytes: Some(24 * 1024 * 1024 * 1024),
                     available_memory_bytes: Some(20 * 1024 * 1024 * 1024),
                     devices: Vec::new(),
+                    chosen_shares: Vec::new(),
                 }],
             ),
         })

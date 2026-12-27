@@ -74,6 +74,7 @@ export type RuntimeHubSection =
   | "compatibility"
   | "lan"
   | "quantization"
+  | "training"
   | "telemetry"
   | "benchmark"
   | "agents"
@@ -1078,7 +1079,9 @@ export const useRuntimeHubStore = create<RuntimeHubStoreState>((set, get) => {
         });
       };
       try {
-        const loaded = await runtimeHubClient.runtimeLoadModel({ operationId, timeoutMs: 120_000, request });
+        // The answer comes once the engine has read the whole model. A large one on
+        // a slow disk takes many minutes, and Cancel ends it at any time.
+        const loaded = await runtimeHubClient.runtimeLoadModel({ operationId, timeoutMs: 15 * 60_000, request });
         // A real response comes only after backend load succeeded. Older IPC
         // clients can return undefined, which is not execution-plan evidence.
         if (loaded && "offload" in loaded) {

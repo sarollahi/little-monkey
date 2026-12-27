@@ -3,6 +3,9 @@ import test from "node:test";
 
 import {
   MANAGED_LLAMA_ASSETS,
+  MANAGED_LLAMA_GPU_ASSETS,
+  MANAGED_LLAMA_VERSION,
+  MANAGED_RUNTIMES,
   MANAGED_SD_ASSETS,
   MANAGED_SD_SOURCE_COMMIT,
   MANAGED_SD_VERSION,
@@ -108,4 +111,23 @@ test("Windows ARM uses clang-cl because pinned ggml rejects MSVC on ARM", () => 
   const toolsetIndex = args.indexOf("-T");
   assert.notEqual(toolsetIndex, -1);
   assert.equal(args[toolsetIndex + 1], "ClangCL");
+});
+
+test("the engine for graphics cards is the chat release built for Vulkan", () => {
+  assert.deepEqual(Object.keys(MANAGED_LLAMA_GPU_ASSETS).sort(), [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+  ]);
+  for (const [target, asset] of Object.entries(MANAGED_LLAMA_GPU_ASSETS)) {
+    assert.ok(asset.url.includes(`/download/${MANAGED_LLAMA_VERSION}/`), target);
+    assert.match(asset.archive, /vulkan-x64/, target);
+    assert.match(asset.sha256, /^[0-9a-f]{64}$/, target);
+    assert.notEqual(asset.sha256, MANAGED_LLAMA_ASSETS[target].sha256, target);
+  }
+  // `pnpm stage:runtime` runs on every target; only an optional runtime may
+  // have nothing for one.
+  assert.equal(MANAGED_RUNTIMES["llama-gpu"].optional, true);
+  for (const [id, runtime] of Object.entries(MANAGED_RUNTIMES)) {
+    if (!runtime.optional) assert.equal(Object.keys(runtime.assets).length, 5, id);
+  }
 });

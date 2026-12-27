@@ -33,6 +33,7 @@ import { useBrowserPaneStore } from "../../store/browserPaneStore";
 import { bracketedPasteInput, useTerminalStore, buildTerminalEvidence } from "../../store/terminalStore";
 import { buildTerminalOutputSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
+import { nameOfFolder, useRemoteFolder } from "../../lib/chatFolder";
 import { Button, IconButton } from "../ui";
 import { SandboxPanel } from "./SandboxPanel";
 import {
@@ -111,7 +112,13 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
   const setPanelSize = useTerminalStore((state) => state.setPanelSize);
 
   const defaultRoot = primaryRoot(roots);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(defaultRoot?.id ?? "");
+  const remote = useRemoteFolder();
+  const remoteId = remote ? nameOfFolder(remote, "") : null;
+  const places = [
+    ...roots.map(({ id, label }) => ({ id, label })),
+    ...(remote && remoteId ? [{ id: remoteId, label: `${remote.label}: ${remote.path}` }] : []),
+  ];
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(remoteId ?? defaultRoot?.id ?? "");
   const [evidencePreview, setEvidencePreview] = useState<ReturnType<typeof buildTerminalEvidence> | null>(null);
   const [attachedNotice, setAttachedNotice] = useState(false);
   const [sandboxOpen, setSandboxOpen] = useState(false);
@@ -153,6 +160,18 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
   useEffect(() => {
     if (!selectedWorkspaceId && defaultRoot) setSelectedWorkspaceId(defaultRoot.id);
   }, [defaultRoot, selectedWorkspaceId]);
+
+  // The panel goes with the open chat when that works on another computer, and
+  // back with the next one that does not.
+  const followedRemoteRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialized || followedRemoteRef.current === remoteId) return;
+    followedRemoteRef.current = remoteId;
+    const next = remoteId ?? defaultRoot?.id ?? "";
+    setSelectedWorkspaceId(next);
+    const running = sessions.filter((session) => session.workspace_id === next && session.status === "running");
+    if (running.length > 0) setActive(running[running.length - 1].id);
+  }, [defaultRoot, initialized, remoteId, sessions, setActive]);
 
   useEffect(() => {
     setSearchOpen(false);
@@ -543,14 +562,14 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
           </Button>
         )}
         <div className="flex-1" />
-        {roots.length > 1 && (
+        {places.length > 1 && (
           <select
             value={selectedWorkspaceId}
             onChange={(event) => setSelectedWorkspaceId(event.target.value)}
             aria-label={t("TerminalPanel.workspaceLabel")}
             className="hidden max-w-40 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground sm:block"
           >
-            {roots.map((root) => <option key={root.id} value={root.id}>{root.label}</option>)}
+            {places.map((place) => <option key={place.id} value={place.id}>{place.label}</option>)}
           </select>
         )}
         {active && (
@@ -855,14 +874,14 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             <p className="text-sm font-medium text-foreground">{t("TerminalPanel.emptyTitle")}</p>
             <p className="mt-1 max-w-md text-xs text-muted">{t("TerminalPanel.emptyDescription")}</p>
           </div>
-          {roots.length > 1 && (
+          {places.length > 1 && (
             <select
               value={selectedWorkspaceId}
               onChange={(event) => setSelectedWorkspaceId(event.target.value)}
               aria-label={t("TerminalPanel.workspaceLabel")}
               className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground sm:hidden"
             >
-              {roots.map((root) => <option key={root.id} value={root.id}>{root.label}</option>)}
+              {places.map((place) => <option key={place.id} value={place.id}>{place.label}</option>)}
             </select>
           )}
           <Button variant="primary" size="sm" onClick={() => void startTerminal()} disabled={!selectedWorkspaceId || busy}>

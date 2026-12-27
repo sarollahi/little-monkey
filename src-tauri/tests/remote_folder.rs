@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use little_monkey_lib::remote_connection;
 use serde_json::{json, Value};
 
 const MONKEY: &str = env!("CARGO_BIN_EXE_monkey-cli");
@@ -142,8 +143,25 @@ struct Served {
 
 impl Served {
     fn start(world: &World) -> Self {
+        let (served, opened) = Self::open(world, json!({ "folder": world.project() }));
+        assert!(opened["folder"].is_string());
+        assert!(opened.get("checkpoint").is_none());
+        served
+    }
+
+    /// As for a turn that can be taken back; says where the files are kept.
+    fn keeping(world: &World) -> (Self, String) {
+        let open = json!({ "folder": world.project(), "keep": 5 });
+        let (served, opened) = Self::open(world, open);
+        let kept = opened["checkpoint"].as_str().unwrap().to_string();
+        (served, kept)
+    }
+
+    fn open(world: &World, open: Value) -> (Self, Value) {
         let mut child = world
             .command(&["runner", "tools"])
+            .env("HOME", world.root.join("there/home"))
+            .env("XDG_DATA_HOME", world.root.join("there/data"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -153,9 +171,9 @@ impl Served {
             stdout: BufReader::new(child.stdout.take().unwrap()),
             child,
         };
-        served.send(json!({ "folder": world.project() }));
-        assert!(served.answer()["Ok"]["folder"].is_string());
-        served
+        served.send(open);
+        let opened = served.answer()["Ok"].take();
+        (served, opened)
     }
 
     fn send(&mut self, line: Value) {
@@ -236,4 +254,224 @@ fn a_command_ends_with_the_connection_that_asked_for_it() {
         served.child.try_wait().unwrap().is_some()
     });
     wait_for("the command to end", || !alive(&pid));
+}
+
+#[test]
+fn a_turn_on_another_computer_is_taken_back_there() {
+    let world = World::new();
+    let project = world.project();
+    let read = |name: &str| std::fs::read_to_string(project.join(name)).ok();
+    let texts = || (read("a.txt"), read("new/b.txt"));
+    std::fs::write(project.join("a.txt"), "one\n").unwrap();
+    // As the app asks for it.
+    let ask = |action: &str, kept: &[&str]| -> Result<Value, String> {
+        let mut args = vec!["runner", "turn", action, "--", "ssh:box", "~/project"];
+        args.extend(kept);
+        let output = world.monkey(&args);
+        if output.status.success() {
+            Ok(serde_json::from_slice(&output.stdout).unwrap())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    };
+    let edit =
+        |old: &str, new: &str| json!({ "path": "a.txt", "old_string": old, "new_string": new });
+
+    // The other side is ended in the middle of the turn, so it closes nothing.
+    let (mut served, first) = Served::keeping(&world);
+    let place = json!({ "path": "a.txt" });
+    let full = project.join("a.txt");
+    assert_eq!(
+        served.call("locate", place.clone())["Ok"],
+        json!({ "file": full, "changed": false })
+    );
+    assert!(served.call("edit_file", edit("no such text", "x"))["Err"].is_string());
+    assert_eq!(served.call("locate", place.clone())["Ok"]["changed"], false);
+    assert!(served.call("edit_file", edit("one", "two"))["Ok"].is_string());
+    assert_eq!(served.call("locate", place)["Ok"]["changed"], true);
+    drop(served);
+
+    // The turn goes on over a second connection, which ends in an orderly way.
+    let (mut served, second) = Served::keeping(&world);
+    assert!(served.call("edit_file", edit("two", "three"))["Ok"].is_string());
+    let new = json!({ "path": "new/b.txt", "content": "new\n" });
+    assert!(served.call("write_file", new)["Ok"].is_string());
+    drop(served.stdin.take());
+    wait_for("the other side to exit", || {
+        served.child.try_wait().unwrap().is_some()
+    });
+
+    let (first, second) = (first.as_str(), second.as_str());
+    let turn = [first, second];
+    let changed = (Some("three\n".to_string()), Some("new\n".to_string()));
+    let before = (Some("one\n".to_string()), None);
+    assert_eq!(texts(), changed);
+
+    let shown = ask("preview", &turn).unwrap();
+    assert_eq!(shown.as_array().unwrap().len(), 3, "{shown}");
+    assert_eq!(shown[0]["path"], full.to_str().unwrap());
+    let planned = ask("simulate", &turn).unwrap();
+    assert_eq!(planned[2]["action"], "delete", "{planned}");
+    let compared = ask("compare", &turn).unwrap();
+    assert_eq!(compared["files"].as_array().unwrap().len(), 2, "{compared}");
+    assert_eq!(texts(), changed);
+
+    assert_eq!(ask("revert", &turn).unwrap(), 3);
+    assert_eq!(texts(), before);
+    assert_eq!(ask("reapply", &turn).unwrap(), 3);
+    assert_eq!(texts(), changed);
+
+    for (action, kept) in [
+        ("revert", "00000000-0000-4000-8000-000000000000"),
+        ("revert", "../elsewhere"),
+        ("delete", first),
+    ] {
+        assert!(ask(action, &[kept]).is_err(), "{action} {kept}");
+    }
+    // A connection that changed nothing leaves nothing behind.
+    let (mut served, third) = Served::keeping(&world);
+    drop(served.stdin.take());
+    wait_for("the other side to exit", || {
+        served.child.try_wait().unwrap().is_some()
+    });
+    // Where the data of the app is differs between systems.
+    let kept = world.root.join("there");
+    let folders = |name: &str| {
+        let output = Command::new("find")
+            .arg(&kept)
+            .args(["-name", name])
+            .output();
+        !output.unwrap().stdout.is_empty()
+    };
+    assert!(folders(first) && !folders(&third));
+}
+
+#[test]
+fn files_and_changes_on_another_computer_can_be_looked_at() {
+    let world = World::new();
+    let project = world.project();
+    let look = |view: &str, of: &str| -> Result<Value, String> {
+        let args = ["runner", "look", "--", view, "ssh:box", "~/project", of];
+        let output = world.monkey(&args);
+        if output.status.success() {
+            Ok(serde_json::from_slice(&output.stdout).unwrap())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    };
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    std::fs::create_dir(project.join("src")).unwrap();
+    std::fs::write(project.join("src/a.txt"), "one\n").unwrap();
+
+    // Without Git there are files, and no changes.
+    assert_eq!(look("review", "working").unwrap()["is_repo"], false);
+    assert_eq!(look("folder", ".").unwrap()[0]["name"], "src");
+    assert_eq!(look("folder", "src").unwrap()[0]["is_dir"], false);
+    assert_eq!(look("file", "src/a.txt").unwrap(), "one\n");
+
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(project.join("src/a.txt"), "two\n").unwrap();
+    // More text than one answer may carry: listed, and said to be too large.
+    let long = "0123456789abcde\n".repeat(60_000);
+    for name in ["l1.txt", "l2.txt", "l3.txt"] {
+        std::fs::write(project.join(name), &long).unwrap();
+    }
+
+    let changed = look("changed", "").unwrap();
+    assert_eq!(changed.as_array().unwrap().len(), 4, "{changed}");
+    let diff = look("diff", "src/a.txt").unwrap();
+    assert_eq!(
+        (&diff["original"], &diff["current"]),
+        (&json!("one\n"), &json!("two\n"))
+    );
+    let review = look("review", "working").unwrap();
+    let file = |name: &str| {
+        let files = review["files"].as_array().unwrap();
+        files
+            .iter()
+            .find(|file| file["path"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(file("src/a.txt")["new_content"], "two\n");
+    assert!(file("src/a.txt").get("omitted").is_none());
+    let left_out = ["l1.txt", "l2.txt", "l3.txt"].map(|name| file(name)["omitted"] == true);
+    assert_eq!(
+        left_out.iter().filter(|out| **out).count(),
+        1,
+        "{left_out:?}"
+    );
+    // What the panel shows of a file ends one character after its limit.
+    let shown = look("file", "l1.txt").unwrap();
+    assert_eq!(shown.as_str().unwrap().len(), 200_001);
+
+    // Nothing outside the folder, no unknown view, and nothing was changed.
+    std::os::unix::fs::symlink("/etc", project.join("out")).unwrap();
+    for (view, of) in [
+        ("file", "../../../here/bin/ssh"),
+        ("file", "/etc/passwd"),
+        ("file", "out/passwd"),
+        ("folder", ".."),
+        ("folder", "out"),
+        ("diff", "../a.txt"),
+        ("file", "src"),
+        ("write", "src/a.txt"),
+    ] {
+        assert!(look(view, of).is_err(), "{view} {of}");
+    }
+    let text = std::fs::read_to_string(project.join("src/a.txt")).unwrap();
+    assert_eq!(text, "two\n");
+}
+
+#[test]
+fn a_terminal_opens_the_persons_shell_in_the_folder_there() {
+    let world = World::new();
+    let odd = world.root.join("there/home/it's $(touch bad); a");
+    std::fs::create_dir(&odd).unwrap();
+    // Says where it is and how it was started, instead of waiting for somebody.
+    let shell = world.root.join("there/shell");
+    std::fs::write(&shell, "#!/bin/sh\npwd\necho \"started with $*\"\nexit 7\n").unwrap();
+    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let open = |folder: &str| {
+        let words = remote_connection::shell_connection("wsl:any", folder).unwrap();
+        let there = words
+            .arguments
+            .iter()
+            .skip_while(|word| *word != "--")
+            .skip(1);
+        let mut ssh = Command::new(world.root.join("here/bin/ssh"));
+        ssh.args(["-t", "box"])
+            .args(there)
+            .env("SHELL", &shell)
+            .env("LM_TEST_SSH_LOG", world.root.join("ssh.log"))
+            .env("LM_TEST_THERE", world.root.join("there"));
+        ssh.output().unwrap()
+    };
+    for (folder, full) in [
+        ("~/project", world.project()),
+        (odd.to_str().unwrap(), odd.clone()),
+    ] {
+        let opened = open(folder);
+        let said = String::from_utf8_lossy(&opened.stdout).into_owned();
+        assert!(
+            said.ends_with(&format!("{}\nstarted with -l\n", full.display())),
+            "{opened:?}"
+        );
+        // The terminal ends as the shell does.
+        assert_eq!(opened.status.code(), Some(7));
+    }
+    let missing = open("~/nowhere");
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("~/nowhere"));
+    assert!(!world.root.join("there/home/bad").exists());
 }

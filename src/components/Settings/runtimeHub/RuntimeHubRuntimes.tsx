@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { lazy } from "../../../app/lazy";
-import { Activity, FileText, Gauge, Play, RefreshCw, Save, Square, Wrench } from "lucide-react";
+import { Activity, FileText, Gauge, Play, RefreshCw, Save, Square, Wrench, X } from "lucide-react";
 import { Button, StatusPill } from "../../ui";
 import type {
   AdvancedSettingCapability,
@@ -155,17 +155,36 @@ const PROJECTOR_PLACEMENT_LABEL: Record<OffloadPlan["projector_placement"], stri
   not_applicable: "N/A",
 };
 
+/** The cards a plan spreads a model over with the part each one gets, or null
+ * when it goes on one card or on none that is known by name. */
+export function describeDeviceSplit(
+  plan: OffloadPlan,
+  hardware: HardwareSnapshot | null | undefined,
+): string | null {
+  const split = plan.device_split;
+  if (split?.mode !== "across") return null;
+  const devices = hardware?.platform.accelerators.find(
+    (entry) => entry.kind === plan.accelerator,
+  )?.devices;
+  return split.weights
+    .map((weight, index) => `${devices?.[index]?.name ?? `#${index}`} ${Math.round(weight * 100)}%`)
+    .join(" · ");
+}
+
 function OffloadPlanPanel({
   plan,
+  hardware,
   busy,
   error,
 }: {
   plan: OffloadPlan | undefined;
+  hardware: HardwareSnapshot | null | undefined;
   busy: boolean | undefined;
   error: string | undefined;
 }) {
   const { t } = useT();
   if (!plan && !busy && !error) return null;
+  const split = plan ? describeDeviceSplit(plan, hardware) : null;
   return (
     <div className="mt-3 rounded-md border border-border bg-surface-2 p-3" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,6 +203,7 @@ function OffloadPlanPanel({
             <span>{t("RuntimeHubRuntimes.gpuLayers", { gpuLayers: plan.gpu_layers, estimatedTotalLayers: plan.estimated_total_layers })}</span>
             <span>{t(plan.cpu_spill_layers === 1 ? "RuntimeHubRuntimes.cpuSpillLayer" : "RuntimeHubRuntimes.cpuSpillLayers", { cpuSpillLayers: plan.cpu_spill_layers })}</span>
             <span>{t("RuntimeHubRuntimes.parallelSequences", { parallelSequences: plan.parallel_sequences })}</span>
+            {split && <span className="sm:col-span-3">{t("RuntimeHubRuntimes.deviceSplit", { split })}</span>}
             {plan.projector_placement !== "not_applicable" && (
               <span>{t("RuntimeHubRuntimes.projector", { placement: PROJECTOR_PLACEMENT_LABEL[plan.projector_placement] })}</span>
             )}
@@ -503,6 +523,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
   const refreshRuntime = useRuntimeHubStore((state) => state.refreshRuntime);
   const loadModel = useRuntimeHubStore((state) => state.loadModel);
   const unloadModel = useRuntimeHubStore((state) => state.unloadModel);
+  const cancelOperation = useRuntimeHubStore((state) => state.cancelOperation);
   const saveConfig = useRuntimeHubStore((state) => state.setRuntimeConfig);
   const hardware = useRuntimeHubStore((state) => state.hardware);
   const allRuntimes = useRuntimeHubStore((state) => state.runtimes);
@@ -690,14 +711,19 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
               <p className="text-xs leading-5 text-warning">{missingProjectorWarning(selectedModel)}</p>
             </div>
           )}
-          <OffloadPlanPanel plan={offloadPlan} busy={offloadBusy} error={offloadError} />
+          <OffloadPlanPanel plan={offloadPlan} hardware={hardware} busy={offloadBusy} error={offloadError} />
           <ErrorNotice message={errors[`load:${runtimeId}`]} />
           {runtime.descriptor.kind === "llama_cpp" && (
             <Suspense fallback={<p className="mt-2 text-xs text-muted">{t("RuntimeHubRuntimes.loadingModelLoadHistory")}</p>}>
               <RuntimeHubLoadRecoveryHistory runtimeId={runtimeId} loading={!!busy[`load:${runtimeId}`]} />
             </Suspense>
           )}
-          <div className="mt-3 flex justify-end">
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            {busy[`load:${runtimeId}`] && (
+              <Button type="button" variant="danger" className="min-h-11" onClick={() => void cancelOperation(`load:${runtimeId}`).catch(() => {})}>
+                <X size={15} aria-hidden="true" /> {t("RuntimeHubModels.cancel")}
+              </Button>
+            )}
             <BusyButton type="button" variant="primary" busy={busy[`load:${runtimeId}`]} disabled={!assetId} onClick={handleLoad}>
               <Play size={15} aria-hidden="true" /> {t("RuntimeHubRuntimes.loadModel2")}
             </BusyButton>

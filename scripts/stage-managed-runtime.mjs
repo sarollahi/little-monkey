@@ -9,11 +9,13 @@
 //
 // Usage: node scripts/stage-managed-runtime.mjs [runtime-id]
 //   llama (default) — llama.cpp `llama-server`
+//   llama-gpu       — the same, built for graphics cards (Vulkan)
 //   llama-tts       — llama.cpp `llama-tts`
 //   sd              — stable-diffusion.cpp `sd-server`
 // The target triple comes from MANAGED_RUNTIME_TARGET, CLI_SIDECAR_TARGET, or
 // the host. Every configured managed runtime target must resolve to either a
-// verified archive or a pinned source build.
+// verified archive or a pinned source build; an optional runtime is skipped on
+// a target it is not built for.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -59,6 +61,12 @@ const target =
   process.env.CLI_SIDECAR_TARGET ||
   hostTriple();
 const asset = runtime.assets[target];
+if (!asset && runtime.optional) {
+  console.log(
+    `[stage-managed-runtime] ${runtime.id} is not shipped for ${target}; nothing to stage`,
+  );
+  process.exit(0);
+}
 if (!asset) {
   throw new Error(
     `No managed ${runtime.manifestRuntime} runtime is pinned for target ${target}. ` +

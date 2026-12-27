@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
 import {
   ChevronDown,
   ChevronRight,
@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 
+import { lookInFolder, useRemoteFolder } from "../../lib/chatFolder";
 import { useT } from "../../lib/i18n";
 import { Button, IconButton } from "../ui";
 import { CriteriaCoverageSection } from "./CriteriaCoverageSection";
@@ -35,6 +36,8 @@ interface ReviewFilePayload {
   added: number;
   deleted: number;
   binary: boolean;
+  /** The contents were too much for one answer from another computer. */
+  omitted?: boolean;
 }
 
 interface ReviewPayload {
@@ -126,7 +129,7 @@ function rowFromPayload(file: ReviewFilePayload): ReviewFileRow {
     deleted: file.deleted,
     binary: file.binary,
     oversize: false,
-    content: file.binary ? null : { old: file.old_content, new: file.new_content },
+    content: file.binary || file.omitted ? null : { old: file.old_content, new: file.new_content },
   };
 }
 
@@ -136,7 +139,7 @@ function rowFromPayload(file: ReviewFilePayload): ReviewFileRow {
  * the pure functions that decide what renders are tested directly, as
  * `PermissionModal` does with `canRememberForSession`. */
 export function deriveStatus(file: ReviewFilePayload): string {
-  if (!file.binary) {
+  if (!file.binary && !file.omitted) {
     if (file.old_content === "" && file.new_content !== "") return "A";
     if (file.new_content === "" && file.old_content !== "") return "D";
     return "M";
@@ -160,7 +163,8 @@ export function buildRows(
   files: ReviewFilePayload[],
   changed: GitChangedFile[] | null,
 ): ReviewFileRow[] {
-  if (changed === null) return files.map(rowFromPayload);
+  // What was left out can only be fetched on its own in `working` mode.
+  if (changed === null) return files.map((file) => ({ ...rowFromPayload(file), oversize: Boolean(file.omitted) }));
   const byPath = new Map(files.map((file) => [file.path, file]));
   return changed.map((entry) => {
     const file = byPath.get(entry.path);
@@ -433,6 +437,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
   // identity for `refresh` makes the `[base, refresh]` effect below fetch
   // `git_review` again. The error is stored as an i18n key and translated at
   // render time instead.
+  const remote = useRemoteFolder();
   const refresh = useCallback(async (nextBase: ReviewBase) => {
     if (!isTauri()) {
       setError("ReviewPanel.desktopOnly");
@@ -441,7 +446,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     setLoading(true);
     setError(null);
     try {
-      const payload = await invoke<ReviewPayload>("git_review", { mode: nextBase });
+      const payload = await lookInFolder<ReviewPayload>(remote, "git_review", nextBase);
       setReview(payload);
       setFetching({});
 
@@ -451,7 +456,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
       // a file committed on the branch is clean in the worktree and would be
       // missing from porcelain entirely.
       const changed = nextBase === "working"
-        ? await invoke<GitChangedFile[]>("git_changed_files")
+        ? await lookInFolder<GitChangedFile[]>(remote, "git_changed_files")
         : null;
       setRows(buildRows(payload.files, changed));
     } catch (invokeError) {
@@ -459,7 +464,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [remote]);
 
   useEffect(() => {
     void refresh(base);
@@ -470,7 +475,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
   const loadRow = useCallback((path: string) => {
     setFetching((current) => {
       if (current[path]) return current;
-      void invoke<GitFileDiff>("git_file_diff", { path })
+      void lookInFolder<GitFileDiff>(remote, "git_file_diff", path)
         .then((diff) => {
           setRows((currentRows) => currentRows.map((row) => (
             row.path === path
@@ -491,7 +496,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
         }));
       return { ...current, [path]: true };
     });
-  }, []);
+  }, [remote]);
 
   const filteredRows = useMemo(() => {
     const needle = filter.trim().toLocaleLowerCase();

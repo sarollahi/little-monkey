@@ -24,10 +24,11 @@ use little_monkey_lib::runtime_adapter::{
 
 /// One accelerator device, as a thing the scheduler reserves against.
 ///
-/// `index` is the runtime's own device ordinal — what `--main-gpu` and a position
-/// in `--tensor-split` mean, and what [`AcceleratorDevice::index`] carries. It is
-/// **not** an index into any vector here, which matters because a machine can
-/// enumerate devices 0 and 2 with nothing at 1.
+/// `index` is the card's position in the hardware snapshot — for chosen cards the
+/// position in the engine's `--device` and `--tensor-split` — and what
+/// [`AcceleratorDevice::index`] carries. It is **not** an index into any vector
+/// here, which matters because a machine can enumerate devices 0 and 2 with
+/// nothing at 1.
 ///
 /// `None` is the machine that advertised accelerator memory without enumerating
 /// any device: an older snapshot, or a detector that only ever reported a sum.
@@ -735,6 +736,7 @@ mod tests {
                     total_memory_bytes: Some(vram_gib * GIB),
                     available_memory_bytes: Some(free_vram_gib * GIB),
                     devices: Vec::new(),
+                    chosen_shares: Vec::new(),
                 }],
             ),
         }
@@ -980,6 +982,7 @@ mod tests {
                             available_memory_bytes: Some(free_gib[1] * GIB),
                         },
                     ],
+                    chosen_shares: Vec::new(),
                 }],
             ),
         }
@@ -1235,6 +1238,7 @@ mod tests {
                 total_memory_bytes: Some(32 * GIB),
                 available_memory_bytes: Some(32 * GIB),
                 devices: Vec::new(),
+                chosen_shares: Vec::new(),
             }],
         );
         match fit_idle(

@@ -673,6 +673,7 @@ mod tests {
             remembered_facts: vec![],
             staged_task_suggestions: vec![],
             resume,
+            elsewhere: None,
         }
     }
 

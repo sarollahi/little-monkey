@@ -240,7 +240,7 @@ impl M3CommandState {
 /// process, but they must not keep both tens-of-gigabytes weight sets alive.
 #[cfg(target_os = "macos")]
 pub async fn unload_mlx_for_studio(state: &M3CommandState) -> Result<(), String> {
-    let _owner = state.mlx_ownership.acquire().await;
+    let _owner = state.mlx_ownership.acquire().await?;
     unload_mlx_for_studio_locked(state).await
 }
 
@@ -1044,7 +1044,7 @@ pub async fn m3_runtime_load_model(
     request: M3LoadModelRequest,
 ) -> Result<M3LoadExecutionPlan, String> {
     let _owner = if request.runtime_id == "mlx" {
-        Some(state.mlx_ownership.acquire().await)
+        Some(state.mlx_ownership.acquire().await?)
     } else {
         None
     };
@@ -1315,7 +1315,11 @@ pub async fn m3_api_dispatch(
     let context = state.begin_operation(&operation_id, timeout_ms)?;
     let request = request.into_hub_request(trusted_now_ms());
     let _owner = if request.runtime_id == "mlx" {
-        Some(state.mlx_ownership.acquire().await)
+        let owner = state.mlx_ownership.acquire().await;
+        if owner.is_err() {
+            state.finish_operation(&operation_id);
+        }
+        Some(owner?)
     } else {
         None
     };

@@ -9,7 +9,7 @@
 //! starts while the app is closed does not hold the computer awake.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ const SETTINGS_FILE: &str = "keep-awake.json";
 const CHECK_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Shown by system tools that list what keeps the computer awake.
-const REASON: &str = "An agent is working";
+const REASON: &str = "Little Monkey is working";
 
 /// What counts as work.
 ///
@@ -141,10 +141,17 @@ fn anything_working(table: &ProcessTable<'_>) -> Result<bool, ProcessTableError>
         .any(|record| record.state == ProcessState::Running))
 }
 
+/// Not in the process table: a run of the trainer belongs to no chat or agent.
+fn training(app: &tauri::AppHandle) -> bool {
+    app.state::<Arc<crate::lora_training::LoraTrainingState>>()
+        .is_running()
+}
+
 async fn should_be_awake(app: &tauri::AppHandle, mode: KeepAwakeMode) -> Result<bool, String> {
     match mode {
         KeepAwakeMode::Off => Ok(false),
         KeepAwakeMode::Always => Ok(true),
+        KeepAwakeMode::WhileWorking if training(app) => Ok(true),
         KeepAwakeMode::WhileWorking => {
             let app = app.clone();
             // The ledger is behind a blocking lock and reads from disk.

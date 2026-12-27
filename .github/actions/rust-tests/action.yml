@@ -252,6 +252,9 @@ runs:
             --monkey-bin "$cli" --confirm-disposable \
             > "$RUNNER_TEMP/native-swarm-three-process-acceptance.json"
           cat "$RUNNER_TEMP/native-swarm-three-process-acceptance.json"
+          # The same program, attacked from outside. The release repeats this
+          # with the program from its installers.
+          node scripts/attack-release.mjs --cli "$cli" --confirm-disposable
         '
 
     - name: Build executable for cross-platform daemon E2E
@@ -265,6 +268,13 @@ runs:
         # Test harnesses may be copied by Tauri into arbitrary directories.
         # Record the exact verified real executable, never a libtest harness.
         echo "LM_CHANNEL_E2E_CLI=$cli" >> "$GITHUB_ENV"
+
+    - name: Attack the program from outside
+      # On Linux this is part of the step above, which has the keychain. Here the
+      # confinement of agent commands is another one, so it has to hold again.
+      if: runner.os != 'Linux'
+      shell: bash
+      run: node scripts/attack-release.mjs --cli "$LM_CHANNEL_E2E_CLI" --confirm-disposable
 
     - name: Rust tests
       if: runner.os != 'Linux'

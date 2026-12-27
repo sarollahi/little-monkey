@@ -34,7 +34,6 @@ use std::sync::{Arc, Mutex};
 
 use http_body_util::{combinators::BoxBody, BodyExt, Full, StreamBody};
 use hyper::body::{Body, Bytes, Frame, Incoming};
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{header, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -214,12 +213,7 @@ pub async fn start(
         loop {
             let stream = tokio::select! {
                 _ = &mut shutdown_receiver => return,
-                accepted = listener.accept() => match accepted {
-                    Ok((stream, _)) => stream,
-                    // A single failed accept is not a reason to take the
-                    // endpoint down; the next one usually succeeds.
-                    Err(_) => continue,
-                },
+                (stream, _) = crate::http_listener::accept(&listener) => stream,
             };
             let hub = hub.clone();
             let served = served.clone();
@@ -229,7 +223,7 @@ pub async fn start(
                     let served = served.clone();
                     async move { Ok::<_, Infallible>(route(hub, served, request).await) }
                 });
-                let _ = http1::Builder::new()
+                let _ = crate::http_listener::http1_builder()
                     .serve_connection(TokioIo::new(stream), service)
                     .await;
             });
@@ -532,7 +526,7 @@ pub async fn mlx_chat_start(
         )
     };
 
-    let _owner = m3.mlx_ownership.acquire().await;
+    let _owner = m3.mlx_ownership.acquire().await?;
     state.generation_engine.stop()?;
     // A bundle installed — or a folder added — since the drivers were last
     // built is not in the MLX adapter's model map yet, and the driver refuses a
@@ -572,7 +566,7 @@ pub async fn mlx_chat_stop(
     if !status.running {
         return Ok(());
     }
-    let _owner = m3.mlx_ownership.acquire().await;
+    let _owner = m3.mlx_ownership.acquire().await?;
     let context = M3OperationContext::default();
     m3.hub
         .unload_model(

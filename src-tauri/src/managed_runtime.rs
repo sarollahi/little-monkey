@@ -6,8 +6,9 @@
 //! Little Monkey app-data directory, where both the desktop process and the
 //! separately installed `monkey` CLI can find it.
 //!
-//! Two runtimes ride these rails: [`LLAMA`] (`llama-server`, chat/embeddings)
-//! and [`STABLE_DIFFUSION`] (`sd-server`, image and video generation). Each is
+//! Among the runtimes on these rails are [`LLAMA`] (`llama-server`,
+//! chat/embeddings), [`LLAMA_GPU`] (the same for graphics cards) and
+//! [`STABLE_DIFFUSION`] (`sd-server`, image and video generation). Each is
 //! described by a [`ManagedRuntimeSpec`] and gets its own versioned directory,
 //! its own compile-time trusted manifest digest, and its own install lock, so
 //! publishing one can never disturb the other. System `llama-server` discovery
@@ -43,6 +44,8 @@ const MAX_RUNTIME_FILES: usize = 256;
 const MAX_RUNTIME_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 const TRUSTED_RUNTIME_MANIFEST_SHA256: Option<&str> =
     option_env!("LITTLE_MONKEY_TRUSTED_RUNTIME_MANIFEST_SHA256");
+const TRUSTED_GPU_MANIFEST_SHA256: Option<&str> =
+    option_env!("LITTLE_MONKEY_TRUSTED_GPU_MANIFEST_SHA256");
 const TRUSTED_TTS_MANIFEST_SHA256: Option<&str> =
     option_env!("LITTLE_MONKEY_TRUSTED_TTS_MANIFEST_SHA256");
 const TRUSTED_SD_MANIFEST_SHA256: Option<&str> =
@@ -109,6 +112,22 @@ pub const LLAMA: ManagedRuntimeSpec = ManagedRuntimeSpec {
     executable_unix: "llama-server",
     executable_windows: "llama-server.exe",
     trusted_manifest_sha256: TRUSTED_RUNTIME_MANIFEST_SHA256,
+};
+
+/// The same llama.cpp release as [`LLAMA`], built for Vulkan. Started instead of
+/// it only when someone chose graphics cards (`graphics_cards.rs`), so it is
+/// copied into app data on the first look at the cards, and at launch only after
+/// a choice was made.
+pub const LLAMA_GPU: ManagedRuntimeSpec = ManagedRuntimeSpec {
+    id: "llama-gpu",
+    manifest_runtime: "llama.cpp",
+    version: MANAGED_LLAMA_VERSION,
+    source_url_prefix: "https://github.com/ggml-org/llama.cpp/releases/",
+    override_env: "LITTLE_MONKEY_LLAMA_GPU_RUNTIME",
+    supported_targets: &["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"],
+    executable_unix: "llama-server",
+    executable_windows: "llama-server.exe",
+    trusted_manifest_sha256: TRUSTED_GPU_MANIFEST_SHA256,
 };
 
 /// llama.cpp again, pinned separately for speech. Same five targets and the

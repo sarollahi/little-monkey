@@ -104,6 +104,13 @@ export interface FrozenContextPolicyWire {
   limit_tokens: number | null;
 }
 
+/** Where the turn stands in its chat, so that what it changes can be reverted there. */
+export interface FrozenCheckpointWire {
+  anchor_index: number;
+  label: string;
+  max_keep: number;
+}
+
 interface FrozenMcpServerWire {
   id: string;
   config_sha256: string;
@@ -156,6 +163,7 @@ interface DesktopTurnRecipe {
      * durable policy, not this process, owns what happens when it is unmet. */
     workspace_mutation_required: boolean;
     context_policy: FrozenContextPolicyWire;
+    checkpoint?: FrozenCheckpointWire;
     /** Set instead of `workspace` when the chat works on another computer. */
     remote_workspace?: RemoteWorkspace;
   };
@@ -181,6 +189,7 @@ export interface BuildDaemonDesktopRecipeOptions {
   /** Rounds of tool calls before the turn stops with a progress report. */
   maxToolRounds: number;
   contextPolicy: FrozenContextPolicyWire;
+  checkpoint?: FrozenCheckpointWire;
   standardsCheckerCommandIds?: readonly string[];
   subagentsEnabled: boolean;
   chatSearchEnabled: boolean;
@@ -206,6 +215,8 @@ export interface ActiveDaemonDesktopTurn {
   output: string;
   /** What `output` belongs with, from the same events. */
   steps?: readonly TurnStep[];
+  /** The checkpoints of the turn's runs, from the same events. */
+  checkpoints?: readonly string[];
   /** Which of the operator's own surfaces submitted the turn — the origin half
    * of its durable identity, needed to ask the backend about it. Absent on a
    * link stored by an older build, which was always the composer. */
@@ -219,6 +230,8 @@ export interface ActiveDaemonDesktopTurn {
 export interface DaemonTurnProjection {
   output: string;
   steps: readonly TurnStep[];
+  /** What the turn changed is recorded in these, one for each of its runs. */
+  checkpoints: readonly string[];
   status: string;
   terminal: boolean;
   terminalStatus: RunRecord["status"] | null;
@@ -432,6 +445,7 @@ export async function buildDaemonDesktopRecipe(
       attachments,
       workspace_mutation_required: options.workspaceMutationRequired,
       context_policy: options.contextPolicy,
+      ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
       ...(options.remoteWorkspace ? { remote_workspace: options.remoteWorkspace } : {}),
     },
   };
@@ -626,6 +640,7 @@ function emptyProjection(link: ActiveDaemonDesktopTurn): DaemonTurnProjection {
   return {
     output: link.output,
     steps: link.lastSequence > 0 ? link.steps ?? [] : [],
+    checkpoints: link.checkpoints ?? [],
     status: "Queued in the resident runner…",
     terminal: false,
     terminalStatus: null,
@@ -674,6 +689,11 @@ export function projectDaemonTurnEvents(
         break;
       case "external_mutation_prepared":
         next.status = "External operation prepared; awaiting confirmed outcome."; break;
+      case "checkpoint_linked":
+        if (event.payload.kind === "workspace" && !next.checkpoints.includes(event.payload.checkpoint_id)) {
+          next.checkpoints = [...next.checkpoints, event.payload.checkpoint_id];
+        }
+        break;
       case "external_mutation_confirmed":
         next.status = "External operation confirmed in durable ledger."; break;
       case "paused": next.status = "Background turn paused."; break;
@@ -946,7 +966,13 @@ export async function watchDaemonDesktopTurn(
         callbacks.onUsage?.(run, projection.usage.total, projection.usage.atMs);
       }
       if (projection.context && projection.context !== contextBefore) callbacks.onContext?.(projection.context);
-      link = { ...link, lastSequence: projection.lastSequence, output: projection.output, steps: projection.steps };
+      link = {
+        ...link,
+        lastSequence: projection.lastSequence,
+        output: projection.output,
+        steps: projection.steps,
+        checkpoints: projection.checkpoints,
+      };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
       callbacks.onProjection(projection);

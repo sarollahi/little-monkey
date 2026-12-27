@@ -145,7 +145,7 @@ pub(crate) fn as_psid(sid: &[u32]) -> PSID {
     sid.as_ptr() as PSID
 }
 
-fn own_token() -> io::Result<OwnedHandle> {
+pub(crate) fn own_token() -> io::Result<OwnedHandle> {
     let mut own: HANDLE = std::ptr::null_mut();
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut own) } == 0 {
         return Err(os_error("OpenProcessToken"));

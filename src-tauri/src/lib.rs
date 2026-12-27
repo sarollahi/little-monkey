@@ -68,6 +68,7 @@ pub(crate) mod studio_vdn;
 pub(crate) mod studio_vdn_jobs;
 pub mod studio_parity;
 pub mod character_trainer;
+pub mod lora_training;
 pub mod studio_tools;
 // The two generation backends the app talks to but never ships: a ComfyUI the
 // user installed, and hosted OpenAI-compatible image APIs. HTTP only.
@@ -219,7 +220,7 @@ pub mod conformance;
 // directly, though none exists yet — the CLI installing itself onto its own
 // `PATH` isn't a meaningful operation).
 pub mod cli_install;
-mod git;
+pub mod git;
 mod global_keys;
 // `pub` so `monkey-cli`'s `embed_cli` module (RAG design doc slice 4 CLI parity)
 // can reuse `find_llama_server_binary`/`embed_server_args`/`EMBED_PORT`/
@@ -228,6 +229,7 @@ mod global_keys;
 // same AppHandle-free-core reasoning as `stacks`/`checkpoints`/`rules` below,
 // just exposing a few specific items rather than a `*_impl` set (the rest of
 // this module's Tauri-command surface stays desktop-app-only).
+pub mod graphics_cards;
 pub mod llama;
 pub mod mcp;
 // Installs MCP servers that come as one `.mcpb` file.
@@ -397,6 +399,8 @@ pub mod verify;
 // directly, the same AppHandle-free-core reasoning as every other module
 // above.
 pub mod recipes;
+pub mod remote_checkpoints;
+pub mod remote_connection;
 // Platform-neutral execution contracts shared by every current and future
 // client. Keep this module free of Tauri types so the desktop app, CLI, ACP
 // bridge, daemon, workflows, and user-owned remote runners serialize the same
@@ -451,6 +455,9 @@ pub mod resource_control_job;
 // today report a bare "address already in use" naming neither the winner nor
 // the reason. Where the shared pieces accumulate as D1 collapses them into one.
 pub mod http_policy;
+// How long, how many and from where: what a listener decides about a connection
+// before a request exists. Shared by every HTTP server of the app and the CLI.
+pub mod http_listener;
 // Pure, AppHandle-free allowlist and dispatch matrix shared by the legacy and
 // M3 HTTP implementations while D1 collapses them into one listener.
 pub mod http_route_registry;
@@ -525,6 +532,9 @@ pub mod windows_server_limit;
 // it, tools like Next.js work in that confinement too.
 #[cfg(target_os = "windows")]
 pub mod windows_server_account;
+// What Node, npm and Git need to run in the AppContainer of the agent's commands.
+#[cfg(target_os = "windows")]
+pub mod windows_commands;
 // Local, single-machine "Team, Family, and Organization Mode" (ROADMAP.md
 // Phase 6): a named local profile switcher, capability-checked roles, and a
 // redacted audit export layered over `run_ledger`/`permissions`. See the
@@ -554,6 +564,8 @@ pub mod local_apps;
 // through, so no two of them share an app-data directory (or a run ledger).
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod updater_attack_tests;
 
 #[cfg(test)]
 mod extension_capability_tests;
@@ -1155,6 +1167,7 @@ pub fn run() {
         .manage(dictate_anywhere_state)
         .manage(desktop_control_state)
         .manage(keep_awake::KeepAwakeState::default())
+        .manage(std::sync::Arc::new(lora_training::LoraTrainingState::default()))
         .setup(move |app| {
             if full_product_e2e {
                 app.add_capability(FULL_PRODUCT_E2E_CAPABILITY)
@@ -1202,11 +1215,17 @@ pub fn run() {
             // start still fails closed if a present bundle is invalid.
             if let Ok(runtime_app_data) = app.profile_data_dir() {
                 let resource_dir = app.path().resource_dir().ok();
-                for spec in [
+                let mut specs = vec![
                     &managed_runtime::LLAMA,
                     &managed_runtime::LLAMA_TTS,
                     &managed_runtime::STABLE_DIFFUSION,
-                ] {
+                ];
+                // Only for those who chose graphics cards; an app update brings
+                // a new version that `monkey` and the daemon could not find.
+                if graphics_cards::engine_wanted() {
+                    specs.push(&managed_runtime::LLAMA_GPU);
+                }
+                for spec in specs {
                     if let Err(error) = managed_runtime::materialize_bundled_runtime_for(
                         spec,
                         resource_dir.as_deref(),
@@ -1466,6 +1485,8 @@ pub fn run() {
             llama::llama_start,
             llama::llama_stop,
             llama::llama_status,
+            graphics_cards::graphics_cards_status,
+            graphics_cards::graphics_cards_choose,
             llama::embed_server_start,
             llama::embed_server_stop,
             llama::embed_server_status,
@@ -1680,6 +1701,7 @@ pub fn run() {
             config_revisions::config_revisions_changes,
             checkpoints::checkpoint_begin,
             checkpoints::checkpoint_end,
+            checkpoints::checkpoint_finished,
             checkpoints::checkpoint_revert,
             checkpoints::checkpoint_reapply,
             m3_commands::m3_context_policies,
@@ -1755,6 +1777,8 @@ pub fn run() {
             system::system_memory_info,
             dev_servers::dev_servers_get,
             dev_servers::dev_servers_save,
+            workspace_shell::command_folders_get,
+            workspace_shell::command_folders_set,
             dev_servers::dev_server_account_get,
             dev_servers::dev_server_account_set,
             verify::verify_get_config,
@@ -2177,6 +2201,7 @@ pub fn run() {
             daemon_commands::autonomous_task_control_node,
             daemon_commands::remote_computers,
             daemon_commands::remote_folder_check,
+            daemon_commands::remote_folder_look,
             daemon_commands::execution_targets_list,
             daemon_commands::execution_target_probe,
             daemon_commands::execution_target_add,
@@ -2325,6 +2350,16 @@ pub fn run() {
             character_trainer::character_portable_training_start,
             character_trainer::character_training_status,
             character_trainer::character_training_cancel,
+            lora_training::lora_training_overview,
+            lora_training::lora_training_inspect_dataset,
+            lora_training::lora_training_preflight,
+            lora_training::lora_training_start,
+            lora_training::lora_training_repeat,
+            lora_training::lora_training_status,
+            lora_training::lora_training_cancel,
+            lora_training::lora_training_delete_run,
+            lora_training::lora_adapter_delete,
+            lora_training::lora_adapter_set_active,
             studio_parity::studio_workflow_run,
             generation_commands::studio_tools_running,
             generation_commands::studio_tool_import_catalog,
@@ -2442,6 +2477,10 @@ pub fn run() {
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();
+
+            app_handle
+                .state::<std::sync::Arc<lora_training::LoraTrainingState>>()
+                .interrupt_and_wait(std::time::Duration::from_secs(5));
 
             let m3 = app_handle.state::<m3_commands::M3CommandState>();
             let _ = m3.cancel_all_and_shutdown_owned(std::time::Duration::from_secs(5));

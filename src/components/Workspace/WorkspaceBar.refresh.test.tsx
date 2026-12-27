@@ -41,6 +41,8 @@ it("leaves the page alone once it is gone, although its refresh icon still had t
   const failed = vi.fn();
   process.on("unhandledRejection", failed);
   bar.unmount();
+  // React may still have work queued from before, and that reads `window`.
+  for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
   vi.stubGlobal("window", undefined);
   await new Promise((resolve) => setTimeout(resolve, 700));
   vi.unstubAllGlobals();

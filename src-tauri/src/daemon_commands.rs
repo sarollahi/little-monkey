@@ -36,11 +36,28 @@ pub async fn remote_computers() -> Result<Value, String> {
     parse_json(&command(vec!["runner".into(), "computers".into()]).await?)
 }
 
+/// What the command line program answers to `args`, which has to be JSON.
+pub(crate) async fn answer_of(args: Vec<String>) -> Result<Value, String> {
+    parse_json(&command(args).await?)
+}
+
 /// Connects to `computer` and opens `path` there, to see whether a chat could.
 #[tauri::command]
 pub async fn remote_folder_check(computer: String, path: String) -> Result<Value, String> {
     let args = ["runner", "check-folder", "--", &computer, &path];
     parse_json(&command(args.map(str::to_string).to_vec()).await?)
+}
+
+/// What the panels for files and changes show of a chat's folder on `computer`.
+#[tauri::command]
+pub async fn remote_folder_look(
+    view: String,
+    computer: String,
+    path: String,
+    of: String,
+) -> Result<Value, String> {
+    let args = ["runner", "look", "--", &view, &computer, &path, &of];
+    answer_of(args.map(str::to_string).to_vec()).await
 }
 
 #[tauri::command]

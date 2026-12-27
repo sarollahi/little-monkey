@@ -45,7 +45,7 @@ There is not yet a checked-in recording of a real desktop run. The [recording pr
 
 | What you need | How Little Monkey approaches it |
 | :-- | :-- |
-| **Local or BYOK models** | Use the managed `llama.cpp` runtime, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
+| **Local or BYOK models** | Use the managed `llama.cpp` runtime on the processor or spread over the graphics cards you choose, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
 | **Inspectable execution** | File edits, commands and tool calls are subject to explicit permissions and workspace boundaries; see [Security](docs/security.md). |
 | **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. A chat turn that a crash cut off goes on by itself when no step can be half done, and otherwise names the step and asks you; see [Durable session recovery](docs/durable-session-recovery.md). |
 | **Review rather than blind trust** | See file changes, tool activity and verification evidence. Tests should be independently rerun before relying on a result. |
@@ -138,7 +138,7 @@ Pick a model straight from the composer's searchable picker — it also adds new
 monkey api-serve --port 8080
 ```
 
-Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-Ollama `GET /api/tags` and `POST /api/chat` under one authentication, pairing, rate-limit and CORS policy. Loopback is the default; anything else demands an exact interface, TLS identity and allowlist.
+Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-Ollama `GET /api/tags` and `POST /api/chat` under one authentication, pairing, rate-limit and CORS policy. Loopback is the default; anything else demands an exact interface, TLS identity and allowlist. Web pages always need a token, even with **Require a bearer token** switched off ([why, and which names count as this computer](docs/security.md#who-may-ask-the-servers-for-anything)).
 
 </details>
 
@@ -158,7 +158,7 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 | **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools; real Word, Excel, PowerPoint and PDF files; your connected work accounts; the page it is building, and other websites you allow, in the browser pane; your own Chrome, through an extension; and your older chats, if you allow it — every one behind the permission gate, with checkpoints you can rewind |
 | **Knowledge 2.0** | Ingest files, sites, chats, WebDAV and connected accounts; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
 | **Memory &amp; history** | See, edit, merge and forget what the app learned about each project, and go back to an earlier state; one page lists every change to rules, memories, prompts, workflows and MCP servers |
-| **Runtime hub** | Offload planning from a live hardware snapshot, versioned runtime components, a Driver Doctor that says what *executes*, MLX chat with safetensors repositories installed straight from a Hugging Face URL, and image reading on models whose own files prove a vision tower |
+| **Runtime hub** | Offload planning from a live hardware snapshot, versioned runtime components, a Driver Doctor that says what *executes*, MLX chat with safetensors repositories installed straight from a Hugging Face URL, image reading on models whose own files prove a vision tower, and LoRA training of an installed MLX model on Apple Silicon from your files and the chats you pick |
 | **Studio** | Native MFLUX image generation on Apple Silicon, managed `sd-server` image/video, MLX video, gallery export and local speech, from weights on your own disk |
 | **Skills &amp; workflows** | Digest-approved skills, signed packages, MCP Apps, and typed workflow DAGs with triggers, replay and human-approval nodes |
 | **Standards** | Evidence-backed Standards Studio: deterministic discovery of the repository's own conventions, explicit approval, per-turn selection frozen into the run, executable checker gates, and drift tracking |
@@ -210,6 +210,8 @@ monkey security subsystem-events    # the hash-chained cross-subsystem stream
 monkey security egress-evidence     # allowed destinations beside refused ones
 monkey security admission-trail     # the run behind each scheduling decision
 ```
+
+Before a release is published, the program from its installers is [attacked from outside](docs/security.md#attacks-before-every-release) on Linux, Windows and macOS, and an attack that gets through stops the release. That is no replacement for a penetration test by people from outside, which is still missing.
 
 Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go through a [private advisory](https://github.com/sarollahi/little-monkey/security/advisories/new), never a public issue — see [SECURITY.md](SECURITY.md).
 

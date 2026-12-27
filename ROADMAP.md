@@ -134,26 +134,48 @@ queued work waits for a tap when the node is back.
   behavior, per-OS pinned transport, signing, and store submission remain
   release gates needing real devices and publisher credentials.
 
-## 6. Fine-tuning, adapters, and distillation
-
-**Today:** nothing. No LoRA, adapter, or training code exists. Modelfile
-Studio can declare an `ADAPTER`, but the app cannot produce one.
+## 6. Fine-tuning, adapters, and distillation *(built on Apple Silicon)*
 
 **Acceptance:** a local LoRA/QLoRA run against an installed base model with
 dataset provenance, reproducible hyperparameters, a resource preflight that
 refuses to start a run this machine cannot finish, and an adapter that then
 loads through the normal runtime contract.
 
-## 7. Multi-GPU orchestration
+**Shipped — Runtime Hub → Training.** `mlx_lm` out of the signed MLX runtime
+trains an installed MLX model on files and on the chats a person ticks, in the
+macOS sandbox and without a network. The check before the start marks every number
+as measured or estimated. A run records the digests of its data, model and
+adapter, all settings, the seed and the versions, and can be repeated from that
+record. The adapter goes through the MLX runtime contract and is switched on and
+off for its model.
 
-**Today:** a single `gpu_layers` count. Hybrid/multi-GPU hardware is
-*detected* by the Hardware Compatibility Matrix but never *used* as more than
-one device.
+**Remaining:**
 
-**Acceptance:** an explicit per-device split (tensor or layer) chosen from
-the real hardware snapshot, with the offload planner accounting for each
-device's own memory, and an honest refusal when a runtime does not support
-the requested split.
+- An MLX runtime package whose service loads adapters. The service in this
+  repository does, the published package does not yet.
+- A run through the window on a person's own Mac, with a model of several
+  gigabytes. Only very small runs on a hosted Mac have been made.
+- Windows, Linux and Intel Macs. No trainer has been verified there, and
+  adapters for GGUF models are missing with it: `llama.cpp` could load one
+  through `--lora`, but the app cannot make one.
+- Distillation. Nothing of it exists.
+
+## 7. Multi-GPU orchestration *(built, not yet tried on two real cards)*
+
+**Shipped:** **Settings → Local models → Graphics cards** lists the cards the
+engine itself reports, with their memory, and lets one or several be chosen. A
+model is then spread over them, by free memory or by shares set by hand. Both
+ways of starting a model use the choice, the planner and the background
+service's reservations calculate with the same cards and shares, and a chosen
+card that is gone stops the start with its name instead of a memory error. For
+x86_64 Linux and Windows the app ships a second build of its llama.cpp release
+for this (Vulkan: NVIDIA, AMD and Intel); without a choice the standard engine
+runs on the processor as before.
+
+**Remaining:** a run on a machine with two real cards. Splitting by rows or
+tensors instead of layers, the embeddings server, and Linux on ARM are left
+out. Ollama and MLX place models themselves and offer nothing to choose a card
+with.
 
 ## 8. Updater and release hardening
 
@@ -170,14 +192,25 @@ mismatch refuses to launch rather than warning. CI runs dependency review, a
 Rust and npm advisory audit, and publishes a CycloneDX SBOM, which is also
 attached to every release. What is missing: signing beyond macOS (Windows needs
 a code-signing certificate; Linux has no OS-level signature to produce), and a
-release penetration test. A clean install and an upgrade run in the release
-workflow before anything is published. Accessibility is audited in CI over every
-screen in a real browser, and [docs/accessibility.md](docs/accessibility.md) says
-what that does not cover. All ten non-English languages have their own text for every
+release penetration test. Accessibility is audited in CI over every screen in a
+real browser, and [docs/accessibility.md](docs/accessibility.md) says what that
+does not cover. All ten non-English languages have their own text for every
 key, and a build with one missing fails, as does one with a text written straight
 into a component. Still open there: error details, the notes a run keeps in its
 record, and everything the native core and the command line report are in English
 everywhere; and no native speaker has read the translations through yet.
+
+Every release is also installed the way a user does it before it is published, with
+apt, the Windows setup and the macOS disk image: over the previous release, started
+from the start menu, and uninstalled again, with the user's data still there. The
+MSI, the RPM and the AppImage are not part of that.
+
+Every release is [attacked from outside](docs/security.md#attacks-before-every-release)
+before it is published, with the program from its installers. Before the fixes, 5
+of the 37 attacks got through, among them: a stranger could end the background
+service by holding connections open and crash a connection with half a character,
+and a web page could use the API server when no token was required. That is a repeated test and
+not the penetration test that is still missing.
 
 **Acceptance:** signed, verifiable in-app updates with rollback on every
 supported platform; signed/notarized installers per platform; clean-machine

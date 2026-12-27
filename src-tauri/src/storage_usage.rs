@@ -42,9 +42,10 @@ fn kind_of(name: &str) -> StorageKind {
     use StorageKind::*;
     match name {
         "models" | "m3" | "m3-quantization" | "local-whisper-v1" => Models,
+        crate::lora_training::FOLDER => Models,
         "runtimes" | "mlx" | "m3-components" | "studio-tools" => Engines,
         "content-v1" | "browser-v1" | "m7-companion-v1" => Chats,
-        "checkpoints" => UndoHistory,
+        "checkpoints" | crate::remote_checkpoints::FOLDER => UndoHistory,
         "agent-worktrees"
         | "chat-worktrees"
         | "workspace-snapshots"
@@ -148,7 +149,7 @@ impl Meter {
 }
 
 #[cfg(unix)]
-fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
@@ -165,7 +166,7 @@ fn free_bytes(path: &Path) -> Option<u64> {
 }
 
 #[cfg(windows)]
-fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
@@ -184,7 +185,7 @@ fn free_bytes(path: &Path) -> Option<u64> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn free_bytes(_path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(_path: &Path) -> Option<u64> {
     None
 }
 
@@ -296,7 +297,12 @@ pub async fn storage_clear_undo_history(app: tauri::AppHandle) -> Result<Storage
         if !locks.is_empty() {
             return Err("An undo is running. Try again when it is done.".to_string());
         }
-        let (removed, kept) = crate::checkpoints::clear_finished(&folder);
+        let (mut removed, mut kept) = crate::checkpoints::clear_finished(&folder);
+        // Those of chats on other computers that work here.
+        let remote = folder.with_file_name(crate::remote_checkpoints::FOLDER);
+        let (removed_remote, kept_remote) = crate::checkpoints::clear_finished(&remote);
+        removed += removed_remote;
+        kept += kept_remote;
         Ok(StorageCleanup { removed, kept })
     })
     .await

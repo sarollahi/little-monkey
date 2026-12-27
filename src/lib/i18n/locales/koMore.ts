@@ -3164,6 +3164,7 @@ export const koMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "여기에서 사용할 수 없음",
   "UpdatesPanel.componentApp": "애플리케이션 서명",
   "UpdatesPanel.componentLlama": "llama.cpp 런타임",
+  "UpdatesPanel.componentLlamaGpu": "그래픽 카드용 llama.cpp 런타임",
   "UpdatesPanel.componentLlamaTts": "음성 런타임",
   "UpdatesPanel.componentSd": "이미지 및 비디오 런타임",
   "VoiceSettings.composerDictation": "입력창 받아쓰기",

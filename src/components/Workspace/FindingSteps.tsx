@@ -4,7 +4,8 @@ import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../lib/i18n";
 import { useDiffCommentStore } from "../../store/diffCommentStore";
 import { Button, IconButton } from "../ui";
-import { useOpenChat, useRoot } from "./DiffComments";
+import { useShownFolder } from "../../lib/chatFolder";
+import { useOpenChat } from "./DiffComments";
 
 /** How long a file may take to load and draw before its finding is given up on. */
 const PATIENCE_MS = 3_000;
@@ -18,7 +19,7 @@ export function FindingSteps({ paths, panel, onReveal }: {
   onReveal: (path: string) => void;
 }) {
   const { t } = useT();
-  const root = useRoot();
+  const root = useShownFolder();
   const found = useDiffCommentStore(useShallow((s) => s.comments.filter((comment) => comment.root === root && comment.by === "review")));
   const { session, send } = useOpenChat();
   const [currentId, setCurrentId] = useState<string | null>(null);
