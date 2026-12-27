@@ -12,10 +12,10 @@ use std::sync::Mutex;
 
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use little_monkey_lib::http_listener;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -272,16 +272,14 @@ pub(crate) async fn spawn_host_media_bridge(
     )?;
     tokio::spawn(async move {
         loop {
-            let Ok((stream, peer)) = listener.accept().await else {
-                break;
-            };
+            let (stream, peer) = http_listener::accept(&listener).await;
             if !peer.ip().is_loopback() {
                 continue;
             }
             let api = api.clone();
             let token = token.clone();
             tokio::spawn(async move {
-                let _ = http1::Builder::new()
+                let _ = http_listener::http1_builder()
                     .keep_alive(true)
                     .serve_connection(
                         TokioIo::new(stream),

@@ -34,7 +34,6 @@ use std::sync::{Arc, Mutex};
 
 use http_body_util::{combinators::BoxBody, BodyExt, Full, StreamBody};
 use hyper::body::{Body, Bytes, Frame, Incoming};
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{header, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -214,12 +213,7 @@ pub async fn start(
         loop {
             let stream = tokio::select! {
                 _ = &mut shutdown_receiver => return,
-                accepted = listener.accept() => match accepted {
-                    Ok((stream, _)) => stream,
-                    // A single failed accept is not a reason to take the
-                    // endpoint down; the next one usually succeeds.
-                    Err(_) => continue,
-                },
+                (stream, _) = crate::http_listener::accept(&listener) => stream,
             };
             let hub = hub.clone();
             let served = served.clone();
@@ -229,7 +223,7 @@ pub async fn start(
                     let served = served.clone();
                     async move { Ok::<_, Infallible>(route(hub, served, request).await) }
                 });
-                let _ = http1::Builder::new()
+                let _ = crate::http_listener::http1_builder()
                     .serve_connection(TokioIo::new(stream), service)
                     .await;
             });
