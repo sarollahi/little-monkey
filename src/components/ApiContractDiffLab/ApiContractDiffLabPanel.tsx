@@ -3,7 +3,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { AlertTriangle, CheckCircle2, Download, FileJson, RefreshCw, Sparkles, Upload, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { isReleaseReady, type ApiChange } from "../../lib/apiContractDiff";
 import { useApiContractDiffStore, type DiffSlot } from "../../store/apiContractDiffStore";
 import { Button, IconButton, StatusPill } from "../ui";
@@ -144,7 +144,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
           <FileSlotCard slot="new" />
         </div>
 
-        {loadError && <p className="text-xs text-danger">{loadError}</p>}
+        {loadError && <p className="text-xs text-danger">{shownError(loadError)}</p>}
 
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="primary" onClick={runDiff} disabled={!oldSpec || !newSpec}>
@@ -161,7 +161,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
 
       {diffError && (
         <div role="alert" className="border-b border-danger/30 bg-danger-soft px-4 py-2 text-xs text-danger">
-          {diffError}
+          {shownError(diffError)}
         </div>
       )}
 
@@ -214,7 +214,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
                     {drafting ? t("ApiContractDiffLab.drafting") : t("ApiContractDiffLab.draftImpactNotes")}
                   </Button>
                 </div>
-                {draftError && <p className="mb-2 text-xs text-danger">{draftError}</p>}
+                {draftError && <p className="mb-2 text-xs text-danger">{shownError(draftError)}</p>}
                 <ul className="space-y-2">
                   {breaking.map((change) => (
                     <ChangeRow key={change.id} change={change} />
@@ -267,7 +267,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
                     {t("ApiContractDiffLab.saveTestStub")}
                   </Button>
                 </div>
-                {saveError && <p className="mb-2 text-xs text-danger">{saveError}</p>}
+                {saveError && <p className="mb-2 text-xs text-danger">{shownError(saveError)}</p>}
                 <pre className="max-h-72 overflow-auto rounded-md border border-border bg-surface p-3 text-xs text-muted">
                   {testStub}
                 </pre>

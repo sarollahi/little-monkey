@@ -5,7 +5,7 @@ import { Button, IconButton, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
 import { KnowledgeV2Panel } from "./KnowledgeV2Panel";
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { useModelStore } from "../../store/modelStore";
 import { useKnowledgeV2Store, type KnowledgeV2Staleness } from "../../store/knowledgeV2Store";
@@ -277,7 +277,7 @@ export function KnowledgePanel() {
         {embedModelPath && embedStatus === "ready" && (
           <p className="mt-1.5 truncate font-mono text-xs text-muted">{embedModelPath}</p>
         )}
-        {embedError && <p className="mt-1.5 text-xs text-danger">{embedError}</p>}
+        {embedError && <p className="mt-1.5 text-xs text-danger">{shownError(embedError)}</p>}
 
         {embeddingModels.length > 0 && (
           <div className="mt-3 border-t border-border pt-2.5">
@@ -403,7 +403,7 @@ export function KnowledgePanel() {
                 />
               )}
             </div>
-            {createError && <p className="text-xs text-danger">{createError}</p>}
+            {createError && <p className="text-xs text-danger">{shownError(createError)}</p>}
             <div className="flex justify-end gap-2">
               <Button
                 variant="ghost"
@@ -606,7 +606,7 @@ function StackRow({
                     {searching ? t("KnowledgePanel.searchingLabel") : t("KnowledgePanel.searchButton")}
                   </Button>
                 </div>
-                {searchError && <p className="mt-1.5 text-xs text-danger">{searchError}</p>}
+                {searchError && <p className="mt-1.5 text-xs text-danger">{shownError(searchError)}</p>}
                 {results && (
                   <ul className="mt-2 flex flex-col gap-1.5">
                     {results.length === 0 ? (

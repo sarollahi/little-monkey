@@ -21,7 +21,7 @@ import { useVerifyStore, type VerifyCommand, type VerifyCommandKind } from "../.
 import { useWebStore, type FetchProvider, type SearchProvider } from "../../store/webStore";
 import { useCliInstallStore } from "../../store/cliInstallStore";
 import { providerModelKey } from "../../lib/visionModels";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { errorMessage } from "../../lib/errors";
 import {
@@ -589,7 +589,7 @@ export function WebSettingsSection() {
           )}
         </div>
 
-        {settingsError && <p className="text-xs text-danger">{settingsError}</p>}
+        {settingsError && <p className="text-xs text-danger">{shownError(settingsError)}</p>}
 
         <div className="flex flex-col gap-2 border-t border-border pt-2.5">
           <span className="text-sm font-medium text-foreground">{t("AutomationPanel.pageFetchProvider")}</span>
@@ -678,7 +678,7 @@ export function WebSettingsSection() {
               </Button>
             </div>
           )}
-          {braveKeyError && <p className="text-xs text-danger">{braveKeyError}</p>}
+          {braveKeyError && <p className="text-xs text-danger">{shownError(braveKeyError)}</p>}
         </div>
 
         <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">

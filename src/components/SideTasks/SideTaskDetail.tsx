@@ -32,7 +32,7 @@ import {
   retrySideTask,
 } from "../../lib/sideTaskRunner";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** Shared side-task lifecycle/evidence view. The side-task pane's Details
@@ -219,7 +219,7 @@ export function SideTaskDetail({ task }: { task: SideTaskRecord }) {
       {task.error && (
         <div>
           <div className="mb-1 text-xs font-semibold uppercase tracking-wider text-faint">{t("SideTaskDetail.error")}</div>
-          <p className="whitespace-pre-wrap rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{task.error}</p>
+          <p className="whitespace-pre-wrap rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{shownError(task.error)}</p>
         </div>
       )}
 

@@ -14,7 +14,7 @@ import {
 import { wrapUntrustedContent } from "../../lib/untrustedContent";
 import { Button, IconButton } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 const GRANT_LIFETIME_MS = 15 * 60_000;
@@ -392,7 +392,7 @@ export function CompanionOverlay() {
         <p className="text-[11px] leading-relaxed text-faint">
           {activeKinds.size === 0 ? t("CompanionOverlay.activeGrantsNoneGrantsExpire") : t("CompanionOverlay.activeGrantsGrantsExpireAfter", { value: [...activeKinds].join(", ") })}
         </p>
-        {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
+        {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>}
       </section>
 
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface p-3">

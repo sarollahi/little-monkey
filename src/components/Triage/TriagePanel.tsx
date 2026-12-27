@@ -18,7 +18,7 @@ import {
 } from "../../store/triageStore";
 import { useConnectorsStore } from "../../store/connectorsStore";
 import { getActiveChatTarget } from "../../store/modelStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 const SOURCE_ICONS: Record<TriageSource, LucideIcon> = {
@@ -247,7 +247,7 @@ function ItemDetail({ item, onDiscard }: { item: TriageItem; onDiscard: (itemId:
           {t("TriagePanel.noModelSelectedNotice")}
         </p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={() => onDiscard(item.id)} disabled={sending}>
@@ -320,7 +320,7 @@ export function TriagePanel() {
     <div className="flex flex-col gap-3 py-2">
       <p className="text-xs text-muted">{t("TriagePanel.description")}</p>
       <p className="rounded-md bg-surface-2 px-2 py-1.5 text-xs text-muted">{t("TriagePanel.nonGoalNotice")}</p>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       <section className="rounded-lg border border-border bg-surface p-3">
         <h3 className="text-sm font-semibold text-foreground">{t("TriagePanel.sourcesHeading")}</h3>

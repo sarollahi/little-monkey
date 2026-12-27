@@ -9,7 +9,7 @@ import type { SideTaskRecord } from "../../store/sideTaskStore";
 import { cancelSideTask } from "../../lib/sideTaskRunner";
 import type { ChatMessage } from "../../lib/llamaClient";
 import { SideTaskDetail, sourceKindLabel, statusLabel, statusTone } from "./SideTaskDetail";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /**
@@ -139,7 +139,7 @@ export function SideTaskConversation({ task }: { task: SideTaskRecord }) {
           )}
           {task.status === "paused" && <p className="text-xs text-faint">{t("SideTaskConversation.pausedResumeDetails")}</p>}
           {task.error && (
-            <p className="whitespace-pre-wrap rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{task.error}</p>
+            <p className="whitespace-pre-wrap rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{shownError(task.error)}</p>
           )}
         </div>
       </div>

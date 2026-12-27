@@ -9,7 +9,7 @@ import { errorMessage } from "../../lib/errors";
 import type { NativeSkillScope } from "../../lib/nativeSkillsClient";
 import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore";
 import type { SettingsTab } from "../Settings/SettingsModal";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 
 export function SaveSkillRow({
   notice,
@@ -90,7 +90,7 @@ export function SaveSkillRow({
             </button>
           </>
         )}
-        {error && <span className="truncate text-danger">{error}</span>}
+        {error && <span className="truncate text-danger">{shownError(error)}</span>}
       </div>
     </div>
   );

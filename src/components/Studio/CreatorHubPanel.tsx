@@ -19,7 +19,7 @@ import {
   type WorkflowKind,
   type WorkflowUpload,
 } from "../../lib/studioParity";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -271,6 +271,6 @@ export function CreatorHubPanel() {
       )}
       <div className="mt-2 grid gap-2"><input aria-label={t("FieldName.workflowAddress")} value={workflowUrl} onChange={(e) => setWorkflowUrl(e.target.value)} className="h-8 rounded border border-border bg-background px-2 font-mono text-xs"/><textarea value={workflowPrompt} onChange={(e) => setWorkflowPrompt(e.target.value)} className="min-h-16 rounded border border-border bg-background p-2 text-xs" placeholder={t("CreatorHubPanel.prompt")}/>{workflowKind === "talking_character" && <textarea value={workflowScript} onChange={(e) => setWorkflowScript(e.target.value)} className="min-h-16 rounded border border-border bg-background p-2 text-xs" placeholder={t("CreatorHubPanel.dialogueScript")}/>}<div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => void pickWorkflow()}>{workflow ? t("CreatorHubPanel.workflowLoaded") : t("CreatorHubPanel.loadApiWorkflowJson")}</Button>{(workflowKind === "talking_character" || workflowKind === "motion_control") && <Button size="sm" variant="secondary" onClick={() => void pickMedia("image")}>{inputImage ? t("CreatorHubPanel.imageLoaded") : t("CreatorHubPanel.chooseInputImage")}</Button>}{workflowKind === "extend_video" && <Button size="sm" variant="secondary" onClick={() => void pickMedia("video")}>{inputVideo ? t("CreatorHubPanel.videoLoaded") : t("CreatorHubPanel.chooseInputVideo")}</Button>}<Button size="sm" disabled={!workflow || busy !== null} onClick={() => void runWorkflow()}>{busy === "workflow" ? t("CreatorHubPanel.running") : t("CreatorHubPanel.runWorkflow")}</Button></div></div>{workflowResults.length > 0 && <p className="mt-2 text-[11px] text-success">{t(workflowResults.length === 1 ? "CreatorHubPanel.completedArtifactResultsStudioGallery" : "CreatorHubPanel.completedArtifactsResultsStudioGallery", { count: workflowResults.length })}</p>}
     </section>
-    {error && <p role="alert" className="rounded border border-danger/30 bg-danger/5 p-2 text-xs text-danger">{error}</p>}
+    {error && <p role="alert" className="rounded border border-danger/30 bg-danger/5 p-2 text-xs text-danger">{shownError(error)}</p>}
   </div>;
 }

@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useSessionStore } from "../../store/sessionStore";
 import { Button, IconButton } from "../ui";
 
@@ -120,7 +120,7 @@ export function RemoteFolderDialog({ sessionId, onClose }: { sessionId: string; 
           )}
           {error && (
             <p role="alert" className="whitespace-pre-wrap break-words text-sm text-danger">
-              {error}
+              {shownError(error)}
             </p>
           )}
         </div>

@@ -31,7 +31,7 @@ import {
   type OnboardingAssumptionKind,
   type OnboardingSeedResult,
 } from "../../lib/onboardingTemplates";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 function formatError(err: unknown): string {
@@ -278,7 +278,7 @@ function WorkspaceStep() {
         {opening ? t("Onboarding.workspaceOpeningButton") : t("Onboarding.workspaceOpenFolderButton")}
       </Button>
 
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       {recent.length > 0 && (
         <div className="flex flex-col gap-1">
@@ -351,7 +351,7 @@ function SafetyStep() {
           );
         })}
       </div>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       <p className="text-xs text-faint">{t("Onboarding.safetyAdvancedNote")}</p>
     </>
   );
@@ -420,7 +420,7 @@ function TemplateStep() {
                   {result.automationCreated && ` ${t("Onboarding.templateSeededAutomation")}`}
                 </span>
               )}
-              {result?.error && <span className="text-[11px] text-danger">{result.error}</span>}
+              {result?.error && <span className="text-[11px] text-danger">{shownError(result.error)}</span>}
             </button>
           );
         })}

@@ -101,7 +101,8 @@ describe("i18n key-lint", () => {
   });
 
   it("brings the texts that are not read at start with every module that uses them", () => {
-    const later = Object.keys(enSettings);
+    // The causes of errors are said in the other languages only; English shows the error as it is.
+    const later = Object.keys(enSettings).filter((key) => !key.startsWith("ErrorCause."));
     const known = new Set(later);
     // A key in quotes, or the start of one before `${`: `"Foo.bar"`, `Foo.bar_${x}`.
     const quoted = /["'`]([A-Za-z][A-Za-z0-9_]*\.[A-Za-z0-9_.]*)(["'`]|\$\{)/g;

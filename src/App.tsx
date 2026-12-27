@@ -49,7 +49,7 @@ import { startUpdateWatcher } from "./lib/appUpdater";
 import { useUpdateStore } from "./store/updateStore";
 import { startSyntheticMonitoringScheduler } from "./store/syntheticMonitoringStore";
 import { TRANSCRIPT_VIEWS, useSettingsStore } from "./store/settingsStore";
-import { useT } from "./lib/i18n";
+import { useT, shownError } from "./lib/i18n";
 import {
   detectShortcutPlatform,
   shortcutDisplayLabel,
@@ -1808,7 +1808,7 @@ function App() {
                                     {diffLoading ? t("App.diffRefreshing") : t("App.diffRefresh")}
                                   </Button>
                                 </div>
-                                {diffError && <p className="px-3 pt-1.5 text-xs text-danger">{diffError}</p>}
+                                {diffError && <p className="px-3 pt-1.5 text-xs text-danger">{shownError(diffError)}</p>}
                                 <div className="min-h-0 flex-1 overflow-auto p-2 [overscroll-behavior:contain]">
                                   {selectedFile ? (
                                     <DiffViewer

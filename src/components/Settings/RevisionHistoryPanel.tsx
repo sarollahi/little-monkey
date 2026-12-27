@@ -14,7 +14,7 @@ import {
   type BranchSummary,
   type RevisionMeta,
 } from "../../store/configRevisionStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 export interface RevisionHistoryPanelProps {
@@ -200,7 +200,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
         </div>
       )}
 
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       {revisions.length === 0 ? (
         <p className="text-xs text-faint">

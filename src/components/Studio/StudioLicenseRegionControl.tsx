@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { studioClient } from "../../lib/studioClient";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 type Region = "eu" | "uk" | "us" | "kr" | "other";
@@ -151,7 +151,7 @@ export function StudioLicenseRegionControl({ onChanged }: { onChanged?: () => vo
         </div>
         {grantResult && <p role="status" className="mt-2 text-muted">{grantResult}</p>}
       </details>
-      {error && <p role="alert" className="text-danger">{error}</p>}
+      {error && <p role="alert" className="text-danger">{shownError(error)}</p>}
     </div>
   );
 }

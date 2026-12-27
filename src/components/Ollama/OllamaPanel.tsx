@@ -6,7 +6,7 @@ import { OllamaModelList } from "./OllamaModelList";
 import { OllamaPullForm } from "./OllamaPullForm";
 import { OllamaImportForm } from "./OllamaImportForm";
 import { ModelfileStudio } from "./ModelfileStudio";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 /**
@@ -94,8 +94,8 @@ export function OllamaPanel() {
       {!ollamaReachable && !ollamaBinaryFound && (
         <p className="px-1 text-xs text-muted">{t("OllamaPanel.notFoundMessage")}</p>
       )}
-      {startError && <p className="px-1 text-xs text-danger">{startError}</p>}
-      {signinError && <p className="px-1 text-xs text-danger">{signinError}</p>}
+      {startError && <p className="px-1 text-xs text-danger">{shownError(startError)}</p>}
+      {signinError && <p className="px-1 text-xs text-danger">{shownError(signinError)}</p>}
       {ollamaSigninMessage && <p className="px-1 text-xs text-muted">{ollamaSigninMessage}</p>}
 
       <OllamaModelList />

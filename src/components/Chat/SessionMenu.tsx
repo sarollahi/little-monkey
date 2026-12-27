@@ -29,7 +29,7 @@ import { type ChatSession, useSessionStore } from "../../store/sessionStore";
 import { TRANSCRIPT_VIEWS, useSettingsStore } from "../../store/settingsStore";
 import { useShortcutStore } from "../../store/shortcutStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   cancelTranslation,
   defaultTranslationLocale,
@@ -436,7 +436,7 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
               <span>{t("Translation.showOriginalThread")}</span>
             </button>
           )}
-          {translationError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{translationError}</p>}
+          {translationError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{shownError(translationError)}</p>}
         </div>
       </div>
 
@@ -458,7 +458,7 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
           <button type="button" className={itemClass} onClick={() => void handleSessionExport("docx")}>
             <span>{t("Portability.sessionWord")}</span>
           </button>
-          {exportError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{exportError}</p>}
+          {exportError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{shownError(exportError)}</p>}
         </div>
       </div>
 

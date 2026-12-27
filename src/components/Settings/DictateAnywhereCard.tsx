@@ -3,7 +3,7 @@ import { Mic, Save } from "lucide-react";
 
 import { dictateAnywhere, type DictateConfig, type DictateSettings } from "../../lib/dictateAnywhere";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Button } from "../ui";
 
@@ -72,7 +72,7 @@ export function DictateAnywhereCard() {
           )}
         </>
       )}
-      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="text-xs text-danger">{shownError(error)}</p>}
     </section>
   );
 }

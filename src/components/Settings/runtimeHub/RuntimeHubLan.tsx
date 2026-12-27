@@ -20,7 +20,7 @@ import {
   SuccessNotice,
   Toggle,
 } from "./RuntimeHubShared";
-import { useT } from "../../../lib/i18n";
+import { useT, shownError } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 import { wordFor } from "../../../lib/i18n/words";
 
@@ -275,7 +275,7 @@ function PolicyEditor() {
               : t("RuntimeHubLan.listener", { status: serverStatus.status })}
           </p>
           <p className="mt-1">{t("RuntimeHubLan.completed", { requestCount: serverStatus.requestCount })} · {t("RuntimeHubLan.active", { activeRequests: serverStatus.activeRequests })} · {t("RuntimeHubLan.lastRequest", { lastRequestAtMs: formatDate(serverStatus.lastRequestAtMs) })}</p>
-          {serverStatus.lastError && <p className="mt-1 text-danger">{serverStatus.lastError}</p>}
+          {serverStatus.lastError && <p className="mt-1 text-danger">{shownError(serverStatus.lastError)}</p>}
         </div>
       )}
 

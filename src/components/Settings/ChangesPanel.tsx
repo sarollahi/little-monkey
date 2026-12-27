@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { restoreMemories } from "../../lib/memoryStudio";
 import { revisionLabel } from "../../lib/revisionLabels";
@@ -104,7 +104,7 @@ export function ChangesPanel() {
       </select>
       {error && (
         <p role="alert" className="text-xs text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
       {changes !== null && shown.length === 0 && <p className="text-xs text-muted">{t("ChangesPanel.empty")}</p>}

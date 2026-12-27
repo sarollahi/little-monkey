@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { Button } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   studioClient,
   type RemoteBackend,
@@ -109,7 +109,7 @@ export function AddBackendForm({ onSaved }: { onSaved: () => void }) {
 
       {error && (
         <p className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[11px] text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
 

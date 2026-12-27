@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Play, Square, FolderOpen, RefreshCw } from "lucide-react";
 import { Button } from "../ui";
 import { studioClient, type GenerationEntry, type VdnBackend, type DurableVdnJob } from "../../lib/studioClient";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -691,7 +691,7 @@ export function StudioVdnPanel({
             </div>
           )}
         </div>}
-        {error && <p role="alert" className="text-danger">{error}</p>}
+        {error && <p role="alert" className="text-danger">{shownError(error)}</p>}
         {created && <p className="text-foreground">
           {t("StudioVdnPanel.videoSavedStudioGalleryFrames", { frameCount: created.frameCount, durationMs: (created.durationMs / 1000).toFixed(1) })}
         </p>}

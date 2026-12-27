@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   useCrossRepoChangePlannerStore,
   type StepGitConfig,
@@ -216,7 +216,7 @@ function StepCard({
                     onChange={(event) => setConfirmation(event.target.value)}
                   />
                 </label>
-                {store.error && <p className="mt-2 text-danger">{store.error}</p>}
+                {store.error && <p className="mt-2 text-danger">{shownError(store.error)}</p>}
                 <div className="mt-2 flex justify-end gap-2">
                   <Button size="sm" disabled={busyConfirm} onClick={() => store.cancelPrepare()}>
                     {t("CrossRepoChangePlanner.confirmCancel")}
@@ -284,7 +284,7 @@ export function CrossRepoChangePlannerPanel({ onClose }: CrossRepoChangePlannerP
               </label>
               {store.error && (
                 <p role="alert" className="mt-2 text-xs text-danger">
-                  {store.error}
+                  {shownError(store.error)}
                 </p>
               )}
               <Button
@@ -314,7 +314,7 @@ export function CrossRepoChangePlannerPanel({ onClose }: CrossRepoChangePlannerP
                 {store.notice && <p className="mt-2 text-[11px] text-success">{store.notice}</p>}
                 {store.error && (
                   <p role="alert" className="mt-2 text-[11px] text-danger">
-                    {store.error}
+                    {shownError(store.error)}
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Button } from "../ui";
 import { useModelStore } from "../../store/modelStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 /**
@@ -58,7 +58,7 @@ export function AddCustomProviderForm() {
           {submitting ? t("AddCustomProviderForm.addingButton") : t("AddCustomProviderForm.addButton")}
         </Button>
       </div>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       <p className="text-xs text-faint">{t("AddCustomProviderForm.helpText")}</p>
     </div>
   );

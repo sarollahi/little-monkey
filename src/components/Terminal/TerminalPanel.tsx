@@ -27,7 +27,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { localPage } from "../../lib/localPage";
 import { useBrowserPaneStore } from "../../store/browserPaneStore";
 import { bracketedPasteInput, useTerminalStore, buildTerminalEvidence } from "../../store/terminalStore";
@@ -833,7 +833,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
 
       {error && (
         <div className="flex items-center justify-between gap-3 border-b border-danger bg-danger-soft px-3 py-1.5 text-xs text-danger" role="alert">
-          <span className="min-w-0 truncate">{error}</span>
+          <span className="min-w-0 truncate">{shownError(error)}</span>
           <button type="button" onClick={clearError} className="shrink-0 underline">{t("TerminalPanel.dismiss")}</button>
         </div>
       )}
@@ -925,7 +925,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             )}
             {dialogError && (
               <p className="mt-3 rounded-md bg-danger-soft px-2.5 py-2 text-xs text-danger" role="alert">
-                {dialogError}
+                {shownError(dialogError)}
               </p>
             )}
             <div className="mt-4 flex justify-end gap-2">
