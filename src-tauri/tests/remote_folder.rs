@@ -334,7 +334,8 @@ fn a_turn_on_another_computer_is_taken_back_there() {
     wait_for("the other side to exit", || {
         served.child.try_wait().unwrap().is_some()
     });
-    let kept = world.root.join("there/data");
+    // Where the data of the app is differs between systems.
+    let kept = world.root.join("there");
     let folders = |name: &str| {
         let output = Command::new("find")
             .arg(&kept)
