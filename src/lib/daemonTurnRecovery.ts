@@ -24,6 +24,7 @@ import {
 } from './daemonDesktopTurn';
 import { durableAssistantIndex, latestRecoverableTurns, newestTurnPerSession, runsOfTurn } from './durableSessionRecovery';
 import { recoverableDesktopTurns } from './ingressClient';
+import { wasRemoved } from './removedRuns';
 
 /** Reattach from the daemon's authoritative ingress+run records, not only from
  * the old window's localStorage. This also works when a second desktop client
@@ -149,6 +150,10 @@ export function recoverDaemonDesktopTurns(): () => void {
         let assistantIndex = runs
           .map((run) => durableAssistantIndex(session.messages, first.source_event_id, run.run_id!))
           .find((index) => index !== null) ?? null;
+        if (assistantIndex === null && runs.some((run) => wasRemoved(run.run_id!))) {
+          observedTerminals.add(turn.run_id);
+          continue;
+        }
         if (assistantIndex === null) {
           // The daemon accepted the turn, but the UI died before persisting its
           // placeholder; create only a display row, never another model turn.

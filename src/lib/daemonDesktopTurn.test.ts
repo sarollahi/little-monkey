@@ -322,6 +322,7 @@ describe("daemon desktop routing and event replay", () => {
     const initial: DaemonTurnProjection = {
       output: "",
       steps: [],
+      checkpoints: [],
       status: "queued",
       terminal: false,
       terminalStatus: null,
@@ -344,7 +345,7 @@ describe("daemon desktop routing and event replay", () => {
   it("records each tool where the reply had got to when it ran", () => {
     const at = (sequence: number, type: string, payload: object) => ({ sequence, event: { type, payload } });
     const projection = projectDaemonTurnEvents({
-      output: "", steps: [], status: "", terminal: false, terminalStatus: null, error: null, summary: null, lastSequence: 0,
+      output: "", checkpoints: [], steps: [], status: "", terminal: false, terminalStatus: null, error: null, summary: null, lastSequence: 0,
     }, [
       at(1, "model_delta", { message_id: "a", channel: "assistant", text: "Looking." }),
       at(2, "tool_proposed", { tool_call_id: "tool-1-1", tool_name: "read_file", arguments: { value: { path: "a.ts" }, redaction: "not_needed" } }),
@@ -597,6 +598,7 @@ describe("daemon desktop routing and event replay", () => {
   it("renders approval, pause and reconciliation from authoritative run state", () => {
     const link = {
       steps: [],
+      checkpoints: [],
       output: "", status: "running", terminal: false, terminalStatus: null,
       error: null, summary: null, lastSequence: 0,
     } as DaemonTurnProjection;
@@ -833,6 +835,7 @@ describe("following the durable correction of an unmet contract", () => {
       after > 0
         ? []
         : [
+            { type: "checkpoint_linked", payload: { checkpoint_id: `of-${runId}`, kind: "workspace", label: "x", content_sha256: null } },
             { type: "model_delta", payload: { message_id: runId, channel: "assistant", text: entries[runId].says } },
             { type: "tool_proposed", payload: { tool_call_id: "call-1", tool_name: "read_file", arguments: { value: { path: runId } } } },
             { type: "tool_finished", payload: { tool_call_id: "call-1", outcome: "succeeded" } },
@@ -866,6 +869,7 @@ describe("following the durable correction of an unmet contract", () => {
     expect(final.output).toBe("I look.\n\nThen I write.\n\nDone.");
     expect(final.terminalStatus).toBe("succeeded");
     expect(final.error).toBeNull();
+    expect(final.checkpoints).toEqual(["of-r", "of-r2", "of-r3"]);
     // Each run calls its first step "call-1", and each step keeps its place.
     expect(final.steps.map((step) => [step.id, step.outcome, step.at])).toEqual([
       ["r2/r/call-1", "succeeded", "I look.".length],

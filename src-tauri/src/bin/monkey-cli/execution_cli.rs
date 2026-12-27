@@ -109,6 +109,16 @@ pub enum RunnerCmd {
         computer: String,
         path: String,
     },
+    /// Take back an earlier turn of a chat on another computer, or look at it.
+    #[command(hide = true)]
+    Turn {
+        /// revert, reapply, preview, simulate or compare
+        action: String,
+        computer: String,
+        path: String,
+        #[arg(required = true)]
+        checkpoints: Vec<String>,
+    },
     #[command(hide = true)]
     Child {
         #[arg(long)]
@@ -353,6 +363,17 @@ pub fn runner(command: RunnerCmd) -> Result<(), String> {
         RunnerCmd::CheckFolder { computer, path } => {
             print_json(&crate::remote_tools::check(&computer, &path)?)
         }
+        RunnerCmd::Turn {
+            action,
+            computer,
+            path,
+            checkpoints,
+        } => print_json(&crate::remote_tools::earlier_turn(
+            &action,
+            &computer,
+            &path,
+            &checkpoints,
+        )?),
         RunnerCmd::Child {
             outcome,
             environment,

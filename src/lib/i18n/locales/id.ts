@@ -1633,7 +1633,7 @@ const translated: Record<string, string> = {
   "RemoteFolder.noComputers": "Belum ada komputer lain yang disiapkan. Tambahkan satu dengan jenis “SSH runner” di Pengaturan, di bawah Execution targets. Di Windows, sistem WSL yang terpasang muncul di sini dengan sendirinya.",
   "RemoteFolder.computer": "Komputer",
   "RemoteFolder.folder": "Folder",
-  "RemoteFolder.hint": "File dan perintah chat lalu berada di komputer itu; model dan percakapan tetap di sini. Program baris perintah Little Monkey harus terpasang di sana. Perubahan tidak dapat dikembalikan dari chat.",
+  "RemoteFolder.hint": "File dan perintah chat lalu berada di komputer itu; model dan percakapan tetap di sini. Program baris perintah Little Monkey harus terpasang di sana.",
   "RemoteFolder.connecting": "Menghubungkan…",
   "RemoteFolder.use": "Gunakan folder ini",
   "WorkspaceBar.openFolderEllipsis": "Buka folder…",
