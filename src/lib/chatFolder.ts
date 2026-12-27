@@ -47,7 +47,8 @@ const openChatFolder = ({ sessions, activeSessionId }: ReturnType<typeof useSess
 /** The folder of the open chat if it is on another computer, or `null`. */
 export const useRemoteFolder = () => useSessionStore(openChatFolder);
 
-const nameOf = (remote: RemoteWorkspace | null, local: string) =>
+/** The name that src-tauri/src/remote_connection.rs takes apart again. */
+export const nameOfFolder = (remote: RemoteWorkspace | null, local: string) =>
   remote ? `${remote.computer}:${remote.path}` : local;
 
 /** Whether the panels for files and changes have a folder to show. */
@@ -59,8 +60,8 @@ export const useHasShownFolder = () => {
 /** Tells the folders that the panels can show apart, for what is kept about one. */
 export const useShownFolder = () => {
   const remote = useRemoteFolder();
-  return nameOf(remote, useWorkspaceStore((s) => primaryRoot(s.roots)?.path ?? ""));
+  return nameOfFolder(remote, useWorkspaceStore((s) => primaryRoot(s.roots)?.path ?? ""));
 };
 
 export const shownFolder = () =>
-  nameOf(openChatFolder(useSessionStore.getState()), primaryRoot(useWorkspaceStore.getState().roots)?.path ?? "");
+  nameOfFolder(openChatFolder(useSessionStore.getState()), primaryRoot(useWorkspaceStore.getState().roots)?.path ?? "");

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use little_monkey_lib::remote_connection;
 use serde_json::{json, Value};
 
 const MONKEY: &str = env!("CARGO_BIN_EXE_monkey-cli");
@@ -430,4 +431,47 @@ fn files_and_changes_on_another_computer_can_be_looked_at() {
     }
     let text = std::fs::read_to_string(project.join("src/a.txt")).unwrap();
     assert_eq!(text, "two\n");
+}
+
+#[test]
+fn a_terminal_opens_the_persons_shell_in_the_folder_there() {
+    let world = World::new();
+    let odd = world.root.join("there/home/it's $(touch bad); a");
+    std::fs::create_dir(&odd).unwrap();
+    // Says where it is and how it was started, instead of waiting for somebody.
+    let shell = world.root.join("there/shell");
+    std::fs::write(&shell, "#!/bin/sh\npwd\necho \"started with $*\"\nexit 7\n").unwrap();
+    std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let open = |folder: &str| {
+        let words = remote_connection::shell_connection("wsl:any", folder).unwrap();
+        let there = words
+            .arguments
+            .iter()
+            .skip_while(|word| *word != "--")
+            .skip(1);
+        let mut ssh = Command::new(world.root.join("here/bin/ssh"));
+        ssh.args(["-t", "box"])
+            .args(there)
+            .env("SHELL", &shell)
+            .env("LM_TEST_SSH_LOG", world.root.join("ssh.log"))
+            .env("LM_TEST_THERE", world.root.join("there"));
+        ssh.output().unwrap()
+    };
+    for (folder, full) in [
+        ("~/project", world.project()),
+        (odd.to_str().unwrap(), odd.clone()),
+    ] {
+        let opened = open(folder);
+        let said = String::from_utf8_lossy(&opened.stdout).into_owned();
+        assert!(
+            said.ends_with(&format!("{}\nstarted with -l\n", full.display())),
+            "{opened:?}"
+        );
+        // The terminal ends as the shell does.
+        assert_eq!(opened.status.code(), Some(7));
+    }
+    let missing = open("~/nowhere");
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("~/nowhere"));
+    assert!(!world.root.join("there/home/bad").exists());
 }

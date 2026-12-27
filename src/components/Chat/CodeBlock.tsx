@@ -7,6 +7,7 @@ import { translate, useT } from "../../lib/i18n";
 import { codeThemeDark, codeThemeLight } from "../../lib/codeTheme";
 import { useAppliedTheme } from "../../lib/theme";
 import { readableTerminalOutput, useTerminalStore } from "../../store/terminalStore";
+import { nameOfFolder, useRemoteFolder } from "../../lib/chatFolder";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import "../../lib/i18n/settingsTexts";
 
@@ -47,7 +48,8 @@ function ShellActions({ body, onRun }: { body: string; onRun: (state: RunState) 
   const { t } = useT();
   const roots = useWorkspaceStore((state) => state.roots);
   const [busy, setBusy] = useState(false);
-  const workspaceId = primaryRoot(roots)?.id ?? "";
+  // Where the chat works: the command is about the files there.
+  const workspaceId = nameOfFolder(useRemoteFolder(), primaryRoot(roots)?.id ?? "");
   const command = body.trim();
 
   const withSession = async (act: (sessionId: string, outputLength: number) => Promise<void>) => {

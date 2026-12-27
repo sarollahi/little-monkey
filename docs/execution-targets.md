@@ -78,6 +78,11 @@ turn: the app asks with one connection for each look, at most three at a time,
 and the other side only reads. An older `monkey` there does not know the question
 and says so; the chat itself is not affected.
 
+The Terminal panel starts `monkey runner shell` there, over the same SSH options
+with a terminal, and that becomes your own shell in the folder. The folder is
+spelled in letters and digits, so no shell on the way interprets it. **Run in
+terminal** on a command in such a chat uses that terminal as well.
+
 The `monkey` command must be installed there in a version that has `runner
 tools`, and be found by a shell that is not a login shell, for example as
 `/usr/local/bin/monkey`; `~/.local/bin` often is not. Sign-in must work without a

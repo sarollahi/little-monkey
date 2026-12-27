@@ -18,8 +18,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-use little_monkey_lib::execution_target::{SshRunnerConfig, TargetConfig, TargetRegistry};
+use little_monkey_lib::execution_target::TargetConfig;
 use little_monkey_lib::recipes::RemoteWorkspaceSnapshot;
+use little_monkey_lib::remote_connection::{self, PROGRAM, SSH, WSL};
 use little_monkey_lib::workspace::{self, WorkspaceRoot};
 use little_monkey_lib::{checkpoints, git, remote_checkpoints, AppState};
 use serde::{Deserialize, Serialize};
@@ -43,9 +44,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(40);
 /// connection that no longer answers.
 const CALL_TIMEOUT: Duration = Duration::from_secs(180);
 /// The command line program on the other computer.
-const PROGRAM: &str = "monkey";
-const SSH: &str = "ssh:";
-const WSL: &str = "wsl:";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -307,48 +305,10 @@ fn connect(
 }
 
 fn command_for(computer: &str) -> Result<Command, String> {
-    if let Some(distribution) = computer.strip_prefix(WSL) {
-        if distribution.is_empty() || distribution.starts_with('-') {
-            return Err("The WSL distribution has no usable name".to_string());
-        }
-        let mut command = Command::new("wsl.exe");
-        command.args(["-d", distribution, "--", PROGRAM, "runner", "tools"]);
-        return Ok(command);
-    }
-    let id = computer
-        .strip_prefix(SSH)
-        .ok_or("This kind of computer is not known")?;
-    let registry = registry()?;
-    match registry.get(id).map_err(|error| error.to_string())? {
-        TargetConfig::SshRunner { config, .. } => ssh_command(config),
-        _ => Err(format!("'{id}' is not reached over SSH")),
-    }
-}
-
-fn ssh_command(config: &SshRunnerConfig) -> Result<Command, String> {
-    let mut command = Command::new("ssh");
-    command
-        .args(["-T", "-o", "ConnectTimeout=20"])
-        // A connection that silently died is noticed after about a minute.
-        .args([
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ServerAliveCountMax=4",
-        ])
-        .args(config.ssh_args().map_err(|error| error.to_string())?)
-        .args([config.runner_binary.as_str(), "runner", "tools"]);
+    let there = remote_connection::connection(computer, false, &["tools"])?;
+    let mut command = Command::new(there.program);
+    command.args(there.arguments);
     Ok(command)
-}
-
-fn registry() -> Result<TargetRegistry, String> {
-    let path = crate::app_data_dir()
-        .ok_or("Could not resolve the app data directory")?
-        .join("execution-targets.json");
-    if !path.exists() {
-        return Ok(TargetRegistry::default());
-    }
-    TargetRegistry::load(&path).map_err(|error| error.to_string())
 }
 
 /// Carries out the model's call in the remote folder, after asking the person.
@@ -494,7 +454,7 @@ fn place(computer: &str, path: &str) -> Result<RemoteWorkspaceSnapshot, String> 
 
 /// The computers a chat can work on: those added for SSH, and WSL's systems.
 pub fn computers() -> Result<Value, String> {
-    let mut computers: Vec<Value> = registry()?
+    let mut computers: Vec<Value> = remote_connection::targets()?
         .targets
         .iter()
         .filter(|(_, target)| matches!(target, TargetConfig::SshRunner { .. }))
@@ -656,6 +616,12 @@ fn answer(result: &Result<Value, String>) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Opens the person's shell in a folder here, for a terminal on another computer.
+pub fn shell(folder: &str) -> Result<(), String> {
+    let (_, folder) = open_folder(&remote_connection::folder_from(folder)?)?;
+    remote_connection::become_shell(&folder)
+}
+
 fn open_folder(folder: &str) -> Result<(AppState, PathBuf), String> {
     let path = match folder.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => dirs::home_dir()
@@ -814,33 +780,6 @@ mod tests {
         for output in [names.as_bytes(), wide.as_slice()] {
             assert_eq!(distribution_names(output), ["Ubuntu", "Debian 12"]);
         }
-    }
-
-    #[test]
-    fn the_remote_command_is_fixed_and_never_contains_the_folder() {
-        let config = SshRunnerConfig {
-            host: "box.example".into(),
-            user: Some("me".into()),
-            port: Some(2222),
-            key_file: None,
-            // Absolute on every system; "/home/…" is not on Windows.
-            known_hosts: std::env::temp_dir().join("known_hosts"),
-            jump_host: None,
-            runner_binary: PROGRAM.into(),
-        };
-        let command = ssh_command(&config).unwrap();
-        let args: Vec<_> = command
-            .get_args()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
-        // What follows the host is the command there; options must stand before it.
-        assert_eq!(
-            args[args.len() - 4..],
-            ["box.example", PROGRAM, "runner", "tools"]
-        );
-        assert!(args.contains(&"BatchMode=yes".to_string()));
-        assert!(command_for("wsl:-e").is_err());
-        assert!(command_for("ftp:box").is_err());
     }
 
     #[tokio::test]
