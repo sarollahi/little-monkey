@@ -700,4 +700,32 @@ async fn on_another_computer(root: PathBuf) {
     // One connection for the whole turn.
     let connections = std::fs::read_to_string(root.join("ssh.log")).expect("ssh.log");
     assert_eq!(connections.lines().count(), 1, "{connections}");
+
+    // The chat can take it back; the files as they were are over there.
+    let kept = little_monkey_lib::app_paths::data_dir()
+        .expect("the data folder")
+        .join("checkpoints");
+    let filed = checkpoints::list_impl(&kept, Some(SESSION)).expect("checkpoints");
+    assert_eq!((filed.len(), filed[0].files), (1, 1), "{filed:?}");
+    assert!(checkpoints::revert_impl(&kept, &filed[0].id).is_err());
+    let elsewhere = checkpoints::elsewhere(&kept, &filed[0].id)
+        .expect("the checkpoint")
+        .expect("another computer");
+    let answer = project.join("answer.txt");
+    assert_eq!(elsewhere.files, [answer.to_string_lossy()]);
+    assert_eq!(elsewhere.checkpoints.len(), 1);
+    let folder = project.to_string_lossy();
+    for (action, there) in [("revert", false), ("reapply", true)] {
+        let done = monkey(&[
+            "runner",
+            "turn",
+            action,
+            "--",
+            "ssh:box",
+            &folder,
+            &elsewhere.checkpoints[0],
+        ]);
+        assert_eq!(done.trim(), "1");
+        assert_eq!(answer.exists(), there);
+    }
 }

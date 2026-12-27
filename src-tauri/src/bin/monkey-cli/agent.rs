@@ -1567,7 +1567,7 @@ async fn execute_tool_call(
     let result: Result<serde_json::Value, String> = match name {
         _ if options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name) => {
             let remote = options.remote_workspace.as_ref().expect("just checked");
-            remote_tools::run(remote, perms, name, &args).await
+            remote_tools::run(state, remote, perms, checkpoint_id, name, &args).await
         }
         "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
