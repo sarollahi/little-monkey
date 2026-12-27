@@ -44,6 +44,7 @@ fn kind_of(name: &str) -> StorageKind {
         "models" | "m3" | "m3-quantization" | "local-whisper-v1" => Models,
         crate::lora_training::FOLDER => Models,
         "runtimes" | "mlx" | "m3-components" | "studio-tools" => Engines,
+        crate::lora_training::TRAINER_FOLDER => Engines,
         "content-v1" | "browser-v1" | "m7-companion-v1" => Chats,
         "checkpoints" | crate::remote_checkpoints::FOLDER => UndoHistory,
         "agent-worktrees"

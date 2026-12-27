@@ -1,5 +1,5 @@
-//! What the folder of an installed MLX model says about itself, read from its
-//! files, and whether it can be trained here.
+//! What an installed model says about itself, and whether it can be trained
+//! here: the folder of an MLX model, or the one file of a GGUF model.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -11,6 +11,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::dataset::DatasetKind;
+use super::gguf;
 use super::problem::{Outcome, Problem, ProblemCode};
 
 const MAX_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
@@ -23,7 +24,7 @@ const MODEL_FILE_EXTENSIONS: [&str; 6] =
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BaseModel {
-    /// The canonical path of its folder, which is also its id.
+    /// The canonical path of its folder or file, which is also its id.
     pub path: PathBuf,
     pub name: String,
     /// Where the app downloaded it from. `None` for the person's own folder.
@@ -43,6 +44,10 @@ pub struct BaseFacts {
     pub quantization_bits: Option<u32>,
     /// Added up from the files.
     pub weights_bytes: u64,
+    /// How many of them the trainer keeps unpacked, because it cannot compute
+    /// with their format. Counted for GGUF files only.
+    #[serde(default)]
+    pub unpacked_weights: u64,
     pub has_chat_template: bool,
     /// Over the names and sizes of the files and the content of `config.json`.
     /// Quick to compare. The digest of a run is over all of the content.
@@ -55,6 +60,9 @@ fn unreadable(detail: impl ToString) -> Problem {
 
 /// Reads the facts, or says why this model cannot be trained at all.
 pub fn inspect(folder: &Path) -> Outcome<BaseFacts> {
+    if folder.is_file() && gguf::is_gguf(folder) {
+        return gguf::inspect(folder);
+    }
     if !folder.is_dir() {
         return Err(Problem::new(ProblemCode::BaseNotInstalled));
     }
@@ -110,6 +118,7 @@ pub fn inspect(folder: &Path) -> Outcome<BaseFacts> {
         vocabulary: required(&["vocab_size"])?,
         quantization_bits,
         weights_bytes,
+        unpacked_weights: 0,
         has_chat_template: has_chat_template(folder, &tokenizer),
         fingerprint: fingerprint_of(folder, &files)?,
     })
@@ -127,6 +136,9 @@ impl BaseFacts {
 
 /// The quick comparison on its own, for a model that an adapter belongs to.
 pub fn fingerprint(folder: &Path) -> Outcome<String> {
+    if folder.is_file() && gguf::is_gguf(folder) {
+        return gguf::fingerprint(folder);
+    }
     if !folder.is_dir() {
         return Err(Problem::new(ProblemCode::BaseNotInstalled));
     }
@@ -143,24 +155,33 @@ fn fingerprint_of(folder: &Path, files: &BTreeMap<String, u64>) -> Outcome<Strin
 }
 
 /// Reads all of the model. `keep_going` is asked between two blocks.
-pub fn digest(folder: &Path, mut keep_going: impl FnMut() -> bool) -> Outcome<Option<String>> {
+pub fn digest(model: &Path, mut keep_going: impl FnMut() -> bool) -> Outcome<Option<String>> {
+    if model.is_file() {
+        return digest_of_file(model, &mut keep_going);
+    }
     let mut whole = Sha256::new();
-    let mut block = vec![0_u8; 1024 * 1024];
-    for name in model_files(folder)?.keys() {
-        let mut file = fs::File::open(folder.join(name)).map_err(unreadable)?;
-        let mut hasher = Sha256::new();
-        loop {
-            if !keep_going() {
-                return Ok(None);
-            }
-            match file.read(&mut block).map_err(unreadable)? {
-                0 => break,
-                read => hasher.update(&block[..read]),
-            }
+    for name in model_files(model)?.keys() {
+        match digest_of_file(&model.join(name), &mut keep_going)? {
+            Some(digest) => whole.update(format!("{digest} {name}\n")),
+            None => return Ok(None),
         }
-        whole.update(format!("{:x} {name}\n", hasher.finalize()));
     }
     Ok(Some(format!("{:x}", whole.finalize())))
+}
+
+fn digest_of_file(path: &Path, keep_going: &mut impl FnMut() -> bool) -> Outcome<Option<String>> {
+    let mut file = fs::File::open(path).map_err(unreadable)?;
+    let mut hasher = Sha256::new();
+    let mut block = vec![0_u8; 1024 * 1024];
+    loop {
+        if !keep_going() {
+            return Ok(None);
+        }
+        match file.read(&mut block).map_err(unreadable)? {
+            0 => return Ok(Some(format!("{:x}", hasher.finalize()))),
+            read => hasher.update(&block[..read]),
+        }
+    }
 }
 
 /// Name and size of each file that belongs to the model, in the order of names.
