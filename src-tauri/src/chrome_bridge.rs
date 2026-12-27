@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 
 use crate::helper_requests::{self, Answer};
+use crate::m4_runtime::atomic_write_private;
 
 /// Follows from `key` in the extension's manifest, wherever it is loaded from.
 const EXTENSION_ID: &str = "fccicjapppnkihelajkcfkehkgdljihp";
@@ -53,7 +54,13 @@ const QUESTION_TIMEOUT: Duration = Duration::from_secs(8);
 /// Chrome takes no longer message than this from us.
 const MAX_TO_CHROME: usize = 1024 * 1024;
 const MAX_FROM_CHROME: usize = 8 * 1024 * 1024;
+/// A part of a file, before base64 makes it a third longer. A multiple of three,
+/// so that the parts can be put together as they are.
+const FILE_PART: usize = 600 * 1024;
+/// All files of one step together.
+pub const MAX_UPLOAD: u64 = 10 * 1024 * 1024;
 const MAX_QUESTION_CHARS: usize = 20_000;
+const NOT_CONNECTED: &str = "Chrome is not connected. The user can open Chrome, and set the extension up under Settings → Chrome.";
 /// How often a running extension is compared with the one on the disk.
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
@@ -133,6 +140,13 @@ pub enum Action {
         #[serde(default)]
         up: bool,
     },
+    /// Puts files into a page. [`upload`] brings them along.
+    Upload {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        element: u32,
+        files: Vec<FileNote>,
+    },
     /// Like [`Action::Read`], with a picture of the part in view.
     Look {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -179,6 +193,19 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         seen: Option<Seen>,
     },
+}
+
+/// What a page learns about a file, and where its content waits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileNote {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The name of its [`waiting_file`].
+    pub file: String,
+    /// What the user is told: where it is in the project, and how large.
+    #[serde(skip)]
+    pub shown: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,10 +260,41 @@ pub fn request(action: &Action) -> Answer {
     request_in(&directory()?, action)
 }
 
+/// Has the extension put `contents` into a page. `action` is an
+/// [`Action::Upload`] with a note for each of them. Blocks until then.
+pub fn upload(action: &Action, contents: &[Vec<u8>]) -> Answer {
+    upload_in(&directory()?, action, contents)
+}
+
+fn upload_in(directory: &Path, action: &Action, contents: &[Vec<u8>]) -> Answer {
+    let Action::Upload { files, .. } = action else {
+        return Err("This step has no files".to_string());
+    };
+    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
+    let waiting: Vec<PathBuf> = files
+        .iter()
+        .filter_map(|note| waiting_file(&connection, &note.file))
+        .collect();
+    let put = waiting
+        .iter()
+        .zip(contents)
+        .try_for_each(|(path, content)| atomic_write_private(path, content, false));
+    let answer =
+        put.and_then(|()| helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome"));
+    for path in waiting {
+        let _ = fs::remove_file(path);
+    }
+    answer
+}
+
+/// Where the content of a file is until the go-between hands it to Chrome.
+fn waiting_file(connection: &Path, file: &str) -> Option<PathBuf> {
+    let plain = !file.is_empty() && file.chars().all(|letter| letter.is_ascii_alphanumeric());
+    plain.then(|| connection.join(format!("{file}.file")))
+}
+
 fn request_in(directory: &Path, action: &Action) -> Answer {
-    let connection = connection(directory).ok_or(
-        "Chrome is not connected. The user can open Chrome, and set the extension up under Settings → Chrome.",
-    )?;
+    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
     helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome")
 }
 
@@ -327,13 +385,35 @@ fn pass_on(
             }
         }
         for (id, action) in helper_requests::take::<Value>(&own) {
-            if let Err(error) = chrome.send(&json!({ "id": &id, "action": action })) {
+            let sent = send_files(&own, &chrome, &action)
+                .and_then(|()| chrome.send(&json!({ "id": &id, "action": action })));
+            if let Err(error) = sent {
                 let _ = helper_requests::answer(&own, &id, &Err(error));
             }
         }
         std::thread::sleep(helper_requests::POLL_INTERVAL);
     }
     let _ = fs::remove_dir_all(&own);
+    Ok(())
+}
+
+/// Sends the files of a step ahead of it, in parts that Chrome accepts.
+fn send_files<W: Write>(own: &Path, chrome: &Chrome<W>, action: &Value) -> Result<(), String> {
+    use base64::Engine;
+
+    let files = action["files"].as_array().map(Vec::as_slice);
+    for note in files.unwrap_or_default() {
+        let file = note["file"].as_str().unwrap_or_default();
+        let path = waiting_file(own, file).ok_or("This is not the name of a file")?;
+        let content = fs::read(&path).map_err(|error| error.to_string())?;
+        let _ = fs::remove_file(&path);
+        // An empty file has a part too, or it would seem lost.
+        for start in (0..content.len().max(1)).step_by(FILE_PART) {
+            let part = &content[start..content.len().min(start + FILE_PART)];
+            let data = base64::engine::general_purpose::STANDARD.encode(part);
+            chrome.send(&json!({ "type": "file", "file": file, "data": data }))?;
+        }
+    }
     Ok(())
 }
 
@@ -923,6 +1003,43 @@ mod tests {
             extension.send(answer);
             assert_eq!(asked.join().unwrap(), expected);
         }
+
+        // A file that is too large for one message.
+        let content = vec![7; FILE_PART + 5];
+        let asked = std::thread::spawn({
+            let (directory, content) = (directory.clone(), content.clone());
+            let action = Action::Upload {
+                tab: Some(3),
+                element: 4,
+                files: vec![FileNote {
+                    name: "a.bin".to_string(),
+                    kind: "x/y".to_string(),
+                    file: "f1".to_string(),
+                    shown: String::new(),
+                }],
+            };
+            move || upload_in(&directory, &action, &[content])
+        });
+        let mut arrived = String::new();
+        let id = loop {
+            let mut message = extension.receive();
+            if message["type"] != "file" {
+                assert_eq!(
+                    message["action"]["files"],
+                    json!([{ "name": "a.bin", "type": "x/y", "file": "f1" }])
+                );
+                break message["id"].take();
+            }
+            assert_eq!(message["file"], "f1");
+            arrived.push_str(message["data"].as_str().unwrap());
+        };
+        extension.send(json!({ "id": id, "ok": {} }));
+        assert_eq!(asked.join().unwrap(), Ok(json!({})));
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        assert!(engine.decode(arrived).unwrap() == content);
+        assert!(!waiting_file(&own, "f1").unwrap().exists());
+        assert_eq!(waiting_file(&own, "../f1"), None);
 
         // A question of the user, without the app and with it.
         let question = json!({

@@ -12,6 +12,8 @@ export function readPage(from = 0) {
     const style = getComputedStyle(element);
     return box.width > 0 && box.height > 0 && style.visibility !== "hidden" && style.display !== "none";
   };
+  // Pages hide these behind a button of their own.
+  const isFile = (element) => element.localName === "input" && element.type === "file";
   const tidy = (text) => (text || "").replace(/\s+/g, " ").trim().slice(0, 100);
   const name = (element) => tidy(element.getAttribute("aria-label")) || tidy(element.labels?.[0]?.innerText)
     || tidy(element.innerText) || tidy(element.placeholder) || tidy(element.title) || tidy(element.name)
@@ -19,13 +21,14 @@ export function readPage(from = 0) {
   for (const element of document.querySelectorAll("[data-little-monkey]")) element.removeAttribute("data-little-monkey");
   const usable = [...document.querySelectorAll(
     'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=checkbox],[role=switch],[role=menuitem],[role=option],[contenteditable=""],[contenteditable=true]',
-  )].filter(visible);
+  )].filter((element) => visible(element) || isFile(element));
   const elements = usable.slice(0, ELEMENTS).map((element, index) => {
     element.setAttribute("data-little-monkey", index + 1);
     const tag = element.tagName.toLowerCase();
     const kind = element.getAttribute("role") || (tag === "input" ? element.type : tag === "a" ? "link" : tag);
     const entry = { element: index + 1, kind, name: name(element) };
     if (element.disabled) entry.disabled = true;
+    if (isFile(element) && element.accept) entry.takes = tidy(element.accept);
     if (element.type === "checkbox" || element.type === "radio") entry.checked = element.checked;
     // Passwords, codes and cards stay between the user and the site.
     else if (element.type !== "password" && !/\bcc-|one-time-code/.test(element.autocomplete || "")
@@ -80,6 +83,43 @@ export function typeText(number, text, submit) {
     element.dispatchEvent(new KeyboardEvent("keyup", enter));
     if (go) element.form?.requestSubmit();
   }
+  return "";
+}
+
+/**
+ * Puts files, as `{ name, type, data }` with the data in base64, into a file
+ * field, or drops them on an element that takes them. Returns what is wrong.
+ */
+export function putFiles(number, files) {
+  const element = document.querySelector(`[data-little-monkey="${number}"]`);
+  if (!element) return `There is no element ${number} any more. Read the page again.`;
+  const isFile = (one) => one?.localName === "input" && one.type === "file";
+  const field = [element, element.control, element.querySelector('input[type="file"]')].find(isFile);
+  if (field?.disabled) return `Element ${number} is disabled.`;
+  if (field && !field.multiple && files.length > 1) return `Element ${number} takes only one file.`;
+  const transfer = new DataTransfer();
+  for (const { name, type, data } of files) {
+    transfer.items.add(new File([Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))], name, { type }));
+  }
+  if (field) {
+    field.files = transfer.files;
+    field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    return "";
+  }
+  element.scrollIntoView({ block: "center" });
+  const box = element.getBoundingClientRect();
+  const drop = (type) => element.dispatchEvent(new DragEvent(type, {
+    dataTransfer: transfer, bubbles: true, cancelable: true, composed: true,
+    clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
+  }));
+  drop("dragenter");
+  // A page says that it takes something by cancelling this event.
+  if (drop("dragover")) {
+    drop("dragleave");
+    return `Element ${number} takes no files.`;
+  }
+  drop("drop");
   return "";
 }
 

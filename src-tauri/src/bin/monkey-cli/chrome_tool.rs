@@ -3,7 +3,10 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use little_monkey_lib::chrome_bridge::{self, Action, How, Place, Seen};
+use std::path::Path;
+
+use little_monkey_lib::chrome_bridge::{self, Action, FileNote, How, Place, Seen};
+use little_monkey_lib::{permissions, workspace, AppState};
 use serde_json::{json, Value};
 
 use crate::permission::TerminalPermissions;
@@ -24,17 +27,20 @@ struct Means {
     control: bool,
     /// The model can see pictures.
     pictures: bool,
+    /// The project is on this computer, so its files can go to a page.
+    files: bool,
 }
 
 /// The tool, while a Chrome with the extension is there. `pictures`: whether the
-/// model can see any.
-pub fn definition(perms: &TerminalPermissions, pictures: bool) -> Option<Value> {
+/// model can see any. `files`: whether the project is on this computer.
+pub fn definition(perms: &TerminalPermissions, pictures: bool, files: bool) -> Option<Value> {
     if !perms.allow_network() || !chrome_bridge::is_connected() {
         return None;
     }
     Some(describe_tool(Means {
         control: chrome_bridge::has_control(),
         pictures,
+        files,
     }))
 }
 
@@ -50,6 +56,11 @@ fn describe_tool(means: Means) -> Value {
         "submit": { "type": "boolean", "description": "For type: press Enter afterwards." },
         "up": { "type": "boolean", "description": "For scroll: up instead of down." }
     });
+    if means.files {
+        actions.push("upload");
+        more.push_str(" upload puts files of the project into a file field, or drops them on an element that takes files. Never click a file field.");
+        properties["paths"] = json!({ "type": "array", "items": { "type": "string" }, "description": "For upload: the files, relative to the project." });
+    }
     if means.control {
         actions.extend(["hover", "drag", "press"]);
         more.push_str(" hover moves the mouse over an element, such as a menu that opens then. drag pulls one element onto another. press presses a key where the cursor is. type without an element types where the cursor is, for editors whose text field has no number. Prefer click and type with an element's number: they need no mouse.");
@@ -190,6 +201,16 @@ fn parse(args: &Value, means: Means) -> Result<Action, String> {
             tab,
             up: flag("up"),
         }),
+        // The files follow in `read_files`, which needs the project.
+        "upload" if means.files => Ok(Action::Upload {
+            tab,
+            element: element()?,
+            files: Vec::new(),
+        }),
+        "upload" => Err(
+            "The project is on another computer. Its files cannot go to a page of this one."
+                .to_string(),
+        ),
         "look" if means.pictures => Ok(Action::Look { tab }),
         "look" => Err("You cannot see pictures. Use read.".to_string()),
         "hover" => {
@@ -240,6 +261,7 @@ fn on_own_page(mut action: Action, last: &Value) -> Result<Action, String> {
         }
         Action::Click { tab, .. }
         | Action::Type { tab, .. }
+        | Action::Upload { tab, .. }
         | Action::Target { tab, .. }
         | Action::Hover { tab, .. }
         | Action::Drag { tab, .. }
@@ -287,6 +309,7 @@ fn tab_of(action: &Action) -> Option<u32> {
         | Action::Look { tab }
         | Action::Click { tab, .. }
         | Action::Type { tab, .. }
+        | Action::Upload { tab, .. }
         | Action::Target { tab, .. }
         | Action::Hover { tab, .. }
         | Action::Drag { tab, .. }
@@ -426,6 +449,20 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
                 and_enter(*submit)
             )
         }
+        Action::Upload {
+            tab,
+            element: wanted,
+            files,
+        } => format!(
+            "Send {} to {} on {}",
+            files
+                .iter()
+                .map(|file| file.shown.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            element(tab, *wanted),
+            place(tab)
+        ),
         Action::Hover { tab, seen, .. } => {
             format!("Move the mouse over {} on {}", there(seen), place(tab))
         }
@@ -462,8 +499,9 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
     }
 }
 
-/// Whether a step can do something on a website, rather than only look at it.
-fn changes_something(action: &Action) -> bool {
+/// What a yes for the whole run covers. Looking is not acting, and neither sends
+/// anything out of the project.
+fn kind(action: &Action) -> &'static str {
     match action {
         Action::Tabs
         | Action::Open { .. }
@@ -471,17 +509,114 @@ fn changes_something(action: &Action) -> bool {
         | Action::Scroll { .. }
         | Action::Look { .. }
         | Action::Target { .. }
-        | Action::Hover { .. } => false,
+        | Action::Hover { .. } => "look",
         Action::Click { .. } | Action::Type { .. } | Action::Drag { .. } | Action::Press { .. } => {
-            true
+            "act"
         }
+        Action::Upload { .. } => "send",
     }
 }
 
-async fn ask_chrome(action: Action) -> Result<Value, String> {
-    tokio::task::spawn_blocking(move || chrome_bridge::request(&action))
-        .await
-        .map_err(|error| error.to_string())?
+fn type_of(name: &str) -> &'static str {
+    let ending = Path::new(name)
+        .extension()
+        .and_then(|ending| ending.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ending.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "txt" | "log" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "zip" => "application/zip",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+}
+
+const MOST_FILES: usize = 10;
+
+struct Files {
+    notes: Vec<FileNote>,
+    contents: Vec<Vec<u8>>,
+    /// One of them is of a kind that the user is asked about in every mode.
+    sensitive: bool,
+}
+
+/// Reads the files before the user is asked, so that what they say yes to is what
+/// the page gets.
+fn read_files(state: &AppState, args: &Value) -> Result<Files, String> {
+    let paths: Vec<&str> = match &args["paths"] {
+        Value::String(path) => vec![path],
+        Value::Array(paths) => paths.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    if paths.is_empty() || paths.len() > MOST_FILES {
+        return Err(format!("upload needs paths, with 1 to {MOST_FILES} files"));
+    }
+    let mut files = Files {
+        notes: Vec::new(),
+        contents: Vec::new(),
+        sensitive: false,
+    };
+    let mut left = chrome_bridge::MAX_UPLOAD;
+    for path in paths {
+        let (resolved, root) = workspace::resolve_path_and_root(state, path)?;
+        let size = resolved
+            .metadata()
+            .ok()
+            .filter(|metadata| metadata.is_file())
+            .ok_or_else(|| format!("'{path}' is not a file"))?
+            .len();
+        left = left.checked_sub(size).ok_or_else(|| {
+            let most = chrome_bridge::MAX_UPLOAD / 1024 / 1024;
+            format!("The files of one step may have {most} MB together")
+        })?;
+        let content = std::fs::read(&resolved)
+            .map_err(|error| format!("Failed to read '{path}': {error}"))?;
+        let name = resolved
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // Where it really is: `path` may be a link with a harmless name.
+        let shown = resolved.strip_prefix(&root).unwrap_or(&resolved);
+        files.sensitive |= permissions::path_risk_floor(&resolved, &root).is_some();
+        files.notes.push(FileNote {
+            kind: type_of(&name).to_string(),
+            name,
+            file: uuid::Uuid::new_v4().simple().to_string(),
+            shown: format!(
+                "{:?} ({} KB)",
+                workspace::display_relative_path(shown),
+                content.len().div_ceil(1024)
+            ),
+        });
+        files.contents.push(content);
+    }
+    Ok(files)
+}
+
+async fn ask_chrome(action: Action, contents: Vec<Vec<u8>>) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || match &action {
+        Action::Upload { .. } => chrome_bridge::upload(&action, &contents),
+        _ => chrome_bridge::request(&action),
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Looks up what a step would meet. It is told to the user, not to the model, and
@@ -494,20 +629,23 @@ async fn look_up(action: Action, last: &Value) -> Result<Action, String> {
     }
     let mut found = Vec::new();
     for Place { element, x, y } in places {
-        let there = ask_chrome(Action::Target { tab, element, x, y }).await?;
+        let there = ask_chrome(Action::Target { tab, element, x, y }, Vec::new()).await?;
         found.push(serde_json::from_value(there).map_err(|error| error.to_string())?);
     }
     Ok(with_seen(action, found))
 }
 
 pub async fn run(
+    state: &AppState,
     perms: &mut TerminalPermissions,
     args: &Value,
     pictures: bool,
+    files: bool,
 ) -> Result<Value, String> {
     let means = Means {
         control: chrome_bridge::has_control(),
         pictures,
+        files,
     };
     let action = parse(args, means)?;
     if !perms.allow_network() {
@@ -517,24 +655,28 @@ pub async fn run(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    let action = look_up(on_own_page(action, &last)?, &last).await?;
-    let kind = if changes_something(&action) {
-        "act"
-    } else {
-        "look"
-    };
+    let mut action = look_up(on_own_page(action, &last)?, &last).await?;
+    let mut contents = Vec::new();
+    let mut sensitive = false;
+    if let Action::Upload { files, .. } = &mut action {
+        let read = read_files(state, args)?;
+        *files = read.notes;
+        contents = read.contents;
+        sensitive = read.sensitive;
+    }
+    let detail = describe(&action, &last, true);
+    let question = describe(&action, &last, false);
     // Not a matter of `allow_external_mutations`: that is for runs nobody watches,
     // and off in every chat. Here the user is asked, unless they chose the mode
     // that never asks, and they see Chrome do it.
-    perms
-        .request_openly(
-            NAME,
-            kind,
-            &describe(&action, &last, true),
-            &describe(&action, &last, false),
-        )
-        .await?;
-    let mut page = ask_chrome(action).await?;
+    if sensitive {
+        perms.request_every_time(NAME, &detail, &question).await?;
+    } else {
+        perms
+            .request_openly(NAME, kind(&action), &detail, &question)
+            .await?;
+    }
+    let mut page = ask_chrome(action, contents).await?;
     let picture = page
         .as_object_mut()
         .and_then(|page| page.remove("picture"))
@@ -562,14 +704,17 @@ mod tests {
     const PLAIN: Means = Means {
         control: false,
         pictures: true,
+        files: false,
     };
     const BLIND: Means = Means {
         control: true,
         pictures: false,
+        files: false,
     };
     const ALL: Means = Means {
         control: true,
         pictures: true,
+        files: true,
     };
 
     fn click(tab: Option<u32>, element: u32) -> Action {
@@ -625,6 +770,7 @@ mod tests {
             json!({ "action": "hover", "element": 1 }),
             json!({ "action": "drag", "element": 1, "to_element": 2 }),
             json!({ "action": "press", "key": "Enter" }),
+            json!({ "action": "upload", "element": 1, "paths": ["a"] }),
         ] {
             assert!(parse(&bad, PLAIN).is_err(), "{bad}");
         }
@@ -642,7 +788,7 @@ mod tests {
         };
         assert_eq!(offered(PLAIN), (6, false, false));
         assert_eq!(offered(BLIND), (9, false, true));
-        assert_eq!(offered(ALL), (10, true, true));
+        assert_eq!(offered(ALL), (11, true, true));
 
         let point =
             json!({ "action": "click", "x": 40.4, "y": "80", "element": 0, "how": "double" });
@@ -770,30 +916,27 @@ mod tests {
     }
 
     #[test]
-    fn clicking_and_typing_are_more_than_looking() {
-        for (action, changes) in [
-            (json!({ "action": "tabs" }), false),
+    fn looking_acting_and_sending_are_allowed_each_on_its_own() {
+        for (action, expected) in [
+            (json!({ "action": "tabs" }), "look"),
             (
                 json!({ "action": "open", "url": "https://a.example" }),
-                false,
+                "look",
             ),
-            (json!({ "action": "read" }), false),
-            (json!({ "action": "scroll" }), false),
-            (json!({ "action": "look" }), false),
-            (json!({ "action": "hover", "element": 1 }), false),
-            (json!({ "action": "click", "element": 1 }), true),
-            (json!({ "action": "type", "element": 1, "text": "" }), true),
+            (json!({ "action": "read" }), "look"),
+            (json!({ "action": "scroll" }), "look"),
+            (json!({ "action": "look" }), "look"),
+            (json!({ "action": "hover", "element": 1 }), "look"),
+            (json!({ "action": "click", "element": 1 }), "act"),
+            (json!({ "action": "type", "element": 1, "text": "" }), "act"),
             (
                 json!({ "action": "drag", "element": 1, "to_element": 2 }),
-                true,
+                "act",
             ),
-            (json!({ "action": "press", "key": "Enter" }), true),
+            (json!({ "action": "press", "key": "Enter" }), "act"),
+            (json!({ "action": "upload", "element": 1 }), "send"),
         ] {
-            assert_eq!(
-                changes_something(&parse(&action, ALL).unwrap()),
-                changes,
-                "{action}"
-            );
+            assert_eq!(kind(&parse(&action, ALL).unwrap()), expected, "{action}");
         }
     }
 
@@ -824,5 +967,64 @@ mod tests {
             look_up(click(Some(8), 3), &last).await,
             Ok(click(Some(8), 3))
         );
+    }
+
+    #[test]
+    fn only_files_of_the_project_go_to_a_page() {
+        let root = std::env::temp_dir().join(format!("lm-upload-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("project/docs")).unwrap();
+        std::fs::write(root.join("private.txt"), "x").unwrap();
+        std::fs::write(root.join("project/docs/Report.PDF"), "pdf").unwrap();
+        std::fs::write(root.join("project/.env"), "KEY=1").unwrap();
+        let large = std::fs::File::create(root.join("project/large.bin")).unwrap();
+        large.set_len(chrome_bridge::MAX_UPLOAD).unwrap();
+        let state = AppState::default();
+        *state.workspace_roots.lock().unwrap() = vec![workspace::WorkspaceRoot {
+            id: "primary".to_string(),
+            path: root.join("project"),
+            label: "project".to_string(),
+        }];
+        let read = |paths: Value| read_files(&state, &json!({ "paths": paths }));
+
+        let files = read(json!(["docs/Report.PDF"])).unwrap();
+        assert!(!files.sensitive);
+        assert_eq!(files.contents, [b"pdf".to_vec()]);
+        assert_eq!(files.notes[0].kind, "application/pdf");
+        assert_eq!(files.notes[0].name, "Report.PDF");
+        let action = Action::Upload {
+            tab: Some(7),
+            element: 3,
+            files: files.notes,
+        };
+        let last = json!({ "tab": 7, "url": "https://shop.example/", "elements": [{ "element": 3, "kind": "file", "name": "Receipt" }] });
+        assert_eq!(
+            describe(&action, &last, false),
+            "Send \"docs/Report.PDF\" (1 KB) to \"Receipt\" (file) on shop.example in your Chrome"
+        );
+
+        assert!(read(json!(".env")).unwrap().sensitive);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("project/.env"), root.join("project/a.txt"))
+                .unwrap();
+            let link = read(json!(["a.txt"])).unwrap();
+            assert!(link.sensitive && link.notes[0].shown.starts_with("\".env\""));
+            std::os::unix::fs::symlink(root.join("private.txt"), root.join("project/b.txt"))
+                .unwrap();
+            assert!(read(json!(["b.txt"])).is_err());
+        }
+        for bad in [
+            json!(["../private.txt"]),
+            json!([root.join("private.txt")]),
+            json!(["docs"]),
+            json!(["missing"]),
+            json!(["large.bin", ".env"]),
+            json!([]),
+            json!(vec![".env"; MOST_FILES + 1]),
+            Value::Null,
+        ] {
+            assert!(read(bad.clone()).is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
