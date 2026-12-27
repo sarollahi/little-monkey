@@ -962,6 +962,8 @@ export const ptMore: Record<string, string> = {
   "Studio.mlx.retry": "Tentar configurar o MLX de novo",
   "Studio.mflux.preparing": "Preparando o MFLUX Image Runtime…",
   "Studio.mflux.notReady": "Não foi possível preparar o MFLUX Image Runtime automaticamente.",
+  "Studio.mflux.cannotStart": "A versão instalada do MFLUX Image Runtime não consegue iniciar neste Mac, e ainda não há uma versão mais recente.",
+  "Studio.mflux.pinnedCannotStart": "A versão instalada do MFLUX Image Runtime não consegue iniciar neste Mac. Ela está fixada, por isso não é substituída automaticamente. Instale outra versão em Configurações → Runtime Hub → Componentes.",
   "Studio.mflux.retry": "Tentar configurar o MFLUX de novo",
   "Studio.prompt": "Prompt",
   "Studio.negativePrompt": "Prompt negativo",

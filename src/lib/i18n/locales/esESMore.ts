@@ -962,6 +962,8 @@ export const esESMore: Record<string, string> = {
   "Studio.mlx.retry": "Reintentar la configuración de MLX",
   "Studio.mflux.preparing": "Preparando MFLUX Image Runtime…",
   "Studio.mflux.notReady": "No se pudo preparar MFLUX Image Runtime automáticamente.",
+  "Studio.mflux.cannotStart": "La versión instalada de MFLUX Image Runtime no puede iniciarse en este Mac y todavía no hay una más reciente.",
+  "Studio.mflux.pinnedCannotStart": "La versión instalada de MFLUX Image Runtime no puede iniciarse en este Mac. Está fijada, así que no se sustituye automáticamente. Instala otra versión en Ajustes → Runtime Hub → Componentes.",
   "Studio.mflux.retry": "Reintentar la configuración de MFLUX",
   "Studio.prompt": "Prompt",
   "Studio.negativePrompt": "Prompt negativo",

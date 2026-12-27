@@ -882,6 +882,11 @@ export interface MlxInstalledPackage {
   manifestSha256: string;
 }
 
+export interface MfluxInstalledPackage extends MlxInstalledPackage {
+  /** False for a package that is intact but cannot start on this Mac. */
+  starts: boolean;
+}
+
 export interface MlxProcessMetrics {
   processAlive: boolean;
   residentMemoryBytes: number;
@@ -1483,7 +1488,7 @@ export const runtimeHubClient = {
   mlxInstallComponent: (componentId: string) =>
     invoke<MlxInstalledPackage>("m3_mlx_install_component", { componentId }),
   mfluxInstallComponent: (componentId: string) =>
-    invoke<MlxInstalledPackage>("m3_mflux_install_component", { componentId }),
+    invoke<MfluxInstalledPackage>("m3_mflux_install_component", { componentId }),
   runtimePrWatcherState: () => invoke<RuntimePrWatcherState>("runtime_pr_watcher_state"),
   runtimePrWatcherCheckNow: () =>
     invoke<RuntimePrWatcherCheckResult>("runtime_pr_watcher_check_now"),

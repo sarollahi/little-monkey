@@ -964,6 +964,8 @@ export const deMore: Record<string, string> = {
   "Studio.mlx.retry": "MLX-Einrichtung wiederholen",
   "Studio.mflux.preparing": "Die MFLUX Image Runtime wird vorbereitet…",
   "Studio.mflux.notReady": "Die MFLUX Image Runtime konnte nicht automatisch vorbereitet werden.",
+  "Studio.mflux.cannotStart": "Die installierte MFLUX Image Runtime kann auf diesem Mac nicht starten, und es gibt noch keine neuere Version.",
+  "Studio.mflux.pinnedCannotStart": "Die installierte MFLUX Image Runtime kann auf diesem Mac nicht starten. Ihre Version ist festgelegt und wird deshalb nicht automatisch ersetzt. Installieren Sie eine andere Version unter Einstellungen → Runtime Hub → Komponenten.",
   "Studio.mflux.retry": "MFLUX-Einrichtung wiederholen",
   "Studio.prompt": "Prompt",
   "Studio.negativePrompt": "Negativer Prompt",

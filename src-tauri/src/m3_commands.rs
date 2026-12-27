@@ -1680,13 +1680,18 @@ pub fn m3_mlx_install_component(
     crate::m3_production::install_mlx_from_artifact(&app_data_dir, &artifact).map_err(command_error)
 }
 
+/// Reinstalls the active MFLUX package from the artifact the hub kept, and says
+/// whether it starts.
+///
+/// `async`: unpacking and hashing the whole package takes seconds, and a plain
+/// command would spend them on the main thread.
 #[cfg(target_os = "macos")]
-#[tauri::command]
+#[tauri::command(async)]
 pub fn m3_mflux_install_component(
     app: tauri::AppHandle,
     state: tauri::State<'_, M3CommandState>,
     component_id: String,
-) -> Result<crate::m3_production::MlxInstalledPackageView, String> {
+) -> Result<crate::m3_production::MfluxInstalledPackageView, String> {
     let installed = state
         .component_hub
         .list_installed()

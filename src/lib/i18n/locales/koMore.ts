@@ -961,6 +961,8 @@ export const koMore: Record<string, string> = {
   "Studio.mlx.retry": "MLX 설정 다시 시도",
   "Studio.mflux.preparing": "MFLUX Image Runtime을 준비하는 중…",
   "Studio.mflux.notReady": "MFLUX Image Runtime을 자동으로 준비하지 못했습니다.",
+  "Studio.mflux.cannotStart": "설치된 MFLUX Image Runtime은 이 Mac에서 시작할 수 없으며, 아직 새 버전이 없습니다.",
+  "Studio.mflux.pinnedCannotStart": "설치된 MFLUX Image Runtime은 이 Mac에서 시작할 수 없습니다. 버전이 고정되어 있어 자동으로 교체되지 않습니다. 설정 → Runtime Hub → 컴포넌트에서 다른 버전을 설치하세요.",
   "Studio.mflux.retry": "MFLUX 설정 다시 시도",
   "Studio.prompt": "프롬프트",
   "Studio.negativePrompt": "네거티브 프롬프트",

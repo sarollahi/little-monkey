@@ -371,6 +371,12 @@ fn mflux_image_command(app_data: &Path) -> Result<EngineCommand, String> {
             MFLUX_IMAGE_SERVICE_ENTRY
         ));
     }
+    if !mflux_install_starts(&install) {
+        return Err(
+            "The installed MFLUX Image Runtime cannot start on this Mac. Studio replaces it when a newer version is available."
+                .to_string(),
+        );
+    }
     Ok(EngineCommand {
         program: install.python_executable,
         // `-B`: see the MLX chat launch in mlx_runtime.rs. A packaged
@@ -491,6 +497,38 @@ fn binary_starts(binary: &Path) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+/// The MFLUX install whose interpreter did not start here when last tried.
+///
+/// One slot is enough: only the active install is ever launched or repaired.
+#[cfg(target_os = "macos")]
+static MFLUX_NOT_STARTING: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Starts the interpreter of an MFLUX install and remembers the answer.
+///
+/// A package can be intact and still not start. The one published in September
+/// 2026 links a Python that only some Macs have, and no digest shows that.
+///
+/// It takes a verified install because it executes what it is given. The status
+/// below runs on every Studio refresh and has verified nothing, so it only reads
+/// the answer. The answer is not cached per file like [`engine_starts`]: whether
+/// such a package starts can change while the package stays the same.
+#[cfg(target_os = "macos")]
+pub(crate) fn mflux_install_starts(install: &crate::mlx_runtime::VerifiedMlxInstall) -> bool {
+    let starts = binary_starts(&install.python_executable);
+    if let Ok(mut not_starting) = MFLUX_NOT_STARTING.lock() {
+        *not_starting = (!starts).then(|| install.version_directory.clone());
+    }
+    starts
+}
+
+/// Whether the install in `version_directory` is known not to start here.
+#[cfg(target_os = "macos")]
+fn mflux_known_not_to_start(version_directory: &Path) -> bool {
+    MFLUX_NOT_STARTING
+        .lock()
+        .is_ok_and(|not_starting| not_starting.as_deref() == Some(version_directory))
+}
+
 #[tauri::command]
 pub fn generation_engine_status(app: AppHandle) -> Result<GenerationEngineStatus, String> {
     let app_data = app.profile_data_dir().ok();
@@ -526,7 +564,10 @@ fn mflux_runtime_installed(app_data: &Path) -> bool {
     cfg!(target_arch = "aarch64")
         && crate::m3_production::production_mflux_installer(&app_data.join("m3"))
             .ok()
-            .is_some_and(|installer| installer.active_install_present())
+            .and_then(|installer| installer.active_version_directory_unverified())
+            // One that does not start counts as missing, so that Studio
+            // prepares the runtime instead of offering a run that must fail.
+            .is_some_and(|directory| !mflux_known_not_to_start(&directory))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -2111,6 +2152,54 @@ mod tests {
             "the replaced binary is probed again rather than answered from the old verdict"
         );
         std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Studio asks for a runtime again only when the status says there is none,
+    /// so an install that does not start has to stop counting as one. It has to
+    /// count again as soon as it starts, and it must not take the version that
+    /// replaces it down with it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_mflux_install_that_does_not_start_is_remembered_until_it_does() {
+        use crate::mlx_runtime::VerifiedMlxInstall;
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("lm-mflux-start-{}", Uuid::new_v4().simple()));
+        let install = |version: &str, script: &str| {
+            let directory = root.join(version);
+            std::fs::create_dir_all(&directory).unwrap();
+            let python = directory.join("python3");
+            std::fs::write(&python, script).unwrap();
+            std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+            VerifiedMlxInstall {
+                package_version: version.to_string(),
+                service_entry: directory.join("service.py"),
+                python_executable: python,
+                version_directory: directory,
+                manifest_sha256: "a".repeat(64),
+            }
+        };
+
+        // How dyld ends a program whose library is missing: SIGABRT.
+        let broken = install("published-in-september", "#!/bin/sh\nkill -ABRT $$\n");
+        assert!(
+            !super::mflux_known_not_to_start(&broken.version_directory),
+            "nobody has tried it yet"
+        );
+        assert!(!super::mflux_install_starts(&broken));
+        assert!(super::mflux_known_not_to_start(&broken.version_directory));
+
+        let newer = install("newer", "#!/bin/sh\nexit 0\n");
+        assert!(!super::mflux_known_not_to_start(&newer.version_directory));
+
+        // The library came back, for example with Homebrew.
+        let repaired = install("published-in-september", "#!/bin/sh\nexit 0\n");
+        assert!(super::mflux_install_starts(&repaired));
+        assert!(!super::mflux_known_not_to_start(
+            &repaired.version_directory
+        ));
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// The path Studio launches and the path the packaging script writes are

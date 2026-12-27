@@ -961,6 +961,8 @@ export const jaMore: Record<string, string> = {
   "Studio.mlx.retry": "MLX のセットアップを再試行",
   "Studio.mflux.preparing": "MFLUX Image Runtime を準備中…",
   "Studio.mflux.notReady": "MFLUX Image Runtime を自動で準備できませんでした。",
+  "Studio.mflux.cannotStart": "インストール済みの MFLUX Image Runtime はこの Mac では起動できません。新しいバージョンはまだありません。",
+  "Studio.mflux.pinnedCannotStart": "インストール済みの MFLUX Image Runtime はこの Mac では起動できません。バージョンが固定されているため、自動では置き換えられません。設定 → Runtime Hub → コンポーネントで別のバージョンをインストールしてください。",
   "Studio.mflux.retry": "MFLUX のセットアップを再試行",
   "Studio.prompt": "プロンプト",
   "Studio.negativePrompt": "ネガティブプロンプト",
