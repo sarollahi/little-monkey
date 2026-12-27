@@ -2290,7 +2290,7 @@ const translated: Record<string, string> = {
   "EcosystemDiscover.teamApproved": "Disetujui tim",
   "EcosystemDiscover.markTeamApproved": "Tandai sebagai disetujui tim",
   "EcosystemDiscover.unmarkTeamApproved": "Batalkan persetujuan tim",
-  "EcosystemDiscover.teamApprovalNonGoal": "Sakelar lokal sederhana yang kamu atur sendiri — ini tidak memeriksa peran atau izin apa pun.",
+  "EcosystemDiscover.teamApprovalNonGoal": "Sakelar lokal sederhana yang Anda atur sendiri — ini tidak memeriksa peran atau izin apa pun.",
   "EcosystemDiscover.confirmTitleInstall": "Tinjau sebelum instalasi",
   "EcosystemDiscover.confirmTitleUpdate": "Tinjau sebelum pembaruan",
   "EcosystemDiscover.confirmSource": "Sumber",
