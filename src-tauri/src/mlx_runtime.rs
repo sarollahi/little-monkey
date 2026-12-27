@@ -586,6 +586,11 @@ impl MlxPackageInstaller {
         &self.root
     }
 
+    /// Installs the package, or only activates it when it is there already.
+    ///
+    /// An install of the same version is replaced when its files changed, or when
+    /// some are missing or were added. The package in hand passed `preflight`, so
+    /// whatever is wrong with the files on disk, it is the better copy.
     pub fn install_and_activate(
         &self,
         bundle: &MlxPackageBundle,
@@ -600,17 +605,21 @@ impl MlxPackageInstaller {
         ensure_private_directory(&versions)?;
         ensure_private_directory(&staging_root)?;
         let destination = versions.join(&prepared.version_directory_name);
-        match fs::symlink_metadata(&destination) {
+        let damaged = match fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_dir() => {
-                let verified = self.verify_version_directory(&destination, VerificationDepth::Digests)?;
-                if verified.manifest_sha256 != prepared.manifest_sha256 {
-                    return Err(invalid(
-                        "packageVersion",
-                        "an installed version exists with a different manifest",
-                    ));
+                match self.verify_version_directory(&destination, VerificationDepth::Digests) {
+                    Ok(verified) if verified.manifest_sha256 == prepared.manifest_sha256 => {
+                        self.activate(&verified)?;
+                        return Ok(verified);
+                    }
+                    Ok(_) => {
+                        return Err(invalid(
+                            "packageVersion",
+                            "an installed version exists with a different manifest",
+                        ))
+                    }
+                    Err(_) => true,
                 }
-                self.activate(&verified)?;
-                return Ok(verified);
             }
             Ok(_) => {
                 return Err(invalid(
@@ -618,9 +627,9 @@ impl MlxPackageInstaller {
                     "install destination is not a real directory",
                 ))
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(source) => return Err(io_at("inspect install destination", &destination, source)),
-        }
+        };
 
         let staging = staging_root.join(format!("install-{}", Uuid::new_v4()));
         fs::create_dir(&staging)
@@ -679,9 +688,24 @@ impl MlxPackageInstaller {
                 "staged verification changed the manifest",
             ));
         }
+        // Only now, with a verified copy beside it, is the damaged one touched. A
+        // directory that has files in it cannot be renamed over.
+        let set_aside = staging_root.join(format!("damaged-{}", Uuid::new_v4()));
+        if damaged {
+            if let Err(source) = fs::rename(&destination, &set_aside) {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(io_at("set damaged package aside", &destination, source));
+            }
+        }
         if let Err(source) = fs::rename(&staging, &destination) {
+            if damaged {
+                let _ = fs::rename(&set_aside, &destination);
+            }
             let _ = fs::remove_dir_all(&staging);
             return Err(io_at("publish MLX package", &destination, source));
+        }
+        if damaged {
+            let _ = fs::remove_dir_all(&set_aside);
         }
         sync_directory(&versions)?;
         let verified = self.verify_version_directory(&destination, VerificationDepth::Digests)?;
@@ -2952,6 +2976,58 @@ pub(crate) mod tests {
             installer.verify_active(),
             Err(MlxError::Invalid { .. }) | Err(MlxError::DigestMismatch { .. })
         ));
+    }
+
+    /// Everything a repair can find on disk. The version is the same, so its
+    /// directory is already there, and it must not be what keeps the repair out.
+    #[test]
+    fn installing_the_same_package_again_replaces_a_damaged_install() {
+        type Damage = fn(&Path);
+        let damages: [(&str, Damage); 6] = [
+            ("changed", |version| {
+                let service = version.join("service/mlx_server.py");
+                let mut bytes = fs::read(&service).unwrap();
+                bytes[0] ^= 0xff;
+                fs::write(&service, bytes).unwrap();
+            }),
+            ("cut short", |version| {
+                fs::write(version.join("service/mlx_server.py"), b"").unwrap()
+            }),
+            ("missing", |version| {
+                fs::remove_file(version.join("service/mlx_server.py")).unwrap()
+            }),
+            ("added", |version| {
+                fs::write(version.join(".DS_Store"), b"Finder was here").unwrap()
+            }),
+            ("manifest unreadable", |version| {
+                fs::write(version.join(INSTALL_MANIFEST_FILE), b"{").unwrap()
+            }),
+            ("manifest missing", |version| {
+                fs::remove_file(version.join(INSTALL_MANIFEST_FILE)).unwrap()
+            }),
+        ];
+        for (name, damage) in damages {
+            let directory = TestDirectory::new("repair");
+            let installer = installer(&directory.0);
+            let installed = installer
+                .install_and_activate(&package(), &supported_host())
+                .expect("verified install");
+            damage(&installed.version_directory);
+            assert!(installer.verify_active().is_err(), "{name}: not damaged");
+
+            let repaired = installer
+                .install_and_activate(&package(), &supported_host())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(repaired, installed, "{name}");
+            assert_eq!(installer.verify_active().expect(name), installed, "{name}");
+            assert_eq!(
+                fs::read_dir(directory.0.join(STAGING_DIRECTORY))
+                    .unwrap()
+                    .count(),
+                0,
+                "{name}: the damaged files are still there"
+            );
+        }
     }
 
     #[test]
