@@ -158,3 +158,18 @@ describe("every language has its own texts", () => {
     expect(copied, "these read the same as English in every language").toEqual([]);
   });
 });
+
+describe("the way a person is addressed", () => {
+  /** What a click sends to the model, which is spoken to as a chat partner. */
+  const TO_THE_MODEL = /^(?:ChatWindow\.continuePrompt|NewPullRequest\.askAgentMessage|PullRequestBar\.\w+Message)$/;
+  /** A path in an example. */
+  const PATH = /\/du\//;
+
+  it("is the formal one in German everywhere", () => {
+    const german = ALL_TRANSLATIONS["de-DE"];
+    const informal = Object.keys(german).filter(
+      (key) => !TO_THE_MODEL.test(key) && !PATH.test(german[key]) && /(?<![-\w])(?:du|dich|dir|dein(?:e[nmrs]?)?)(?!\w)/i.test(german[key]),
+    );
+    expect(informal, "these say “du” where the rest of the app says “Sie”").toEqual([]);
+  });
+});

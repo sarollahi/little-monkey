@@ -78,7 +78,7 @@
     "mflux:package": "node scripts/build-mflux-package.mjs",
     "face-swap:package": "node scripts/build-face-swap-package.mjs",
     "mlx:keygen": "node scripts/build-mlx-package.mjs keygen",
-    "test:mlx-package": "node --test scripts/lib/mlxPackage.test.mjs",
+    "test:mlx-package": "node --check scripts/write-runtime-catalog.mjs && node --test scripts/lib/mlxPackage.test.mjs scripts/lib/runtimeCatalog.test.mjs",
     "test:mlx-service": "python3 packaging/mlx/service/test_mlx_server.py && python3 packaging/mlx/service/test_mlx_video_server.py",
     "test:mlx-model-e2e": "python3 packaging/mlx/service/test_mlx_model_e2e.py",
     "test:mlx-lily-managed": "python3 packaging/mlx/service/test_lily_managed.py",
