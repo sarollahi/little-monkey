@@ -1391,11 +1391,21 @@ impl<R: CommandRunner> ServiceManager<R> {
     /// missing or unreadable manifest: `install` is the repair either way, and
     /// guessing which differences are benign is how a stale service survives
     /// an upgrade.
+    ///
+    /// On Windows the file only describes the task and the system keeps its own
+    /// copy, which the uninstaller removes while the file stays with the user's
+    /// data. A file without its task is drift too: nothing could be started.
     pub fn manifest_is_current(&self, paths: &DaemonPaths) -> Result<bool, String> {
         let Ok(published) = read_manifest_text(&self.manifest_path(paths)) else {
             return Ok(false);
         };
-        Ok(published == self.render_manifest(paths)?)
+        if published != self.render_manifest(paths)? {
+            return Ok(false);
+        }
+        match self.platform {
+            ServicePlatform::WindowsTask => self.current_status(),
+            ServicePlatform::Launchd | ServicePlatform::SystemdUser => Ok(true),
+        }
     }
 
     pub fn status(&self, paths: &DaemonPaths) -> Result<bool, String> {
@@ -2907,6 +2917,25 @@ mod tests {
         assert_eq!(bytes[2], b'<');
         assert_eq!(bytes[3], 0);
         assert_eq!(read_manifest_text(&manifest).unwrap(), rendered);
+    }
+
+    /// What an uninstall leaves for the next install to find.
+    #[test]
+    fn a_windows_manifest_without_its_task_does_not_count_as_current() {
+        let temp = TestDir::new();
+        let paths = DaemonPaths::under(&temp.0.join("state"));
+        let manager = ServiceManager::new(
+            FakeRunner::new([fake_output(false, []), fake_output(true, [])]),
+            ServicePlatform::WindowsTask,
+            temp.0.join("home"),
+            PathBuf::from(r"C:\Program Files\Little Monkey\monkey-cli.exe"),
+            test_roots("work", "work", temp.0.join("agent")),
+        )
+        .unwrap();
+        let rendered = manager.render_manifest(&paths).unwrap();
+        publish_service_manifest(&manager.manifest_path(&paths), &rendered).unwrap();
+
+        assert!(!manager.manifest_is_current(&paths).unwrap());
         assert!(manager.manifest_is_current(&paths).unwrap());
     }
 

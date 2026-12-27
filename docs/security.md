@@ -76,3 +76,60 @@ regenerated on every daemon start. Details are in
 [Voice Everywhere](voice-everywhere.md).
 
 A support bundle is built to be handed over: it carries a bounded trace of what the messaging, telephony, peer and device subsystems did, and no message text, transcript, audio, key, session or credential — those have no field in the format. Identifiers are pseudonymized with a salt generated per bundle and never recorded, so a party is consistent within one document and correlates with nothing outside it.
+
+## Who may ask the servers for anything
+
+The API server and the webhooks listen on this computer only. The paired server
+listens where you tell it to. All of them share these rules
+(`src-tauri/src/http_listener.rs`):
+
+- A connection that does not finish its encryption within 10 seconds, the head of
+  its request within 15 or its content within 30 is closed. The content limit
+  holds where the sender is only known once the content is there: the paired
+  server and the webhooks.
+- The paired server has at most 96 connections at once and 32 from one address,
+  the webhooks have 64 and the API server 128. More are dropped at once. This
+  computer's own address has no limit of its own, because everybody who comes
+  through a tunnel has that address.
+- A listener keeps running when it cannot accept a connection.
+
+With **Require a bearer token** switched off, the API server still wants a token from web
+pages. It knows them by two signs. A browser names the page's site in `Origin`. A
+page that made its own name lead to this computer gets around that, but then the
+request is addressed to that name. So a request without a token has to be addressed
+to `localhost`, to an IP address, or to one of the names under which containers
+reach their host (`host.docker.internal`, `gateway.docker.internal`,
+`host.containers.internal`). If you reach the server under another name, for
+example through a reverse proxy, send a token.
+
+## Attacks before every release
+
+`scripts/attack-release.mjs` starts the program out of a release's installer and
+does what somebody without the rights would do. An attack that gets through, or one
+that could not be tried, keeps the release from being published. The same attacks
+run on Linux, Windows and macOS for every change to the code.
+
+| Attacked | By |
+| --- | --- |
+| API server | someone without a token, with an expired, revoked or limited one; a web page, also one whose name leads to this computer; someone on the network; oversized, broken and never-ending requests |
+| Paired server | a stranger, on every published route; forged, changed, repeated and old requests; a device that wants more than it was given, was removed or has an old key; a used or guessed invitation; bytes that nobody sends; held connections |
+| Webhooks | forged, changed, old and repeated messages; held connections |
+| Agent | a model that works for the attacker, in the mode that asks nothing: reading, writing and running commands outside the project, the keys in the environment, the network, acting without permission, a program that stays behind |
+| Update | a changed file, a foreign signature, an older version, against the app's own updater; before a release, every file that installed apps will get |
+
+Two things keep a green result honest. The rightful use has to work before the first
+attack and after each one, so a program that refuses everybody does not pass. And
+every attack has to get through a stand-in without any defence
+(`scripts/lib/attack/defenceless.mjs`), so an attack with a mistake in it is noticed.
+
+To run it yourself, on a computer whose keychain may get test entries:
+
+```bash
+node scripts/attack-release.mjs --cli path/to/monkey-cli --confirm-disposable
+```
+
+**It is not a penetration test.** It repeats what somebody thought of, and it will
+not find the hole that nobody did. It does not open the desktop app's window, does
+not try the channels, phone numbers, extensions, MCP servers or the browser bridge,
+and does not measure what a flood from many addresses does. A test by people from
+outside is still missing.
