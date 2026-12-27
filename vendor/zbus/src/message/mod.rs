@@ -19,6 +19,8 @@ use fields::QuickFields;
 mod body;
 pub use body::Body;
 
+pub(crate) mod unknown;
+
 pub(crate) mod header;
 pub use header::{EndianSig, Flags, Header, NATIVE_ENDIAN_SIG, PrimaryHeader, Type};
 use header::{MIN_MESSAGE_SIZE, PRIMARY_HEADER_SIZE};

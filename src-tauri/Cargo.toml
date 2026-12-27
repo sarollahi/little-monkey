@@ -508,3 +508,9 @@ wat = "1"
 # Keep upstream's API/FFI intact while authenticating every native runtime
 # archive before extraction. See vendor/sherpa-onnx-sys/build.rs.
 sherpa-onnx-sys = { path = "../vendor/sherpa-onnx-sys" }
+# zbus 5.19.0 with the correction of RUSTSEC-2026-0724, which upstream made only
+# in 6.9.0. The opener and single-instance plugins still need 5.x. `cargo audit`
+# does not look at a crate from a folder, so nothing reports the next notice
+# about 5.x: remove this as soon as both plugins use zbus 6. See
+# vendor/zbus/LITTLE_MONKEY_PATCH.md.
+zbus = { path = "../vendor/zbus" }

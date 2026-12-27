@@ -28,6 +28,7 @@ use crate::{
     message::{
         PrimaryHeader,
         header::{MAX_MESSAGE_SIZE, MIN_MESSAGE_SIZE},
+        unknown,
     },
     padding_for_8_bytes,
 };
@@ -139,6 +140,7 @@ pub trait ReadHalf: std::fmt::Debug + Send + Sync + 'static {
             already_received_bytes.drain(..MIN_MESSAGE_SIZE).collect()
         };
 
+        unknown::clear_flags(&mut bytes);
         let (primary_header, fields_len) = PrimaryHeader::read(&bytes)?;
         let header_len = MIN_MESSAGE_SIZE + fields_len as usize;
         let body_padding = padding_for_8_bytes(header_len);
@@ -187,6 +189,8 @@ pub trait ReadHalf: std::fmt::Debug + Send + Sync + 'static {
 
         // If we reach here, the message is complete; return it
         let endian = Endian::from(primary_header.endian_sig());
+        #[cfg_attr(not(unix), allow(unused_variables))]
+        let header_len = unknown::remove_fields(&mut bytes, header_len, endian);
 
         #[cfg(unix)]
         if !already_received_fds.is_empty() {
