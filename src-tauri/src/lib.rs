@@ -220,7 +220,7 @@ pub mod conformance;
 // directly, though none exists yet — the CLI installing itself onto its own
 // `PATH` isn't a meaningful operation).
 pub mod cli_install;
-mod git;
+pub mod git;
 mod global_keys;
 // `pub` so `monkey-cli`'s `embed_cli` module (RAG design doc slice 4 CLI parity)
 // can reuse `find_llama_server_binary`/`embed_server_args`/`EMBED_PORT`/
@@ -2195,6 +2195,7 @@ pub fn run() {
             daemon_commands::autonomous_task_control_node,
             daemon_commands::remote_computers,
             daemon_commands::remote_folder_check,
+            daemon_commands::remote_folder_look,
             daemon_commands::execution_targets_list,
             daemon_commands::execution_target_probe,
             daemon_commands::execution_target_add,

@@ -344,3 +344,90 @@ fn a_turn_on_another_computer_is_taken_back_there() {
     };
     assert!(folders(first) && !folders(&third));
 }
+
+#[test]
+fn files_and_changes_on_another_computer_can_be_looked_at() {
+    let world = World::new();
+    let project = world.project();
+    let look = |view: &str, of: &str| -> Result<Value, String> {
+        let args = ["runner", "look", "--", view, "ssh:box", "~/project", of];
+        let output = world.monkey(&args);
+        if output.status.success() {
+            Ok(serde_json::from_slice(&output.stdout).unwrap())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    };
+    let git = |args: &[&str]| {
+        let done = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    std::fs::create_dir(project.join("src")).unwrap();
+    std::fs::write(project.join("src/a.txt"), "one\n").unwrap();
+
+    // Without Git there are files, and no changes.
+    assert_eq!(look("review", "working").unwrap()["is_repo"], false);
+    assert_eq!(look("folder", ".").unwrap()[0]["name"], "src");
+    assert_eq!(look("folder", "src").unwrap()[0]["is_dir"], false);
+    assert_eq!(look("file", "src/a.txt").unwrap(), "one\n");
+
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    std::fs::write(project.join("src/a.txt"), "two\n").unwrap();
+    // More text than one answer may carry: listed, and said to be too large.
+    let long = "0123456789abcde\n".repeat(60_000);
+    for name in ["l1.txt", "l2.txt", "l3.txt"] {
+        std::fs::write(project.join(name), &long).unwrap();
+    }
+
+    let changed = look("changed", "").unwrap();
+    assert_eq!(changed.as_array().unwrap().len(), 4, "{changed}");
+    let diff = look("diff", "src/a.txt").unwrap();
+    assert_eq!(
+        (&diff["original"], &diff["current"]),
+        (&json!("one\n"), &json!("two\n"))
+    );
+    let review = look("review", "working").unwrap();
+    let file = |name: &str| {
+        let files = review["files"].as_array().unwrap();
+        files
+            .iter()
+            .find(|file| file["path"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(file("src/a.txt")["new_content"], "two\n");
+    assert!(file("src/a.txt").get("omitted").is_none());
+    let left_out = ["l1.txt", "l2.txt", "l3.txt"].map(|name| file(name)["omitted"] == true);
+    assert_eq!(
+        left_out.iter().filter(|out| **out).count(),
+        1,
+        "{left_out:?}"
+    );
+    // What the panel shows of a file ends one character after its limit.
+    let shown = look("file", "l1.txt").unwrap();
+    assert_eq!(shown.as_str().unwrap().len(), 200_001);
+
+    // Nothing outside the folder, no unknown view, and nothing was changed.
+    std::os::unix::fs::symlink("/etc", project.join("out")).unwrap();
+    for (view, of) in [
+        ("file", "../../../here/bin/ssh"),
+        ("file", "/etc/passwd"),
+        ("file", "out/passwd"),
+        ("folder", ".."),
+        ("folder", "out"),
+        ("diff", "../a.txt"),
+        ("file", "src"),
+        ("write", "src/a.txt"),
+    ] {
+        assert!(look(view, of).is_err(), "{view} {of}");
+    }
+    let text = std::fs::read_to_string(project.join("src/a.txt")).unwrap();
+    assert_eq!(text, "two\n");
+}

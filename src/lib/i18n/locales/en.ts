@@ -1628,6 +1628,7 @@ export const en: Record<string, string> = {
   "FileTree.closeButton": "Close",
   "FileTree.loadingPreview": "Loading preview…",
   "FileTree.previewTruncated": "Preview truncated — file is larger than {{maxSize}}.",
+  "FileTree.notShownFromElsewhere": "This kind of file cannot be shown from another computer.",
   "TextFileEditor.edit": "Edit",
   "TextFileEditor.mixedLineEnds": "This file ends its lines in different ways, so it can't be edited here without changing all of them.",
   "TextFileEditor.unsaved": "Not saved",

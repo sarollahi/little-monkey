@@ -73,6 +73,11 @@ asked here before anything is sent. The other side acts for whoever signed in,
 inside the chosen folder, and runs commands in its own workspace confinement.
 When the connection ends, it stops the running command and exits.
 
+The panels **Review**, **Diff** and **Files** show that folder too, without a
+turn: the app asks with one connection for each look, at most three at a time,
+and the other side only reads. An older `monkey` there does not know the question
+and says so; the chat itself is not affected.
+
 The `monkey` command must be installed there in a version that has `runner
 tools`, and be found by a shell that is not a login shell, for example as
 `/usr/local/bin/monkey`; `~/.local/bin` often is not. Sign-in must work without a

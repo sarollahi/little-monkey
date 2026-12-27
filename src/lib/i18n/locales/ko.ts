@@ -1545,6 +1545,7 @@ const translated: Record<string, string> = {
   "FileTree.closeButton": "닫기",
   "FileTree.loadingPreview": "미리보기를 불러오는 중…",
   "FileTree.previewTruncated": "미리보기가 잘렸습니다 — 파일이 {{maxSize}}보다 큽니다.",
+  "FileTree.notShownFromElsewhere": "이 종류의 파일은 다른 컴퓨터에서 표시할 수 없습니다.",
   "TextFileEditor.edit": "편집",
   "TextFileEditor.mixedLineEnds": "이 파일은 줄 끝 형식이 섞여 있어 여기서 편집하면 모든 줄이 바뀝니다.",
   "TextFileEditor.unsaved": "저장되지 않음",
