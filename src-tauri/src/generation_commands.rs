@@ -372,10 +372,7 @@ fn mflux_image_command(app_data: &Path) -> Result<EngineCommand, String> {
         ));
     }
     if !mflux_install_starts(&install) {
-        return Err(
-            "The installed MFLUX Image Runtime cannot start on this Mac. Studio replaces it when a newer version is available."
-                .to_string(),
-        );
+        return Err(MFLUX_CANNOT_START.to_string());
     }
     Ok(EngineCommand {
         program: install.python_executable,
@@ -496,6 +493,11 @@ fn binary_starts(binary: &Path) -> bool {
         .status()
         .is_ok_and(|status| status.success())
 }
+
+/// What an image run and character training say when [`mflux_install_starts`]
+/// answers no.
+#[cfg(target_os = "macos")]
+pub(crate) const MFLUX_CANNOT_START: &str = "The installed MFLUX Image Runtime cannot start on this Mac. Studio replaces it when a newer version is available.";
 
 /// The MFLUX install whose interpreter did not start here when last tried.
 ///

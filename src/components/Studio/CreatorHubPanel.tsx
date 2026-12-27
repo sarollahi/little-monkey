@@ -19,6 +19,7 @@ import {
   type WorkflowKind,
   type WorkflowUpload,
 } from "../../lib/studioParity";
+import { useRuntimeHubStore } from "../../store/runtimeHubStore";
 import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
@@ -111,7 +112,17 @@ export function CreatorHubPanel() {
   const trainMflux = async () => {
     setBusy("train"); setError(null); setTrainingStatus(null);
     try {
-      const result = await studioParityClient.trainCharacter({ name: characterName, sourceDir: photos, baseModelPath: baseModel, triggerWord, epochs: 24, rank: 16, maxResolution: 768 });
+      const train = () => studioParityClient.trainCharacter({ name: characterName, sourceDir: photos, baseModelPath: baseModel, triggerWord, epochs: 24, rank: 16, maxResolution: 768 });
+      const result = await train().catch(async (cause) => {
+        // The trainer needs the runtime that Studio makes images with. The engine
+        // status does not count one that is missing or cannot start on this Mac,
+        // and then the training can only go on with another.
+        const engine = await studioClient.engineStatus().catch(() => null);
+        if (!engine || engine.mfluxInstalled) throw cause;
+        setTrainingStatus(t("Studio.mflux.preparing"));
+        try { await useRuntimeHubStore.getState().ensureMfluxRuntime(); } finally { setTrainingStatus(null); }
+        return train();
+      });
       await studioClient.addLora({ name: characterName, path: result.loraPath });
       setTrainingStatus(t("CreatorHubPanel.trainedPhotosAddedLoraLibrary", { imageCount: result.imageCount }));
     } catch (cause) { setError(errorMessage(cause)); }
