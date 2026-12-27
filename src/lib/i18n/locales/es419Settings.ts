@@ -4251,4 +4251,13 @@ export const es419Settings: Record<string, string> = {
   "ErrorCause.secretInside": "Contiene una contraseña o una clave, por lo que no se usa.",
   "ErrorCause.twice": "Algo aparece dos veces y solo puede aparecer una.",
   "ErrorCause.tooSmall": "Esto es menos de lo necesario.",
+  "ErrorCause.mainWindow": "Esto solo es posible en la ventana principal.",
+  "ErrorCause.tooLate": "Esto ya se decidió o ya terminó.",
+  "ErrorCause.notTogether": "Estas opciones no se pueden combinar.",
+  "ErrorCause.checkFailed": "Una comprobación falló, por eso se detuvo.",
+  "ErrorCause.nothingMade": "No se obtuvo nada que se pueda usar.",
+  "ErrorCause.requestFailed": "Falló una solicitud a otro programa o servidor.",
+  "ErrorCause.somethingElse": "Aquí se necesita otra cosa.",
+  "ErrorCause.notPossible": "Esto no es posible.",
+  "ErrorCause.didNotWork": "Esto no funcionó.",
 };

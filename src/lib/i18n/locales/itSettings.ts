@@ -4251,4 +4251,13 @@ export const itSettings: Record<string, string> = {
   "ErrorCause.secretInside": "Contiene una password o una chiave, quindi non viene usato.",
   "ErrorCause.twice": "Qualcosa compare due volte, ma può comparire una volta sola.",
   "ErrorCause.tooSmall": "È meno del necessario.",
+  "ErrorCause.mainWindow": "È possibile solo nella finestra principale.",
+  "ErrorCause.tooLate": "È già stato deciso o è già finito.",
+  "ErrorCause.notTogether": "Queste scelte non vanno insieme.",
+  "ErrorCause.checkFailed": "Un controllo non è riuscito, quindi l'operazione è stata interrotta.",
+  "ErrorCause.nothingMade": "Non ne è uscito nulla di utilizzabile.",
+  "ErrorCause.requestFailed": "Una richiesta a un altro programma o server non è riuscita.",
+  "ErrorCause.somethingElse": "Qui serve qualcos'altro.",
+  "ErrorCause.notPossible": "Non è possibile.",
+  "ErrorCause.didNotWork": "Non ha funzionato.",
 };

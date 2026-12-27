@@ -4251,4 +4251,13 @@ export const idSettings: Record<string, string> = {
   "ErrorCause.secretInside": "Di dalamnya ada kata sandi atau kunci, jadi tidak dipakai.",
   "ErrorCause.twice": "Ada yang muncul dua kali, padahal hanya boleh sekali.",
   "ErrorCause.tooSmall": "Ini kurang dari yang diperlukan.",
+  "ErrorCause.mainWindow": "Ini hanya bisa dilakukan di jendela utama.",
+  "ErrorCause.tooLate": "Ini sudah diputuskan atau sudah selesai.",
+  "ErrorCause.notTogether": "Pilihan-pilihan ini tidak bisa digabungkan.",
+  "ErrorCause.checkFailed": "Sebuah pemeriksaan gagal, jadi ini dihentikan.",
+  "ErrorCause.nothingMade": "Tidak ada hasil yang bisa dipakai.",
+  "ErrorCause.requestFailed": "Permintaan ke program atau server lain gagal.",
+  "ErrorCause.somethingElse": "Di sini diperlukan hal lain.",
+  "ErrorCause.notPossible": "Ini tidak mungkin dilakukan.",
+  "ErrorCause.didNotWork": "Ini tidak berhasil.",
 };

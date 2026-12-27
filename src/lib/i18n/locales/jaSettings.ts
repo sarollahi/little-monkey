@@ -4251,4 +4251,13 @@ export const jaSettings: Record<string, string> = {
   "ErrorCause.secretInside": "パスワードまたはキーが含まれているため、使用しません。",
   "ErrorCause.twice": "1つしか許可されないものが重複しています。",
   "ErrorCause.tooSmall": "必要な量に足りません。",
+  "ErrorCause.mainWindow": "これはメインウィンドウでのみ行えます。",
+  "ErrorCause.tooLate": "すでに決定済みか、終了しています。",
+  "ErrorCause.notTogether": "これらの指定は同時に使えません。",
+  "ErrorCause.checkFailed": "確認に失敗したため、中止しました。",
+  "ErrorCause.nothingMade": "使える結果が得られませんでした。",
+  "ErrorCause.requestFailed": "別のプログラムまたはサーバーへの要求が失敗しました。",
+  "ErrorCause.somethingElse": "ここでは別のものが必要です。",
+  "ErrorCause.notPossible": "これはできません。",
+  "ErrorCause.didNotWork": "うまくいきませんでした。",
 };

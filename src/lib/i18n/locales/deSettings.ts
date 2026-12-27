@@ -4251,4 +4251,13 @@ export const deSettings: Record<string, string> = {
   "ErrorCause.secretInside": "Darin steht ein Passwort oder ein Schlüssel, deshalb wird es nicht verwendet.",
   "ErrorCause.twice": "Etwas kommt doppelt vor, das nur einmal vorkommen darf.",
   "ErrorCause.tooSmall": "Das ist weniger als nötig.",
+  "ErrorCause.mainWindow": "Das geht nur im Hauptfenster.",
+  "ErrorCause.tooLate": "Darüber ist schon entschieden, oder es ist bereits vorbei.",
+  "ErrorCause.notTogether": "Diese Angaben passen nicht zusammen.",
+  "ErrorCause.checkFailed": "Eine Prüfung ist fehlgeschlagen, deshalb geht es nicht weiter.",
+  "ErrorCause.nothingMade": "Dabei kam nichts Brauchbares heraus.",
+  "ErrorCause.requestFailed": "Eine Anfrage an ein anderes Programm oder einen Server ist fehlgeschlagen.",
+  "ErrorCause.somethingElse": "Hier wird etwas anderes gebraucht.",
+  "ErrorCause.notPossible": "Das ist nicht möglich.",
+  "ErrorCause.didNotWork": "Das hat nicht funktioniert.",
 };

@@ -50,6 +50,21 @@ describe("the cause of an error", () => {
     ["Portable Character Studio needs at least 4 photos", "tooSmall"],
     ["entry payload is truncated", "badData"],
     ["open artifact source", "notRead"],
+    ["Dictation can only be set up in the main window", "mainWindow"],
+    ["MCP UI approval challenge was already decided", "tooLate"],
+    ["Cannot combine continuation with first image", "notTogether"],
+    ["claimed OAuth flow failed its state-hash integrity check", "checkFailed"],
+    ["Training completed but produced no .safetensors LoRA", "nothingMade"],
+    ["OAuth refresh failed: invalid_grant", "requestFailed"],
+    ["The selected connector account is not a GitHub account", "somethingElse"],
+    ["the default profile cannot be deleted", "notPossible"],
+    ["reload failed: the page is gone", "didNotWork"],
+    ["archive bytes is 9, exceeding the limit 7", "tooLarge"],
+    ["The worktree has uncommitted changes; pass force to discard them.", "choiceMissing"],
+    ["Selected comment belongs to a different pull request", "notEqual"],
+    ["That model is not in your library", "notFound"],
+    ["An undo is running. Try again when it is done.", "alreadyRunning"],
+    ["This tool declares manifest schema 3 and this app speaks 2. Update the app.", "needsUpdate"],
   ])("recognises %s", (text, cause) => {
     expect(causeOf(text)).toBe(`ErrorCause.${cause}`);
   });
@@ -58,6 +73,16 @@ describe("the cause of an error", () => {
     "says nothing about %j",
     (text) => expect(causeOf(text)).toBeNull(),
   );
+
+  it.each([
+    "No se puede mostrar esta imagen.",
+    "No hay sesiones abiertas de Browser Workbench",
+    "No elegiste ninguna tarjeta: decide el motor.",
+    "Error al importar: el archivo está vacío",
+    "Describe lo que debe hacer el agente",
+    "Impossible d'ouvrir le dossier du groupe",
+    "Kunci API OpenAI tidak tersedia di keychain OS.",
+  ])("leaves a text alone that is translated already: %s", (text) => expect(causeOf(text)).toBeNull());
 
   it("does not look for a cause in the log behind an error", () => {
     expect(causeOf(`The build stopped here\n${"step done\n".repeat(60)}permission denied`)).toBeNull();
@@ -99,6 +124,10 @@ describe("an error on the screen", () => {
     expect(shownError("The guest said no")).toBe("The guest said no");
     expect(shownError(null)).toBeNull();
     expect(translate("ChatWindow.suggestedMessage", { message: "permission denied" })).toContain("permission denied  ");
+    const rationale = "The person said that this does not work for them.";
+    expect(shownError(rationale)).not.toBe(rationale);
+    expect(translate("MemoryStudioPanel.modelRationale", { reason: rationale })).toContain(rationale);
+    expect(translate("MemoryStudioPanel.modelRationale", { reason: rationale })).not.toContain(`(${rationale})`);
   });
 
   // `{error}` between tags would show the English text alone in every language.

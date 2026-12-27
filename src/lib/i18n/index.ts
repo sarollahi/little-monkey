@@ -73,18 +73,22 @@ type TranslateVars = Record<string, string | number>;
 /** The placeholders that carry the text of an error into a sentence. */
 const ERROR_VARS = new Set(["error", "skillError", "cause", "problem", "reason", "e"]);
 
-function interpolate(locale: LocaleCode, template: string, vars?: TranslateVars): string {
+/** Texts whose `reason` is no error but what a model, a recording or a catalog says about its own suggestion. */
+const NO_ERROR_IN = /\.(modelRationale|retiredTooltip\w+)$|DraftReview\.wait$/;
+
+function interpolate(locale: LocaleCode, key: string, template: string, vars?: TranslateVars): string {
   if (!vars) return template;
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
-    if (!(key in vars)) return match;
-    const value = String(vars[key]);
-    return ERROR_VARS.has(key) ? explained(locale, value) : value;
+  const explains = !NO_ERROR_IN.test(key);
+  return template.replace(/\{\{(\w+)\}\}/g, (match, name: string) => {
+    if (!(name in vars)) return match;
+    const value = String(vars[name]);
+    return explains && ERROR_VARS.has(name) ? explained(locale, value) : value;
   });
 }
 
 function lookUp(locale: LocaleCode, key: string, vars?: TranslateVars): string {
   const fallback = TRANSLATIONS[DEFAULT_LOCALE] ?? en;
-  return interpolate(locale, TRANSLATIONS[locale]?.[key] ?? fallback[key] ?? key, vars);
+  return interpolate(locale, key, TRANSLATIONS[locale]?.[key] ?? fallback[key] ?? key, vars);
 }
 
 /**
@@ -141,7 +145,7 @@ export function useT() {
 
   const t = useCallback((key: string, vars?: TranslateVars): string => {
     const template = dict[key] ?? fallback[key] ?? key;
-    return interpolate(locale, template, vars);
+    return interpolate(locale, key, template, vars);
   }, [dict, fallback, locale]);
 
   return { t, locale };
