@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use little_monkey_lib::process_table::ProcessLimits;
+use little_monkey_lib::windows_commands;
 use little_monkey_lib::workspace_shell::{self, FoldersAbove, ShellOutput};
-use little_monkey_lib::{sandbox, windows_commands};
 
 /// What Vite 7, esbuild and most other tools do: talk to a child over a pipe, and
 /// start another one without its output.
@@ -68,7 +68,7 @@ impl Project {
         ] {
             std::fs::write(workspace.join(name), content).unwrap();
         }
-        let workspace = sandbox::plain_canonical(&workspace).unwrap();
+        let workspace = workspace.canonicalize().unwrap();
         Self { base, workspace }
     }
 
@@ -107,12 +107,14 @@ impl Drop for Project {
     }
 }
 
-/// Puts `C:\` back as it was, whatever happens in between.
+/// Puts `C:\` back as it was, whatever happens in between, and takes away the copy of
+/// `monkey-cli` that does it.
 struct Allowed(PathBuf);
 
 impl Drop for Allowed {
     fn drop(&mut self) {
         let _ = windows_commands::set_sees_folders_above(&self.0, false);
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -139,6 +141,7 @@ async fn node_npm_and_git_work_and_everything_else_stays_closed() {
         .unwrap()
         .with_file_name("monkey-cli.exe");
     std::fs::copy(env!("CARGO_BIN_EXE_monkey-cli"), &program).unwrap();
+    let _allowed = Allowed(program.clone());
     let project = Project::create();
     let helpers_before = helpers();
 
@@ -160,7 +163,6 @@ async fn node_npm_and_git_work_and_everything_else_stays_closed() {
         "{refused}"
     );
 
-    let _allowed = Allowed(program.clone());
     windows_commands::set_sees_folders_above(&program, true).unwrap();
     assert_eq!(workspace_shell::folders_above(), Ok(FoldersAbove::Open));
 
