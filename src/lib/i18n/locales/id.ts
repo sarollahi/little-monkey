@@ -1527,7 +1527,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.showFolder": "Tampilkan folder",
   "ChromeSettings.allow": "Buka situs web, klik ikon Little Monkey, lalu izinkan situs itu atau tanyakan tentang halamannya.",
   "ChromeSettings.control": "Izinkan agen melihat halaman serta memakai mouse dan keyboard",
-  "ChromeSettings.controlHint": "Untuk gambar halaman, mengarahkan mouse, menyeret, dan menekan tombol. Gambar dikirim ke model yang Anda ajak chat. Ekstensi mendapat izin “debugger” dari Chrome: Chrome menampilkan bilah selama izin ini dipakai, dan Anda dapat menghentikannya di sana. Chrome sendiri lalu tidak lagi membatasi ekstensi pada situs yang Anda izinkan, jadi ekstensi memeriksanya sendiri. Ekstensi dimuat ulang saat Anda mengubah ini.",
+  "ChromeSettings.controlHint": "Untuk gambar halaman, mengarahkan mouse, menyeret, menekan tombol, serta mencari kesalahan di konsol dan jaringan. Gambar dikirim ke model yang Anda ajak chat. Ekstensi mendapat izin “debugger” dari Chrome: Chrome menampilkan bilah selama izin ini dipakai, dan Anda dapat menghentikannya di sana. Chrome sendiri lalu tidak lagi membatasi ekstensi pada situs yang Anda izinkan, jadi ekstensi memeriksanya sendiri. Ekstensi dimuat ulang saat Anda mengubah ini.",
   "ChromeSettings.remove": "Hapus",
   "ChromeSettings.removeHint": "Hapus juga ekstensinya dari browser.",
   "App.rightPanelSimulator": "iOS Simulator",

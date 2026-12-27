@@ -6,6 +6,7 @@
  * Only control.js could get past that, and checks for it itself.
  */
 import { clickAt, drag, hover, pressKeys, release, takePicture, target, typeAtCursor } from "./control.js";
+import { readConsole, readNetwork } from "./inspect.js";
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 
 const HOST = "com.littlemonkey.browser";
@@ -148,6 +149,8 @@ async function carryOut(action) {
       return step(await usable(action.tab), inPage(putFiles, action.element, taken));
     }
     case "scroll": return step(await usable(action.tab), inPage(scrollPage, action.up === true));
+    case "console": return readConsole(await settled(action.tab), action);
+    case "network": return readNetwork(await settled(action.tab), action);
     case "look": return look(await usable(action.tab));
     case "target": return target(await usable(action.tab), action);
     case "hover": return step(await usable(action.tab), (tab) => hover(tab, action));
@@ -225,6 +228,12 @@ async function page(tab, from = 0) {
   await loaded(tab);
   await usable(tab);
   return { tab, ...await run(tab, readPage, [from]) };
+}
+
+async function settled(wanted) {
+  const tab = await usable(wanted);
+  await loaded(tab);
+  return usable(tab);
 }
 
 async function look(tab) {

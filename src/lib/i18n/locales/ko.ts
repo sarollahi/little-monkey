@@ -1485,7 +1485,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.showFolder": "폴더 표시",
   "ChromeSettings.allow": "웹사이트를 열고 Little Monkey 아이콘을 클릭해 사이트를 허용하거나 페이지에 대해 질문하세요.",
   "ChromeSettings.control": "에이전트가 페이지를 보고 마우스와 키보드를 사용하도록 허용",
-  "ChromeSettings.controlHint": "페이지 사진, 마우스 올리기, 끌기, 키 입력에 사용합니다. 사진은 채팅 중인 모델로 전송됩니다. 확장 프로그램에 Chrome의 “debugger” 권한을 줍니다. 사용하는 동안 Chrome에 표시줄이 나타나며 거기서 중지할 수 있습니다. 그러면 Chrome이 확장 프로그램을 허용한 사이트로 제한하지 않으므로 확장 프로그램이 직접 확인합니다. 이 설정을 바꾸면 확장 프로그램이 다시 로드됩니다.",
+  "ChromeSettings.controlHint": "페이지 사진, 마우스 올리기, 끌기, 키 입력, 콘솔과 네트워크의 오류 찾기에 사용합니다. 사진은 채팅 중인 모델로 전송됩니다. 확장 프로그램에 Chrome의 “debugger” 권한을 줍니다. 사용하는 동안 Chrome에 표시줄이 나타나며 거기서 중지할 수 있습니다. 그러면 Chrome이 확장 프로그램을 허용한 사이트로 제한하지 않으므로 확장 프로그램이 직접 확인합니다. 이 설정을 바꾸면 확장 프로그램이 다시 로드됩니다.",
   "ChromeSettings.remove": "제거",
   "ChromeSettings.removeHint": "브라우저에서도 확장 프로그램을 제거하세요.",
   "App.rightPanelSimulator": "iOS 시뮬레이터",

@@ -19,23 +19,31 @@ const IDLE = 30000;
 /** How long a "Cancel" in that bar holds. */
 const REFUSED = 10 * 60000;
 
-/** The tabs in use, each with the timer that ends it. */
+/** The tabs in use, each with the timer that ends it, and when. */
 const sessions = new Map();
+const listeners = [];
+/** Calls `tell` with each tab that is no longer in use. */
+export const onRelease = (tell) => listeners.push(tell);
 /** What the last picture of a tab showed: the document, and how much smaller it is. */
 const pictures = new Map();
 let refusedUntil = 0;
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
+function forget(tab) {
+  clearTimeout(sessions.get(tab)?.timer);
+  sessions.delete(tab);
+  for (const tell of listeners) tell(tab);
+}
+
 chrome.debugger?.onDetach.addListener(({ tabId }, reason) => {
-  clearTimeout(sessions.get(tabId));
-  sessions.delete(tabId);
+  forget(tabId);
   if (reason === "canceled_by_user") refusedUntil = Date.now() + REFUSED;
 });
 
 // ------------------------------------------------------------- the connection
 
-async function send(tab, method, params = {}) {
+export async function send(tab, method, params = {}) {
   let timer;
   const late = new Promise((_, fail) => {
     timer = setTimeout(() => fail(new Error("The page did not react. It may be showing a pop-up dialog, which only the user can answer.")), ANSWER_TIMEOUT);
@@ -47,34 +55,37 @@ async function send(tab, method, params = {}) {
   }
 }
 
-async function attach(tab) {
+/** `idle`: how long to stay after this step, if nothing else wants it longer. */
+export async function attach(tab, idle = IDLE) {
   if (!chrome.debugger) {
-    throw new Error("Pictures, mouse and keyboard are turned off. The user can turn them on in Little Monkey under Settings → Chrome.");
+    throw new Error("This is turned off, as are pictures, mouse and keyboard. The user can turn them on in Little Monkey under Settings → Chrome.");
   }
   if (Date.now() < refusedUntil) {
     throw new Error("The user stopped pictures, mouse and keyboard in Chrome. Go on without them, or ask the user.");
   }
   if (!sessions.has(tab)) {
     await chrome.debugger.attach({ tabId: tab }, "1.3");
-    sessions.set(tab, undefined);
+    sessions.set(tab, { until: 0 });
     // Chrome pauses a page in the background, and a click there never arrives.
     // The two together keep it going while the user looks at another tab.
     await send(tab, "Emulation.setFocusEmulationEnabled", { enabled: true });
     await send(tab, "Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1000 });
   }
-  clearTimeout(sessions.get(tab));
-  sessions.set(tab, setTimeout(() => void release(tab), IDLE));
+  const session = sessions.get(tab);
+  if (!session) throw new Error("Chrome ended this. Try again.");
+  clearTimeout(session.timer);
+  session.until = Math.max(session.until, Date.now() + idle);
+  session.timer = setTimeout(() => void release(tab), session.until - Date.now());
 }
 
 export async function release(tab) {
   if (!sessions.has(tab)) return;
-  clearTimeout(sessions.get(tab));
-  sessions.delete(tab);
+  forget(tab);
   await chrome.debugger.detach({ tabId: tab }).catch(() => undefined);
 }
 
 /** Runs `func` in the page. Chrome refuses that where the user allowed nothing. */
-async function allowed(tab, func, args) {
+export async function allowed(tab, func, args) {
   const [answer] = await chrome.scripting.executeScript({ target: { tabId: tab }, func, args });
   return { document: answer.documentId, result: answer.result };
 }

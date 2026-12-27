@@ -71,6 +71,11 @@ fn describe_tool(means: Means) -> Value {
             json!({ "type": "integer", "description": "For drag: the element to drop it on." });
         properties["key"] = json!({ "type": "string", "description": "For press: such as Escape, Enter, ArrowDown, Shift+Tab or Ctrl+A. Ctrl is Command on a Mac." });
         properties["times"] = json!({ "type": "integer", "description": "For press: how often." });
+        actions.extend(["console", "network"]);
+        more.push_str(" console lists what the page reported, such as errors. network lists what it loads, from the first time you ask: ask once, then open its address again in the same tab or do the step that fails, and ask again. With request it returns the answer to one of them. Both are for finding out why a page does not work.");
+        properties["filter"] = json!({ "type": "string", "description": "For console and network: only what contains this, such as error, 404 or a part of an address." });
+        properties["request"] = json!({ "type": "integer", "description": "For network: the number of a request from the list, to read its answer." });
+        properties["from"]["description"] = json!("For read, and for network with request: where in a long text to go on, from text_goes_on_at.");
         if means.pictures {
             actions.push("look");
             more.push_str(" look also shows you a picture of the part in view: use it for what the text does not tell, such as a drawing, a map or a control without a number, and then click, hover or drag at x and y in that picture. Grey parts are hidden from you on purpose.");
@@ -141,9 +146,14 @@ fn parse(args: &Value, means: Means) -> Result<Action, String> {
         }
     };
     let flag = |name: &str| args[name].as_bool().unwrap_or(false);
+    let filter = args["filter"]
+        .as_str()
+        .map(|filter| filter.trim().chars().take(200).collect::<String>())
+        .filter(|filter| !filter.is_empty());
     let action = args["action"].as_str().unwrap_or_default();
-    if !means.control && ["look", "hover", "drag", "press"].contains(&action) {
-        return Err("Pictures, mouse and keyboard are turned off. The user can turn them on under Settings → Chrome.".to_string());
+    if !means.control && ["look", "hover", "drag", "press", "console", "network"].contains(&action)
+    {
+        return Err("This is turned off, as are pictures, mouse and keyboard. The user can turn them on under Settings → Chrome.".to_string());
     }
     match action {
         "tabs" => Ok(Action::Tabs),
@@ -211,6 +221,13 @@ fn parse(args: &Value, means: Means) -> Result<Action, String> {
             "The project is on another computer. Its files cannot go to a page of this one."
                 .to_string(),
         ),
+        "console" => Ok(Action::Console { tab, filter }),
+        "network" => Ok(Action::Network {
+            tab,
+            filter,
+            request: numbered("request"),
+            from: number(&args["from"]).unwrap_or(0),
+        }),
         "look" if means.pictures => Ok(Action::Look { tab }),
         "look" => Err("You cannot see pictures. Use read.".to_string()),
         "hover" => {
@@ -256,7 +273,11 @@ fn on_own_page(mut action: Action, last: &Value) -> Result<Action, String> {
     let own = number(&last["tab"]);
     match &mut action {
         Action::Tabs | Action::Open { .. } => {}
-        Action::Read { tab, .. } | Action::Scroll { tab, .. } | Action::Look { tab } => {
+        Action::Read { tab, .. }
+        | Action::Scroll { tab, .. }
+        | Action::Look { tab }
+        | Action::Console { tab, .. }
+        | Action::Network { tab, .. } => {
             *tab = tab.or(own);
         }
         Action::Click { tab, .. }
@@ -307,6 +328,8 @@ fn tab_of(action: &Action) -> Option<u32> {
         | Action::Read { tab, .. }
         | Action::Scroll { tab, .. }
         | Action::Look { tab }
+        | Action::Console { tab, .. }
+        | Action::Network { tab, .. }
         | Action::Click { tab, .. }
         | Action::Type { tab, .. }
         | Action::Upload { tab, .. }
@@ -401,6 +424,18 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
         Action::Read { tab, .. } | Action::Scroll { tab, .. } | Action::Target { tab, .. } => {
             format!("Read {}", place(tab))
         }
+        Action::Console { tab, .. } => {
+            format!("Read the error messages and console of {}", place(tab))
+        }
+        Action::Network { tab, request, .. } => format!(
+            "{} {}",
+            if request.is_some() {
+                "Read an answer from the network to"
+            } else {
+                "List what is loaded from the network by"
+            },
+            place(tab)
+        ),
         Action::Look { tab } => format!("Take a picture of {}", place(tab)),
         Action::Click {
             tab,
@@ -514,6 +549,8 @@ fn kind(action: &Action) -> &'static str {
             "act"
         }
         Action::Upload { .. } => "send",
+        // More than anybody sees on the page.
+        Action::Console { .. } | Action::Network { .. } => "inspect",
     }
 }
 
@@ -771,6 +808,8 @@ mod tests {
             json!({ "action": "drag", "element": 1, "to_element": 2 }),
             json!({ "action": "press", "key": "Enter" }),
             json!({ "action": "upload", "element": 1, "paths": ["a"] }),
+            json!({ "action": "console" }),
+            json!({ "action": "network" }),
         ] {
             assert!(parse(&bad, PLAIN).is_err(), "{bad}");
         }
@@ -787,8 +826,8 @@ mod tests {
             )
         };
         assert_eq!(offered(PLAIN), (6, false, false));
-        assert_eq!(offered(BLIND), (9, false, true));
-        assert_eq!(offered(ALL), (11, true, true));
+        assert_eq!(offered(BLIND), (11, false, true));
+        assert_eq!(offered(ALL), (13, true, true));
 
         let point =
             json!({ "action": "click", "x": 40.4, "y": "80", "element": 0, "how": "double" });
@@ -813,6 +852,18 @@ mod tests {
         ] {
             assert!(parse(&bad, means).is_err(), "{bad}");
         }
+        assert_eq!(
+            parse(
+                &json!({ "action": "network", "filter": " 404 ", "request": 0 }),
+                ALL
+            ),
+            Ok(Action::Network {
+                tab: None,
+                filter: Some("404".to_string()),
+                request: None,
+                from: 0
+            })
+        );
         let often = parse(
             &json!({ "action": "press", "key": "Tab", "times": 900 }),
             ALL,
@@ -935,6 +986,8 @@ mod tests {
             ),
             (json!({ "action": "press", "key": "Enter" }), "act"),
             (json!({ "action": "upload", "element": 1 }), "send"),
+            (json!({ "action": "console" }), "inspect"),
+            (json!({ "action": "network", "request": 2 }), "inspect"),
         ] {
             assert_eq!(kind(&parse(&action, ALL).unwrap()), expected, "{action}");
         }

@@ -1479,7 +1479,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.showFolder": "Mostra cartella",
   "ChromeSettings.allow": "Apri un sito web, fai clic sull'icona di Little Monkey e autorizza il sito, oppure fai una domanda sulla pagina.",
   "ChromeSettings.control": "Consenti all'agente di vedere le pagine e usare mouse e tastiera",
-  "ChromeSettings.controlHint": "Per immagini di una pagina, passaggio del mouse, trascinamento e tasti. Le immagini vanno al modello con cui chatti. L'estensione riceve per questo l'autorizzazione “debugger” di Chrome: Chrome mostra una barra mentre è in uso, da cui puoi fermarla. Chrome non limita più da sé l'estensione ai siti che hai autorizzato, quindi lo controlla l'estensione stessa. Si ricarica quando modifichi questa opzione.",
+  "ChromeSettings.controlHint": "Per immagini di una pagina, passaggio del mouse, trascinamento, tasti e ricerca di errori nella console e nella rete. Le immagini vanno al modello con cui chatti. L'estensione riceve per questo l'autorizzazione “debugger” di Chrome: Chrome mostra una barra mentre è in uso, da cui puoi fermarla. Chrome non limita più da sé l'estensione ai siti che hai autorizzato, quindi lo controlla l'estensione stessa. Si ricarica quando modifichi questa opzione.",
   "ChromeSettings.remove": "Rimuovi",
   "ChromeSettings.removeHint": "Rimuovi anche l'estensione dal browser.",
   "App.rightPanelSimulator": "iOS Simulator",

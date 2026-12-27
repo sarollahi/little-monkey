@@ -7,6 +7,7 @@ There is nothing to build. The app contains these files, writes them to a folder
 - `background.js` talks to the app and carries out the agent's steps.
 - `page.js` holds the functions that run inside a page.
 - `control.js` takes pictures and has a mouse and keyboard, through Chrome's `debugger` permission.
+- `inspect.js` reads the console and the network, through the same permission.
 - `popup.*` is what opens when the icon is clicked.
 - `src-tauri/src/chrome_bridge.rs` is the other end. Chrome starts `monkey-cli` and exchanges messages with it (native messaging). No port is opened.
 
