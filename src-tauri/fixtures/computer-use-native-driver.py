@@ -261,8 +261,6 @@ def main() -> int:
                 str(repo_root / "src-tauri" / "Cargo.toml"),
                 "--bin",
                 "computer-use-e2e",
-                "--features",
-                "dev-programs",
                 "--",
             ]
         production_environment = os.environ.copy()
