@@ -55,6 +55,14 @@ impl MlxOwnershipCoordinator {
         }
     }
 
+    /// For what is started without the slot and still competes for the memory.
+    pub fn refuse_during_training(&self) -> Result<(), String> {
+        match self.training.load(Ordering::SeqCst) {
+            true => Err(TRAINING_HAS_THE_MEMORY.to_string()),
+            false => Ok(()),
+        }
+    }
+
     /// `None` while anything else has the slot.
     pub fn try_acquire_for_training(&self) -> Option<TrainingLease> {
         let owner = Arc::clone(&self.transition).try_lock_owned().ok()?;

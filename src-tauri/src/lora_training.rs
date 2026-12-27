@@ -5,8 +5,9 @@
 //! [`runner`] carries it out with the [`trainer`], and [`store`] keeps the runs
 //! and the adapters. This file connects them with the app.
 //!
-//! There is one trainer, `mlx_lm` out of the signed MLX runtime, so training
-//! works on Apple Silicon and nowhere else. Every other computer gets
+//! On Apple Silicon the trainer is `mlx_lm` out of the signed MLX runtime, for
+//! MLX models. On Windows and Linux with an x86-64 processor it is [`pytorch`],
+//! for GGUF models. Every other computer gets
 //! [`ProblemCode::PlatformWithoutTrainer`] and no button.
 
 use std::collections::HashSet;
@@ -22,27 +23,33 @@ use crate::profiles::ProfileScopedPaths;
 mod base_model;
 mod chats;
 mod dataset;
+mod gguf;
 #[cfg(all(test, target_os = "macos"))]
 mod hardware_tests;
 mod preflight;
 mod problem;
+mod pytorch;
+#[cfg(all(test, not(target_os = "macos")))]
+mod pytorch_tests;
 mod runner;
 mod store;
 mod trainer;
 
 use base_model::{BaseFacts, BaseModel};
 use dataset::{Dataset, DatasetOptions, DatasetSummary, Example, SourceRequest};
-use preflight::{Preflight, Resources};
+use preflight::{Memory, Preflight, Resources};
 use problem::{Outcome, Problem, ProblemCode};
 use runner::Live;
 use store::{Order, Run, RunState};
-use trainer::{Settings, Trainer, TrainerVersion};
+use trainer::{Kind, Limits, Settings, Trainer, TrainerVersion};
 
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use runner::tests::active_adapter_in_tests;
 pub use store::Store;
 
 pub(crate) const FOLDER: &str = "lora-training-v1";
+/// PyTorch, once for all profiles. Short, for the limit of Windows on paths.
+pub(crate) const TRAINER_FOLDER: &str = "trainer";
 
 /// The option of the runtime's service that loads an adapter.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -53,6 +60,27 @@ pub fn store_in(profile_data_dir: &Path) -> Store {
     Store::new(profile_data_dir.join(FOLDER))
 }
 
+/// The options that load the adapter which the GGUF model at `model` is
+/// switched to, for every start of `llama-server`.
+pub fn llama_arguments(profile_data_dir: &Path, model: &Path) -> Result<Vec<String>, String> {
+    let file = store_in(profile_data_dir).file_for(model).map_err(|problem| {
+        format!(
+            "this model is switched to a trained adapter that cannot be loaded: {problem}. \
+             Switch the adapter off in Runtime Hub → Training to use the model without it"
+        )
+    })?;
+    Ok(file.map_or_else(Vec::new, |file| {
+        vec!["--lora".to_string(), file.to_string_lossy().into_owned()]
+    }))
+}
+
+/// PyTorch that is being set up, and why the last attempt failed.
+#[derive(Default)]
+struct SetUp {
+    running: Option<(tokio_util::sync::CancellationToken, pytorch::Progress)>,
+    problem: Option<Problem>,
+}
+
 #[derive(Default)]
 pub struct LoraTrainingState {
     live: Arc<Mutex<Option<Arc<Live>>>>,
@@ -60,7 +88,9 @@ pub struct LoraTrainingState {
     starting: tokio::sync::Mutex<()>,
     recovered: Mutex<HashSet<PathBuf>>,
     /// By the digest of the runtime package, because asking takes a second.
-    graphics_limit: Mutex<Option<(String, u64)>>,
+    limits: Mutex<Option<(String, Limits)>>,
+    set_up: Mutex<SetUp>,
+    closing: std::sync::atomic::AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -76,14 +106,22 @@ impl LoraTrainingState {
         self.live().is_some()
     }
 
+    fn is_setting_up(&self) -> bool {
+        lock(&self.set_up).running.is_some()
+    }
+
     /// Ends a run because the app closes. Waits until its processes are gone.
     pub fn interrupt_and_wait(&self, limit: Duration) {
+        self.closing.store(true, std::sync::atomic::Ordering::SeqCst);
         if let Some(live) = self.live() {
             live.interrupt();
-            let start = Instant::now();
-            while self.is_running() && start.elapsed() < limit {
-                std::thread::sleep(Duration::from_millis(50));
-            }
+        }
+        if let Some((cancel, _)) = &lock(&self.set_up).running {
+            cancel.cancel();
+        }
+        let start = Instant::now();
+        while (self.is_running() || self.is_setting_up()) && start.elapsed() < limit {
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 
@@ -130,6 +168,7 @@ impl LoraTrainingState {
 struct Folders {
     data: PathBuf,
     models: PathBuf,
+    pytorch: PathBuf,
 }
 
 impl Folders {
@@ -137,12 +176,42 @@ impl Folders {
         Ok(Self {
             data: app.profile_data_dir().map_err(Problem::storage)?,
             models: crate::models::models_dir(app).map_err(Problem::storage)?,
+            pytorch: pytorch_folder(app)?,
         })
+    }
+
+    /// The installed models of the kind that the trainer of this system reads.
+    fn bases(&self) -> Vec<BaseModel> {
+        let bases = if cfg!(target_os = "macos") {
+            self.mlx_bases()
+        } else {
+            self.gguf_bases()
+        };
+        bases
+            .into_iter()
+            .map(|base| BaseModel {
+                // Python and the window get the path as people write it.
+                path: base.path.canonicalize().map_or(base.path, crate::agent_worktrees::strip_verbatim),
+                ..base
+            })
+            .collect()
+    }
+
+    fn gguf_bases(&self) -> Vec<BaseModel> {
+        crate::models::gguf_chat_models(&self.data, &self.models)
+            .into_iter()
+            .map(|model| BaseModel {
+                path: model.path,
+                name: model.name,
+                repo: model.repo,
+                revision: model.revision,
+            })
+            .collect()
     }
 
     /// Every MLX model with a folder of its own: the ones the app downloaded
     /// and the ones the person added.
-    fn bases(&self) -> Vec<BaseModel> {
+    fn mlx_bases(&self) -> Vec<BaseModel> {
         use crate::model_sources::ModelRuntimeKind::Mlx;
         let downloaded = crate::model_sources::installed_bundles(&self.models)
             .into_iter()
@@ -161,13 +230,7 @@ impl Folders {
                 repo: None,
                 revision: None,
             });
-        downloaded
-            .chain(added)
-            .map(|base| BaseModel {
-                path: base.path.canonicalize().unwrap_or(base.path),
-                ..base
-            })
-            .collect()
+        downloaded.chain(added).collect()
     }
 
     fn base(&self, path: &Path) -> Outcome<BaseModel> {
@@ -225,8 +288,8 @@ fn installed_runtime(
 }
 
 #[cfg(target_os = "macos")]
-fn installed_trainer(data: &Path, check: Check) -> Outcome<Trainer> {
-    let install = installed_runtime(data, check)?;
+fn installed_trainer(folders: &Folders, check: Check) -> Outcome<Trainer> {
+    let install = installed_runtime(&folders.data, check)?;
     if !trainer::confinement_available() {
         return Err(Problem::new(ProblemCode::ConfinementMissing));
     }
@@ -239,8 +302,8 @@ fn installed_trainer(data: &Path, check: Check) -> Outcome<Trainer> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn installed_trainer(_data: &Path, _check: Check) -> Outcome<Trainer> {
-    Err(Problem::new(ProblemCode::PlatformWithoutTrainer))
+fn installed_trainer(folders: &Folders, _check: Check) -> Outcome<Trainer> {
+    pytorch::installed(&folders.pytorch)
 }
 
 /// Whether the installed runtime can load an adapter. Packages from before
@@ -255,9 +318,10 @@ fn adapter_loading(data: &Path) -> Outcome<()> {
         .with("package", install.package_version))
 }
 
+/// The `llama.cpp` in the app always can.
 #[cfg(not(target_os = "macos"))]
 fn adapter_loading(_data: &Path) -> Outcome<()> {
-    Err(Problem::new(ProblemCode::PlatformWithoutTrainer))
+    Ok(())
 }
 
 /// Asked of the service itself, which is covered by the package's signature.
@@ -290,10 +354,27 @@ pub struct Overview {
     active_adapters: Vec<String>,
     /// The run that is going on.
     running: Option<String>,
+    /// What is particular to the trainer for Windows and Linux.
+    pytorch: Option<PytorchView>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PytorchView {
+    /// The graphics card it uses. `None` for the processor.
+    card: Option<String>,
+    disk_bytes: u64,
 }
 
 fn overview(folders: &Folders, store: &Store, live: Option<Run>) -> Overview {
-    let trainer = installed_trainer(&folders.data, Check::Quick);
+    let trainer = installed_trainer(folders, Check::Quick);
+    let pytorch = trainer.as_ref().ok().and_then(|trainer| match &trainer.kind {
+        Kind::Mlx { .. } => None,
+        Kind::Gguf { card, disk_bytes } => Some(PytorchView {
+            card: card.as_ref().map(|card| card.name.clone()),
+            disk_bytes: *disk_bytes,
+        }),
+    });
     let bases = folders
         .bases()
         .into_iter()
@@ -333,6 +414,7 @@ fn overview(folders: &Folders, store: &Store, live: Option<Run>) -> Overview {
         adapters: store.adapters(),
         active_adapters: store.active_ids().into_values().collect(),
         running: live.map(|live| live.id),
+        pytorch,
     }
 }
 
@@ -375,7 +457,7 @@ fn prepare(
     folders: &Folders,
     store: &Store,
     trainer: Trainer,
-    graphics_limit: u64,
+    limits: Limits,
     data: Data<'_>,
     (name, base, settings): (String, &Path, Settings),
 ) -> Outcome<Prepared> {
@@ -405,11 +487,15 @@ fn prepare(
     };
     std::fs::create_dir_all(store.root()).map_err(Problem::storage)?;
     let resources = Resources {
-        graphics_limit,
-        free_memory: crate::system::available_memory_bytes(),
+        memory: trainer.memory(),
+        memory_limit: limits.memory_bytes,
+        free_memory: match &trainer.kind {
+            Kind::Gguf { card: Some(card), .. } => card.free_bytes,
+            _ => crate::system::available_memory_bytes(),
+        },
         free_disk: crate::storage_usage::free_bytes(store.root()),
     };
-    let measured = measured_peak(&store.runs(), &facts, &dataset.summary, &settings);
+    let measured = measured_peak(&store.runs(), resources.memory, &facts, &dataset.summary, &settings);
     let preflight = preflight::check(&facts, &dataset.summary, &settings, &resources, measured);
     Ok(Prepared {
         order: Order {
@@ -429,6 +515,7 @@ fn prepare(
 /// The highest peak of the finished runs that needed the same memory.
 fn measured_peak(
     runs: &[Run],
+    memory: Memory,
     base: &BaseFacts,
     dataset: &DatasetSummary,
     settings: &Settings,
@@ -445,6 +532,7 @@ fn measured_peak(
     runs.iter()
         .filter(|run| {
             run.state == RunState::Finished
+                && run.preflight.memory == memory
                 && run.base_facts.fingerprint == base.fingerprint
                 && run.dataset.sha256 == dataset.sha256
                 && shape(&run.settings) == shape(settings)
@@ -461,25 +549,33 @@ async fn blocking<T: Send + 'static>(
         .map_err(Problem::storage)?
 }
 
-/// Finds the trainer and asks it for the graphics memory, once per package.
-fn ready_trainer(state: &LoraTrainingState, folders: &Folders, store: &Store) -> Outcome<(Trainer, u64)> {
-    let trainer = installed_trainer(&folders.data, Check::Full)?;
-    let known = lock(&state.graphics_limit)
+/// Finds the trainer and asks it what it may use, once per package.
+fn ready_trainer(
+    state: &LoraTrainingState,
+    folders: &Folders,
+    store: &Store,
+) -> Outcome<(Trainer, Limits)> {
+    let mut trainer = installed_trainer(folders, Check::Full)?;
+    let known = lock(&state.limits)
         .as_ref()
         .filter(|(package, _)| *package == trainer.version.package_sha256)
-        .map(|(_, bytes)| *bytes);
-    let bytes = match known {
-        Some(bytes) => bytes,
+        .map(|(_, limits)| *limits);
+    let limits = match known {
+        Some(limits) => limits,
         None => {
             let work = store.root().join("probe");
-            let bytes = trainer.graphics_limit(&work);
+            let limits = trainer.limits(&work);
             let _ = std::fs::remove_dir_all(&work);
-            let bytes = bytes?;
-            *lock(&state.graphics_limit) = Some((trainer.version.package_sha256.clone(), bytes));
-            bytes
+            let limits = limits?;
+            *lock(&state.limits) = Some((trainer.version.package_sha256.clone(), limits));
+            limits
         }
     };
-    Ok((trainer, bytes))
+    if let Kind::Gguf { card, .. } = &mut trainer.kind {
+        // A card that worked during the set-up and does not any more.
+        card.take_if(|_| !limits.on_card);
+    }
+    Ok((trainer, limits))
 }
 
 type State<'a> = tauri::State<'a, Arc<LoraTrainingState>>;
@@ -577,11 +673,11 @@ pub async fn lora_training_repeat(
 async fn start(
     app: &tauri::AppHandle,
     state: &Arc<LoraTrainingState>,
-    prepare: impl FnOnce(&Folders, &Store, Trainer, u64) -> Outcome<Prepared> + Send + 'static,
+    prepare: impl FnOnce(&Folders, &Store, Trainer, Limits) -> Outcome<Prepared> + Send + 'static,
 ) -> Outcome<Run> {
     use tauri::Manager;
     let _starting = state.starting.lock().await;
-    if state.is_running() {
+    if state.is_running() || state.is_setting_up() {
         return Err(Problem::new(ProblemCode::AlreadyRunning));
     }
     let folders = Folders::of(app)?;
@@ -617,14 +713,18 @@ async fn start(
     .await
 }
 
-/// Stops the MLX model that a chat uses and the video engine. The caller holds
-/// the ownership of the memory.
+/// Stops the model that a chat uses and the video engine. The caller holds the
+/// ownership of the memory.
 async fn free_graphics_memory(app: &tauri::AppHandle) -> Outcome<()> {
     use tauri::Manager;
     let busy = |error: String| Problem::new(ProblemCode::MlxBusy).because(error);
     let engines = app.state::<crate::AppState>();
     engines.generation_engine.stop().map_err(busy)?;
     engines.mlx_chat.stop().map_err(busy)?;
+    // On a Mac both kinds of models fit next to each other.
+    if !cfg!(target_os = "macos") {
+        crate::llama::llama_stop(app.clone(), app.state()).await.map_err(busy)?;
+    }
     let m3 = app.state::<crate::m3_commands::M3CommandState>();
     crate::m3_commands::unload_mlx_for_studio_locked(&m3)
         .await
@@ -713,4 +813,97 @@ pub async fn lora_adapter_set_active(
         }
     })
     .await
+}
+
+/// The same for every profile, because it holds nothing personal.
+fn pytorch_folder(app: &tauri::AppHandle) -> Outcome<PathBuf> {
+    use tauri::Manager;
+    let data = app.path().app_data_dir().map_err(Problem::storage)?;
+    Ok(data.join(TRAINER_FOLDER))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetUpView {
+    /// `None` when nothing is being set up.
+    progress: Option<pytorch::Progress>,
+    /// Why the last attempt failed.
+    problem: Option<Problem>,
+}
+
+/// Downloads PyTorch in the background. [`lora_training_set_up_status`] follows.
+#[tauri::command]
+pub async fn lora_training_set_up(
+    app: tauri::AppHandle,
+    state: State<'_>,
+) -> Result<(), Problem> {
+    let root = pytorch_folder(&app)?;
+    let state = state.inner().clone();
+    // A run reads the files that this replaces.
+    let _starting = state.starting.lock().await;
+    if state.is_running() {
+        return Err(Problem::new(ProblemCode::AlreadyRunning));
+    }
+    let cancel = tokio_util::sync::CancellationToken::new();
+    {
+        let mut set_up = lock(&state.set_up);
+        if set_up.running.is_some() {
+            return Ok(());
+        }
+        *set_up = SetUp {
+            running: Some((cancel.clone(), pytorch::Progress::default())),
+            problem: None,
+        };
+    }
+    let state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        let finished = pytorch::set_up(&root, &cancel, |now| {
+            if let Some((_, progress)) = &mut lock(&state.set_up).running {
+                *progress = now;
+            }
+        })
+        .await;
+        let closing = state.closing.load(std::sync::atomic::Ordering::SeqCst);
+        let finished = match finished {
+            // The person does not want it. After closing the app it goes on.
+            Ok(false) if !closing => blocking(move || pytorch::remove(&root)).await,
+            other => other.map(drop),
+        };
+        *lock(&state.limits) = None;
+        *lock(&state.set_up) = SetUp { running: None, problem: finished.err() };
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lora_training_set_up_status(state: State<'_>) -> SetUpView {
+    let set_up = lock(&state.set_up);
+    SetUpView {
+        progress: set_up.running.as_ref().map(|(_, progress)| *progress),
+        problem: set_up.problem.clone(),
+    }
+}
+
+/// Also deletes what was downloaded.
+#[tauri::command]
+pub fn lora_training_cancel_set_up(state: State<'_>) {
+    if let Some((cancel, _)) = &lock(&state.set_up).running {
+        cancel.cancel();
+    }
+}
+
+/// Gives the disk space of PyTorch back. Runs and adapters stay.
+#[tauri::command]
+pub async fn lora_training_remove_trainer(
+    app: tauri::AppHandle,
+    state: State<'_>,
+) -> Result<(), Problem> {
+    let root = pytorch_folder(&app)?;
+    let state = state.inner().clone();
+    let _starting = state.starting.lock().await;
+    if state.is_running() || state.is_setting_up() {
+        return Err(Problem::new(ProblemCode::AlreadyRunning));
+    }
+    *lock(&state.limits) = None;
+    blocking(move || pytorch::remove(&root)).await
 }

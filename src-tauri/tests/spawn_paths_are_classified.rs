@@ -327,9 +327,24 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         Class::ManagedService,
         "builds the command of the LoRA trainer: the verified MLX runtime's Python on the \
          fixed module `mlx_lm lora`, under `sandbox-exec` without network and with one \
-         writable folder. The options are numbers the app checked and paths it chose. \
-         `runner.rs` beside it starts the command in its own process group, which \
-         cancelling, a failure and closing the app end as a tree",
+         writable folder, or on Windows and Linux the Python that `pytorch.rs` set up on \
+         the app's own `train_gguf_lora.py`, on Linux under Landlock and seccomp. The \
+         options are numbers the app checked and paths it chose. `runner.rs` beside it \
+         starts the command in its own process group, which cancelling, a failure and \
+         closing the app end as a tree",
+    ),
+    (
+        "lora_training/pytorch.rs",
+        Class::HostUtility,
+        "`nvidia-smi` with fixed options, to find a graphics card for training, and once per \
+         set-up `pip install --no-index` of the files in `trainer-lock.json`, whose digests \
+         were checked, with the Python of that list. Cancelling ends it as a tree",
+    ),
+    (
+        "lora_training/pytorch_tests.rs",
+        Class::HostUtility,
+        "an ignored test for Windows and Linux: the `llama-server` of a release with the \
+         trained adapter, and `curl` to it on this computer",
     ),
     (
         "lora_training/hardware_tests.rs",

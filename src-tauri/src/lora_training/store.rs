@@ -25,10 +25,11 @@ use serde_json::Value;
 
 use super::base_model::{self, BaseFacts, BaseModel};
 use super::dataset::{Dataset, DatasetSummary};
+use super::gguf;
 use super::preflight::Preflight;
 use super::problem::{Outcome, Problem, ProblemCode};
 use super::trainer::{
-    adapter_config, Settings, TrainerVersion, ADAPTER_CONFIG, ADAPTER_WEIGHTS,
+    adapter_config, adapter_weights, Settings, TrainerVersion, ADAPTER_CONFIG,
 };
 use crate::m4_runtime::atomic_write_private;
 
@@ -141,7 +142,7 @@ pub fn now_ms() -> u64 {
         .unwrap_or_default()
 }
 
-fn write_json(path: &Path, value: &impl Serialize) -> Outcome<()> {
+pub(super) fn write_json(path: &Path, value: &impl Serialize) -> Outcome<()> {
     let bytes = serde_json::to_vec_pretty(value).map_err(Problem::storage)?;
     atomic_write_private(path, &bytes, true).map_err(Problem::storage)
 }
@@ -150,7 +151,7 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-fn remove_folder(path: &Path) -> Outcome<()> {
+pub(super) fn remove_folder(path: &Path) -> Outcome<()> {
     match fs::remove_dir_all(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(Problem::storage(error)),
         _ => Ok(()),
@@ -293,7 +294,8 @@ impl Store {
     /// Checks what the trainer left in `result` and makes it an adapter. Fills
     /// in `run` as finished, and stores nothing if anything is wrong with it.
     pub fn publish(&self, run: &mut Run, result: &Path) -> Outcome<()> {
-        let weights = result.join(ADAPTER_WEIGHTS);
+        let name = adapter_weights(&run.base.path);
+        let weights = result.join(name);
         let size_bytes = check_weights(&weights)
             .map_err(|detail| Problem::new(ProblemCode::ResultInvalid).because(detail))?;
         let weights_sha256 =
@@ -312,7 +314,7 @@ impl Store {
         let published = (|| {
             let config = staging.join("adapter").join(ADAPTER_CONFIG);
             write_json(&config, &adapter_config(&run.settings))?;
-            fs::rename(&weights, config.with_file_name(ADAPTER_WEIGHTS))
+            fs::rename(&weights, config.with_file_name(name))
                 .map_err(Problem::storage)?;
             write_json(&staging.join("origin.json"), run)?;
             fs::rename(&staging, self.adapter_folder(&run.id)).map_err(Problem::storage)
@@ -361,10 +363,11 @@ impl Store {
         Ok(())
     }
 
-    /// The folder of the adapter to load with the model at `base`, after
-    /// checking that it is what the run made and that the model is the one it
-    /// was made for. An error if one is switched on and cannot be used: loading
-    /// the model without it would not be what the person asked for.
+    /// The adapter to load with the model at `base`, after checking that it is
+    /// what the run made and that the model is the one it was made for. An error
+    /// if one is switched on and cannot be used: loading the model without it
+    /// would not be what the person asked for. MLX loads the folder, and
+    /// `llama.cpp` the file in it, which [`Self::file_for`] gives.
     pub fn active_for(&self, base: &Path) -> Outcome<Option<PathBuf>> {
         match self.active_ids().get(&key(base)) {
             Some(id) => self.verified(&self.adapter(id)?).map(Some),
@@ -372,12 +375,17 @@ impl Store {
         }
     }
 
+    /// The file that `llama-server --lora` loads with the GGUF model at `base`.
+    pub fn file_for(&self, base: &Path) -> Outcome<Option<PathBuf>> {
+        Ok(self.active_for(base)?.map(|folder| folder.join(adapter_weights(base))))
+    }
+
     fn verified(&self, run: &Run) -> Outcome<PathBuf> {
         let folder = self.adapter_folder(&run.id).join("adapter");
         let damaged = || Problem::new(ProblemCode::AdapterDamaged).with("adapter", &run.name);
         let result = run.result.as_ref().ok_or_else(damaged)?;
         let config: Value = read_json(&folder.join(ADAPTER_CONFIG)).ok_or_else(damaged)?;
-        let found = crate::model_sources::sha256_file(&folder.join(ADAPTER_WEIGHTS));
+        let found = crate::model_sources::sha256_file(&folder.join(adapter_weights(&run.base.path)));
         if config != adapter_config(&run.settings)
             || found.as_deref() != Ok(result.weights_sha256.as_str())
         {
@@ -434,6 +442,9 @@ fn sha256(bytes: &[u8]) -> String {
 /// The size of a complete file of LoRA matrices, or what is wrong with it. The
 /// header says where the last matrix ends, so a file cut short is noticed.
 fn check_weights(path: &Path) -> Result<u64, String> {
+    if gguf::is_gguf(path) {
+        return gguf::check_adapter(path);
+    }
     const MAX_HEADER: u64 = 64 * 1024 * 1024;
     let mut file = fs::File::open(path).map_err(|error| format!("no adapter: {error}"))?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();

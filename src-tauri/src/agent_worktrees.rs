@@ -1349,7 +1349,7 @@ fn now_ms() -> u64 {
 /// and git cannot use it either way). Applied unconditionally rather than
 /// under `cfg(windows)`: no Unix path starts with `\\?\`, and portable code
 /// stays testable on every platform.
-fn strip_verbatim(path: PathBuf) -> PathBuf {
+pub(crate) fn strip_verbatim(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
