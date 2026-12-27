@@ -125,6 +125,20 @@ export interface TrainingOverview {
   adapters: TrainingRun[];
   activeAdapters: string[];
   running: string | null;
+  /** What is particular to the trainer for Windows and Linux. */
+  pytorch: PytorchFacts | null;
+}
+
+export interface PytorchFacts {
+  /** The graphics card it uses, or null for the processor. */
+  card: string | null;
+  diskBytes: number;
+}
+
+export interface SetUpProgress {
+  phase: "downloading" | "installing" | "checking";
+  doneBytes: number;
+  totalBytes: number;
 }
 
 export interface DatasetView {
@@ -152,6 +166,12 @@ export const deleteTrainingRun = (id: string) => invoke<void>("lora_training_del
 export const deleteAdapter = (id: string) => invoke<void>("lora_adapter_delete", { id });
 export const setAdapterActive = (id: string, active: boolean) =>
   invoke<void>("lora_adapter_set_active", { id, active });
+
+export const setUpTrainer = () => invoke<void>("lora_training_set_up");
+export const trainerSetUpStatus = () =>
+  invoke<{ progress: SetUpProgress | null; problem: Problem | null }>("lora_training_set_up_status");
+export const cancelTrainerSetUp = () => invoke<void>("lora_training_cancel_set_up");
+export const removeTrainer = () => invoke<void>("lora_training_remove_trainer");
 
 export function asProblem(error: unknown): Problem {
   if (error && typeof error === "object" && typeof (error as Problem).code === "string") return error as Problem;

@@ -308,6 +308,11 @@ mail-builder = { version = "0.5.0", default-features = false }
 # formulas, scripts, or external relationships.
 flate2 = "1.1.9"
 quick-xml = "0.41.0"
+# mlx_runtime.rs unpacks the MLX service package with it, as data only: that
+# extractor applies its own modes and honors no permission, symlink or device
+# entry. lora_training/pytorch.rs unpacks a Python whose digest is pinned. The
+# version is already locked through tauri-plugin-updater.
+tar = "0.4.46"
 # document_writer: reads the fonts of this computer to put the letters a PDF
 # needs into it, and reads PNG pictures. Both are the versions this workspace
 # already locks through other crates, so nothing new resolves.
@@ -398,17 +403,7 @@ wasmtime-wasi = { version = "=48.0.12", default-features = false, features = ["p
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# mlx_runtime.rs only. tar 0.4.46 is already locked and compiled through
-# tauri-plugin-updater, which unpacks macOS update archives with it. Making it
-# direct lets mlx_runtime.rs unpack the MLX service package the component hub
-# downloads, without adding a crate to the graph. macOS-scoped because
-# `mlx_runtime` itself is: the Windows and Linux builds have no MLX package to
-# unpack, so they should not carry an archive parser for one. Entries are read as
-# data only: the extractor takes bytes and a validated relative path from each
-# header and applies its own modes, so no permission, symlink, or device entry in
-# an archive is ever honored.
 [target.'cfg(target_os = "macos")'.dependencies]
-tar = "0.4.46"
 # page_picture.rs: WebKit's own picture of a page in the browser panel. The
 # versions Tauri already builds.
 block2 = "0.6"
@@ -508,3 +503,9 @@ wat = "1"
 # Keep upstream's API/FFI intact while authenticating every native runtime
 # archive before extraction. See vendor/sherpa-onnx-sys/build.rs.
 sherpa-onnx-sys = { path = "../vendor/sherpa-onnx-sys" }
+# zbus 5.19.0 with the correction of RUSTSEC-2026-0724, which upstream made only
+# in 6.9.0. The opener and single-instance plugins still need 5.x. `cargo audit`
+# does not look at a crate from a folder, so nothing reports the next notice
+# about 5.x: remove this as soon as both plugins use zbus 6. See
+# vendor/zbus/LITTLE_MONKEY_PATCH.md.
+zbus = { path = "../vendor/zbus" }

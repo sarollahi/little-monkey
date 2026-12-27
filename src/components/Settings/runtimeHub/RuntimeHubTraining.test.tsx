@@ -48,7 +48,7 @@ const finished: TrainingRun = {
   result: { weightsSha256: "f".repeat(64), sizeBytes: 3e6, sameAsRepeated: null },
 };
 const ready: TrainingOverview = {
-  trainer: run.trainer, trainerProblem: null, loadingProblem: null, runs: [], adapters: [], activeAdapters: [], running: null,
+  trainer: run.trainer, trainerProblem: null, loadingProblem: null, runs: [], adapters: [], activeAdapters: [], running: null, pytorch: null,
   bases: [
     { ...base, facts: { modelType: "llama", layers: 30, quantizationBits: 4, weightsBytes: 4e9 }, problem: null },
     { ...base, path: "/models/eyes", name: "Sees pictures", facts: null, problem: { code: "baseReadsImages" } },
@@ -78,6 +78,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -87,9 +88,44 @@ describe("the training tab", () => {
       ...ready, trainer: null, trainerProblem: { code: "platformWithoutTrainer" }, loadingProblem: { code: "platformWithoutTrainer" },
     };
     render(<RuntimeHubTraining />);
-    await screen.findByText(/Macs with Apple Silicon only/);
+    await screen.findByText(/This computer is neither/);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByLabelText("Model")).toBeNull();
+  });
+
+  it("downloads the trainer only when asked, shows how far it is, and can stop", async () => {
+    const missing = { ...ready, trainer: null, trainerProblem: { code: "trainerNotSetUp", params: { downloadBytes: "3221225472", diskBytes: "6442450944" } } };
+    answers.lora_training_overview = missing;
+    answers.lora_training_set_up_status = { progress: null, problem: null };
+    render(<RuntimeHubTraining />);
+    await screen.findByText(/downloads them once \(3.00 GB\), and they take 6.00 GB/);
+    expect(called("lora_training_set_up")).toEqual([]);
+
+    answers.lora_training_set_up_status = { progress: { phase: "downloading", doneBytes: 1073741824, totalBytes: 3221225472 }, problem: null };
+    fireEvent.click(screen.getByRole("button", { name: "Download and set up" }));
+    await screen.findByText("Downloading: 1.00 GB of 3.00 GB");
+    expect(called("lora_training_set_up")).toHaveLength(1);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("33");
+    expect(screen.queryByRole("button", { name: "Download and set up" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(called("lora_training_cancel_set_up")).toHaveLength(1);
+    answers.lora_training_set_up_status = { progress: null, problem: { code: "trainerSetupFailed", detail: "no network" } };
+    await screen.findByText(/could not be set up/, undefined, { timeout: 3000 });
+    screen.getByText("no network");
+    screen.getByRole("button", { name: "Download and set up" });
+  });
+
+  it("goes on by itself when a set-up that was started before is done", async () => {
+    answers.lora_training_overview = { ...ready, trainer: null, trainerProblem: { code: "trainerNotSetUp", params: {} } };
+    answers.lora_training_set_up_status = { progress: { phase: "installing", doneBytes: 5, totalBytes: 5 }, problem: null };
+    render(<RuntimeHubTraining />);
+    await screen.findByText(/Installing/);
+    answers.lora_training_overview = { ...ready, pytorch: { card: null, diskBytes: 1073741824 } };
+    answers.lora_training_set_up_status = { progress: null, problem: null };
+    await screen.findByText(/runs on the processor/, undefined, { timeout: 3000 });
+    screen.getByText("During a run, the chat model is unloaded and cannot answer.");
+    screen.getByRole("button", { name: "Remove the trainer (1.00 GB)" });
   });
 
   it("reads only the ticked chats, and starts only after the check", async () => {
@@ -111,7 +147,7 @@ describe("the training tab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Check this run" }));
     await screen.findByText("This run fits on this computer.");
-    const needed = screen.getByText("Graphics memory needed").parentElement as HTMLElement;
+    const needed = screen.getByText("Memory needed").parentElement as HTMLElement;
     within(needed).getByText("estimated");
 
     // Another setting needs another check.
@@ -141,7 +177,7 @@ describe("the training tab", () => {
     await screen.findByText("Held back for testing");
     expect(called("lora_training_inspect_dataset")[0].sources).toEqual([{ kind: "file", path: "/data/questions.jsonl" }]);
     fireEvent.click(screen.getByRole("button", { name: "Check this run" }));
-    await screen.findByText(/needs about 5.59 GB of graphics memory, and MLX may use 4.66 GB/);
+    await screen.findByText(/needs about 5.59 GB of memory, and training may use 4.66 GB/);
     expect(screen.queryByRole("button", { name: "Start training" })).toBeNull();
   });
 
@@ -205,8 +241,25 @@ describe("switching an adapter", () => {
 
   it("starts nothing if no MLX model was in use", async () => {
     const start = vi.fn();
-    useModelStore.setState({ active: model, mlxChat: null, start });
+    useModelStore.setState({ active: model, mlxChat: null, llamaStatus: "ready", start });
     await switchAdapter("run-1", true);
     expect(start).not.toHaveBeenCalled();
   });
+
+  it.each([["Win32", ["stop", "start chat"]], ["Linux x86_64", ["stop", "start chat"]], ["MacIntel", []]])(
+    "loads the model of llama-server again where its adapters are made (%s)",
+    async (platform, expected) => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      const order: string[] = [];
+      useModelStore.setState({
+        active: { id: "chat", name: "Chat", path: "/models/chat.gguf", runtime: "llama_cpp" } as ModelInfo,
+        mlxChat: null,
+        llamaStatus: "ready",
+        stop: async () => void order.push("stop"),
+        start: async (started) => void order.push(`start ${started.id}`),
+      });
+      await switchAdapter("run-1", true);
+      expect(order).toEqual(expected);
+    },
+  );
 });

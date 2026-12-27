@@ -99,6 +99,10 @@ pub(crate) fn available_memory_bytes() -> u64 {
     system_memory::available()
 }
 
+pub(crate) fn total_memory_bytes() -> u64 {
+    system_memory::total()
+}
+
 /// Returns a point-in-time physical-memory snapshot for comparison launch
 /// planning. The third-party syscall wrapper documents that a platform call
 /// may panic; convert that into an ordinary IPC error so model selection can

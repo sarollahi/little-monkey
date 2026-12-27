@@ -142,6 +142,15 @@ const LORA_TRAINING = [
   "scripts/build-mlx-package.mjs",
   ".github/actions/lora-training/**",
 ];
+const LORA_TRAINING_GGUF = [
+  "src-tauri/src/lora_training.rs",
+  "src-tauri/src/lora_training/**",
+  "packaging/lora/**",
+  // The llama.cpp that loads the adapters.
+  "scripts/stage-managed-runtime.mjs",
+  "scripts/lib/managedRuntimeManifest.mjs",
+  ".github/actions/lora-training-gguf/**",
+];
 
 const LINUX = "ubuntu-22.04";
 const WINDOWS = "windows-latest";
@@ -209,6 +218,7 @@ export const CHECKS = {
     ...on("macos-15", "imessage-harness", 30, IMESSAGE),
     ...on("macos-15", "mlx-hardware", 50, MLX),
     ...on("macos-15", "lora-training", 90, LORA_TRAINING),
+    ...on([LINUX, WINDOWS], "lora-training-gguf", 90, LORA_TRAINING_GGUF),
   ],
   // `sd-runtime-qualification.yml`, which decides by itself when to run.
   "sd-qualification": [

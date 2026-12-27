@@ -17,11 +17,13 @@ import {
   type TrainingOverview,
   type TrainingRun,
 } from "../../../lib/loraTraining";
+import { resolveShortcutPlatform } from "../../../lib/shortcuts";
 import { useModelStore } from "../../../store/modelStore";
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
 import { Button } from "../../ui";
 import { BusyButton, SectionHeading, Toggle } from "./RuntimeHubShared";
 import { ProblemNotice } from "./training/ProblemNotice";
+import { TrainerFacts, TrainerSetUp } from "./training/TrainerSetUp";
 import { TrainingForm } from "./training/TrainingForm";
 import { RunProgress, TrainingRunCard } from "./training/TrainingRunCard";
 
@@ -32,8 +34,11 @@ const LOOK_EVERY_MS = 1000;
  * one: an adapter is put on when a model is loaded.
  */
 export async function switchAdapter(id: string, active: boolean): Promise<void> {
-  const { mlxChat, active: model, stop, start } = useModelStore.getState();
-  const loaded = mlxChat?.running ? model : null;
+  const { mlxChat, llamaStatus, active: model, stop, start } = useModelStore.getState();
+  // On Windows and Linux the adapters are for the models of llama-server, and
+  // on a Mac that one is not touched.
+  const usesLlama = llamaStatus === "ready" && model?.runtime !== "mlx" && resolveShortcutPlatform() !== "macos";
+  const loaded = mlxChat?.running || usesLlama ? model : null;
   if (loaded) await stop();
   try {
     await setAdapterActive(id, active);
@@ -125,7 +130,10 @@ export function RuntimeHubTraining() {
       <ProblemNotice problem={problem} />
       {!overview && !problem && <p role="status" className="text-sm text-muted">{t("LoraTraining.loading")}</p>}
 
-      {overview?.trainerProblem && (
+      {overview?.trainerProblem?.code === "trainerNotSetUp" && (
+        <TrainerSetUp missing={overview.trainerProblem} onFinished={load} />
+      )}
+      {overview?.trainerProblem && overview.trainerProblem.code !== "trainerNotSetUp" && (
         <ProblemNotice problem={overview.trainerProblem} tone="neutral">
           {overview.trainerProblem.code === "runtimeMissing" && (
             <Button type="button" size="sm" onClick={() => setSection("runtimes")}>{t("LoraTraining.openRuntimes")}</Button>
@@ -159,7 +167,8 @@ export function RuntimeHubTraining() {
       {overview?.trainer && !running && (
         <section className="flex flex-col gap-3" aria-labelledby="training-new-heading">
           <SectionHeading id="training-new-heading" title={t("LoraTraining.newRun")} />
-          <TrainingForm bases={overview.bases} onStarted={setRunning} />
+          {overview.pytorch && <TrainerFacts facts={overview.pytorch} disabled={busy !== null} onRemoved={load} />}
+          <TrainingForm bases={overview.bases} pausesChat={overview.pytorch !== null} onStarted={setRunning} />
         </section>
       )}
 

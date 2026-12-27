@@ -288,9 +288,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::lora_training::base_model::{inspect, tests::write_model, BaseModel};
     use crate::lora_training::dataset::{build, Dataset, DatasetOptions, SourceRequest};
+    use crate::lora_training::gguf;
     use crate::lora_training::preflight::{check, Resources};
     use crate::lora_training::store::Order;
-    use crate::lora_training::trainer::{Settings, TrainerVersion};
+    use crate::lora_training::trainer::{Kind, Settings, TrainerVersion};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Instant;
@@ -336,14 +337,25 @@ pub(crate) mod tests {
     struct Fixture {
         root: PathBuf,
         store: Store,
+        model: PathBuf,
     }
 
     impl Fixture {
         fn new() -> Self {
             let root = std::env::temp_dir().join(format!("lm-lora-run-{}", uuid::Uuid::new_v4()));
-            write_model(&root.join("model"));
+            let model = root.join("model");
+            write_model(&model);
             let store = Store::new(root.join("store"));
-            Self { root, store }
+            Self { root, store, model }
+        }
+
+        /// With a model for `llama.cpp`, and what its trainer writes.
+        fn gguf() -> Self {
+            let mut fixture = Self::new();
+            fixture.model = fixture.root.join("model.gguf");
+            gguf::tests::write_model(&fixture.model, "llama");
+            gguf::tests::write_adapter(&fixture.root.join("made.gguf"));
+            fixture
         }
 
         fn trainer(&self, ending: &str) -> Trainer {
@@ -353,7 +365,7 @@ pub(crate) mod tests {
                 python: "/bin/sh".into(),
                 arguments: vec![script.to_string_lossy().into_owned()],
                 version: stand_in_version(),
-                site_packages: self.root.clone(),
+                kind: Kind::Mlx { site_packages: self.root.clone() },
                 confined: false,
             }
         }
@@ -374,7 +386,7 @@ pub(crate) mod tests {
 
         fn create(&self, repeat_of: Option<&Run>) -> Run {
             let base = BaseModel {
-                path: self.root.join("model").canonicalize().unwrap(),
+                path: self.model.canonicalize().unwrap(),
                 name: "Small".into(),
                 repo: Some("someone/small".into()),
                 revision: Some("abc".into()),
@@ -383,7 +395,8 @@ pub(crate) mod tests {
             let settings = Settings { steps: 5, ..Settings::suggested(base_facts.layers, 36) };
             let dataset = self.dataset(&settings);
             let resources = Resources {
-                graphics_limit: 1 << 40,
+                memory: Default::default(),
+                memory_limit: 1 << 40,
                 free_memory: 1 << 40,
                 free_disk: Some(1 << 40),
             };
@@ -480,6 +493,34 @@ pub(crate) mod tests {
         assert_eq!(fixture.store.adapters()[0].dataset, run.dataset);
         fixture.store.delete_adapter(&run.id).unwrap();
         assert!(fixture.store.adapters().is_empty());
+    }
+
+    #[test]
+    fn an_adapter_for_a_gguf_model_is_a_file_that_llama_cpp_loads() {
+        let fixture = Fixture::gguf();
+        let made = fixture.root.join("made.gguf");
+        let run_with = |ending: String| {
+            let mut trainer = fixture.trainer(&ending);
+            trainer.kind = Kind::Gguf { card: None, disk_bytes: 0 };
+            let live = Live::new(fixture.create(None));
+            execute(&fixture.store, &trainer, &live);
+            live.run()
+        };
+        // The trainer of this app lies next to the run.
+        let ending = format!("test -s train_gguf_lora.py -a -s gguf_weights.py && cp '{}' \"$out/adapters.gguf\"", made.display());
+        let run = run_with(ending);
+        assert_eq!((run.state, &run.problem), (RunState::Finished, &None));
+        assert_eq!(fixture.store.file_for(&run.base.path), Ok(None));
+        fixture.store.activate(&run.id).unwrap();
+        let file = fixture.store.file_for(&run.base.path).unwrap().unwrap();
+        assert_eq!(fs::read(&file).unwrap(), fs::read(&made).unwrap());
+
+        gguf::tests::write_model(&fixture.model, "qwen2");
+        let refused = fixture.store.file_for(&run.base.path).unwrap_err();
+        assert_eq!(refused.code, ProblemCode::AdapterForOtherBase);
+
+        let cut = run_with(format!("head -c 300 '{}' > \"$out/adapters.gguf\"", made.display()));
+        assert_eq!(cut.problem.unwrap().code, ProblemCode::ResultInvalid);
     }
 
     #[test]
