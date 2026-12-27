@@ -1485,6 +1485,8 @@ const translated: Record<string, string> = {
   "ChromeSettings.copied": "コピーしました",
   "ChromeSettings.showFolder": "フォルダーを表示",
   "ChromeSettings.allow": "ウェブサイトを開いて Little Monkey のアイコンをクリックし、サイトを許可するか、ページについて質問します。",
+  "ChromeSettings.control": "エージェントにページの表示とマウス・キーボードの操作を許可する",
+  "ChromeSettings.controlHint": "ページの画像、マウスの移動、ドラッグ、キー入力に使います。画像はチャット中のモデルに送られます。拡張機能に Chrome の「debugger」権限を与えます。使用中は Chrome にバーが表示され、そこで停止できます。この場合、Chrome 自体は拡張機能を許可したサイトに制限しなくなるため、拡張機能が自分で確認します。変更すると拡張機能は再読み込みされます。",
   "ChromeSettings.remove": "削除",
   "ChromeSettings.removeHint": "ブラウザからも拡張機能を削除してください。",
   "App.rightPanelSimulator": "iOS シミュレータ",

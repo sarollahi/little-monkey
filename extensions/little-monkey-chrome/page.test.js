@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { clickElement, pageForQuestion, readPage, typeText } from "./page.js";
+import { clickElement, coveredParts, pageForQuestion, readPage, targetAt, typeText } from "./page.js";
 
 // jsdom lays nothing out.
-Element.prototype.getBoundingClientRect = () => ({ width: 10, height: 10 });
+Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 });
 Element.prototype.scrollIntoView = () => undefined;
 Object.defineProperty(HTMLElement.prototype, "innerText", {
   configurable: true,
@@ -68,4 +68,34 @@ it("asks about the marked text, or else the whole page", () => {
   expect(pageForQuestion()).toMatchObject({ selection: "", text: "OneTwo" });
   getSelection().selectAllChildren(document.querySelector("p"));
   expect(pageForQuestion()).toMatchObject({ selection: "One", text: "" });
+});
+
+it("says what is at a place, and lets nothing happen in a frame of another site", () => {
+  show(`<button aria-label="Buy now"><b>x</b></button><iframe></iframe><input type="password"><canvas></canvas>`);
+  readPage();
+  const [button, frame, password, canvas] = ["button", "iframe", "input", "canvas"].map((tag) => document.querySelector(tag));
+  let there = button.firstChild;
+  document.elementFromPoint = () => there;
+  expect(targetAt(null, { x: 5, y: 6 })).toMatchObject({ kind: "button", name: "Buy now", x: 5, y: 6 });
+  expect(targetAt(1, null)).toMatchObject({ kind: "button", name: "Buy now", x: 5, y: 5 });
+  there = canvas;
+  expect(targetAt(null, { x: 5, y: 6 })).toMatchObject({ kind: "canvas", name: "" });
+  expect(targetAt(1, null).wrong).toMatch(/covered/);
+  expect(targetAt(9, null).wrong).toMatch(/Read the page again/);
+  expect(targetAt(null, { x: 5, y: 60000 }).wrong).toMatch(/outside/);
+  there = frame;
+  Object.defineProperty(frame, "contentDocument", { value: null });
+  expect(targetAt(null, { x: 5, y: 6 }).wrong).toMatch(/another site/);
+  // The keyboard goes where the cursor is.
+  expect(targetAt(null, null)).toEqual({ kind: "page", name: "" });
+  password.focus();
+  expect(targetAt(null, null)).toMatchObject({ kind: "password", secret: true });
+});
+
+it("names what a picture must not show", () => {
+  Element.prototype.getBoundingClientRect = () => ({ left: 3, top: 4, width: 10, height: 10 });
+  show(`<input value="Ada"><input type="password"><input autocomplete="cc-number"><iframe></iframe><iframe></iframe><div></div>`);
+  document.querySelector("div").attachShadow({ mode: "open" }).innerHTML = `<input autocomplete="one-time-code">`;
+  Object.defineProperty(document.querySelector("iframe"), "contentDocument", { value: null });
+  expect(coveredParts().parts).toEqual(Array(4).fill({ x: 3, y: 4, width: 10, height: 10 }));
 });

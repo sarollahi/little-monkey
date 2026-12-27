@@ -72,7 +72,7 @@ export function ChromePanel() {
         {error && <p role="alert" className="text-xs text-danger">{shownError(error)}</p>}
       </section>
 
-      {folder && (
+      {view && folder && (
         <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
           <h3 className="text-sm font-semibold">{t("ChromeSettings.addTitle")}</h3>
           <ol className="flex list-decimal flex-col gap-2 pl-4 text-xs leading-relaxed text-foreground">
@@ -99,6 +99,23 @@ export function ChromePanel() {
             </li>
             <li>{t("ChromeSettings.allow")}</li>
           </ol>
+          <label className="flex items-start gap-2 border-t border-border pt-3 text-xs text-foreground">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={view.control}
+              disabled={busy}
+              aria-describedby="chrome-control-hint"
+              onChange={(event) => {
+                const on = event.target.checked;
+                void change(() => chromeExtension.setControl(on));
+              }}
+            />
+            <span className="flex flex-col gap-1">
+              {t("ChromeSettings.control")}
+              <span id="chrome-control-hint" className="leading-relaxed text-muted">{t("ChromeSettings.controlHint")}</span>
+            </span>
+          </label>
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
             <Button size="sm" disabled={busy} onClick={() => void change(chromeExtension.remove)}>{t("ChromeSettings.remove")}</Button>
             <span className="text-xs text-muted">{t("ChromeSettings.removeHint")}</span>

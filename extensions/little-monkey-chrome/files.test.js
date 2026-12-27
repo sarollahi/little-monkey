@@ -33,5 +33,6 @@ it("asks for no site up front, and can never use one that the user did not allow
   const manifest = JSON.parse(read("manifest.json"));
   expect(manifest.host_permissions).toBeUndefined();
   expect(manifest.content_scripts).toBeUndefined();
+  // `debugger` would get past that. The app adds it only when the user wants it.
   expect(manifest.permissions).toEqual(["nativeMessaging", "scripting", "activeTab", "storage", "alarms", "tabGroups"]);
 });

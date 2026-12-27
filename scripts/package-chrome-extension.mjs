@@ -6,7 +6,7 @@
  *   node scripts/package-chrome-extension.mjs --check-since <tag of the last release>
  *
  * An installed extension reloads when the version on the disk is not the one it
- * runs (`newer_version` in chrome_bridge.rs). Different files under the same
+ * runs (`other_edition` in chrome_bridge.rs). Different files under the same
  * version would never reach it, so `--check-since` refuses them.
  */
 import { execFileSync } from "node:child_process";

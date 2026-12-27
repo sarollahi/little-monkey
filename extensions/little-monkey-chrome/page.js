@@ -89,6 +89,118 @@ export function scrollPage(up) {
   return "";
 }
 
+/**
+ * What a picture must not show, in the page's own pixels: fields for passwords,
+ * codes and cards, and frames from other sites, which the user has not allowed.
+ */
+export function coveredParts() {
+  const parts = [];
+  const add = (element, left, top) => {
+    const box = element.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0) parts.push({ x: left + box.left, y: top + box.top, width: box.width, height: box.height });
+  };
+  const search = (root, left, top) => {
+    for (const element of root.querySelectorAll("*")) {
+      if (element.localName === "input" && (element.type === "password" || /\bcc-|one-time-code/.test(element.autocomplete || ""))) add(element, left, top);
+      if (["iframe", "frame", "object", "embed", "fencedframe"].includes(element.localName)) {
+        let inside = null;
+        try {
+          inside = element.contentDocument;
+        } catch {
+          // Another site's.
+        }
+        const box = element.getBoundingClientRect();
+        if (inside) search(inside, left + box.left + element.clientLeft, top + box.top + element.clientTop);
+        else if (element.localName !== "object" || element.data) add(element, left, top);
+      }
+      const shadow = element.namespaceURI === "http://www.w3.org/1999/xhtml"
+        && (globalThis.chrome?.dom?.openOrClosedShadowRoot(element) ?? element.shadowRoot);
+      if (shadow) search(shadow, left, top);
+    }
+  };
+  search(document, 0, 0);
+  const { clientWidth, clientHeight } = document.documentElement;
+  // Without a doctype the page's height is there instead of the window's.
+  return { parts, width: Math.min(clientWidth, innerWidth), height: Math.min(clientHeight, innerHeight), whole: innerWidth, scrolled: `${scrollX} ${scrollY}` };
+}
+
+/**
+ * What is at a numbered element, at a point, or where the cursor is, and the
+ * point to send the mouse to. `wrong` says why nothing may happen there.
+ */
+export function targetAt(number, point) {
+  const tidy = (text) => (text || "").replace(/\s+/g, " ").trim().slice(0, 100);
+  const isFrame = (element) => ["iframe", "frame", "object", "embed", "fencedframe"].includes(element.localName);
+  const insideOf = (element) => {
+    try {
+      return element.contentDocument;
+    } catch {
+      return null;
+    }
+  };
+  const shadowOf = (element) => (element.namespaceURI === "http://www.w3.org/1999/xhtml"
+    && globalThis.chrome?.dom?.openOrClosedShadowRoot(element)) || element.shadowRoot;
+  const otherSite = { wrong: "This part of the page belongs to another site. Only the user can use it." };
+  const describe = (element, place) => {
+    const usable = element.closest('a[href],button,input,select,textarea,summary,label,[role],[contenteditable=""],[contenteditable=true]') ?? element;
+    const tag = usable.localName;
+    const kind = usable.getAttribute("role") || (tag === "input" ? usable.type : tag === "a" ? "link" : tag);
+    const name = tidy(usable.getAttribute("aria-label")) || tidy(usable.labels?.[0]?.innerText) || tidy(usable.innerText)
+      || tidy(usable.placeholder) || tidy(usable.title) || tidy(usable.name) || tidy(usable.alt || usable.querySelector("img[alt]")?.alt);
+    const secret = usable.type === "password" || /\bcc-|one-time-code/.test(usable.autocomplete || "");
+    return { kind, name, ...(secret ? { secret } : {}), ...place };
+  };
+
+  if (number === null && !point) {
+    let element = document.activeElement;
+    while (element) {
+      const inside = isFrame(element) ? insideOf(element) : shadowOf(element);
+      if (isFrame(element) && !inside) return otherSite;
+      if (!inside?.activeElement || inside.activeElement === inside.body) break;
+      element = inside.activeElement;
+    }
+    return !element || element === document.body ? { kind: "page", name: "" } : describe(element, {});
+  }
+
+  let wanted = null;
+  let place = point;
+  if (number !== null) {
+    wanted = document.querySelector(`[data-little-monkey="${number}"]`);
+    if (!wanted) return { wrong: `There is no element ${number} any more. Read the page again.` };
+    const seen = wanted.getBoundingClientRect();
+    if (seen.top < 0 || seen.left < 0 || seen.bottom > innerHeight || seen.right > innerWidth) {
+      wanted.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    }
+    const box = wanted.getBoundingClientRect();
+    const middle = (from, to, most) => (Math.max(from, 0) + Math.min(to, most)) / 2;
+    place = { x: middle(box.left, box.right, innerWidth), y: middle(box.top, box.bottom, innerHeight) };
+  }
+  if (place.x < 0 || place.y < 0 || place.x >= innerWidth || place.y >= innerHeight) {
+    return { wrong: "This is outside the part of the page in view" };
+  }
+  let { x, y } = place;
+  let element = document.elementFromPoint(x, y);
+  while (element) {
+    const isOther = isFrame(element);
+    const inside = isOther ? insideOf(element) : shadowOf(element);
+    if (isOther && !inside) return otherSite;
+    if (isOther) {
+      const box = element.getBoundingClientRect();
+      x -= box.left + element.clientLeft;
+      y -= box.top + element.clientTop;
+    }
+    const next = inside?.elementFromPoint(x, y);
+    if (!next || next === element) break;
+    element = next;
+  }
+  if (!element) return { wrong: "There is nothing at this place" };
+  // What lies over an element gets the click instead of it.
+  if (wanted && wanted !== element && !wanted.contains(element) && !element.contains(wanted) && !shadowOf(wanted)?.contains(element)) {
+    return { wrong: `Element ${number} is covered by something else: "${describe(element, {}).name || element.localName}"` };
+  }
+  return describe(wanted ?? element, { ...place, scrolled: `${scrollX} ${scrollY}` });
+}
+
 /** What a question about the page is asked with. */
 export function pageForQuestion() {
   const TEXT = 30000;
