@@ -32,7 +32,9 @@ function build() {
   console.log(`fetching the packaged interpreter (CPython ${PYTHON_VERSION})…`);
   installRelocatablePython(join(OUTPUT, "runtime"));
   const python = join(OUTPUT, "runtime/bin/python3");
-  execFileSync(python, ["-m", "pip", "install", "--quiet", "--upgrade", `mflux==${VERSION}`], {
+  // MFLUX 0.18.0 allows every later Pillow, but it imports `PIL._typing`, which
+  // cannot be imported since Pillow 13.
+  execFileSync(python, ["-m", "pip", "install", "--quiet", "--upgrade", `mflux==${VERSION}`, "pillow<13"], {
     stdio: "inherit",
   });
   // Again for what pip added: a package without a wheel is compiled here and may
