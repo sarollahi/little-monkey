@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, Plug, Plus, RefreshCw, Server, Trash2, X, Zap } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { isReadOnlyBriefTool, useDailyBriefStore } from "../../store/dailyBriefStore";
 import { useMcpStore } from "../../store/mcpStore";
 import { IconButton, StatusPill, type PillTone } from "../ui";
@@ -372,7 +372,7 @@ export function DailyBriefPanel({ onClose, onOpenRunCenter, onOpenAgentInbox, on
                 <textarea value={sourceArguments} onChange={(event) => setSourceArguments(event.target.value)} className="mt-1 min-h-20 w-full rounded-md border border-border bg-surface p-2 font-mono text-xs text-foreground" />
               </label>
             </div>
-            {sourceError && <p role="alert" className="mt-2 text-xs text-danger">{sourceError}</p>}
+            {sourceError && <p role="alert" className="mt-2 text-xs text-danger">{shownError(sourceError)}</p>}
             <button type="button" onClick={addConnectorSource} disabled={availableSources.length === 0} className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-foreground disabled:opacity-50">
               <Plus size={13} /> {t("DailyBriefPanel.connectors.addSource")}
             </button>

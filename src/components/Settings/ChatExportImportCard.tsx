@@ -5,7 +5,7 @@ import { chooseAndParseChatExport, writeChatImport } from "../../lib/chatExportI
 import { useKnowledgeV2Store } from "../../store/knowledgeV2Store";
 import { errorMessage } from "../../lib/errors";
 import { chooseAndContinueHarnessSession } from "../../lib/harnessSessionContinue";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 export function ChatExportImportCard({ stackId }: { stackId: string }) {
@@ -48,7 +48,7 @@ export function ChatExportImportCard({ stackId }: { stackId: string }) {
       <Button size="sm" variant="secondary" disabled={!stackId || busy} onClick={() => void run()}>{busy ? t("ChatExportImportCard.importing") : t("ChatExportImportCard.importExport")}</Button>
     </div>
     {status && <p className="mt-2 text-[11px] text-success">{status}</p>}
-    {error && <p role="alert" className="mt-2 text-[11px] text-danger">{error}</p>}
+    {error && <p role="alert" className="mt-2 text-[11px] text-danger">{shownError(error)}</p>}
     <div className="mt-3 border-t border-border pt-3">
       <p className="text-xs font-medium text-foreground">{t("ChatExportImportCard.continueCodingAgentSession")}</p>
       <p className="mt-1 text-[11px] leading-4 text-muted">
@@ -57,7 +57,7 @@ export function ChatExportImportCard({ stackId }: { stackId: string }) {
       <Button size="sm" variant="secondary" disabled={continuing}
         onClick={() => void continueHarness()}>{continuing?t("ChatExportImportCard.importing"):t("ChatExportImportCard.importCodingSession")}</Button>
       {continueStatus && <p className="mt-2 text-[11px] text-success">{continueStatus}</p>}
-      {continueError && <p role="alert" className="mt-2 text-[11px] text-danger">{continueError}</p>}
+      {continueError && <p role="alert" className="mt-2 text-[11px] text-danger">{shownError(continueError)}</p>}
     </div>
   </div>;
 }

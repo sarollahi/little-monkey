@@ -4,7 +4,7 @@ import { FolderOpen, Trash2 } from "lucide-react";
 
 import { Button, IconButton } from "../ui";
 import { ModelFiles } from "./ModelFiles";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { describeWeightFile } from "../../lib/weightFileHints";
 import {
   ALL_TASKS,
@@ -257,7 +257,7 @@ export function AddModelForm({ onSaved, initialSpec, editing = false }: AddModel
 
       {error && (
         <p className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-[11px] text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
 

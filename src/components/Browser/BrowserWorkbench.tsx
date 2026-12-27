@@ -63,7 +63,7 @@ import { Button, IconButton, Tabs } from "../ui";
 import { WorkflowDraftReview } from "./WorkflowDraftReview";
 import { WorkflowLibrary } from "./WorkflowLibrary";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 const MAX_SNAPSHOTS = 12;
@@ -552,7 +552,7 @@ export function BrowserWorkbench({ taskId, chatSessionId = null, onClose, compac
         ) : <div className="mt-6 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border p-8 text-center"><Globe2 size={28} className="text-faint" /><h3 className="mt-3 text-sm font-medium">{t("BrowserWorkbench.startIsolatedVerificationSession")}</h3><p className="mt-1 max-w-lg text-xs leading-5 text-muted">{t("BrowserWorkbench.workbenchGrantsOneExactOrigin")}</p></div>)}
         {busy && <p role="status" className="mt-3 text-xs text-muted">{t("BrowserWorkbench.running", { busy })}</p>}
         {notice && <p role="status" className="mt-3 rounded-md border border-success/30 bg-success-soft p-2 text-xs text-success">{notice}</p>}
-        {error && <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{error}</p>}
+        {error && <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{shownError(error)}</p>}
       </div>
 
       {reviewingDraft && (

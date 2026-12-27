@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Box, PlayCircle, RefreshCw, Trash2, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { sandboxEnforcement, type SandboxEnforcement } from "../../lib/sandbox";
 import { useSandboxStore } from "../../store/sandboxStore";
 import { Button, IconButton, StatusPill } from "../ui";
@@ -141,7 +141,7 @@ export function SandboxPanel({ initialCommand, onClose }: SandboxPanelProps) {
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {error && (
             <div className="mb-3 flex items-center justify-between gap-3 rounded-md border border-danger bg-danger-soft px-3 py-1.5 text-xs text-danger">
-              <span className="min-w-0 break-words">{error}</span>
+              <span className="min-w-0 break-words">{shownError(error)}</span>
               <button type="button" onClick={clearMessages} className="shrink-0 underline">
                 {t("SandboxPanel.dismiss")}
               </button>

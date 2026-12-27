@@ -10,7 +10,7 @@ import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { draftKey, isChanged, lineEnd, useFileDraftStore } from "../../store/fileDraftStore";
 import { buildSelectedFilesSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** Shape returned per-entry by the Rust `tool_list_dir` command. */
@@ -177,7 +177,7 @@ function TreeNode({
           )}
           {error && (
             <div style={{ paddingLeft: `${childIndent}px` }} className="py-1 pr-2 text-xs text-danger">
-              {error}
+              {shownError(error)}
             </div>
           )}
           {children && children.length === 0 && (
@@ -331,7 +331,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
         {!rootLoading && !rootLabel && !rootError && (
           <p className="px-2 py-1 text-xs text-faint">{t("FileTree.noWorkspaceOpen")}</p>
         )}
-        {rootError && <p className="px-2 py-1 text-xs text-danger">{rootError}</p>}
+        {rootError && <p className="px-2 py-1 text-xs text-danger">{shownError(rootError)}</p>}
         {rootEntries && rootEntries.length === 0 && (
           <p className="px-2 py-1 text-xs text-faint">{t("FileTree.workspaceEmpty")}</p>
         )}
@@ -433,7 +433,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
           ) : (
             <div className="overflow-auto p-3">
               {previewLoading && <p className="text-xs text-faint">{t("FileTree.loadingPreview")}</p>}
-              {previewError && <p className="text-xs text-danger">{previewError}</p>}
+              {previewError && <p className="text-xs text-danger">{shownError(previewError)}</p>}
               {previewContent !== null && !previewLoading && !previewError && (
                 <>
                   <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">

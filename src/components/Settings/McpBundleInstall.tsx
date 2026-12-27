@@ -4,7 +4,7 @@ import { AlertTriangle, FolderOpen, Package, X } from "lucide-react";
 
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   firstValues,
   installMcpBundle,
@@ -272,7 +272,7 @@ export function McpBundleInstall() {
       )}
       {error && (
         <p role="alert" className="mt-2 break-words text-xs leading-5 text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
       {shown && (

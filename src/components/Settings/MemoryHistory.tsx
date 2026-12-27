@@ -3,7 +3,7 @@ import { History } from "lucide-react";
 
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { clearMemoryHistory, restoreMemories } from "../../lib/memoryStudio";
 import { MEMORY_GLOBAL_ENTITY, MEMORY_KIND, listVersionedEntities } from "../../store/configRevisionStore";
@@ -59,7 +59,7 @@ export function MemoryHistory({ changedBy, onRestored }: { changedBy: unknown; o
       </div>
       {error && (
         <p role="alert" className="text-xs text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
       {open && entity === null && <p className="text-xs text-muted">{t("ChangesPanel.empty")}</p>}

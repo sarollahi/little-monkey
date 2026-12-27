@@ -19,7 +19,7 @@ import {
   type McpServerInfo,
   type McpStatus,
 } from "../../store/mcpStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { AddMcpServerForm, type McpServerDraft } from "./AddMcpServerForm";
 import { McpBundleInstall } from "./McpBundleInstall";
@@ -556,7 +556,7 @@ function ServerRow({ server }: { server: McpServerInfo }) {
       {server.status === "error" && server.error && (
         <p className="mt-1.5 text-xs text-danger">{lastErrorLine(server.error)}</p>
       )}
-      {actionError && <p className="mt-1.5 text-xs text-danger">{actionError}</p>}
+      {actionError && <p className="mt-1.5 text-xs text-danger">{shownError(actionError)}</p>}
 
       <details className="group mt-2">
         <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-muted [&::-webkit-details-marker]:hidden">
@@ -745,7 +745,7 @@ function McpConfigHistory() {
           {t("McpPanel.historyButton")}
         </Button>
       </div>
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
       {open && (
         <div className="mt-3">
           <RevisionHistoryPanel
@@ -803,7 +803,7 @@ function McpConfigHistory() {
             );
           })}
         </div>
-        {templateError && <p className="mt-2 text-xs text-danger">{templateError}</p>}
+        {templateError && <p className="mt-2 text-xs text-danger">{shownError(templateError)}</p>}
       </section>
 
       <McpBundleInstall />

@@ -16,7 +16,7 @@ import {
   loadWorkspaceImage,
   parseGeneratedImageReceipt,
 } from "../../lib/imageGeneration";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 interface GeneratedImageCardProps {
@@ -228,7 +228,7 @@ function GeneratedImageCard({ path, prompt, result, failed, onEdit }: GeneratedI
       {(detailsOpen || actionError) && (
         <div className="rounded-xl border border-border bg-surface-2 px-3 py-2 text-xs leading-relaxed text-muted">
           {detailsOpen && <p className="break-all">{t("GeneratedImage.readyAs", { name: suggestedName })}</p>}
-          {actionError && <p className="mt-1 break-words text-danger" role="alert">{actionError}</p>}
+          {actionError && <p className="mt-1 break-words text-danger" role="alert">{shownError(actionError)}</p>}
         </div>
       )}
     </figure>

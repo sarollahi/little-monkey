@@ -29,7 +29,7 @@ import {
   type DesignSourceKind,
 } from '../../lib/designToApp';
 import { artifactDataUrl, readDurableArtifact } from '../../lib/durableArtifacts';
-import { translate, useT } from '../../lib/i18n';
+import { translate, useT, shownError } from '../../lib/i18n';
 import {
   useDesignToAppStore,
   type DesignToAppProject,
@@ -185,7 +185,7 @@ function EvidenceCard({
           {t('DesignToApp.accessibilityIssueCount', { count: evidence.accessibilityIssues.length })}
         </p>
       )}
-      {evidence?.error && <p role="alert" className="mt-2 text-xs text-danger">{evidence.error}</p>}
+      {evidence?.error && <p role="alert" className="mt-2 text-xs text-danger">{shownError(evidence.error)}</p>}
       <Button size="sm" className="mt-3" disabled={busy} onClick={onCapture}>
         <Camera size={13} /> {t('DesignToApp.captureAgain')}
       </Button>
@@ -447,7 +447,7 @@ export function DesignToAppPanel({ onClose, onOpenRunCapsule }: DesignToAppPanel
                     </div>
                   ))}
                 </div>
-                {sourceErrors.length > 0 && <ul role="alert" className="mt-3 list-disc space-y-1 pl-5 text-xs text-warning">{sourceErrors.map((error) => <li key={error}>{error}</li>)}</ul>}
+                {sourceErrors.length > 0 && <ul role="alert" className="mt-3 list-disc space-y-1 pl-5 text-xs text-warning">{sourceErrors.map((error) => <li key={error}>{shownError(error)}</li>)}</ul>}
               </section>
 
               <section className="rounded-xl border border-border bg-surface p-4">

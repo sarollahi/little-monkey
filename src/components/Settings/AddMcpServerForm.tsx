@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "../ui";
 import { useMcpStore, type McpTransport } from "../../store/mcpStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { errorMessage } from "../../lib/errors";
 
@@ -308,7 +308,7 @@ export function AddMcpServerForm({ draft, draftVersion = 0 }: AddMcpServerFormPr
           {submitting ? t("AddMcpServerForm.addingButton") : t("AddMcpServerForm.addButton")}
         </Button>
       </div>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 
 import { Button, IconButton } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** `DevServer` in `src-tauri/src/dev_servers.rs`. */
@@ -87,7 +87,7 @@ function OnWindows() {
       )}
       {error !== null && (
         <p role="alert" className="break-words text-xs text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
     </>
@@ -161,7 +161,7 @@ export function DevServersSection({ rootsVersion }: { rootsVersion: number }) {
       {navigator.userAgent.includes("Windows") && <OnWindows />}
       {error !== null && (
         <p role="alert" className="break-words text-xs text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
       {project !== null && (

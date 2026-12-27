@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Button } from "../ui";
 import { useModelStore } from "../../store/modelStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 
 /** Heuristic for detecting an auth-required failure in `ollama pull`'s output. */
 const SIGNIN_HINT_PATTERN = /sign in|not signed in|unauthorized/i;
@@ -112,7 +112,7 @@ export function OllamaPullForm() {
 
       {errorMessage && (
         <div className="flex flex-col items-start gap-1.5">
-          <p className="text-xs text-danger">{errorMessage}</p>
+          <p className="text-xs text-danger">{shownError(errorMessage)}</p>
           {needsSignin && (
             <>
               <Button variant="secondary" size="sm" onClick={() => void signinOllama()}>

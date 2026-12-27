@@ -4,7 +4,7 @@ import { Download, RefreshCw, Search, ShieldCheck, Store } from "lucide-react";
 import type { PermissionGrant, PermissionRisk, PermissionView } from "../../lib/executableExtensionsClient";
 import { useExtensionMarketplaceStore, type ExtensionUpdatePolicy } from "../../store/extensionMarketplaceStore";
 import { Button, StatusPill, type PillTone, Phrase } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -127,7 +127,7 @@ export function ExtensionMarketplacePanel() {
           </div>
           <Button size="sm" disabled={loading} onClick={() => void refreshAll()}><RefreshCw size={13} className={loading ? "animate-spin" : ""} /> {t("ExtensionMarketplacePanel.refresh")}</Button>
         </div>
-        {error && <pre role="alert" className="mt-3 whitespace-pre-wrap rounded-md border border-danger/40 bg-danger-soft p-2 text-xs text-danger">{error}</pre>}
+        {error && <pre role="alert" className="mt-3 whitespace-pre-wrap rounded-md border border-danger/40 bg-danger-soft p-2 text-xs text-danger">{shownError(error)}</pre>}
         {notice && <p className="mt-3 rounded-md border border-success/40 bg-success-soft p-2 text-xs text-success">{notice}</p>}
       </section>
 
@@ -192,7 +192,7 @@ export function ExtensionMarketplacePanel() {
               </div>
               <p className="mt-1 break-all font-mono text-[11px] text-faint">{record.source.location}</p>
               {record.verified && <p className="mt-1 text-[11px] text-muted">{t("ExtensionMarketplacePanel.sequence", { sequence: record.verified.snapshot.sequence })} · {t("ExtensionMarketplacePanel.snapshot", { snapshotSha256: record.verified.snapshot_sha256.slice(0, 16) })} · {t("ExtensionMarketplacePanel.expires", { value: new Date(record.verified.snapshot.expires_unix_ms).toLocaleString() })}</p>}
-              {record.last_verification_error && <p className="mt-2 text-danger">{record.last_verification_error}</p>}
+              {record.last_verification_error && <p className="mt-2 text-danger">{shownError(record.last_verification_error)}</p>}
             </article>
           ))}
         </section>
@@ -252,7 +252,7 @@ export function ExtensionMarketplacePanel() {
 
             {pending.runtime_preview.requires_high_risk_approval && <label className="mt-3 flex items-start gap-2 text-xs text-foreground"><input type="checkbox" checked={reviewHighRisk} onChange={(event) => setReviewHighRisk(event.target.checked)} /><span>{t("ExtensionMarketplacePanel.iReviewedAcceptHighCritical")}</span></label>}
             {pending.runtime_preview.requires_untrusted_approval && <label className="mt-3 flex items-start gap-2 text-xs text-foreground"><input type="checkbox" checked={reviewUntrusted} onChange={(event) => setReviewUntrusted(event.target.checked)} /><span>{t("ExtensionMarketplacePanel.iUnderstandExecutableRuntimeDoes")}</span></label>}
-            {modalError && <p role="alert" className="mt-3 text-xs text-danger">{modalError}</p>}
+            {modalError && <p role="alert" className="mt-3 text-xs text-danger">{shownError(modalError)}</p>}
 
             <div className="mt-4 flex justify-end gap-2">
               <Button variant="secondary" onClick={clearPreview}>{t("ExtensionMarketplacePanel.cancel")}</Button>

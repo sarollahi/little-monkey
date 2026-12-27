@@ -8,7 +8,7 @@ import { selectSessionMessages, useSessionStore } from "../../store/sessionStore
 import { selectSideChatOpen, useSideChatStore } from "../../store/sideChatStore";
 import { isBtwNotice, parseBtwNotice, type BtwNotice } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 /**
@@ -115,7 +115,7 @@ export default function SideChatPanel({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      {error && <p className="shrink-0 px-4 pb-1 text-sm text-danger">{error}</p>}
+      {error && <p className="shrink-0 px-4 pb-1 text-sm text-danger">{shownError(error)}</p>}
 
       <form onSubmit={(e) => void handleFollowUp(e)} className="shrink-0 p-3">
         <div className="flex items-end gap-1 rounded-2xl bg-surface-2 px-3 py-2">

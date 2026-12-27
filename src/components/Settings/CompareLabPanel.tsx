@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import {
   BENCHMARK_CATEGORIES,
   buildLabReport,
@@ -723,7 +723,7 @@ function RunsSection() {
         </div>
         {startError && (
           <p role="alert" className="mt-2 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-            {startError}
+            {shownError(startError)}
           </p>
         )}
       </div>
@@ -1028,7 +1028,7 @@ function ResultCard({
           {t("CompareLab.toolUseLabel")}: {result.toolUseSuccess ? t("CompareLab.toolUseSuccess") : t("CompareLab.toolUseFailed")} ({result.toolAttempts.length})
         </p>
       )}
-      {result.error && <p className="mt-1 text-[11px] text-danger">{result.error}</p>}
+      {result.error && <p className="mt-1 text-[11px] text-danger">{shownError(result.error)}</p>}
       <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-2 font-mono text-[11px] text-muted">
         {result.content || t("CompareLab.emptyResponseState")}
       </pre>

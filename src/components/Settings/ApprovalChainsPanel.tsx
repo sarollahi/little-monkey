@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { History, ListOrdered, PlayCircle, RefreshCw } from "lucide-react";
 import { Button, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 
 /** Mirrors `src-tauri/src/approval_chains.rs`'s `ChainStage`. */
 interface ChainStage {
@@ -118,7 +118,7 @@ export function ApprovalChainsPanel() {
       </div>
 
       {error && (
-        <div className="rounded-md border border-danger/40 bg-danger-soft p-2.5 text-xs text-danger">{error}</div>
+        <div className="rounded-md border border-danger/40 bg-danger-soft p-2.5 text-xs text-danger">{shownError(error)}</div>
       )}
 
       <div className="flex flex-col gap-3">

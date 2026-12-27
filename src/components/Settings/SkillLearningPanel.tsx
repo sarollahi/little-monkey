@@ -31,7 +31,7 @@ import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
 import { useSkillLearningFocusStore } from "../../store/skillLearningFocusStore";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -290,7 +290,7 @@ export function SkillLearningPanel() {
         </Button>
       </div>
 
-      {error && <p className="rounded border border-danger bg-danger-soft px-2 py-1 text-xs text-danger">{error}</p>}
+      {error && <p className="rounded border border-danger bg-danger-soft px-2 py-1 text-xs text-danger">{shownError(error)}</p>}
 
       <label className="flex flex-col gap-1 text-xs">
         <span className="text-muted">{t("SkillLearningPanel.learningPolicy")}</span>

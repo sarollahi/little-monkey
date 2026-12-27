@@ -3,7 +3,7 @@ import { Button } from "../ui";
 import { studioClient, type GenerationEntry, type GenerationModel, type GenerationRequest, type VideoJob } from "../../lib/studioClient";
 import { useStudioRunStore } from "../../store/studioRunStore";
 import { VideoTimelinePanel } from "./VideoTimelinePanel";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -142,7 +142,7 @@ export function VideoJobsPanel() {
       <p className="mb-2 text-[11px] text-muted">
         {t("VideoJobsPanel.queuedJobsRecoverAutomaticallyWhen")}
       </p>
-      {error && <p role="alert" className="mb-2 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="mb-2 text-xs text-danger">{shownError(error)}</p>}
       <div className="mb-3 grid gap-2 rounded border border-border bg-background p-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium">{t("VideoJobsPanel.nativeContinuationStudioGallery")}</span>
@@ -197,7 +197,7 @@ export function VideoJobsPanel() {
             </span>
             {(job.sourceJobId || job.sourceGalleryEntryId) && <span className="text-[11px] text-muted" title={job.sourceGalleryEntryId ?? job.sourceJobId ?? ""}>{t("VideoJobsPanel.clip")}</span>}
             {job.error && <span className="max-w-48 truncate text-[11px] text-danger" title={job.error}>
-              {job.error}
+              {shownError(job.error)}
             </span>}
             {(job.status === "interrupted" || job.status === "failed") && (
               <Button size="sm" variant="secondary" disabled={busy === job.id}

@@ -19,7 +19,7 @@ import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { errorMessage } from "../../lib/errors";
 import { DictateAnywhereCard } from "./DictateAnywhereCard";
 import { TrayCard } from "./TrayCard";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -359,7 +359,7 @@ export function CompanionPanel() {
       />
 
       {status && <p role="status" className="text-xs text-success">{status}</p>}
-      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{shownError(error)}</p>}
     </div>
   );
 }

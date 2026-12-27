@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, StatusPill } from "../ui";
 import type { PillTone } from "../ui/StatusPill";
 import { useApiServerStore, type TokenAuditEntry } from "../../store/apiServerStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { buildWidgetEmbedSnippet } from "../../lib/chatWidgetEmbed";
 import { errorMessage } from "../../lib/errors";
@@ -436,7 +436,7 @@ export function ApiServerPanel({ onOpenRuntimeHubPairing }: { onOpenRuntimeHubPa
         </div>
         <p className="mb-1.5 text-xs text-faint">{t("ApiServerPanel.auditDescription")}</p>
 
-        {auditError && <p className="mb-1.5 text-xs text-danger">{auditError}</p>}
+        {auditError && <p className="mb-1.5 text-xs text-danger">{shownError(auditError)}</p>}
 
         {auditRows === null ? (
           <p className="px-1 text-xs text-faint">{t("ApiServerPanel.auditNotLoadedState")}</p>

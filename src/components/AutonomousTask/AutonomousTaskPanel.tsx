@@ -5,7 +5,7 @@ import { CheckCircle2, Loader2, Pause, Play, Send, Square, X, XCircle } from "lu
 import { useAutonomousTaskStore } from "../../store/autonomousTaskStore";
 import { primaryRoot } from "../../store/workspaceStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -75,7 +75,7 @@ export function AutonomousTaskPanel({ sessionId, onClose }: AutonomousTaskPanelP
         <label className="flex items-center gap-2 text-xs text-muted"><span>{t("AutonomousTaskPanel.run")}</span><select className="rounded-md border border-border bg-background px-2 py-2 text-foreground" value={targetId} onChange={(event) => setTargetId(event.target.value)}><option value="">{t("AutonomousTaskPanel.automatic")}</option>{targets.map((target) => <option key={target.id} value={target.id}>{target.name} · {wordFor(target.kind)}</option>)}</select></label>
         <Button type="submit" variant="primary" disabled={!objective.trim() || store.busy.start}><Play size={14} /> {t("AutonomousTaskPanel.start")}</Button>
       </form>
-      {store.error && <p role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{store.error}</p>}
+      {store.error && <p role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{shownError(store.error)}</p>}
       <div className="grid min-h-0 flex-1 gap-4 overflow-hidden p-5 xl:grid-cols-[minmax(15rem,.8fr)_minmax(0,1.5fr)]">
         <div className="min-h-0 overflow-y-auto rounded-lg border border-border bg-surface p-3">
           <div className="flex items-center justify-between"><h3 className="text-xs font-semibold text-foreground">{t("AutonomousTaskPanel.tasks")}</h3><Button variant="ghost" onClick={() => void store.refresh()}>{t("AutonomousTaskPanel.refresh")}</Button></div>

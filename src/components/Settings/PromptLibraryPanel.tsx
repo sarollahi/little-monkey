@@ -13,7 +13,7 @@ import {
   type PromptKind,
 } from "../../store/promptStore";
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Pin } from "lucide-react";
 import { BUILT_IN_SLASH_COMMANDS } from "../../lib/slashCommands";
@@ -294,8 +294,8 @@ export function PromptLibraryPanel() {
           {t("PromptLibraryPanel.importButton")}
         </Button>
       </div>
-      {exportError && <p className="text-xs text-danger">{exportError}</p>}
-      {importError && <p className="text-xs text-danger">{importError}</p>}
+      {exportError && <p className="text-xs text-danger">{shownError(exportError)}</p>}
+      {importError && <p className="text-xs text-danger">{shownError(importError)}</p>}
       {importedCount !== null && (
         <p className="text-xs text-muted">{t("PromptLibraryPanel.importSuccess", { count: importedCount })}</p>
       )}
@@ -324,7 +324,7 @@ export function PromptLibraryPanel() {
               {t("PromptLibraryPanel.learnDraftsStayQuarantinedUntil")}
             </p>
           </div>
-          {proposalError && <p className="text-xs text-danger">{proposalError}</p>}
+          {proposalError && <p className="text-xs text-danger">{shownError(proposalError)}</p>}
           {proposals.map((proposal) => (
             <div key={proposal.id} className="rounded-md border border-border bg-background p-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -547,7 +547,7 @@ export function PromptLibraryPanel() {
               />
             </div>
           </div>
-          {commandError && <p className="text-xs text-danger">{commandError}</p>}
+          {commandError && <p className="text-xs text-danger">{shownError(commandError)}</p>}
 
           <textarea
             value={draft.content}
@@ -565,7 +565,7 @@ export function PromptLibraryPanel() {
             className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
           />
 
-          {error && <p className="text-xs text-danger">{error}</p>}
+          {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={cancelDraft}>

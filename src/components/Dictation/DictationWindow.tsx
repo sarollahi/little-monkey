@@ -4,7 +4,7 @@ import { Check, Copy, LoaderCircle, X } from "lucide-react";
 import { blobToBase64 } from "../../lib/companionClient";
 import { dictateAnywhere, record, type DictateView, type Recording } from "../../lib/dictateAnywhere";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { Button, IconButton } from "../ui";
 
 /** Ends a dictation that was forgotten. */
@@ -100,7 +100,7 @@ export function DictationWindow() {
         onKeyDown={(event) => event.key === "Escape" && close()}
       >
         <div className="flex items-start justify-between gap-2">
-          <p role="alert" className="max-h-16 overflow-y-auto text-xs leading-relaxed text-danger">{shown.problem}</p>
+          <p role="alert" className="max-h-16 overflow-y-auto text-xs leading-relaxed text-danger">{shownError(shown.problem)}</p>
           <IconButton size="sm" autoFocus={!shown.text} aria-label={t("Dictate.close")} onClick={close}><X size={14} /></IconButton>
         </div>
         {shown.text && (

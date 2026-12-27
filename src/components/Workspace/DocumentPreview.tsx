@@ -14,7 +14,7 @@ import {
   type PreviewSlide,
 } from "../../lib/documentPreview";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 
 type Loaded = { url: string } | { office: OfficePreview };
 
@@ -49,7 +49,7 @@ export function DocumentPreview({ path }: { path: string }) {
     };
   }, [path, kind]);
 
-  if (error) return <p className="p-3 text-xs text-danger">{error}</p>;
+  if (error) return <p className="p-3 text-xs text-danger">{shownError(error)}</p>;
   if (!loaded) return <p className="p-3 text-xs text-faint">{t("FileTree.loadingPreview")}</p>;
   if ("office" in loaded) return <Office preview={loaded.office} />;
   if (kind === "pdf") return <Pdf url={loaded.url} title={path} />;

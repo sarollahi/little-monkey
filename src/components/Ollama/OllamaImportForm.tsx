@@ -3,7 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { Button } from "../ui";
 import { useModelStore } from "../../store/modelStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** Ollama tag charset (mirrors Rust `ollama::validate_tag`). */
@@ -89,7 +89,7 @@ export function OllamaImportForm() {
           {t("OllamaImportForm.pickSafetensorsButton")}
         </Button>
       </div>
-      {pickError && <p className="text-xs text-danger">{pickError}</p>}
+      {pickError && <p className="text-xs text-danger">{shownError(pickError)}</p>}
 
       {sourcePath && (
         <>
@@ -110,7 +110,7 @@ export function OllamaImportForm() {
       )}
 
       {importing && progressLine && <p className="truncate font-mono text-xs text-muted">{progressLine}</p>}
-      {errorMessage && <p className="text-xs text-danger">{errorMessage}</p>}
+      {errorMessage && <p className="text-xs text-danger">{shownError(errorMessage)}</p>}
     </div>
   );
 }

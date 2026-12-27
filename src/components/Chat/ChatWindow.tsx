@@ -53,7 +53,7 @@ import { useTalkSession } from "../Talk/useTalkSession";
 import { DictationButton, type DictationButtonHandle } from "./DictationButton";
 import { Tooltip } from "./MessageActions";
 import { WorkspaceBar } from "../Workspace/WorkspaceBar";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { detectShortcutPlatform, shortcutIdForEvent } from "../../lib/shortcuts";
 import {
   ecosystemClient,
@@ -1959,7 +1959,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               </Suspense>
             )}
             {talkStartError && (
-              <p role="alert" className="mb-1.5 truncate text-xs text-danger">{talkStartError}</p>
+              <p role="alert" className="mb-1.5 truncate text-xs text-danger">{shownError(talkStartError)}</p>
             )}
             {talkActive && talkEngine === "pipeline" && (
               // What Talk is doing, where the person doing it is already

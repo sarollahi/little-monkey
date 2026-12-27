@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Camera, Loader2, RotateCcw, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   annotateBrowser,
   captureBrowserEvidence,
@@ -111,7 +111,7 @@ function EditCard({ edit }: { edit: VisualEdit }) {
 
       {edit.error && (
         <p role="alert" className="mt-3 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
-          {edit.error}
+          {shownError(edit.error)}
         </p>
       )}
 
@@ -280,7 +280,7 @@ export function VisualEditModePanel({ onClose }: VisualEditModePanelProps) {
 
             {error && (
               <p role="alert" className="mt-3 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
-                {error}
+                {shownError(error)}
               </p>
             )}
 

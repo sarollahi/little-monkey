@@ -41,7 +41,7 @@ import {
   standingSummary,
 } from "../../lib/peersClient";
 import { errorMessage } from "../../lib/errors";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
 import "../../lib/i18n/settingsTexts";
 
@@ -406,7 +406,7 @@ export function PeersPanel() {
       {error && (
         <p role="alert" className="flex items-start gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          {error}
+          {shownError(error)}
         </p>
       )}
       {notice && (

@@ -4,7 +4,7 @@ import { FileText, FolderOpen, ScrollText } from "lucide-react";
 import { Button, StatusPill } from "../ui";
 import { useModelStore } from "../../store/modelStore";
 import { modelfileClient, type DetectedFormat, type ModelfileDryRunReport } from "../../lib/modelfileClient";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 import { formatBytes } from "../../lib/format";
 import "../../lib/i18n/settingsTexts";
@@ -246,7 +246,7 @@ export function ModelfileStudio() {
           {t("ModelfileStudio.addLicenseFileButton")}
         </Button>
       </div>
-      {pickError && <p className="text-xs text-danger">{pickError}</p>}
+      {pickError && <p className="text-xs text-danger">{shownError(pickError)}</p>}
 
       <input
         type="text"
@@ -278,7 +278,7 @@ export function ModelfileStudio() {
         )}
       </div>
 
-      {dryRunError && <p className="text-xs text-danger">{dryRunError}</p>}
+      {dryRunError && <p className="text-xs text-danger">{shownError(dryRunError)}</p>}
 
       {dryRunReport && (
         <div className="flex flex-col gap-1.5 rounded-md border border-border bg-surface p-2.5 text-xs">
@@ -325,7 +325,7 @@ export function ModelfileStudio() {
       )}
 
       {creating && progressLine && <p className="truncate font-mono text-xs text-muted">{progressLine}</p>}
-      {createError && <p className="text-xs text-danger">{createError}</p>}
+      {createError && <p className="text-xs text-danger">{shownError(createError)}</p>}
       {createdName && !createError && (
         <StatusPill tone="success">{t("ModelfileStudio.createdMessage", { name: createdName })}</StatusPill>
       )}

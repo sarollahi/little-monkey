@@ -13,7 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useDbAdminGuardrailsStore } from "../../store/dbAdminGuardrailsStore";
 import { Button, IconButton, StatusPill } from "../ui";
 import { formatBytes } from "../../lib/format";
@@ -175,7 +175,7 @@ export function DatabaseAdminGuardrailsPanel({ onClose }: DatabaseAdminGuardrail
               </div>
               {store.proposalError && (
                 <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">
-                  {store.proposalError}
+                  {shownError(store.proposalError)}
                 </div>
               )}
             </div>
@@ -293,12 +293,12 @@ export function DatabaseAdminGuardrailsPanel({ onClose }: DatabaseAdminGuardrail
 
                     {store.dryRunError && (
                       <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">
-                        {store.dryRunError}
+                        {shownError(store.dryRunError)}
                       </div>
                     )}
                     {store.applyError && (
                       <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">
-                        {store.applyError}
+                        {shownError(store.applyError)}
                       </div>
                     )}
 

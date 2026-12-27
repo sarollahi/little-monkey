@@ -27,7 +27,7 @@ import {
   type ExternalConversationMeta,
 } from "../../store/externalConversationMetaStore";
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { exportPortableSession } from "../../lib/portability";
 import { errorMessage } from "../../lib/errors";
 import type { SessionRow } from "./sessionListView";
@@ -382,7 +382,7 @@ export function ExternalConversationMenu({
       </button>
       {error && (
         <p className="px-3 py-1.5 text-xs text-danger" role="alert">
-          {error}
+          {shownError(error)}
         </p>
       )}
     </div>,
