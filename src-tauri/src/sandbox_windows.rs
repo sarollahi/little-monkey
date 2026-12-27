@@ -47,7 +47,7 @@
 //! one directory tree with nothing above it, so `C:\` is reachable by nothing the
 //! container holds. See [`AppContainer::grant_tree_access`] for the evidence and
 //! the trade. A command in a live workspace can see the names in the folders above
-//! once an administrator has allowed it, because Node does not start without; see
+//! once an administrator has allowed it, because Git and Node need that; see
 //! [`crate::windows_commands`].
 //!
 //! # Network

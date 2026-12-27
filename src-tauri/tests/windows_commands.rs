@@ -145,10 +145,21 @@ async fn node_npm_and_git_work_and_everything_else_stays_closed() {
     let project = Project::create();
     let helpers_before = helpers();
 
-    // Without an administrator: Git, and everything that only needs `NUL`.
+    // Without an administrator: everything that only needs `NUL`.
     assert_eq!(workspace_shell::folders_above(), Ok(FoldersAbove::Closed));
     let said = project.says("echo a>nul 2>nul && type nul && echo b").await;
     assert_eq!(said, "b");
+    for closed in ["node -p 1", "git init -q ."] {
+        let refused = project.run(closed).await;
+        assert_ne!(refused.exit_code, Some(0), "{closed}");
+        let refused = String::from_utf8_lossy(&refused.stderr).into_owned();
+        let told = workspace_shell::with_advice(refused);
+        assert!(told.contains("Commands on Windows"), "{told}");
+    }
+
+    windows_commands::set_sees_folders_above(&program, true).unwrap();
+    assert_eq!(workspace_shell::folders_above(), Ok(FoldersAbove::Open));
+
     let commit = "git -c user.name=x -c user.email=x@example.com commit -q -m first";
     let said = project
         .says(&format!(
@@ -156,16 +167,6 @@ async fn node_npm_and_git_work_and_everything_else_stays_closed() {
         ))
         .await;
     assert_eq!(said, "first");
-    let refused = project.run("node -p 1").await;
-    let refused = String::from_utf8_lossy(&refused.stderr).into_owned();
-    assert!(
-        workspace_shell::with_advice(refused.clone()).contains("Commands on Windows"),
-        "{refused}"
-    );
-
-    windows_commands::set_sees_folders_above(&program, true).unwrap();
-    assert_eq!(workspace_shell::folders_above(), Ok(FoldersAbove::Open));
-
     assert_eq!(project.says("node -p 1+1").await, "2");
     assert!(project.says("npm run hi").await.ends_with("42"));
     let said = project.says("node children.js").await;

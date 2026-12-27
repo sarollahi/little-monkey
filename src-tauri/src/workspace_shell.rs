@@ -728,8 +728,8 @@ fn spawn_windows_server(
     )
 }
 
-/// Whether commands of the agent see the folders above every project. Node does not
-/// start without, and on Windows an administrator has to allow it.
+/// Whether commands of the agent see the folders above every project. Git and Node do
+/// not work without, and on Windows an administrator has to allow it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FoldersAbove {
@@ -775,25 +775,26 @@ pub async fn command_folders_set(open: bool) -> Result<FoldersAbove, String> {
 }
 
 /// What a command wrote to its error output, and what the agent should do if it
-/// failed only because of [`FoldersAbove::Closed`]. What Node says by itself does not
-/// lead there.
+/// failed only because of [`FoldersAbove::Closed`]. What Node and Git say by themselves
+/// does not lead there.
 pub fn with_advice(mut error_output: String) -> String {
-    if gives_up_at_the_drive(&error_output) && folders_above() == Ok(FoldersAbove::Closed) {
-        error_output.push_str(NODE_ADVICE);
+    if gives_up_above_the_project(&error_output) && folders_above() == Ok(FoldersAbove::Closed) {
+        error_output.push_str(FOLDERS_ADVICE);
     }
     error_output
 }
 
-const NODE_ADVICE: &str = "\n[Little Monkey] Node cannot start in a confined command yet, because Windows does not let it see the folders above the project. Do not try other ways to start it. Ask the user to choose \"Allow\" in Settings → Automation → Commands on Windows, which Windows asks an administrator for, and run the command again after that. Without that, they can run it in the Terminal panel.\n";
+const FOLDERS_ADVICE: &str = "\n[Little Monkey] Git and Node cannot work in a confined command yet, because Windows does not let them see the folders above the project. Do not try other ways to start them. Ask the user to choose \"Allow\" in Settings → Automation → Commands on Windows, which Windows asks an administrator for, and run the command again after that. Without that, they can run the command in the Terminal panel.\n";
 
-/// `Error: EPERM: operation not permitted, lstat 'C:\'`
-fn gives_up_at_the_drive(error_output: &str) -> bool {
-    error_output.split(" lstat '").skip(1).any(|rest| {
+/// `Error: EPERM: operation not permitted, lstat 'C:\'` from Node, or what Git says.
+fn gives_up_above_the_project(error_output: &str) -> bool {
+    let node = error_output.split(" lstat '").skip(1).any(|rest| {
         let mut path = rest.chars();
         path.next()
             .is_some_and(|letter| letter.is_ascii_alphabetic())
             && path.as_str().starts_with(":\\'")
-    }) && error_output.contains("EPERM")
+    }) && error_output.contains("EPERM");
+    node || error_output.contains("unable to get current working directory: Permission denied")
 }
 
 /// Resolve what this shell will actually run under.
@@ -1338,18 +1339,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_node_that_may_not_see_the_drive_gets_advice() {
+    fn only_a_program_that_may_not_see_the_drive_gets_advice() {
         let said = |path: &str| {
             format!(
                 "Error: EPERM: operation not permitted, lstat '{path}'\n    at Object.realpathSync"
             )
         };
-        assert!(gives_up_at_the_drive(&said("C:\\")));
-        assert!(gives_up_at_the_drive(&said("d:\\")));
+        assert!(gives_up_above_the_project(&said("C:\\")));
+        assert!(gives_up_above_the_project(&said("d:\\")));
+        assert!(gives_up_above_the_project(
+            "fatal: unable to get current working directory: Permission denied\n"
+        ));
         for other in ["C:\\Users\\me\\secret", "/", ""] {
-            assert!(!gives_up_at_the_drive(&said(other)), "{other}");
+            assert!(!gives_up_above_the_project(&said(other)), "{other}");
         }
-        assert!(!gives_up_at_the_drive("ENOENT: no such file, lstat 'Q:\\'"));
+        assert!(!gives_up_above_the_project("ENOENT: no such file, lstat 'Q:\\'"));
         #[cfg(not(target_os = "windows"))]
         assert_eq!(with_advice(said("C:\\")), said("C:\\"));
     }

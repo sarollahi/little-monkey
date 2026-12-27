@@ -10,7 +10,8 @@
 //!    folder of its own, `\\.\pipe\LOCAL\`. Node talks to every child process over a
 //!    pipe, and does not know of that folder.
 //! 3. **The folders above the project.** Node looks at each folder on the way to a
-//!    file, from the drive on, and gives up at one that it may not even see.
+//!    file, from the drive on, and gives up at one that it may not even see. Git asks
+//!    for the full name of its folder, for which Windows looks at them as well.
 //!
 //! # Names of its own for devices
 //!
@@ -28,8 +29,9 @@
 //! folder that all users are in belong to the administrator, so the person allows
 //! that once, with the question that Windows asks for it. It goes to [`capability`],
 //! which only commands of the agent have, and is about the names of what is in the
-//! two folders, not about any file. Without it, commands run as before, and Node says
-//! `EPERM: operation not permitted, lstat 'C:\'`.
+//! two folders, not about any file. Without it, commands run as before, Node says
+//! `EPERM: operation not permitted, lstat 'C:\'`, and Git
+//! `unable to get current working directory: Permission denied`.
 //!
 //! # What still does not work
 //!

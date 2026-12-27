@@ -30,7 +30,7 @@ it("says what commands would see before it is allowed, and takes it back", async
   render(<CommandsOnWindows />);
   expect((await screen.findByText(/see the names, but not the content/)).textContent).toContain("your user folder");
   fireEvent.click(screen.getByText("Allow"));
-  expect(await screen.findByText(/Node and npm work/)).toBeTruthy();
+  expect(await screen.findByText(/Git, Node and npm work/)).toBeTruthy();
   fireEvent.click(screen.getByText("No longer allow"));
   expect(await screen.findByText("Allow")).toBeTruthy();
   expect(invoke.mock.calls.filter(([command]) => command === "command_folders_set").map(([, args]) => args)).toEqual([

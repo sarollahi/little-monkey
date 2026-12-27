@@ -9,8 +9,8 @@ import "../../lib/i18n/settingsTexts";
 /** `FoldersAbove` in `src-tauri/src/workspace_shell.rs`. */
 type FoldersAbove = "not_needed" | "closed" | "open";
 
-/** Lets Node and npm start in the agent's commands, which on Windows only an
- * administrator can allow. Nothing on other systems, where they start anyway. */
+/** Lets Git, Node and npm work in the agent's commands, which on Windows only an
+ * administrator can allow. Nothing on other systems, where they work anyway. */
 export function CommandsOnWindows() {
   const { t } = useT();
   const [folders, setFolders] = useState<FoldersAbove | null>(null);
