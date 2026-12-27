@@ -3,6 +3,7 @@ import { Command, Monitor, Pencil, Plus, RotateCcw, Save, Search, Trash2 } from 
 
 import { useT } from "../../lib/i18n";
 import { DEFAULT_PALETTE_SHORTCUT, paletteClient } from "../../lib/paletteClient";
+import { useRefusedShortcut } from "../../lib/refusedShortcuts";
 import { selectPermissionPrompting, usePermissionStore } from "../../store/permissionStore";
 import {
   defaultShortcutBindings,
@@ -26,6 +27,7 @@ import {
 } from "../../lib/shortcuts";
 import { MAX_SHORTCUT_BINDINGS, useShortcutStore } from "../../store/shortcutStore";
 import { Button } from "../ui";
+import { RefusedShortcutNotice } from "./RefusedShortcutNotice";
 import { errorMessage } from "../../lib/errors";
 
 function ShortcutKeys({ binding, platform }: { binding: ShortcutBinding; platform: ShortcutPlatform }) {
@@ -69,6 +71,7 @@ function GlobalCommandPaletteShortcutCard() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const refusal = useRefusedShortcut("commandPalette");
 
   const load = useCallback(async () => {
     const config = await paletteClient.config();
@@ -120,6 +123,7 @@ function GlobalCommandPaletteShortcutCard() {
           {t("KeyboardShortcutsPanel.paletteShortcutSaveButton")}
         </Button>
       </div>
+      <RefusedShortcutNotice className="mt-2" refusal={refusal} />
       {status && <p className="mt-1.5 text-xs text-success">{status}</p>}
       {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
     </div>

@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
+use crate::global_keys::Purpose;
 use crate::m4_runtime::atomic_write_private;
 use crate::m7_companion::M7CompanionState;
 
@@ -168,9 +169,7 @@ pub fn register(app: &tauri::AppHandle) {
     if !config.enabled {
         return;
     }
-    if let Err(error) = app.global_shortcut().register(config.shortcut.as_str()) {
-        eprintln!("dictation shortcut {}: {error}", config.shortcut);
-    }
+    crate::global_keys::reserve(app, Purpose::Dictation, &config.shortcut);
 }
 
 /// The desktop reports a held key again and again, so only the first press counts.
@@ -523,8 +522,11 @@ pub fn dictate_anywhere_save(
         }
         return Err(error);
     }
-    if let Some(reserved) = reserved.filter(|_| wanted != reserved) {
-        let _ = keys.unregister(reserved);
+    if wanted != reserved {
+        crate::global_keys::forget_refusal(&app, Purpose::Dictation);
+        if let Some(reserved) = reserved {
+            let _ = keys.unregister(reserved);
+        }
     }
     if wanted.is_none() {
         close(&app);

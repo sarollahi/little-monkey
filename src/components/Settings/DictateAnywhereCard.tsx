@@ -5,7 +5,9 @@ import { dictateAnywhere, type DictateConfig, type DictateSettings } from "../..
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { useRefusedShortcut } from "../../lib/refusedShortcuts";
 import { Button } from "../ui";
+import { RefusedShortcutNotice } from "./RefusedShortcutNotice";
 
 /** Turns on dictation into other apps and says how to start it. */
 export function DictateAnywhereCard() {
@@ -14,6 +16,7 @@ export function DictateAnywhereCard() {
   const [settings, setSettings] = useState<DictateSettings | null>(null);
   const [shortcut, setShortcut] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const refusal = useRefusedShortcut("dictation");
 
   const take = (next: DictateSettings) => {
     setSettings(next);
@@ -70,6 +73,7 @@ export function DictateAnywhereCard() {
               </Button>
             </form>
           )}
+          {!settings.needsCommand && <RefusedShortcutNotice refusal={refusal} />}
         </>
       )}
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}

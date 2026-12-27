@@ -1159,6 +1159,7 @@ pub fn run() {
         .manage(dictation::DictationRuntime::default())
         .manage(turn_notifications::TurnNotificationState::default())
         .manage(palette_state)
+        .manage(global_keys::RefusedShortcuts::default())
         .manage(dictate_anywhere_state)
         .manage(desktop_control_state)
         .manage(keep_awake::KeepAwakeState::default())
@@ -2377,6 +2378,7 @@ pub fn run() {
             command_palette::palette_show,
             command_palette::palette_config_get,
             command_palette::palette_config_save,
+            global_keys::refused_shortcuts,
             turn_notifications::turn_notification_show,
             privacy_firewall::privacy_firewall_get_policy,
             privacy_firewall::privacy_firewall_save_policy,
