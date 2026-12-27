@@ -384,7 +384,9 @@ pub async fn run_shell(
 
     Ok(serde_json::json!({
         "stdout": String::from_utf8_lossy(&output.stdout),
-        "stderr": String::from_utf8_lossy(&output.stderr),
+        "stderr": little_monkey_lib::workspace_shell::with_advice(
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ),
         "code": output.exit_code,
     }))
 }

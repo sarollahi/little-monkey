@@ -1246,6 +1246,7 @@ pub async fn tool_run_shell(
     // strings are already at or under it, and this is only the decode.
     let (stdout, stdout_truncated) = output.stdout.into_string();
     let (stderr, stderr_truncated) = output.stderr.into_string();
+    let stderr = crate::workspace_shell::with_advice(stderr);
     Ok(serde_json::json!({
         "stdout": stdout,
         "stderr": stderr,

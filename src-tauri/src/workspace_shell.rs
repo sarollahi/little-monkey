@@ -645,19 +645,34 @@ fn spawn_windows(
         let _ = container.ensure_tree_read_access_if_permitted_persistent(root)?;
     }
     let grants = vec![container.grant_tree_access_scoped(&runtime.root)?];
+    let mut env = runtime.env.clone();
+    crate::windows_commands::prepare(&container, &runtime.workspace_root, &runtime.root, &mut env)?;
     // The job comes from the controller, so its memory and process ceilings are
     // this process's effective limits rather than fixed constants. The spawn site
     // still creates the process suspended and assigns it before resuming, which is
     // what makes the bound hold from the first instruction.
-    crate::sandbox_windows::spawn_confined_child(
-        container,
-        controller.windows_job_for_spawn()?,
-        grants,
-        shell_command,
-        &runtime.cwd,
-        &runtime.env,
-        false,
-    )
+    let job = controller.windows_job_for_spawn()?;
+    let order = serde_json::to_string(&crate::windows_commands::Order {
+        container: container.name().to_vec(),
+        command: shell_command.to_string(),
+        cwd: runtime.cwd.clone(),
+        env: env.clone(),
+    })?;
+    match crate::windows_commands::session() {
+        Some(starter) => {
+            crate::sandbox_windows::spawn_in_session(starter, container, job, grants, &order)
+        }
+        // As confined, only that less works in there.
+        None => crate::sandbox_windows::spawn_confined_child(
+            container,
+            job,
+            grants,
+            shell_command,
+            &runtime.cwd,
+            &env,
+            false,
+        ),
+    }
 }
 
 /// See [`spawn_listening`].
@@ -676,8 +691,9 @@ fn spawn_windows_server(
         env.push((key.to_string(), folder.to_string_lossy().into_owned()));
     }
     if let Some(account) = crate::windows_server_account::saved().map_err(io::Error::other)? {
-        let program = crate::cli_install::bundled_cli_path()
-            .ok_or_else(|| io::Error::other("Could not find monkey-cli, which starts the server"))?;
+        let program = crate::cli_install::bundled_cli_path().ok_or_else(|| {
+            io::Error::other("Could not find monkey-cli, which starts the server")
+        })?;
         let server = crate::windows_server_account::Server {
             workspace: &runtime.workspace_root,
             command: shell_command,
@@ -711,6 +727,74 @@ fn spawn_windows_server(
         &runtime.cwd,
         &env,
     )
+}
+
+/// Whether commands of the agent see the folders above every project. Node does not
+/// start without, and on Windows an administrator has to allow it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FoldersAbove {
+    /// Only Windows closes them.
+    NotNeeded,
+    Closed,
+    Open,
+}
+
+pub fn folders_above() -> Result<FoldersAbove, String> {
+    #[cfg(target_os = "windows")]
+    return Ok(if crate::windows_commands::sees_folders_above()? {
+        FoldersAbove::Open
+    } else {
+        FoldersAbove::Closed
+    });
+    #[cfg(not(target_os = "windows"))]
+    Ok(FoldersAbove::NotNeeded)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn command_folders_get() -> Result<FoldersAbove, String> {
+    tokio::task::spawn_blocking(folders_above)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Opens them, or closes them again. Windows asks the person for it. Not a tool, so
+/// no model can call it.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn command_folders_set(open: bool) -> Result<FoldersAbove, String> {
+    #[cfg(target_os = "windows")]
+    tokio::task::spawn_blocking(move || {
+        let program = crate::cli_install::bundled_cli_path()
+            .ok_or_else(|| "Could not find monkey-cli, which does this".to_string())?;
+        crate::windows_commands::set_sees_folders_above(&program, open)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    #[cfg(not(target_os = "windows"))]
+    let _ = open;
+    command_folders_get().await
+}
+
+/// What a command wrote to its error output, and what the agent should do if it
+/// failed only because of [`FoldersAbove::Closed`]. What Node says by itself does not
+/// lead there.
+pub fn with_advice(mut error_output: String) -> String {
+    if gives_up_at_the_drive(&error_output) && folders_above() == Ok(FoldersAbove::Closed) {
+        error_output.push_str(NODE_ADVICE);
+    }
+    error_output
+}
+
+const NODE_ADVICE: &str = "\n[Little Monkey] Node cannot start in a confined command yet, because Windows does not let it see the folders above the project. Do not try other ways to start it. Ask the user to choose \"Allow\" in Settings → Automation → Commands on Windows, which Windows asks an administrator for, and run the command again after that. Without that, they can run it in the Terminal panel.\n";
+
+/// `Error: EPERM: operation not permitted, lstat 'C:\'`
+fn gives_up_at_the_drive(error_output: &str) -> bool {
+    error_output.split(" lstat '").skip(1).any(|rest| {
+        let mut path = rest.chars();
+        path.next()
+            .is_some_and(|letter| letter.is_ascii_alphabetic())
+            && path.as_str().starts_with(":\\'")
+    }) && error_output.contains("EPERM")
 }
 
 /// Resolve what this shell will actually run under.
@@ -1254,6 +1338,23 @@ mod tests {
         spawn_background(workspace_root, cwd, shell_command, ProcessLimits::default())
     }
 
+    #[test]
+    fn only_a_node_that_may_not_see_the_drive_gets_advice() {
+        let said = |path: &str| {
+            format!(
+                "Error: EPERM: operation not permitted, lstat '{path}'\n    at Object.realpathSync"
+            )
+        };
+        assert!(gives_up_at_the_drive(&said("C:\\")));
+        assert!(gives_up_at_the_drive(&said("d:\\")));
+        for other in ["C:\\Users\\me\\secret", "/", ""] {
+            assert!(!gives_up_at_the_drive(&said(other)), "{other}");
+        }
+        assert!(!gives_up_at_the_drive("ENOENT: no such file, lstat 'Q:\\'"));
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(with_advice(said("C:\\")), said("C:\\"));
+    }
+
     struct TestTree(PathBuf);
 
     impl TestTree {
@@ -1399,8 +1500,18 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         fs::create_dir_all(&workspace).unwrap();
         fs::write(workspace.join("server.pl"), SERVER).unwrap();
         let run = |listen: bool| {
-            let spawn = if listen { spawn_listening } else { spawn_background };
-            spawn(&workspace, &workspace, "/usr/bin/perl server.pl 2>&1", ProcessLimits::default()).unwrap()
+            let spawn = if listen {
+                spawn_listening
+            } else {
+                spawn_background
+            };
+            spawn(
+                &workspace,
+                &workspace,
+                "/usr/bin/perl server.pl 2>&1",
+                ProcessLimits::default(),
+            )
+            .unwrap()
         };
 
         let mut started = run(true);
@@ -1408,13 +1519,20 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         let mut said = String::new();
         let port = loop {
             let mut line = String::new();
-            assert_ne!(io::BufRead::read_line(&mut output, &mut line).unwrap(), 0, "{said}");
+            assert_ne!(
+                io::BufRead::read_line(&mut output, &mut line).unwrap(),
+                0,
+                "{said}"
+            );
             said.push_str(&line);
             if let Some(port) = line.strip_prefix("port ") {
                 break port.trim().parse::<u16>().unwrap();
             }
         };
-        assert!(!said.contains("ALLOWED") && !said.contains("failed"), "{said}");
+        assert!(
+            !said.contains("ALLOWED") && !said.contains("failed"),
+            "{said}"
+        );
         let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         client.write_all(b"you").unwrap();
         let mut answer = String::new();
@@ -1424,7 +1542,12 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
 
         // Without being asked for, it cannot even open the port.
         let mut said = String::new();
-        run(false).stdout.take().unwrap().read_to_string(&mut said).unwrap();
+        run(false)
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut said)
+            .unwrap();
         assert!(!said.contains("port ") && said.contains("Error"), "{said}");
     }
 
@@ -1614,7 +1737,8 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         fs::write(&inside_probe, "inside-probe").expect("write inside probe");
         // Configure first: on macOS this prepares the /dev/fd handle and
         // buffer, so only child-side enumeration can see the later descriptor.
-        let runtime = ShellRuntime::create(&workspace, &workspace, false).expect("create shell runtime");
+        let runtime =
+            ShellRuntime::create(&workspace, &workspace, false).expect("create shell runtime");
         let mut command = configure_tokio(
             &runtime,
             &format!(

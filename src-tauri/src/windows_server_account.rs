@@ -45,7 +45,7 @@ use windows_sys::Win32::Security::Authentication::Identity::{
     POLICY_LOOKUP_NAMES,
 };
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
-use windows_sys::Win32::Security::{LookupAccountNameW, SECURITY_MAX_SID_SIZE};
+use windows_sys::Win32::Security::{LookupAccountNameW, PSID, SECURITY_MAX_SID_SIZE};
 use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegSetKeyValueW, HKEY_LOCAL_MACHINE, REG_DWORD,
 };
@@ -105,9 +105,9 @@ impl Names {
     }
 }
 
-fn sid_text(sid: &[u32]) -> io::Result<String> {
+pub(crate) fn sid_text(sid: PSID) -> io::Result<String> {
     let mut text = std::ptr::null_mut();
-    if unsafe { ConvertSidToStringSidW(as_psid(sid), &mut text) } == 0 {
+    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
         return Err(io::Error::last_os_error());
     }
     let length = (0..)
@@ -170,7 +170,7 @@ fn credential(names: &Names) -> Result<keyring::Entry, String> {
 
 fn own_names() -> Result<(Vec<u32>, String, Names), String> {
     let person = own_user().map_err(|error| error.to_string())?;
-    let text = sid_text(&person).map_err(|error| error.to_string())?;
+    let text = sid_text(as_psid(&person)).map_err(|error| error.to_string())?;
     let names = Names::of(&text);
     Ok((person, text, names))
 }
@@ -204,7 +204,7 @@ pub fn saved() -> Result<Option<Account>, String> {
 /// is `monkey-cli`.
 pub fn set_up(program: &Path) -> Result<(), String> {
     let (_, person, names) = own_names()?;
-    let password = as_administrator(program, "create", &person)?;
+    let password = as_administrator(program, ROLE, &format!("create {person}"))?;
     credential(&names)?
         .set_password(&password)
         .map_err(|error| format!("Cannot save the credential of the dev server account: {error}"))
@@ -213,7 +213,7 @@ pub fn set_up(program: &Path) -> Result<(), String> {
 /// Removes the account. Windows asks the person for it.
 pub fn take_down(program: &Path) -> Result<(), String> {
     let (_, person, names) = own_names()?;
-    as_administrator(program, "remove", &person)?;
+    as_administrator(program, ROLE, &format!("remove {person}"))?;
     match credential(&names)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(error) => Err(format!(
@@ -379,12 +379,21 @@ struct Answer {
 }
 
 fn administer(task: &str, person: &str, port: &str, token: &str) -> Result<(), String> {
-    let port: u16 = port.parse().map_err(|_| "not a port".to_string())?;
     let names = Names::of(person);
     let result = match task {
         "create" => create(&names),
         _ => remove(&names).map(|()| String::new()),
     };
+    answer(port, token, result)
+}
+
+/// What the administrator's side has to say to [`as_administrator`].
+pub(crate) fn answer(
+    port: &str,
+    token: &str,
+    result: Result<String, String>,
+) -> Result<(), String> {
+    let port: u16 = port.parse().map_err(|_| "not a port".to_string())?;
     let answer = Answer {
         token: token.to_string(),
         result,
@@ -397,8 +406,9 @@ fn administer(task: &str, person: &str, port: &str, token: &str) -> Result<(), S
 
 /// Runs `monkey-cli` as an administrator, after the question of Windows, and waits
 /// for its answer. That comes over a connection inside this computer, because
-/// Windows passes no standard streams on to such a process.
-fn as_administrator(program: &Path, task: &str, person: &str) -> Result<String, String> {
+/// Windows passes no standard streams on to such a process. `role` and `task` are
+/// what tells it what to do, followed by what it needs for [`answer`].
+pub(crate) fn as_administrator(program: &Path, role: &str, task: &str) -> Result<String, String> {
     let failed = |error: io::Error| error.to_string();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(failed)?;
     listener.set_nonblocking(true).map_err(failed)?;
@@ -407,7 +417,7 @@ fn as_administrator(program: &Path, task: &str, person: &str) -> Result<String, 
 
     let verb = wide("runas");
     let file = wide(&program.to_string_lossy());
-    let parameters = wide(&format!("{ROLE} {task} {person} {port} {token}"));
+    let parameters = wide(&format!("{role} {task} {port} {token}"));
     let mut start = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,

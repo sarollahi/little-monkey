@@ -525,6 +525,9 @@ pub mod windows_server_limit;
 // it, tools like Next.js work in that confinement too.
 #[cfg(target_os = "windows")]
 pub mod windows_server_account;
+// What Node, npm and Git need to run in the AppContainer of the agent's commands.
+#[cfg(target_os = "windows")]
+pub mod windows_commands;
 // Local, single-machine "Team, Family, and Organization Mode" (ROADMAP.md
 // Phase 6): a named local profile switcher, capability-checked roles, and a
 // redacted audit export layered over `run_ledger`/`permissions`. See the
@@ -1755,6 +1758,8 @@ pub fn run() {
             system::system_memory_info,
             dev_servers::dev_servers_get,
             dev_servers::dev_servers_save,
+            workspace_shell::command_folders_get,
+            workspace_shell::command_folders_set,
             dev_servers::dev_server_account_get,
             dev_servers::dev_server_account_set,
             verify::verify_get_config,
