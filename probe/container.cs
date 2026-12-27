@@ -22,6 +22,7 @@ static class C {
   [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessAsUserW(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool inh, uint fl, IntPtr env, string cwd, ref SI si, out PI pi);
   static bool LowBox = false; static bool OptOut = false;
   static IntPtr Token(IntPtr sid, IntPtr caps, int n) { IntPtr own, t; if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) throw new Win32Exception(); var oa = new OA { L = Marshal.SizeOf(typeof(OA)) }; int s = NtCreateLowBoxToken(out t, own, 0xF01FF, ref oa, sid, n, caps, 0, IntPtr.Zero); if (s < 0) throw new Exception("lowbox " + s.ToString("x")); return t; }
+  [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateNamedPipeW(string n, uint open, uint mode, uint max, uint o, uint i, uint t, IntPtr sa);
   [DllImport("ntdll")] static extern int NtQueryDirectoryObject(IntPtr h, IntPtr b, int n, bool one, bool restart, ref uint c, out uint len);
   [DllImport("kernel32", SetLastError = true)] static extern bool WriteFile(IntPtr h, byte[] b, int n, out int w, IntPtr o);
   [DllImport("kernel32", SetLastError = true)] static extern bool ReadFile(IntPtr h, byte[] b, int n, out int w, IntPtr o);
@@ -68,7 +69,10 @@ static class C {
   static IntPtr Devices(string container, params string[] pairs) {
     string sddl = "D:(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")(A;;GR;;;" + container + ")(A;;0x3;;;" + container + ")"; IntPtr dir; var oa = Object(IntPtr.Zero, null, sddl);
     int s = NtCreateDirectoryObject(out dir, 0xF000F, ref oa); if (s < 0) throw new Exception("directory " + s.ToString("x"));
-    for (int i = 0; i < pairs.Length; i += 2) { IntPtr link; oa = Object(dir, pairs[i], sddl.Replace("0x3", "0x1")); var t = Text(pairs[i + 1]); s = NtCreateSymbolicLinkObject(out link, 0xF0001, ref oa, ref t); if (s < 0) throw new Exception("link " + s.ToString("x")); }
+    var folders = new Dictionary<string, IntPtr>(); Keepers.Add(dir);
+    for (int i = 0; i < pairs.Length; i += 2) { IntPtr link, at = dir; string so = ""; var parts = pairs[i].Split('\\');
+      for (int k = 0; k + 1 < parts.Length; k++) { so += "\\" + parts[k]; IntPtr inner; if (!folders.TryGetValue(so, out inner)) { oa = Object(at, parts[k], sddl); s = NtCreateDirectoryObject(out inner, 0xF000F, ref oa); if (s < 0) throw new Exception("folder " + s.ToString("x")); folders[so] = inner; } at = inner; }
+      oa = Object(at, parts[parts.Length - 1], sddl.Replace("0x3", "0x1")); var t = Text(pairs[i + 1]); s = NtCreateSymbolicLinkObject(out link, 0xF0001, ref oa, ref t); if (s < 0) throw new Exception("link " + s.ToString("x")); }
     return dir;
   }
   static string Run(IntPtr sid, IntPtr devices, string command, string cwd, int seconds) {
@@ -91,11 +95,12 @@ static class C {
     IntPtr job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); AssignProcessToJobObject(job, pi.p); var text = new StringBuilder();
     var reader = new Thread(() => { try { using (var f = new StreamReader(new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(r, true), FileAccess.Read))) { int c; while ((c = f.Read()) >= 0) lock (text) text.Append((char)c); } } catch { } }); reader.Start();
     ResumeThread(pi.t); bool late = WaitForSingleObject(pi.p, (uint)seconds * 1000) != 0; TerminateJobObject(job, 99); uint code; GetExitCodeProcess(pi.p, out code); reader.Join(2000);
-    string t; lock (text) t = text.ToString().Trim().Replace("\r", "").Replace("\n", " | "); if (t.Length > 900) t = t.Substring(0, 450) + " ... " + t.Substring(t.Length - 450);
+    string t; lock (text) t = text.ToString().Trim().Replace("\r", "").Replace("\n", " | "); if (t.Length > 3500) t = t.Substring(0, 3000) + " ... " + t.Substring(t.Length - 450);
     return note + (late ? "TIMED OUT " : "exit " + code.ToString("x") + " ") + t;
   }
+  static List<IntPtr> Keepers = new List<IntPtr>();
   static IntPtr Map = IntPtr.Zero; static string Path = null;
-  static string Try(IntPtr sid, string line, string cwd) { try { return Run(sid, Map, line, cwd, 25); } catch (Exception e) { return "FAILED " + e.Message; } }
+  static string Try(IntPtr sid, string line, string cwd) { try { return Run(sid, Map, line, cwd, 9); } catch (Exception e) { return "FAILED " + e.Message; } }
   static int Main(string[] a) {
     IntPtr sid; int hr = CreateAppContainerProfile("lm.probe", "lm.probe", "lm.probe", IntPtr.Zero, 0, out sid); if (hr != 0) DeriveAppContainerSidFromAppContainerName("lm.probe", out sid);
     string text = new SecurityIdentifier(sid).Value; if (a[0] == "sid") { Console.WriteLine(text); return 0; }
@@ -106,6 +111,16 @@ static class C {
         IntPtr d = Open(place, 1), b = Marshal.AllocHGlobal(4096); uint c = 0, n; while (NtQueryDirectoryObject(d, b, 4096, true, false, ref c, out n) == 0) { var u = (US)Marshal.PtrToStructure(b, typeof(US)); string name = Marshal.PtrToStringUni(u.B, u.L / 2); names.Add((place == @"\Device" ? @"\\.\GLOBALROOT\Device\" : @"\\.\") + name); }
       }
       File.WriteAllLines(a[1], names.ToArray()); Console.WriteLine(names.Count + " device names"); return 0;
+    }
+    if (a[0] == "pipes") {
+      string own = @"Sessions\" + Process.GetCurrentProcess().SessionId + @"\AppContainerNamedObjects\" + text + @"\";
+      foreach (var name in new[] { @"\\.\pipe\lm1", @"\\?\pipe\uv\lm1", @"\\.\pipe\LOCAL\lm1", @"\\?\pipe\LOCAL\lm1", @"\\?\pipe\LOCAL\uv\lm1", @"\\.\pipe\" + own + "lm1", @"\\.\GLOBALROOT\Device\NamedPipe\LOCAL\lm1", @"\\.\LP\lm1", @"\\.\LQ\lm1", @"\\.\LR\lm1", @"\\.\LS\lm1" })
+        foreach (uint flags in new uint[] { 0x40080003, 0x400C0003 }) {
+          IntPtr h = CreateNamedPipeW(name, flags, 0, 1, 65536, 65536, 0, IntPtr.Zero); int e = Marshal.GetLastWin32Error(); string client = "";
+          if (h != (IntPtr)(-1)) { var sa = new SA { n = Marshal.SizeOf(typeof(SA)) }; IntPtr k = CreateFileW(name, 0xC0000000, 0, ref sa, 3, 0, IntPtr.Zero); client = k == (IntPtr)(-1) ? ", client error " + Marshal.GetLastWin32Error() : ", client ok"; if (k != (IntPtr)(-1)) CloseHandle(k); CloseHandle(h); }
+          Console.Write(name + " " + flags.ToString("x") + ": " + (h == (IntPtr)(-1) ? "error " + e : "ok" + client) + "; ");
+        }
+      return 0;
     }
     if (a[0] == "scan") {
       foreach (var name in File.ReadAllLines(a[1])) {
@@ -126,8 +141,8 @@ static class C {
     }
     if (a.Length > 4) { LowBox = a[4].Contains("lowbox"); OptOut = a[4].Contains("optout"); }
     if (a[1].StartsWith("map:")) {
-      var pairs = new List<string> { "PIPE", @"\Device\NamedPipe\Sessions\" + Process.GetCurrentProcess().SessionId + @"\AppContainerNamedObjects\" + text };
-      foreach (var m in a[1].Substring(4).Split(';')) if (m != "") { pairs.Add(m.Split('=')[0]); pairs.Add(@"\??\" + m.Split('=')[1]); }
+      var pairs = new List<string>();
+      foreach (var m in a[1].Substring(4).Split(';')) if (m != "") { pairs.Add(m.Split('=')[0]); pairs.Add(m.Split('=')[1].StartsWith("\\") ? m.Split('=')[1].Replace("<own>", @"\Device\NamedPipe\Sessions\" + Process.GetCurrentProcess().SessionId + @"\AppContainerNamedObjects\" + text) : @"\??\" + m.Split('=')[1]); }
       Map = Devices(text, pairs.ToArray()); Path = a.Length > 5 ? a[5] : null; a[1] = "none";
     }
     // label, capabilities, folder, commands, how

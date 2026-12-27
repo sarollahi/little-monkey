@@ -56,15 +56,28 @@ $session = (Get-Process -Id $PID).SessionId
 icacls C:\probe\bin /grant "*${sid}:(OI)(CI)RX" /T /Q | Select-Object -Last 1
 & $p devices "$w\devices.txt"
 "C:\probe\bin\container.exe scan devices.txt" | Set-Content C:\probe\scan.txt
-& $p "scan" none $w C:\probe\scan.txt
-foreach ($d in $env:USERPROFILE, "$env:USERPROFILE\probe") { icacls $d /grant "*${sid}:(RD,RA,S)" /Q | Select-Object -Last 1 }
-$d = Split-Path $py; while ($d -ne "C:\") { icacls $d /grant "*${sid}:(RD,RA,S)" /Q | Select-Object -Last 1; $d = Split-Path $d }
+& $p "look" none $w C:\probe\scan.txt
+foreach ($d in $env:USERPROFILE, "$env:USERPROFILE\probe", "C:\", "C:\Users") { icacls $d /grant "*${sid}:(RD,RA,S)" /Q | Select-Object -Last 1 }
 "" | Set-Content "$w\nul.txt" -NoNewline
-$git = "C:\Program Files\Git"
-$letters = Get-Content C:\probe\commands.txt | ForEach-Object { "P:&$_" }
-$letters | Set-Content C:\probe\letters.txt
-$path = "N:\;N:\node_modules\npm\bin;G:\cmd;Y:\;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-& $p "letters, no administrator" "map:NUL=$w\nul.txt;P:=$w;N:=$node;G:=$git;Y:=$py" $w C:\probe\letters.txt "" $path
-foreach ($d in "C:\", "C:\Users") { icacls $d /grant "*${sid}:(RD,RA,S)" /Q | Select-Object -Last 1 }
-& $p "folders by an administrator" "map:NUL=$w\nul.txt" $w C:\probe\commands.txt
+"C:\probe\bin\container.exe pipes" | Set-Content C:\probe\pipes.txt
+$links = 'LP=\Device\NamedPipe\LOCAL;LQ=\??\pipe\LOCAL;LR=<own>;LS=\Device\NamedPipe'
+$nul = "NUL=$w\nul.txt;GLOBALROOT\Device\Null=\??\$w\nul.txt"
+& $p "pipes, no list" none $w C:\probe\pipes.txt
+& $p "pipes, links" "map:$links" $w C:\probe\pipes.txt
+& $p "pipes, PIPE to LOCAL" "map:$links;PIPE=\Device\NamedPipe\LOCAL" $w C:\probe\pipes.txt
+& $p "pipes, folder PIPE" "map:$links;PIPE\uv=\Device\NamedPipe\LOCAL\uv;PIPE\LOCAL=\Device\NamedPipe\LOCAL" $w C:\probe\pipes.txt
+@"
+node child.cjs
+echo x> \\.\GLOBALROOT\Device\Null && echo globalroot-ok
+git --version
+git init -q . && git add package.json main.js && git -c user.name=x -c user.email=x@example.com commit -q -m x && git log --oneline
+git status --short | find /c /v ""
+git diff --stat
+git clone -q . copy && echo cloned
+npx --no-install esbuild main.js
+npx --no-install tsc -v
+powershell -NoProfile -Command "`$env:PSModulePath; Get-Module -ListAvailable | Select-Object -First 3 | Out-String; Import-Module Microsoft.PowerShell.Utility; Write-Output ps-ok"
+curl -s -S -m 5 -o NUL -w "%{http_code}" https://1.1.1.1/
+"@ | Set-Content C:\probe\few.txt
+& $p "git, nested list" "map:$nul" $w C:\probe\few.txt
 exit 0
