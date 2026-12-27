@@ -411,9 +411,8 @@ function App() {
   const remoteFolder = useRemoteFolder();
   const shownFolder = useShownFolder();
   const hasShownFolder = useHasShownFolder();
-  const hasLocalFolder = Boolean(primaryRoot(useWorkspaceStore.getState().roots));
   const canOpenTab = (kind: RightTabKind) =>
-    kind === "terminal" ? hasLocalFolder : kind === "review" || kind === "diff" ? hasShownFolder : true;
+    hasShownFolder || (kind !== "terminal" && kind !== "review" && kind !== "diff");
   const runningSideTaskCount = useSideTaskStore(selectRunningSideTaskCount);
   const runningSubagentCount = useSubagentStore(selectRunningSubagentCount);
   const runningShellCount = useBackgroundShellStore(selectRunningShellTaskCount);
@@ -1878,7 +1877,7 @@ function App() {
           // terminal to the right on the way. The bottom dock is still
           // reachable from the terminal panel's own dock button.
           onClick={() => toggleRightTab("terminal")}
-          disabled={!hasLocalFolder}
+          disabled={!hasShownFolder}
           aria-label={rightTabShowing("terminal") ? t("App.closeTerminal") : t("App.openTerminal")}
           title={rightTabShowing("terminal") ? t("App.closeTerminal") : t("App.openTerminal")}
         >

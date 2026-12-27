@@ -129,6 +129,12 @@ pub enum RunnerCmd {
         #[arg(default_value = "")]
         of: String,
     },
+    /// Open the person's shell in a folder here, for a terminal on another computer.
+    #[command(hide = true)]
+    Shell {
+        /// In the spelling of `remote_connection::shell_connection`
+        folder: String,
+    },
     #[command(hide = true)]
     Child {
         #[arg(long)]
@@ -390,6 +396,7 @@ pub fn runner(command: RunnerCmd) -> Result<(), String> {
             path,
             of,
         } => print_json(&crate::remote_tools::look(&view, &computer, &path, &of)?),
+        RunnerCmd::Shell { folder } => crate::remote_tools::shell(&folder),
         RunnerCmd::Child {
             outcome,
             environment,

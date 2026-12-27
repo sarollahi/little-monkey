@@ -398,6 +398,7 @@ pub mod verify;
 // above.
 pub mod recipes;
 pub mod remote_checkpoints;
+pub mod remote_connection;
 // Platform-neutral execution contracts shared by every current and future
 // client. Keep this module free of Tauri types so the desktop app, CLI, ACP
 // bridge, daemon, workflows, and user-owned remote runners serialize the same

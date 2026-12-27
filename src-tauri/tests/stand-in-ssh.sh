@@ -5,7 +5,7 @@
 echo "$@" >> "$LM_TEST_SSH_LOG"
 while :; do
   case "$1" in
-    -T) shift ;;
+    -T|-t) shift ;;
     -*) shift 2 ;;
     *) break ;;
   esac
