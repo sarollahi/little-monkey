@@ -36,7 +36,8 @@
 //! - `sh.exe` of Git for Windows, and so Git hooks and cloning from a local folder:
 //!   it needs objects that it would share with every other Git Bash of the user, and
 //!   that is a way out.
-//! - Windows PowerShell 5.1 does not find its own commands. PowerShell 7 does.
+//! - Windows PowerShell 5.1 finds commands such as `Get-ChildItem` only after an
+//!   `Import-Module` for their module. PowerShell 7 finds them.
 
 use std::io::{self, BufRead, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -586,8 +587,9 @@ struct Instances {
     security: Security,
 }
 
-/// How many can come at the same moment. There is a new one for each that is taken.
-const WAITING: usize = 8;
+/// How many can come at the same moment. There is a new one for each that is taken,
+/// but Node can start programs faster than that, and gives up when none is free.
+const WAITING: usize = 32;
 /// How often somebody who reads is told that this is the end. Most programs need it
 /// once. Node asks again and again until the pipe itself is gone, so after this many
 /// it is. A program that writes to what it has read from this often is not known.

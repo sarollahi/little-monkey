@@ -41,12 +41,14 @@
 //! nothing granted them, not because a list remembered to leave them out.
 //!
 //! One documented narrowing, the filesystem counterpart to the loopback one
-//! below: **`cmd`'s `dir` does not work in a sandboxed run.** The tree itself is
-//! enumerable — through `FindFirstFile`, through `System.IO`, through any
+//! below: **`cmd`'s `dir` does not work in a run on a disposable copy.** The tree
+//! itself is enumerable — through `FindFirstFile`, through `System.IO`, through any
 //! language's directory API — but `DIR` reads the volume first, and the grant is
 //! one directory tree with nothing above it, so `C:\` is reachable by nothing the
-//! container holds. Widening that would put an ACE on the drive root for every
-//! run. See [`AppContainer::grant_tree_access`] for the evidence and the trade.
+//! container holds. See [`AppContainer::grant_tree_access`] for the evidence and
+//! the trade. A command in a live workspace can see the names in the folders above
+//! once an administrator has allowed it, because Node does not start without; see
+//! [`crate::windows_commands`].
 //!
 //! # Network
 //!
