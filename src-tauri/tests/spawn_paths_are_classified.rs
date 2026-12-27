@@ -215,6 +215,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the user's own interactive PTY, which is the user driving their machine",
     ),
     (
+        "remote_connection.rs",
+        Class::ManagedService,
+        "the user's own shell for a terminal that they opened in a folder here from another \
+         computer; the process becomes that shell, and no model can start it or add an argument",
+    ),
+    (
         "generation.rs",
         Class::ManagedService,
         "the bundled image/video generation server",
