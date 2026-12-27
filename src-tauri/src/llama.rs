@@ -814,6 +814,12 @@ pub async fn llama_start(
     if embeddings && projector_path.is_some() {
         return Err("A multimodal projector cannot be used when the chat server is started in embedding mode".to_string());
     }
+    // On a Mac the trainer and `llama.cpp` fit next to each other.
+    if !cfg!(target_os = "macos") {
+        app.state::<crate::m3_commands::M3CommandState>()
+            .mlx_ownership
+            .refuse_during_training()?;
+    }
     let verification_path = PathBuf::from(&model_path);
     tokio::task::spawn_blocking(move || {
         crate::model_sources::verify_managed_model_for_runtime(&verification_path)
@@ -885,6 +891,13 @@ pub async fn llama_start(
     }
 
     let resolved_ctx_size = resolve_ctx_size(ctx_size, Path::new(&model_path));
+    let adapter = {
+        let data = app.profile_data_dir().map_err(|error| error.to_string())?;
+        let model = PathBuf::from(&model_path);
+        tokio::task::spawn_blocking(move || crate::lora_training::llama_arguments(&data, &model))
+            .await
+            .map_err(|error| error.to_string())??
+    };
     let startup_alias = fresh_server_alias();
 
     // At most two attempts: the only start failure another port can fix is a
@@ -893,7 +906,7 @@ pub async fn llama_start(
     let mut retried = false;
     loop {
         state.llama.lock().map_err(|e| e.to_string())?.port = port;
-        let args = chat_server_args(
+        let mut args = chat_server_args(
             &model_path,
             projector_path.as_deref(),
             port,
@@ -903,6 +916,7 @@ pub async fn llama_start(
             &startup_alias,
             cards.as_ref(),
         );
+        args.extend_from_slice(&adapter);
 
         match spawn_and_wait_healthy(
             &app,

@@ -13,9 +13,8 @@ use super::problem::{Problem, ProblemCode};
 use super::trainer::Settings;
 
 const GIB: u64 = 1024 * 1024 * 1024;
-/// What MLX needs besides the parts that are worked out. About 50 MB in the
-/// runs that were measured; the rest is for models that nobody has measured.
-const TRAINER_OVERHEAD: u64 = GIB / 4;
+/// For so many words at a time `train_gguf_lora.py` keeps the scores.
+const SCORED_AT_ONCE: u64 = 256;
 /// Left on the disk for the rest of the computer.
 const DISK_RESERVE: u64 = GIB;
 /// The trainer pads a batch to a multiple of this.
@@ -37,11 +36,26 @@ impl Amount {
     }
 }
 
+/// What a trainer computes in. The same run needs another amount in each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Memory {
+    /// MLX, in the memory that a Mac shares with its graphics.
+    #[default]
+    Shared,
+    /// PyTorch, in a graphics card of its own.
+    Card,
+    /// PyTorch, on the processor.
+    Processor,
+}
+
 /// What the system says about itself at this moment.
 #[derive(Clone, Copy, Debug)]
 pub struct Resources {
-    /// What MLX may use on this graphics chip, as MLX reports it.
-    pub graphics_limit: u64,
+    pub memory: Memory,
+    /// What the trainer may use: on a Mac as MLX reports it, otherwise the memory
+    /// of the graphics card or of the computer.
+    pub memory_limit: u64,
     pub free_memory: u64,
     pub free_disk: Option<u64>,
 }
@@ -49,6 +63,9 @@ pub struct Resources {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preflight {
+    /// Runs from before there were several have none.
+    #[serde(default)]
+    pub memory: Memory,
     pub weights: Amount,
     /// The highest amount at any moment, the weights included.
     pub memory_needed: Amount,
@@ -73,7 +90,7 @@ pub fn check(
 ) -> Preflight {
     let memory_needed = match measured_peak {
         Some(peak) => Amount::measured(peak),
-        None => Amount::estimated(estimated_memory(base, dataset, settings)),
+        None => Amount::estimated(estimated_memory(base, dataset, settings, resources.memory)),
     };
     let disk_needed = dataset.bytes + 2 * adapter_bytes(base, settings) + 256 * 1024 * 1024;
 
@@ -85,12 +102,12 @@ pub fn check(
     if let Err(problem) = base.accepts(dataset.kind) {
         problems.push(problem);
     }
-    if memory_needed.bytes > resources.graphics_limit {
+    if memory_needed.bytes > resources.memory_limit {
         problems.push(
             Problem::new(ProblemCode::NotEnoughMemory)
                 .with("neededBytes", memory_needed.bytes)
-                .with("limitBytes", resources.graphics_limit)
-                .with("weightsBytes", base.weights_bytes),
+                .with("limitBytes", resources.memory_limit)
+                .with("weightsBytes", weights_in(resources.memory, base)),
         );
     } else if memory_needed.bytes > resources.free_memory {
         // Other programs may give memory back, so this one is not final.
@@ -120,9 +137,10 @@ pub fn check(
         );
     }
     Preflight {
-        weights: Amount::measured(base.weights_bytes),
+        memory: resources.memory,
+        weights: Amount::measured(weights_in(resources.memory, base)),
         memory_needed,
-        memory_limit: Amount::measured(resources.graphics_limit),
+        memory_limit: Amount::measured(resources.memory_limit),
         memory_free: Amount::measured(resources.free_memory),
         disk_needed: Amount::estimated(disk_needed),
         disk_free: resources.free_disk.map(Amount::measured),
@@ -133,7 +151,12 @@ pub fn check(
 
 /// The weights, what backpropagation keeps for the longest batch, the adapter
 /// with the two moments of Adam, and the program.
-fn estimated_memory(base: &BaseFacts, dataset: &DatasetSummary, settings: &Settings) -> u64 {
+fn estimated_memory(
+    base: &BaseFacts,
+    dataset: &DatasetSummary,
+    settings: &Settings,
+    memory: Memory,
+) -> u64 {
     let (hidden, inner) = (base.hidden_size as u64, base.intermediate_size as u64);
     let length = dataset
         .longest_example_tokens
@@ -142,18 +165,59 @@ fn estimated_memory(base: &BaseFacts, dataset: &DatasetSummary, settings: &Setti
     let tokens = (settings.batch_size * length) as u64;
 
     // Per token and layer: the input of each of the seven linear layers in 32
-    // bits for its adapter, and the values between them in 16 bits.
-    let kept = 4 * (6 * hidden + inner) + 2 * (8 * hidden + 3 * inner);
+    // bits for its adapter, and the values between them in 16 bits. A processor
+    // computes those in 32 bits too.
+    let number = number_bytes(memory);
+    let kept = 4 * (6 * hidden + inner) + number * (8 * hidden + 3 * inner);
     let layers = settings.layers as u64;
     let activations = if settings.save_memory {
-        tokens * (kept + layers * 2 * hidden)
+        tokens * (kept + layers * number * hidden)
     } else {
         tokens * kept * layers
     };
     // A score for every word of the vocabulary, with what its gradient needs.
     // 12 bytes for each is what the measured runs come to.
-    let scores = tokens * base.vocabulary as u64 * 12;
-    base.weights_bytes + activations + scores + 3 * adapter_bytes(base, settings) + TRAINER_OVERHEAD
+    // PyTorch computes them in portions, and between the blocks of memory that
+    // it uses again and again some lies idle.
+    let (activations, scored) = match memory {
+        Memory::Shared => (activations, tokens),
+        Memory::Card | Memory::Processor => {
+            (activations / 100 * 115, tokens.min(SCORED_AT_ONCE))
+        }
+    };
+    let scores = scored * base.vocabulary as u64 * 12;
+    weights_in(memory, base)
+        + activations
+        + scores
+        + 3 * adapter_bytes(base, settings)
+        + overhead(memory, base)
+}
+
+fn number_bytes(memory: Memory) -> u64 {
+    match memory {
+        Memory::Shared | Memory::Card => 2,
+        Memory::Processor => 4,
+    }
+}
+
+fn weights_in(memory: Memory, base: &BaseFacts) -> u64 {
+    base.weights_bytes + base.unpacked_weights * number_bytes(memory)
+}
+
+/// What a trainer needs besides the parts that are worked out.
+fn overhead(memory: Memory, base: &BaseFacts) -> u64 {
+    match memory {
+        // About 50 MB in the runs that were measured; the rest is for models
+        // that nobody has measured.
+        Memory::Shared => GIB / 4,
+        // Nobody has measured a card yet. The driver alone takes half of this.
+        Memory::Card => GIB,
+        // Python and its packages, the table of words, which is read twice, and
+        // the weights that are unpacked for a moment.
+        Memory::Processor => {
+            GIB / 4 * 3 + base.vocabulary as u64 * 7000 + base.weights_bytes / 10 * 3
+        }
+    }
 }
 
 /// Two matrices in 32 bits for each of the seven linear layers.
@@ -177,6 +241,7 @@ mod tests {
             vocabulary: 32000,
             quantization_bits: Some(4),
             weights_bytes: 4 * GIB,
+            unpacked_weights: 0,
             has_chat_template: true,
             fingerprint: String::new(),
         }
@@ -199,7 +264,8 @@ mod tests {
     }
 
     const ROOMY: Resources = Resources {
-        graphics_limit: 24 * GIB,
+        memory: Memory::Shared,
+        memory_limit: 24 * GIB,
         free_memory: 20 * GIB,
         free_disk: Some(100 * GIB),
     };
@@ -259,13 +325,85 @@ mod tests {
             (16, 768, true, 2215),
         ] {
             let settings = Settings { layers, save_memory, ..Settings::suggested(30, 90) };
-            let estimate = estimated_memory(&base, &dataset(length), &settings);
+            let estimate = estimated_memory(&base, &dataset(length), &settings, Memory::Shared);
             let measured = megabytes * 1_000_000;
             assert!(
                 (measured..measured + GIB / 2).contains(&estimate),
                 "{layers} layers, {length} tokens: {estimate} for {measured}"
             );
         }
+    }
+
+    /// The higher of the two peaks on hosted Linux and Windows computers, with
+    /// SmolLM2 135M, Qwen 2.5 0.5B, Gemma 3 270M and Llama 3.2 1B as GGUF files.
+    /// The estimate is higher than on a Mac on purpose: the two systems were up
+    /// to 40 percent apart for the same run.
+    #[test]
+    fn the_estimate_for_a_processor_covers_what_was_measured() {
+        let models = [
+            (
+                (30, 576, 1536, 49152, 103_668_480),
+                vec![
+                    (8, 64, 4, false, 1116), (16, 64, 4, false, 1312), (16, 512, 1, false, 1790),
+                    (16, 512, 4, false, 2558), (16, 512, 4, true, 1348), (16, 1024, 2, true, 1348),
+                ],
+            ),
+            (
+                (24, 896, 4864, 151936, 486_000_000),
+                vec![
+                    (8, 64, 4, false, 2419), (16, 64, 4, false, 2706), (16, 512, 1, false, 3364),
+                    (16, 512, 4, false, 5883), (16, 512, 4, true, 2728), (16, 1024, 2, true, 2737),
+                ],
+            ),
+            (
+                (18, 640, 2048, 262144, 286_000_000),
+                vec![
+                    (8, 64, 4, false, 2589), (16, 64, 4, false, 3130), (16, 512, 1, false, 3643),
+                    (16, 512, 4, false, 5478), (16, 512, 4, true, 3549), (16, 1024, 2, true, 3349),
+                ],
+            ),
+            (
+                (16, 2048, 8192, 128256, 800_000_000),
+                vec![
+                    (8, 64, 4, false, 2987), (16, 64, 4, false, 4218), (16, 512, 1, false, 4198),
+                    (16, 512, 4, false, 9150), (16, 512, 4, true, 3005),
+                ],
+            ),
+        ];
+        for ((layers, hidden_size, intermediate_size, vocabulary, weights_bytes), runs) in models {
+            let base = BaseFacts {
+                layers,
+                hidden_size,
+                intermediate_size,
+                vocabulary,
+                weights_bytes,
+                ..base()
+            };
+            for (trained, length, batch_size, save_memory, megabytes) in runs {
+                let settings = Settings {
+                    layers: trained,
+                    batch_size,
+                    save_memory,
+                    ..Settings::suggested(layers, 90)
+                };
+                let estimate =
+                    estimated_memory(&base, &dataset(length), &settings, Memory::Processor);
+                let measured = megabytes * 1_000_000;
+                assert!(
+                    (measured..measured / 10 * 16).contains(&estimate),
+                    "{hidden_size}: {trained} layers, {batch_size} of {length} tokens: \
+                     {estimate} for {measured}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn weights_that_are_kept_unpacked_count_in_full() {
+        let packed = base();
+        let unpacked = BaseFacts { unpacked_weights: 1_000_000, ..base() };
+        let more = |memory| weights_in(memory, &unpacked) - weights_in(memory, &packed);
+        assert_eq!((more(Memory::Card), more(Memory::Processor)), (2_000_000, 4_000_000));
     }
 
     #[test]

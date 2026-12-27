@@ -1064,13 +1064,76 @@ fn save_external_registry(app: &AppHandle, entries: &[ExternalModelEntry]) -> Re
 /// external MLX models, never an error: it is app-owned bookkeeping, and the
 /// whole runtime inventory would otherwise fail to build over it.
 pub(crate) fn external_mlx_entries(profile_data_dir: &Path) -> Vec<ExternalModelEntry> {
+    external_entries(profile_data_dir, model_sources::ModelRuntimeKind::Mlx)
+}
+
+/// A GGUF model that a chat can use.
+pub(crate) struct GgufChatModel {
+    pub(crate) path: PathBuf,
+    pub(crate) name: String,
+    /// Where the app downloaded it from, as far as that was written down.
+    pub(crate) repo: Option<String>,
+    pub(crate) revision: Option<String>,
+}
+
+/// The GGUF models of [`models_list_installed`], for callers without an
+/// `AppHandle`: the ones in the models folder and the ones the person added.
+pub(crate) fn gguf_chat_models(profile_data_dir: &Path, models_dir: &Path) -> Vec<GgufChatModel> {
+    let curated = curated_models();
+    let mut models = Vec::new();
+    for entry in std::fs::read_dir(models_dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let Some(file) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if !path.is_file()
+            || !file.to_lowercase().ends_with(".gguf")
+            || classify_gguf_artifact(&path, file) == GgufArtifactKind::Projector
+        {
+            continue;
+        }
+        let known = curated.iter().find(|model| model.file == file);
+        if known.is_some_and(|model| model.kind != ModelKind::Chat) {
+            continue;
+        }
+        let provenance = model_sources::load_provenance(&path).ok().flatten();
+        let name = match (&provenance, known) {
+            (Some(provenance), _) => provenance.display_name.clone(),
+            (None, Some(model)) => model.name.clone(),
+            (None, None) => strip_gguf_extension(file),
+        };
+        models.push(GgufChatModel {
+            name,
+            repo: provenance
+                .as_ref()
+                .map(|provenance| provenance.repo.clone())
+                .or_else(|| known.map(|model| model.repo.clone())),
+            revision: provenance.map(|provenance| provenance.revision),
+            path,
+        });
+    }
+    models.sort_by(|left, right| left.name.cmp(&right.name));
+    let added = external_entries(profile_data_dir, model_sources::ModelRuntimeKind::LlamaCpp);
+    models.extend(added.into_iter().map(|entry| GgufChatModel {
+        path: entry.path.into(),
+        name: entry.name,
+        repo: None,
+        revision: None,
+    }));
+    models
+}
+
+fn external_entries(
+    profile_data_dir: &Path,
+    runtime: model_sources::ModelRuntimeKind,
+) -> Vec<ExternalModelEntry> {
     let Ok(raw) = std::fs::read_to_string(profile_data_dir.join(EXTERNAL_REGISTRY_FILE)) else {
         return Vec::new();
     };
     serde_json::from_str::<Vec<ExternalModelEntry>>(&raw)
         .unwrap_or_default()
         .into_iter()
-        .filter(|entry| entry.runtime == model_sources::ModelRuntimeKind::Mlx)
+        .filter(|entry| entry.runtime == runtime)
         .collect()
 }
 

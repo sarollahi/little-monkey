@@ -1,8 +1,11 @@
-//! The one trainer there is: `mlx_lm lora` out of the signed MLX runtime that
-//! the app already installs. Nothing else is downloaded for training.
+//! The two trainers. On Apple Silicon it is `mlx_lm lora` out of the signed MLX
+//! runtime that the app already installs. On Windows and Linux it is the app's
+//! own program on PyTorch, see [`super::pytorch`]. That one takes the options of
+//! `mlx_lm` and prints its lines.
 //!
-//! This file knows its command line and what it prints. Both belong to a
-//! version, so only versions that were tried with a real run are accepted.
+//! This file knows the command line and what is printed. For `mlx_lm` both
+//! belong to a version, so only versions that were tried with a real run are
+//! accepted.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::dataset::DatasetKind;
+use super::gguf;
+use super::preflight::Memory;
 use super::problem::{Outcome, Problem, ProblemCode};
+use super::pytorch::{self, Card};
 
 /// Tried with real runs by the `lora-training` check on Apple Silicon, see
 /// `lora_training::hardware_tests`. A new version of the runtime package needs
@@ -20,7 +26,16 @@ use super::problem::{Outcome, Problem, ProblemCode};
 pub const VERIFIED_MLX_LM: [&str; 1] = ["0.31.3"];
 
 pub const ADAPTER_CONFIG: &str = "adapter_config.json";
-pub const ADAPTER_WEIGHTS: &str = "adapters.safetensors";
+
+/// The name of the file with the matrices, which `mlx_lm` and `llama.cpp` each
+/// read in their own format.
+pub fn adapter_weights(base: &Path) -> &'static str {
+    if gguf::is_gguf(base) {
+        "adapters.gguf"
+    } else {
+        "adapters.safetensors"
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,10 +119,35 @@ pub struct Trainer {
     /// Before the trainer's own arguments.
     pub arguments: Vec<String>,
     pub version: TrainerVersion,
-    /// Where `mlx_lm` lies, to read which models it knows.
-    pub site_packages: PathBuf,
-    /// Without network, and writing only into the folder of the run.
+    pub kind: Kind,
+    /// Without network, and writing only into the folder of the run. Windows
+    /// has nothing for this that leaves a graphics card usable; there the
+    /// trainer itself refuses every connection.
     pub confined: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum Kind {
+    /// `mlx_lm`, for the folder of an MLX model.
+    Mlx {
+        /// Where `mlx_lm` lies, to read which models it knows.
+        site_packages: PathBuf,
+    },
+    /// The app's own program, for a GGUF file.
+    Gguf {
+        /// `None` computes on the processor.
+        card: Option<Card>,
+        /// What PyTorch takes on the disk.
+        disk_bytes: u64,
+    },
+}
+
+/// What a trainer may use on this computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub memory_bytes: u64,
+    /// On a graphics card with memory of its own.
+    pub on_card: bool,
 }
 
 pub struct TrainingFolders<'a> {
@@ -160,15 +200,18 @@ impl Trainer {
                 package,
                 package_sha256,
             },
-            site_packages,
+            kind: Kind::Mlx { site_packages },
             confined: true,
         })
     }
 
-    /// Whether `mlx_lm` has a module for this kind of model. It imports the
-    /// module by the name in `config.json`, after a table of other names.
+    /// Whether it can train this kind of model. `mlx_lm` imports a module by the
+    /// name in `config.json`, after a table of other names.
     pub fn knows(&self, model_type: &str) -> bool {
-        let package = self.site_packages.join("mlx_lm");
+        let Kind::Mlx { site_packages } = &self.kind else {
+            return pytorch::knows(model_type);
+        };
+        let package = site_packages.join("mlx_lm");
         let other = fs::read_to_string(package.join("utils.py"))
             .ok()
             .and_then(|source| remapped(&source, model_type));
@@ -186,16 +229,35 @@ impl Trainer {
         dataset: DatasetKind,
         validation_examples: usize,
     ) -> Outcome<Command> {
-        let config = folders.work.join("config.json");
-        // The one group of settings that has no options of its own. The file is
-        // read as YAML, and JSON is YAML.
-        let parameters = json!({"lora_parameters": lora_parameters(settings)});
-        fs::write(&config, parameters.to_string()).map_err(Problem::storage)?;
-
         let mut command = self.python_command(folders.work)?;
-        command.args(&self.arguments).arg("--train");
+        command.args(&self.arguments);
+        match &self.kind {
+            Kind::Mlx { .. } => {
+                let config = folders.work.join("config.json");
+                // The one group of settings that has no options of its own. The
+                // file is read as YAML, and JSON is YAML.
+                let parameters = json!({"lora_parameters": lora_parameters(settings)});
+                fs::write(&config, parameters.to_string()).map_err(Problem::storage)?;
+                command
+                    .args(["--train", "--fine-tune-type", "lora", "--optimizer", "adam"])
+                    .arg("--config")
+                    .arg(config)
+                    // Only at the end. A run that stops early leaves nothing.
+                    .args(["--save-every", &(settings.steps + 1).to_string()]);
+            }
+            Kind::Gguf { card, .. } => {
+                for (name, source) in pytorch::SOURCES {
+                    fs::write(folders.work.join(name), source).map_err(Problem::storage)?;
+                }
+                command
+                    .arg(folders.work.join(pytorch::PROGRAM))
+                    .args(["--device", if card.is_some() { "cuda" } else { "cpu" }])
+                    .args(["--rank", &settings.rank.to_string()])
+                    .args(["--scale", &settings.scale.to_string()])
+                    .args(["--dropout", &settings.dropout.to_string()]);
+            }
+        }
         let paths = [
-            ("--config", config),
             ("--model", folders.base.to_path_buf()),
             ("--data", folders.data.to_path_buf()),
             ("--adapter-path", folders.result()),
@@ -205,8 +267,6 @@ impl Trainer {
         }
         let batches = validation_examples / settings.batch_size;
         let values = [
-            ("--fine-tune-type", "lora".to_string()),
-            ("--optimizer", "adam".to_string()),
             ("--iters", settings.steps.to_string()),
             ("--batch-size", settings.batch_size.to_string()),
             ("--num-layers", settings.layers.to_string()),
@@ -217,8 +277,6 @@ impl Trainer {
             // At most a hundred points for the curve.
             ("--steps-per-report", settings.steps.div_ceil(100).to_string()),
             ("--steps-per-eval", settings.steps.div_ceil(5).to_string()),
-            // Only at the end. A run that stops early leaves nothing.
-            ("--save-every", (settings.steps + 1).to_string()),
         ];
         for (option, value) in values {
             command.arg(option).arg(value);
@@ -232,33 +290,80 @@ impl Trainer {
         Ok(command)
     }
 
-    /// Python with nothing from the app's environment, and with everything that
-    /// it wants to keep inside `work`.
+    /// Python that is held to `work`, with [`set_environment`].
     pub(super) fn python_command(&self, work: &Path) -> Outcome<Command> {
-        let temporary = work.join("tmp");
-        fs::create_dir_all(&temporary).map_err(Problem::storage)?;
+        fs::create_dir_all(work).map_err(Problem::storage)?;
         let mut command = if self.confined {
             confined(&self.python, work)?
         } else {
             Command::new(&self.python)
         };
-        command
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
-            .env("LANG", "en_US.UTF-8")
-            .env("HOME", work)
-            .env("TMPDIR", &temporary)
-            .env("HF_HOME", work.join("hf"))
-            .env("HF_HUB_OFFLINE", "1")
-            .env("HF_DATASETS_OFFLINE", "1")
-            .env("TRANSFORMERS_OFFLINE", "1")
-            .env("HF_HUB_DISABLE_TELEMETRY", "1")
-            .current_dir(work);
+        set_environment(&mut command, work)?;
+        if let Kind::Gguf { card, .. } = &self.kind {
+            // `nvidia-smi` counts the cards in this order, and PyTorch does not.
+            command
+                .env("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+                .env("CUDA_VISIBLE_DEVICES", card.as_ref().map_or(String::new(), |card| card.index.to_string()));
+        }
+        command.current_dir(work);
         Ok(command)
     }
 
+    /// What it computes in, once [`Limits`] said whether the card works.
+    pub fn memory(&self) -> Memory {
+        match &self.kind {
+            Kind::Mlx { .. } => Memory::Shared,
+            Kind::Gguf { card: Some(_), .. } => Memory::Card,
+            Kind::Gguf { card: None, .. } => Memory::Processor,
+        }
+    }
+
+    /// Asks the trainer what it may use. Starts Python, so it takes a moment.
+    pub fn limits(&self, work: &Path) -> Outcome<Limits> {
+        match &self.kind {
+            Kind::Mlx { .. } => self
+                .graphics_limit(work)
+                .map(|memory_bytes| Limits { memory_bytes, on_card: false }),
+            Kind::Gguf { card, .. } => self.pytorch_limits(work, card.as_ref()),
+        }
+    }
+
+    /// Whether PyTorch starts, and whether it can compute on the card.
+    fn pytorch_limits(&self, work: &Path, card: Option<&Card>) -> Outcome<Limits> {
+        const PROBE: &str = "import gguf, transformers, torch\n\
+            try:\n    \
+                works = torch.cuda.is_available() and torch.ones(8, device='cuda').sum().item() == 8\n\
+            except RuntimeError:\n    \
+                works = False\n\
+            print('card' if works else 'processor')";
+        let failed =
+            |detail: String| Problem::new(ProblemCode::TrainerDidNotStart).because(detail);
+        let mut command = self.python_command(work)?;
+        crate::character_trainer::configure_child(&mut command);
+        let output = command
+            .args(&self.arguments)
+            .args(["-c", PROBE])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|error| failed(error.to_string()))?;
+        let on_card = match String::from_utf8_lossy(&output.stdout).lines().last().map(str::trim) {
+            Some("card") => true,
+            Some("processor") => false,
+            _ => {
+                let error = String::from_utf8_lossy(&output.stderr);
+                return Err(failed(error.lines().last().unwrap_or("no answer").to_string()));
+            }
+        };
+        let memory_bytes = match card.filter(|_| on_card) {
+            // The driver keeps a part for itself.
+            Some(card) => card.memory_bytes / 100 * 95,
+            None => crate::system::total_memory_bytes().saturating_sub(SYSTEM_RESERVE),
+        };
+        Ok(Limits { memory_bytes, on_card })
+    }
+
     /// Asks MLX for the graphics memory. Starts Python, so it takes a moment.
-    pub fn graphics_limit(&self, work: &Path) -> Outcome<u64> {
+    fn graphics_limit(&self, work: &Path) -> Outcome<u64> {
         const PROBE: &str = "import mlx.core as mx\n\
             info = mx.device_info() if mx.metal.is_available() else {}\n\
             print(int(info.get('max_recommended_working_set_size', 0)))";
@@ -281,13 +386,83 @@ impl Trainer {
     }
 }
 
-/// Whether this system can hold the trainer to its folder and off the network.
-pub fn confinement_available() -> bool {
-    cfg!(target_os = "macos") && Path::new(SANDBOX_EXEC).is_file()
+/// The memory that training on the processor leaves to the system.
+const SYSTEM_RESERVE: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Nothing from the app's environment but what Windows needs to start a
+/// program, and everything that Python wants to keep inside `home`.
+pub(super) fn set_environment(command: &mut Command, home: &Path) -> Outcome<()> {
+    let temporary = home.join("tmp");
+    fs::create_dir_all(&temporary).map_err(Problem::storage)?;
+    command.env_clear();
+    if cfg!(windows) {
+        for name in [
+            "SystemRoot", "SystemDrive", "windir", "ProgramData", "ProgramFiles",
+            "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+        ] {
+            command.envs(std::env::var_os(name).map(|value| (name, value)));
+        }
+        if let Some(root) = std::env::var_os("SystemRoot").map(PathBuf::from) {
+            command.env("PATH", root.join("System32"));
+        }
+        for (name, folder) in [("USERPROFILE", home), ("TEMP", &temporary), ("TMP", &temporary)] {
+            command.env(name, folder);
+        }
+    } else {
+        command
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .env("LANG", "en_US.UTF-8")
+            .env("TMPDIR", &temporary);
+    }
+    command
+        .env("HOME", home)
+        .env("HF_HOME", home.join("hf"))
+        .env("HF_HUB_OFFLINE", "1")
+        .env("HF_DATASETS_OFFLINE", "1")
+        .env("TRANSFORMERS_OFFLINE", "1")
+        .env("HF_HUB_DISABLE_TELEMETRY", "1");
+    Ok(())
 }
 
+/// Whether the trainer can be held to its folder and off the network, on the
+/// systems where the app does that.
+#[cfg(target_os = "macos")]
+pub fn confinement_available() -> bool {
+    Path::new(SANDBOX_EXEC).is_file()
+}
+
+#[cfg(target_os = "linux")]
+pub fn confinement_available() -> bool {
+    crate::sandbox_linux::landlock_is_enforceable()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn confinement_available() -> bool {
+    cfg!(windows)
+}
+
+/// The graphics driver talks to the card through files in `/dev`.
+#[cfg(target_os = "linux")]
+fn confined(program: &Path, work: &Path) -> Outcome<Command> {
+    let missing = |detail: String| Problem::new(ProblemCode::ConfinementMissing).because(detail);
+    let mut command = Command::new(program);
+    let writable = [work.to_path_buf(), PathBuf::from("/dev")];
+    match crate::sandbox_linux::confine_std_roots(&mut command, &writable, &["/".into()], false) {
+        Ok(true) => Ok(command),
+        Ok(false) => Err(missing("no Landlock".into())),
+        Err(error) => Err(missing(error.to_string())),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn confined(_program: &Path, _work: &Path) -> Outcome<Command> {
+    Err(Problem::new(ProblemCode::ConfinementMissing))
+}
+
+#[cfg(target_os = "macos")]
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
+#[cfg(target_os = "macos")]
 fn confined(program: &Path, work: &Path) -> Outcome<Command> {
     if !confinement_available() {
         return Err(Problem::new(ProblemCode::ConfinementMissing));
@@ -304,6 +479,7 @@ fn confined(program: &Path, work: &Path) -> Outcome<Command> {
 }
 
 /// A dataset never leaves the computer: the trainer has no network at all.
+#[cfg(target_os = "macos")]
 const CONFINEMENT: &str = r#"(version 1)
 (allow default)
 (deny network*)
@@ -405,8 +581,14 @@ pub fn read_line(line: &str) -> Option<Report> {
 
 /// What stopped a trainer that ended with an error.
 pub fn read_failure(log: &str, exit: &str) -> Problem {
-    let memory = ["Insufficient Memory", "OutOfMemory", "[metal::malloc]", "Unable to allocate"];
-    let code = if memory.iter().any(|sign| log.contains(sign)) {
+    let memory = [
+        "Insufficient Memory", "OutOfMemory", "[metal::malloc]", "Unable to allocate",
+        // PyTorch on the processor, on Linux and on Windows.
+        "can't allocate memory", "not enough memory", "MemoryError",
+    ];
+    // Linux ends the largest program when the memory runs out.
+    let ended_by_system = cfg!(target_os = "linux") && exit == "signal 9";
+    let code = if ended_by_system || memory.iter().any(|sign| log.contains(sign)) {
         ProblemCode::GraphicsMemoryExhausted
     } else {
         ProblemCode::TrainerFailed
@@ -469,6 +651,13 @@ mod tests {
     fn a_failure_is_named_by_its_last_line() {
         let memory = "libc++abi: [METAL] Command buffer execution failed: Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)\n";
         assert_eq!(read_failure(memory, "signal 6").code, ProblemCode::GraphicsMemoryExhausted);
+        for memory in [
+            "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.",
+            "RuntimeError: [enforce fail at alloc_cpu.cpp:121] err == 0. DefaultCPUAllocator: can't allocate memory: you tried to allocate 9 bytes.",
+            "RuntimeError: [enforce fail at alloc_cpu.cpp:121] data. DefaultCPUAllocator: not enough memory: you tried to allocate 9 bytes.",
+        ] {
+            assert_eq!(read_failure(memory, "exit code 1").code, ProblemCode::GraphicsMemoryExhausted);
+        }
         let other = read_failure("Traceback\n  File x\nValueError: bad row\n\n", "exit code 1");
         assert_eq!(other.code, ProblemCode::TrainerFailed);
         assert_eq!(other.detail.as_deref(), Some("exit code 1: ValueError: bad row"));
@@ -497,5 +686,42 @@ mod tests {
             assert_eq!(problem.code, ProblemCode::SettingOutOfRange);
             assert_eq!(problem.params["setting"], name);
         }
+    }
+
+    /// As the trainer is started on Linux. `bash` can connect without a program.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_confined_trainer_writes_only_into_its_folder_and_has_no_network() {
+        let root = std::env::temp_dir().join(format!("lm-confined-{}", uuid::Uuid::new_v4()));
+        let work = root.join("work");
+        fs::create_dir_all(&work).unwrap();
+        fs::write(root.join("data"), "readable").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let trainer = Trainer {
+            python: "/bin/bash".into(),
+            arguments: Vec::new(),
+            version: TrainerVersion {
+                name: String::new(),
+                version: String::new(),
+                package: String::new(),
+                package_sha256: String::new(),
+            },
+            kind: Kind::Gguf { card: None, disk_bytes: 0 },
+            confined: true,
+        };
+        let attempts = format!(
+            "cat ../data > inside && echo inside\n\
+             echo x > ../outside || echo refused outside\n\
+             echo x > /dev/shm/{port} && rm /dev/shm/{port} && echo shared\n\
+             (exec 3<>/dev/tcp/127.0.0.1/{port}) && echo connected || echo refused network\n\
+             echo \"$HOME $CUDA_VISIBLE_DEVICES\""
+        );
+        let output = trainer.python_command(&work).unwrap().args(["-c", &attempts]).output().unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        let expected = format!("inside\nrefused outside\nshared\nrefused network\n{} \n", work.display());
+        assert_eq!(said, expected, "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(!root.join("outside").exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 }

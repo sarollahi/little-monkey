@@ -491,16 +491,18 @@ pub async fn start_server(
     }
     let data = app_data_dir()?;
     let binary = managed_llama_server(&data)?;
+    let adapter = little_monkey_lib::lora_training::llama_arguments(&data, model_path)?;
     for attempt in 1..=MAX_START_ATTEMPTS {
         let port = candidate_loopback_port()?;
         let startup_alias = little_monkey_lib::llama::fresh_server_alias();
-        let args = chat_server_args(
+        let mut args = chat_server_args(
             model_path,
             projector_path,
             port,
             context_tokens,
             &startup_alias,
         );
+        args.extend(adapter.iter().map(OsString::from));
         eprintln!("Starting Little Monkey's managed llama-server on 127.0.0.1:{port}...");
 
         let mut command = Command::new(&binary);

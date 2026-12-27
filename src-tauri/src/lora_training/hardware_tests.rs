@@ -33,7 +33,7 @@ struct Fixture {
     root: PathBuf,
     package: PathBuf,
     trainer: Trainer,
-    graphics_limit: u64,
+    memory_limit: u64,
     base: BaseModel,
     store: Store,
 }
@@ -54,8 +54,8 @@ impl Fixture {
         .unwrap();
         let root = std::env::temp_dir().join(format!("lm-lora-real-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
-        let graphics_limit = trainer.graphics_limit(&root.join("probe")).unwrap();
-        println!("trainer {}, MLX may use {graphics_limit} bytes", trainer.version.version);
+        let memory_limit = trainer.limits(&root.join("probe")).unwrap().memory_bytes;
+        println!("trainer {}, MLX may use {memory_limit} bytes", trainer.version.version);
         Self {
             base: BaseModel {
                 path: folder("LORA_TRAINING_MODEL"),
@@ -67,7 +67,7 @@ impl Fixture {
             root,
             package,
             trainer,
-            graphics_limit,
+            memory_limit,
         }
     }
 
@@ -86,7 +86,8 @@ impl Fixture {
         let base_facts = inspect(&self.base.path).unwrap();
         assert!(self.trainer.knows(&base_facts.model_type));
         let resources = Resources {
-            graphics_limit: self.graphics_limit,
+            memory: self.trainer.memory(),
+            memory_limit: self.memory_limit,
             free_memory: crate::system::available_memory_bytes(),
             free_disk: crate::storage_usage::free_bytes(&self.root),
         };

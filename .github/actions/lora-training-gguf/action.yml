@@ -1,0 +1,96 @@
+name: LoRA training on GGUF models
+description: >
+  Trains adapters for small public GGUF models with the trainer for Windows and
+  Linux, compares it with the llama.cpp that the app ships, and lets that
+  llama.cpp answer with the adapter. Then once more with the app's own code,
+  which downloads and sets up PyTorch first. On the processor: a hosted runner
+  has no graphics card. Needs this repository checked out at the workspace root.
+
+inputs:
+  save-cache:
+    description: >
+      Whether this run may write dependency caches. The helper repository allows
+      it only for pushes to `develop`, because all branches share its caches.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version: 24
+        package-manager-cache: false
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Stage the engine that a release carries
+      # In Git's shell on Windows, `tar` takes a drive letter for a computer.
+      shell: pwsh
+      run: node scripts/stage-managed-runtime.mjs llama
+
+    - name: Install the packages that the app installs
+      shell: bash
+      run: |
+        python packaging/lora/lock_packages.py locked > "$RUNNER_TEMP/packages.txt"
+        python -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps --requirement "$RUNNER_TEMP/packages.txt"
+
+    - name: Download pinned small models
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/models"
+        cd "$RUNNER_TEMP/models"
+        while read -r name address digest; do
+          curl --fail --silent --show-error --location --retry 3 --output "$name" "https://huggingface.co/$address"
+          echo "$digest  $name" | sha256sum --check
+        done <<'MODELS'
+        smollm2-135m-q4_k_m.gguf bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf 2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d
+        qwen2.5-0.5b-q4_k_m.gguf Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+        qwen3-0.6b-q5_k_m.gguf unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q5_K_M.gguf 03c6e2127d155b89c21a512954010486b1e00e1a9eebdfad650d03b53ab4c74a
+        gemma-3-270m-q8_0.gguf unsloth/gemma-3-270m-it-GGUF/resolve/c90975dbd40c0c7b275fefaae758c3415c906238/gemma-3-270m-it-Q8_0.gguf d156a5159f2f79c1b1d53c7c1cc20f1ff28ab8d00f17a292620aad13399b9698
+        llama-3.2-1b-q4_k_m.gguf bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/067b946cf014b7c697f3654f621d577a3e3afd1c/Llama-3.2-1B-Instruct-Q4_K_M.gguf 6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83
+        MODELS
+
+    - name: Compare with llama.cpp, train, and ask llama.cpp
+      shell: bash
+      env:
+        PYTHONIOENCODING: utf-8
+      run: |
+        set -euo pipefail
+        # The folder carries the version in its name, and Windows adds an ending.
+        server=$(find src-tauri/resources/managed-runtime -name llama-server -o -name llama-server.exe | head -1)
+        python -u packaging/lora/test_train_gguf_lora.py "$server" "$RUNNER_TEMP"/models/*.gguf
+
+    - name: Install Linux system deps
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential
+
+    - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+
+    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      with:
+        workspaces: src-tauri
+        key: lora-training-gguf
+        save-if: ${{ inputs.save-cache == 'true' }}
+
+    - name: Set up, train, load, switch off, repeat and cancel with the app's own code
+      shell: bash
+      env:
+        CARGO_PROFILE_DEV_DEBUG: "0"
+        CARGO_PROFILE_TEST_DEBUG: "0"
+        # Nothing here bundles the app, so it needs no CLI.
+        TAURI_CONFIG: '{"bundle":{"externalBin":null}}'
+      run: |
+        set -euo pipefail
+        server=$(find "$PWD/src-tauri/resources/managed-runtime" -name llama-server -o -name llama-server.exe | head -1)
+        export LORA_TRAINING_LLAMA_SERVER="$server" LORA_TRAINING_GGUF="$RUNNER_TEMP/models/smollm2-135m-q4_k_m.gguf"
+        cargo test --locked --manifest-path src-tauri/Cargo.toml --lib lora_training::pytorch_tests -- --ignored --nocapture \
+          2>&1 | tee "$RUNNER_TEMP/app.log"
+        # A renamed test would run nothing and pass.
+        grep -q '^test result: ok. 1 passed' "$RUNNER_TEMP/app.log"
