@@ -2602,6 +2602,9 @@ impl ManagedLlamaCppAdapter {
             &effective_settings,
             draft_model_path.as_deref(),
         )?;
+        // Otherwise the engine answers under the name of the file, and an answer
+        // under another name than the one asked for is refused.
+        args.extend(["--alias".to_string(), model.model_id.clone()]);
         let mut program = self.executable.clone();
         if self.chosen_cards {
             let placement = crate::graphics_cards::placement_for_start(None)
@@ -5420,6 +5423,7 @@ mod tests {
             ]
         );
         assert!(spec.args.windows(2).any(|pair| pair == ["-c", "8192"]));
+        assert!(spec.args.windows(2).any(|pair| pair == ["--alias", "alpha"]));
         assert!(spec.args.windows(2).any(|pair| pair == ["-ngl", "32"]));
         assert!(spec
             .args
