@@ -7,10 +7,10 @@
  *     node scripts/install-smoke.mjs --artifacts <dir> [--previous <dir>]
  *
  * It installs the built package into a scratch prefix — never onto the runner
- * — and asserts that the install produced the binaries a user would get, that
- * the CLI it ships reports this release's version, and (when a previous
- * release's artifacts are supplied) that installing over it keeps the user's
- * data directory intact.
+ * — and asserts that the install produced the binaries a user would get and no
+ * other programs, that the CLI it ships reports this release's version, and
+ * (when a previous release's artifacts are supplied) that installing over it
+ * keeps the user's data directory intact.
  *
  * # The contract, and it is the whole point
  *
@@ -47,6 +47,7 @@ import {
   OUTCOME,
   checkDataSurvived,
   checkPayload,
+  checkPrograms,
   checkVersion,
   expectedPayload,
   exitCodeFor,
@@ -54,7 +55,7 @@ import {
   installPlanFor,
   upgradePlan,
 } from "./lib/installSmoke.mjs";
-import { cliPath, unpack, walk } from "./lib/unpackInstaller.mjs";
+import { cliPath, programsIn, unpack, walk } from "./lib/unpackInstaller.mjs";
 
 function arg(name) {
   const index = process.argv.indexOf(`--${name}`);
@@ -128,6 +129,12 @@ function main() {
     const expected = expectedPayload(platform);
     const found = expected.filter((want) => installed.some((path) => path.endsWith(want)));
     report("clean install", checkPayload(found, expected));
+    report(
+      "programs",
+      plan.kind === "appimage"
+        ? { outcome: OUTCOME.Skip, reason: "an AppImage also carries programs of the system it was built on" }
+        : checkPrograms(programsIn(prefix, installed)),
+    );
 
     const cli = cliPath(prefix, installed);
     if (!cli) {

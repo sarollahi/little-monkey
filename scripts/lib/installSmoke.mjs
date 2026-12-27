@@ -121,6 +121,44 @@ export function checkPayload(found, expected) {
   return { outcome: OUTCOME.Pass, reason: `all ${expected.length} expected files installed` };
 }
 
+/** Every program that a package may contain, without the `.exe` of Windows. */
+const PACKAGED_PROGRAMS = [
+  "little-monkey",
+  "little-monkey-imessage-helper",
+  "monkey-cli",
+  // The engines, in `resources/managed-runtime`.
+  "llama-server",
+  "llama-tts",
+  "sd-server",
+  // The Windows setup writes this one.
+  "uninstall",
+];
+
+/**
+ * Whether the package contains only programs that belong in it.
+ *
+ * Up to 1.13.0 the packages for Windows and for Linux on ARM each had a program
+ * that only the tests need. Nothing was missing and everything worked, so no
+ * other check could notice.
+ */
+export function checkPrograms(programs) {
+  if (programs.length === 0) {
+    return { outcome: OUTCOME.Fail, reason: "no program was found in the install, so this check saw nothing" };
+  }
+  const unexpected = programs.filter(
+    (path) => !PACKAGED_PROGRAMS.includes(path.split("/").at(-1).replace(/\.exe$/i, "")),
+  );
+  if (unexpected.length > 0) {
+    return {
+      outcome: OUTCOME.Fail,
+      reason:
+        `the install has ${unexpected.length} program(s) that do not belong in it: ${unexpected.join(", ")}` +
+        " (the expected ones are in scripts/lib/installSmoke.mjs)",
+    };
+  }
+  return { outcome: OUTCOME.Pass, reason: `all ${programs.length} programs belong in the install` };
+}
+
 /**
  * Whether the reported version matches the version being released.
  *

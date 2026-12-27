@@ -220,6 +220,9 @@ renders remote content, expect to extend it.
   permissions, workspace, run ledger, knowledge, packages/workflows, browser,
   Git delivery, daemon bridge, Security Doctor.
 - `src-tauri/src/bin/monkey-cli/` — the `monkey` CLI.
+- `src-tauri/src/bin/`, everything else — programs for tests and development. A
+  new one needs an entry in `src-tauri/Cargo.toml` like theirs, or Tauri may put
+  it into the packages.
 - `extensions/` — VS Code and JetBrains clients.
 - `.github/actions/little-monkey-review/` — reusable PR-review action.
 - `scripts/` — runtime staging, codesigning, bundle budget, smoke tooling.

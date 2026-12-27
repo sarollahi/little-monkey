@@ -29,6 +29,39 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "little-monkey-imessage-helper"
 path = "src/imessage_helper/main.rs"
 
+# Tauri packs what it finds in `src/bin`, and of several files there only the one
+# that the system happens to list first. So each of them is declared here with the
+# feature `unbundled`. It is on by default, so Cargo builds them as always, but
+# Tauri only knows the features that it is given, and takes none of them.
+#
+# This one comes into the packages as a sidecar (`externalBin` in
+# tauri.conf.json), and an .msi must not have two files at the same place.
+[[bin]]
+name = "monkey-cli"
+path = "src/bin/monkey-cli/main.rs"
+required-features = ["unbundled"]
+
+# Programs for tests and development, which no package contains.
+[[bin]]
+name = "computer-use-e2e"
+path = "src/bin/computer-use-e2e.rs"
+required-features = ["unbundled"]
+
+[[bin]]
+name = "little-monkey-standards"
+path = "src/bin/little-monkey-standards/main.rs"
+required-features = ["unbundled"]
+
+[[bin]]
+name = "mcp_test_server"
+path = "src/bin/mcp_test_server.rs"
+required-features = ["unbundled"]
+
+[[bin]]
+name = "wake-word-e2e"
+path = "src/bin/wake-word-e2e.rs"
+required-features = ["unbundled"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = ["codegen"] }
 sha2 = "0.10.9"
@@ -437,8 +470,10 @@ windows = { version = "0.61.3", features = ["Data_Xml_Dom", "Foundation", "UI_No
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_NetManagement", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
-default = ["pdf-extraction"]
+default = ["pdf-extraction", "unbundled"]
 pdf-extraction = ["dep:pdf-extract"]
+# For programs that Tauri must not pack by itself, see `[[bin]]` above.
+unbundled = []
 
 [dev-dependencies]
 # The "test" feature exposes tauri::test (mock runtime + IPC dispatch) so the

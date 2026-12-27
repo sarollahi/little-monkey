@@ -10,7 +10,7 @@
  * computer that is thrown away.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 /** Every file under `root`, as paths relative to it, using forward slashes. */
@@ -63,6 +63,17 @@ export function unpack(plan, artifactsDir, into) {
     default:
       return `no unpack strategy for ${plan.kind}`;
   }
+}
+
+/** Those of the installed files that somebody can start, scripts included. */
+export function programsIn(root, installed, platform = process.platform) {
+  if (platform === "win32") return installed.filter((path) => /\.(exe|com|scr|bat|cmd|ps1)$/i.test(path));
+  return installed.filter((path) => {
+    // Packages mark libraries as executable too.
+    if (/\.(dylib|so(\.\d+)*)$/.test(path)) return false;
+    const file = statSync(join(root, path), { throwIfNoEntry: false });
+    return Boolean(file?.isFile() && file.mode & 0o111);
+  });
 }
 
 /** The one payload path that is also a runnable CLI, if it was installed. */
