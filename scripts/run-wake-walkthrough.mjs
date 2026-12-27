@@ -28,5 +28,5 @@ function run(command, args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-run("cargo", ["build", "--manifest-path", "src-tauri/Cargo.toml", "--bin", "wake-word-e2e"]);
+run("cargo", ["build", "--manifest-path", "src-tauri/Cargo.toml", "--bin", "wake-word-e2e", "--features", "dev-programs"]);
 run("pnpm", ["exec", "vitest", "run", "src/lib/wakeWordWalkthrough.e2e.test.ts"]);

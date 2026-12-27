@@ -4257,6 +4257,7 @@ dependencies = [
  "keyring",
  "landlock",
  "libc",
+ "little-monkey",
  "mail-builder",
  "mail-parser",
  "matrix-sdk",

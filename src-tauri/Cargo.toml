@@ -29,6 +29,40 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "little-monkey-imessage-helper"
 path = "src/imessage_helper/main.rs"
 
+# Tauri packs what it finds in `src/bin`, and of several files there only the
+# one that the system happens to list first. So each of them is declared here,
+# with a feature that is off as far as Tauri knows, and none is packed by accident.
+#
+# `cli` is a default feature, and Tauri does not look at those. The packages get
+# this program as a sidecar (`externalBin` in tauri.conf.json), and an .msi must
+# not have two files at the same place.
+[[bin]]
+name = "monkey-cli"
+path = "src/bin/monkey-cli/main.rs"
+required-features = ["cli"]
+
+# Programs for tests and development, which no package contains. `cargo test`
+# builds them by itself; to build one alone, add `--features dev-programs`.
+[[bin]]
+name = "computer-use-e2e"
+path = "src/bin/computer-use-e2e.rs"
+required-features = ["dev-programs"]
+
+[[bin]]
+name = "little-monkey-standards"
+path = "src/bin/little-monkey-standards/main.rs"
+required-features = ["dev-programs"]
+
+[[bin]]
+name = "mcp_test_server"
+path = "src/bin/mcp_test_server.rs"
+required-features = ["dev-programs"]
+
+[[bin]]
+name = "wake-word-e2e"
+path = "src/bin/wake-word-e2e.rs"
+required-features = ["dev-programs"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = ["codegen"] }
 sha2 = "0.10.9"
@@ -437,10 +471,15 @@ windows = { version = "0.61.3", features = ["Data_Xml_Dom", "Foundation", "UI_No
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_NetworkManagement_NetManagement", "Win32_Security", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
-default = ["pdf-extraction"]
+default = ["cli", "pdf-extraction"]
 pdf-extraction = ["dep:pdf-extract"]
+# These two only decide which programs are built, see `[[bin]]` above.
+cli = []
+dev-programs = []
 
 [dev-dependencies]
+# Turns the feature on for `cargo test`, whose tests start such a program.
+little-monkey = { path = ".", default-features = false, features = ["dev-programs"] }
 # The "test" feature exposes tauri::test (mock runtime + IPC dispatch) so the
 # command-macro argument-key matching can be exercised in unit tests.
 tauri = { version = "2", features = ["test"] }

@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/system-install.yml"
+      - "scripts/install-smoke.mjs"
       - "scripts/system-install.mjs"
       - "scripts/lib/systemInstall.mjs"
       - "scripts/lib/installSmoke.mjs"
@@ -126,3 +127,7 @@ jobs:
           node scripts/system-install.mjs --confirm-disposable \
             --artifacts artifacts \
             --previous previous --previous-version "$PREVIOUS"
+
+      # After the step above, which needs a computer without an install.
+      - name: Check the contents of the setup
+        run: node scripts/install-smoke.mjs --artifacts artifacts --require-clean

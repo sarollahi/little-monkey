@@ -9,12 +9,17 @@
  * "nothing to do" paths get more attention here than the happy one.
  */
 import assert from "node:assert/strict";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, parse } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   OUTCOME,
   checkDataSurvived,
   checkPayload,
+  checkPrograms,
   checkVersion,
   exitCodeFor,
   expectedPayload,
@@ -23,6 +28,7 @@ import {
   normalizeVersion,
   upgradePlan,
 } from "./installSmoke.mjs";
+import { programsIn, walk } from "./unpackInstaller.mjs";
 
 test("each platform picks the installer a hosted runner can actually exercise", () => {
   const linux = installPlanFor("linux", ["app_1.2.0_amd64.deb", "app_1.2.0.AppImage"]);
@@ -68,6 +74,57 @@ test("a missing payload file is a failure, not a skip", () => {
   assert.match(result.reason, /usr\/bin\/monkey-cli/);
 
   assert.equal(checkPayload(expected, expected).outcome, OUTCOME.Pass);
+});
+
+test("a program that does not belong into a package is a failure", () => {
+  const engine = "resources/managed-runtime/llama-b9637/llama-server";
+  // What 1.13.0 had: the first one on Windows, the second one on Linux for ARM.
+  const windows = checkPrograms(["little-monkey.exe", "computer-use-e2e.exe", "uninstall.exe", `${engine}.exe`]);
+  assert.equal(windows.outcome, OUTCOME.Fail);
+  assert.match(windows.reason, / 1 program.*: computer-use-e2e\.exe /);
+  assert.match(checkPrograms(["usr/bin/monkey-cli", "usr/bin/mcp_test_server"]).reason, /: usr\/bin\/mcp_test_server /);
+
+  for (const platform of ["linux", "darwin", "win32"]) {
+    assert.equal(checkPrograms([...expectedPayload(platform), engine]).outcome, OUTCOME.Pass);
+  }
+  assert.equal(checkPrograms([]).outcome, OUTCOME.Fail, "a check that saw nothing must not pass");
+});
+
+test("a program is found by its suffix on Windows and by its mode elsewhere", () => {
+  const root = mkdtempSync(join(tmpdir(), "little-monkey-programs-"));
+  try {
+    const add = (path, mode) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), "");
+      chmodSync(join(root, path), mode);
+    };
+    add("usr/bin/app", 0o755);
+    add("usr/bin/app.EXE", 0o644);
+    add("usr/lib/libengine.so.0.15.1", 0o755);
+    add("usr/lib/libengine.dylib", 0o755);
+    add("usr/share/model.bin", 0o644);
+    add("usr/share/run.sh", 0o755);
+    const installed = walk(root);
+    assert.deepEqual(programsIn(root, installed, "win32"), ["usr/bin/app.EXE"]);
+    // Windows has no such mode to set.
+    if (process.platform !== "win32") {
+      assert.deepEqual(programsIn(root, installed, "linux").sort(), ["usr/bin/app", "usr/share/run.sh"]);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Tauri packs nothing from src/bin by itself", () => {
+  // It takes one of the files there that are not declared with a feature, and
+  // which one depends on the computer. A package is only built much later.
+  const crate = fileURLToPath(new URL("../../src-tauri/", import.meta.url));
+  const declared = readFileSync(join(crate, "Cargo.toml"), "utf8")
+    .split(/^(?=\[)/m)
+    .filter((table) => table.startsWith("[[bin]]") && /^required-features = \["[\w-]+"\]$/m.test(table))
+    .map((table) => /^name = "(.+)"$/m.exec(table)?.[1]);
+  const undeclared = readdirSync(join(crate, "src/bin")).filter((entry) => !declared.includes(parse(entry).name));
+  assert.deepEqual(undeclared, [], "declare it in src-tauri/Cargo.toml like the others there");
 });
 
 test("every platform names the CLI sidecar, which is the half packaging loses", () => {

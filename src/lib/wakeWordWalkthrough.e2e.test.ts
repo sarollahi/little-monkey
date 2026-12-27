@@ -34,7 +34,7 @@
  * Run it with the staged model and the harness binary:
  *
  *   pnpm stage:wake-word && pnpm stage:whisper
- *   cargo build --manifest-path src-tauri/Cargo.toml --bin wake-word-e2e
+ *   cargo build --manifest-path src-tauri/Cargo.toml --bin wake-word-e2e --features dev-programs
  *   LITTLE_MONKEY_WAKE_WALKTHROUGH_E2E=1 pnpm vitest run src/lib/wakeWordWalkthrough.e2e.test.ts
  *
  * The phrase is `light up` because that is what the pinned upstream fixture
