@@ -4875,4 +4875,13 @@ export const enSettings: Record<string, string> = {
   "ErrorCause.secretInside": "There is a password or a key in it, so it is not used.",
   "ErrorCause.twice": "Something occurs twice that may occur only once.",
   "ErrorCause.tooSmall": "This is less than is needed.",
+  "ErrorCause.mainWindow": "This is only possible in the main window.",
+  "ErrorCause.tooLate": "This has already been decided or is over.",
+  "ErrorCause.notTogether": "These choices do not go together.",
+  "ErrorCause.checkFailed": "A check failed, so this was stopped.",
+  "ErrorCause.nothingMade": "Nothing usable came out of it.",
+  "ErrorCause.requestFailed": "A request to another program or server failed.",
+  "ErrorCause.somethingElse": "Something else is needed here.",
+  "ErrorCause.notPossible": "This is not possible.",
+  "ErrorCause.didNotWork": "This did not work.",
 };

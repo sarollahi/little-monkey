@@ -4263,4 +4263,13 @@ export const frSettings: Record<string, string> = {
   "ErrorCause.secretInside": "Un mot de passe ou une clé s'y trouve ; ce n'est donc pas utilisé.",
   "ErrorCause.twice": "Un élément apparaît deux fois alors qu'il doit être unique.",
   "ErrorCause.tooSmall": "C'est moins que le minimum nécessaire.",
+  "ErrorCause.mainWindow": "Ce n'est possible que dans la fenêtre principale.",
+  "ErrorCause.tooLate": "C'est déjà décidé ou terminé.",
+  "ErrorCause.notTogether": "Ces choix ne vont pas ensemble.",
+  "ErrorCause.checkFailed": "Une vérification a échoué, l'opération a donc été arrêtée.",
+  "ErrorCause.nothingMade": "Il n'en est rien sorti d'utilisable.",
+  "ErrorCause.requestFailed": "Une requête à un autre programme ou à un serveur a échoué.",
+  "ErrorCause.somethingElse": "Il faut autre chose ici.",
+  "ErrorCause.notPossible": "Ce n'est pas possible.",
+  "ErrorCause.didNotWork": "Cela n'a pas fonctionné.",
 };

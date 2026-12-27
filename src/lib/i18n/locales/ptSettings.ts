@@ -4263,4 +4263,13 @@ export const ptSettings: Record<string, string> = {
   "ErrorCause.secretInside": "Contém uma senha ou uma chave, por isso não é usado.",
   "ErrorCause.twice": "Algo aparece duas vezes, mas só pode aparecer uma.",
   "ErrorCause.tooSmall": "Isto é menos do que o necessário.",
+  "ErrorCause.mainWindow": "Isto só é possível na janela principal.",
+  "ErrorCause.tooLate": "Isto já foi decidido ou já terminou.",
+  "ErrorCause.notTogether": "Estas opções não podem ser combinadas.",
+  "ErrorCause.checkFailed": "Uma verificação falhou, por isso a operação foi interrompida.",
+  "ErrorCause.nothingMade": "Não resultou em nada que possa ser usado.",
+  "ErrorCause.requestFailed": "Uma solicitação a outro programa ou servidor falhou.",
+  "ErrorCause.somethingElse": "Aqui é necessária outra coisa.",
+  "ErrorCause.notPossible": "Isto não é possível.",
+  "ErrorCause.didNotWork": "Isto não funcionou.",
 };

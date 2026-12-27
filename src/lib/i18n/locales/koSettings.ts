@@ -4263,4 +4263,13 @@ export const koSettings: Record<string, string> = {
   "ErrorCause.secretInside": "비밀번호나 키가 들어 있어 사용하지 않습니다.",
   "ErrorCause.twice": "하나만 있어야 하는 항목이 중복되었습니다.",
   "ErrorCause.tooSmall": "필요한 양보다 적습니다.",
+  "ErrorCause.mainWindow": "기본 창에서만 할 수 있습니다.",
+  "ErrorCause.tooLate": "이미 결정되었거나 끝났습니다.",
+  "ErrorCause.notTogether": "이 선택 항목들은 함께 사용할 수 없습니다.",
+  "ErrorCause.checkFailed": "검사에 실패하여 중단했습니다.",
+  "ErrorCause.nothingMade": "사용할 수 있는 결과가 나오지 않았습니다.",
+  "ErrorCause.requestFailed": "다른 프로그램이나 서버에 보낸 요청이 실패했습니다.",
+  "ErrorCause.somethingElse": "여기에는 다른 것이 필요합니다.",
+  "ErrorCause.notPossible": "이 작업은 할 수 없습니다.",
+  "ErrorCause.didNotWork": "제대로 되지 않았습니다.",
 };

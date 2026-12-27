@@ -4263,4 +4263,13 @@ export const hiSettings: Record<string, string> = {
   "ErrorCause.secretInside": "इसमें पासवर्ड या कुंजी है, इसलिए इसका उपयोग नहीं किया जाता।",
   "ErrorCause.twice": "कोई चीज़ दो बार है, जबकि वह एक ही बार हो सकती है।",
   "ErrorCause.tooSmall": "यह ज़रूरत से कम है।",
+  "ErrorCause.mainWindow": "यह केवल मुख्य विंडो में हो सकता है।",
+  "ErrorCause.tooLate": "इस पर फ़ैसला हो चुका है या यह समाप्त हो चुका है।",
+  "ErrorCause.notTogether": "ये विकल्प एक साथ नहीं चल सकते।",
+  "ErrorCause.checkFailed": "एक जाँच विफल हुई, इसलिए इसे रोक दिया गया।",
+  "ErrorCause.nothingMade": "इससे कुछ भी उपयोगी नहीं मिला।",
+  "ErrorCause.requestFailed": "किसी दूसरे प्रोग्राम या सर्वर को भेजा गया अनुरोध विफल हुआ।",
+  "ErrorCause.somethingElse": "यहाँ कुछ और चाहिए।",
+  "ErrorCause.notPossible": "यह संभव नहीं है।",
+  "ErrorCause.didNotWork": "यह काम नहीं किया।",
 };
