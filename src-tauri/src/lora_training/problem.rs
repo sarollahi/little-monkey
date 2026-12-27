@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 pub enum ProblemCode {
     // The trainer
     PlatformWithoutTrainer,
+    TrainerNotSetUp,
+    TrainerSetupFailed,
     RuntimeMissing,
     RuntimeUnreadable,
     TrainerNotVerified,

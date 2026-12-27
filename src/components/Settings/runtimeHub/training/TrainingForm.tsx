@@ -57,7 +57,16 @@ export function PreflightFacts({ preflight }: { preflight: Preflight }) {
   );
 }
 
-export function TrainingForm({ bases, onStarted }: { bases: BaseChoice[]; onStarted: (run: TrainingRun) => void }) {
+export function TrainingForm({
+  bases,
+  pausesChat = false,
+  onStarted,
+}: {
+  bases: BaseChoice[];
+  /** Whether a run needs the memory of llama-server, and not only that of MLX. */
+  pausesChat?: boolean;
+  onStarted: (run: TrainingRun) => void;
+}) {
   const { t } = useT();
   const [base, setBase] = useState("");
   const [name, setName] = useState("");
@@ -238,7 +247,7 @@ export function TrainingForm({ bases, onStarted }: { bases: BaseChoice[]; onStar
       <ProblemNotice problem={problem} />
 
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <p className="min-w-0 flex-1 text-xs leading-5 text-muted">{t("LoraTraining.modelsPause")}</p>
+        <p className="min-w-0 flex-1 text-xs leading-5 text-muted">{pausesChat ? t("LoraTraining.modelsPausePytorch") : t("LoraTraining.modelsPause")}</p>
         {preflight && !preflight.problems.length ? (
           <BusyButton type="submit" variant="primary" busy={busy === "start"}>
             <PlayCircle size={15} aria-hidden="true" /> {t("LoraTraining.start")}

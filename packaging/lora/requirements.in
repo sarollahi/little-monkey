@@ -1,0 +1,8 @@
+# What the GGUF trainer needs. `lock_packages.py` turns this into the exact files
+# in `trainer-lock.json`, which is what the app installs.
+torch
+transformers
+gguf
+# PyTorch needs `msvcp140.dll`, which a Windows computer without other programs
+# from Microsoft lacks. This puts it next to `python.exe`.
+msvc-runtime; sys_platform == "win32"
