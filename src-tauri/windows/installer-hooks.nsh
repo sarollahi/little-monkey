@@ -18,9 +18,14 @@
   Pop $R0
 !macroend
 
-; The names of these folders change with the version of what is in them, and the
-; template only deletes the files of its own version.
-!macro LITTLE_MONKEY_REMOVE_RUNTIMES
+; The template only deletes the files of its own version. The names of these
+; folders change with the version of what is in them, and up to 1.13.0 the setup
+; also installed one of these programs, which only tests and development need.
+!macro LITTLE_MONKEY_REMOVE_OLD_FILES
+  Delete "$INSTDIR\computer-use-e2e.exe"
+  Delete "$INSTDIR\little-monkey-standards.exe"
+  Delete "$INSTDIR\mcp_test_server.exe"
+  Delete "$INSTDIR\wake-word-e2e.exe"
   RMDir /r "$INSTDIR\resources\managed-runtime"
   RMDir /r "$INSTDIR\resources\local-whisper"
   RMDir /r "$INSTDIR\resources\local-wake-word"
@@ -29,7 +34,7 @@
 !macro NSIS_HOOK_PREINSTALL
   ${If} ${FileExists} "$INSTDIR\monkey-cli.exe"
     !insertmacro LITTLE_MONKEY_END_SERVICE ""
-    !insertmacro LITTLE_MONKEY_REMOVE_RUNTIMES
+    !insertmacro LITTLE_MONKEY_REMOVE_OLD_FILES
   ${EndIf}
 !macroend
 
@@ -39,5 +44,5 @@
   ${Else}
     !insertmacro LITTLE_MONKEY_END_SERVICE "Get-ScheduledTask LittleMonkeyDaemon* -EA 0|Unregister-ScheduledTask -Confirm:$$false"
   ${EndIf}
-  !insertmacro LITTLE_MONKEY_REMOVE_RUNTIMES
+  !insertmacro LITTLE_MONKEY_REMOVE_OLD_FILES
 !macroend

@@ -147,7 +147,7 @@ app-signed updater artifact.
 | Check | Required real evidence | Reject |
 | --- | --- | --- |
 | Frontend and Rust | Successful branch-specific build/typecheck, UI and native tests on three target OSes | Failed, skipped or stale build |
-| Package integrity | Actual SHA-256 and size matching release metadata; valid runtime manifests/SBOM; cryptographic signatures independently verified where published | Missing bytes, invalid manifests/signature, unsigned when policy requires |
+| Package integrity | Actual SHA-256 and size matching release metadata; valid runtime manifests/SBOM; cryptographic signatures independently verified where published; no program in the package that does not belong there (the release job `install smoke` checks the `.deb`, the Windows setup and the disk image) | Missing bytes, invalid manifests/signature, unsigned when policy requires, a program that only tests need |
 | Clean installation | Fresh host launch, working app and bundled CLI, Tauri and OS-specific dependency checks on every advertised architecture | Only a decompressed payload or smoke-test unit test |
 | Upgrade and rollback | Real install prior version → candidate, app-data preservation, update and rollback launch, process and keychain state checked | Canary in test install prefix alone |
 | Onboarding | Actual hardware/driver availability or actionable unsupported warning; model configured, permissions visible | Assumption based on browser user agent alone |
