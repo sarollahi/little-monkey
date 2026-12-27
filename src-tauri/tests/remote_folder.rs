@@ -388,16 +388,27 @@ fn files_and_changes_on_another_computer_can_be_looked_at() {
     let changed = look("changed", "").unwrap();
     assert_eq!(changed.as_array().unwrap().len(), 4, "{changed}");
     let diff = look("diff", "src/a.txt").unwrap();
-    assert_eq!((&diff["original"], &diff["current"]), (&json!("one\n"), &json!("two\n")));
+    assert_eq!(
+        (&diff["original"], &diff["current"]),
+        (&json!("one\n"), &json!("two\n"))
+    );
     let review = look("review", "working").unwrap();
     let file = |name: &str| {
         let files = review["files"].as_array().unwrap();
-        files.iter().find(|file| file["path"] == name).unwrap().clone()
+        files
+            .iter()
+            .find(|file| file["path"] == name)
+            .unwrap()
+            .clone()
     };
     assert_eq!(file("src/a.txt")["new_content"], "two\n");
     assert!(file("src/a.txt").get("omitted").is_none());
     let left_out = ["l1.txt", "l2.txt", "l3.txt"].map(|name| file(name)["omitted"] == true);
-    assert_eq!(left_out.iter().filter(|out| **out).count(), 1, "{left_out:?}");
+    assert_eq!(
+        left_out.iter().filter(|out| **out).count(),
+        1,
+        "{left_out:?}"
+    );
     // What the panel shows of a file ends one character after its limit.
     let shown = look("file", "l1.txt").unwrap();
     assert_eq!(shown.as_str().unwrap().len(), 200_001);
