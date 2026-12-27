@@ -119,6 +119,16 @@ pub enum RunnerCmd {
         #[arg(required = true)]
         checkpoints: Vec<String>,
     },
+    /// Shows files and changes of a folder on another computer. The app calls this.
+    #[command(hide = true)]
+    Look {
+        /// folder, file, review, changed or diff
+        view: String,
+        computer: String,
+        path: String,
+        #[arg(default_value = "")]
+        of: String,
+    },
     #[command(hide = true)]
     Child {
         #[arg(long)]
@@ -374,6 +384,12 @@ pub fn runner(command: RunnerCmd) -> Result<(), String> {
             &path,
             &checkpoints,
         )?),
+        RunnerCmd::Look {
+            view,
+            computer,
+            path,
+            of,
+        } => print_json(&crate::remote_tools::look(&view, &computer, &path, &of)?),
         RunnerCmd::Child {
             outcome,
             environment,

@@ -1587,6 +1587,7 @@ const translated: Record<string, string> = {
   "FileTree.closeButton": "Tutup",
   "FileTree.loadingPreview": "Memuat pratinjau…",
   "FileTree.previewTruncated": "Pratinjau dipotong — berkas lebih besar dari {{maxSize}}.",
+  "FileTree.notShownFromElsewhere": "Jenis file ini tidak dapat ditampilkan dari komputer lain.",
   "TextFileEditor.edit": "Edit",
   "TextFileEditor.mixedLineEnds": "Baris file ini berakhir dengan cara berbeda; mengeditnya di sini akan mengubah semuanya.",
   "TextFileEditor.unsaved": "Belum disimpan",

@@ -1545,6 +1545,7 @@ const translated: Record<string, string> = {
   "FileTree.closeButton": "बंद करें",
   "FileTree.loadingPreview": "पूर्वावलोकन लोड हो रहा है…",
   "FileTree.previewTruncated": "पूर्वावलोकन छोटा किया गया — फ़ाइल {{maxSize}} से बड़ी है।",
+  "FileTree.notShownFromElsewhere": "इस तरह की फ़ाइल दूसरे कंप्यूटर से नहीं दिखाई जा सकती।",
   "TextFileEditor.edit": "संपादित करें",
   "TextFileEditor.mixedLineEnds": "इस फ़ाइल की पंक्तियाँ अलग-अलग तरह से समाप्त होती हैं; यहाँ संपादित करने पर सभी बदल जाएँगी।",
   "TextFileEditor.unsaved": "सहेजा नहीं गया",

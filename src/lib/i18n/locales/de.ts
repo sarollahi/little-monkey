@@ -1542,6 +1542,7 @@ const translated: Record<string, string> = {
   "FileTree.closeButton": "Schließen",
   "FileTree.loadingPreview": "Vorschau wird geladen…",
   "FileTree.previewTruncated": "Vorschau gekürzt — die Datei ist größer als {{maxSize}}.",
+  "FileTree.notShownFromElsewhere": "Diese Art von Datei kann von einem anderen Computer nicht angezeigt werden.",
   "TextFileEditor.edit": "Bearbeiten",
   "TextFileEditor.mixedLineEnds": "Die Zeilen dieser Datei enden unterschiedlich. Hier bearbeitet, würden sich alle ändern.",
   "TextFileEditor.unsaved": "Nicht gespeichert",

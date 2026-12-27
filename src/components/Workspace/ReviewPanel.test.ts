@@ -107,3 +107,15 @@ describe("unavailableKey", () => {
     expect(unavailableKey({ ...row, binary: true }, true)).toBe("ReviewPanel.binaryFile");
   });
 });
+
+describe("a file whose contents another computer left out", () => {
+  const file = payloadFile({ old_content: "", new_content: "", added: 9, deleted: 2, omitted: true });
+
+  it("is loaded on its own when Git lists it, and is too large otherwise", () => {
+    expect(deriveStatus(file)).toBe("M");
+    const [listed] = buildRows([file], [{ path: "src/a.ts", status: "M" }]);
+    expect(unavailableKey(listed, false)).toBe("ReviewPanel.notLoadedFile");
+    const [onBranch] = buildRows([file], null);
+    expect(unavailableKey(onBranch, false)).toBe("ReviewPanel.oversizeFile");
+  });
+});

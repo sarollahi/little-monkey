@@ -257,9 +257,11 @@ fn condense_porcelain_code(x: char, y: char) -> String {
 /// HEAD, in porcelain order. Backs the diff panel's file list.
 #[tauri::command(async)]
 pub fn git_changed_files(state: tauri::State<'_, AppState>) -> Result<Vec<GitChangedFile>, String> {
-    let root = workspace_root(state.inner())?;
+    changed_files(&workspace_root(state.inner())?)
+}
 
-    let output = run_git(&root, &["status", "--porcelain", "-z"])?;
+pub fn changed_files(root: &Path) -> Result<Vec<GitChangedFile>, String> {
+    let output = run_git(root, &["status", "--porcelain", "-z"])?;
     if !output.status.success() {
         // Not a repo (or git failed): an empty list, mirroring git_status's
         // "normal, expected state" treatment.
@@ -313,12 +315,14 @@ pub fn git_file_diff(
     state: tauri::State<'_, AppState>,
     path: String,
 ) -> Result<GitFileDiff, String> {
-    let root = workspace_root(state.inner())?;
+    file_diff(&workspace_root(state.inner())?, &path)
+}
 
+pub fn file_diff(root: &Path, path: &str) -> Result<GitFileDiff, String> {
     // The path must stay inside the workspace: reject absolute paths and
     // any traversal component. (Paths come from `git_changed_files`, but
     // the command surface shouldn't rely on that.)
-    let rel = Path::new(&path);
+    let rel = Path::new(path);
     if rel.is_absolute()
         || rel.components().any(|c| {
             matches!(
@@ -334,7 +338,7 @@ pub fn git_file_diff(
     // slashes, relative to repo root). Failure is a normal state: untracked
     // or newly-added files have no HEAD side, unborn repos have no HEAD.
     let git_path = path.replace('\\', "/");
-    let show_output = run_git(&root, &["show", &format!("HEAD:{git_path}")])?;
+    let show_output = run_git(root, &["show", &format!("HEAD:{git_path}")])?;
     let original_bytes = if show_output.status.success() {
         show_output.stdout
     } else {
@@ -425,6 +429,9 @@ pub struct ReviewFilePayload {
     pub deleted: u32,
     /// Binary or oversized files carry no content — the UI shows a stub row.
     pub binary: bool,
+    /// The contents were left out to keep the answer small; [`file_diff`] has them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omitted: bool,
 }
 
 /// Snapshot backing the Review panel: every change between the review base
@@ -517,8 +524,10 @@ pub fn git_review(
     state: tauri::State<'_, AppState>,
     mode: String,
 ) -> Result<ReviewPayload, String> {
-    let root = workspace_root(state.inner())?;
+    review(&workspace_root(state.inner())?, &mode)
+}
 
+pub fn review(root: &Path, mode: &str) -> Result<ReviewPayload, String> {
     let empty = ReviewPayload {
         is_repo: false,
         branch: None,
@@ -529,14 +538,14 @@ pub fn git_review(
         pr_url: None,
     };
 
-    let is_repo_output = run_git(&root, &["rev-parse", "--is-inside-work-tree"])?;
+    let is_repo_output = run_git(root, &["rev-parse", "--is-inside-work-tree"])?;
     if !is_repo_output.status.success()
         || String::from_utf8_lossy(&is_repo_output.stdout).trim() != "true"
     {
         return Ok(empty);
     }
 
-    let branch_output = run_git(&root, &["branch", "--show-current"])?;
+    let branch_output = run_git(root, &["branch", "--show-current"])?;
     let branch_name = String::from_utf8_lossy(&branch_output.stdout)
         .trim()
         .to_string();
@@ -546,10 +555,10 @@ pub fn git_review(
         Some(branch_name.clone())
     };
 
-    let target = review_target(&root);
+    let target = review_target(root);
 
     const EMPTY_TREE_HASH: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-    let head_exists = run_git(&root, &["rev-parse", "--verify", "-q", "HEAD"])?
+    let head_exists = run_git(root, &["rev-parse", "--verify", "-q", "HEAD"])?
         .status
         .success();
 
@@ -561,7 +570,7 @@ pub fn git_review(
     } else if mode == "branch" {
         match &target {
             Some(target_ref) => {
-                let merge_base = run_git(&root, &["merge-base", target_ref, "HEAD"])?;
+                let merge_base = run_git(root, &["merge-base", target_ref, "HEAD"])?;
                 if merge_base.status.success() {
                     String::from_utf8_lossy(&merge_base.stdout)
                         .trim()
@@ -578,7 +587,7 @@ pub fn git_review(
 
     // Tracked changes (staged + unstaged) against the base, rename detection
     // off so every entry is a plain single-path add/modify/delete.
-    let numstat = run_git(&root, &["diff", "--numstat", "--no-renames", "-z", &base])?;
+    let numstat = run_git(root, &["diff", "--numstat", "--no-renames", "-z", &base])?;
     if !numstat.status.success() {
         return Err(String::from_utf8_lossy(&numstat.stderr).trim().to_string());
     }
@@ -605,7 +614,7 @@ pub fn git_review(
         total_added += added;
         total_deleted += deleted;
 
-        let old_output = run_git(&root, &["show", &format!("{base}:{path}")])?;
+        let old_output = run_git(root, &["show", &format!("{base}:{path}")])?;
         let old_bytes = if old_output.status.success() {
             old_output.stdout
         } else {
@@ -634,11 +643,12 @@ pub fn git_review(
             added,
             deleted,
             binary,
+            omitted: false,
         });
     }
 
     // Untracked files: additions the tree diff can't see.
-    let untracked = run_git(&root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let untracked = run_git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     if untracked.status.success() {
         for raw_path in untracked.stdout.split(|&b| b == 0) {
             if raw_path.is_empty() || files.len() >= MAX_REVIEW_FILES {
@@ -660,6 +670,7 @@ pub fn git_review(
                 added,
                 deleted: 0,
                 binary,
+                omitted: false,
             });
         }
     }
@@ -668,7 +679,7 @@ pub fn git_review(
 
     let pr_url = match (&target, &branch) {
         (Some(target_ref), Some(branch_ref)) => {
-            let remote = run_git(&root, &["remote", "get-url", "origin"])?;
+            let remote = run_git(root, &["remote", "get-url", "origin"])?;
             if remote.status.success() {
                 compare_url(
                     &String::from_utf8_lossy(&remote.stdout),

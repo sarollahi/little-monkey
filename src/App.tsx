@@ -28,6 +28,7 @@ import {
 import { selectRunningShellTaskCount, useBackgroundShellStore } from "./store/backgroundShellStore";
 import { useUserHooksStore } from "./store/userHooksStore";
 import { fireObservedHooks } from "./lib/userHooks";
+import { useHasShownFolder, useRemoteFolder, useShownFolder } from "./lib/chatFolder";
 import { useSubagentStore, selectRunningSubagentCount } from "./store/subagentStore";
 import { SessionGrantBanner } from "./components/Workspace/SessionGrantBanner";
 import { IconButton, Button } from "./components/ui";
@@ -407,6 +408,12 @@ function App() {
   const approvalChainPending = useApprovalChainStore((s) => s.pending !== null);
   /** Changed-file count behind the top-bar Diff badge; polled, best-effort. */
   const [changedFileCount, setChangedFileCount] = useState(0);
+  const remoteFolder = useRemoteFolder();
+  const shownFolder = useShownFolder();
+  const hasShownFolder = useHasShownFolder();
+  const hasLocalFolder = Boolean(primaryRoot(useWorkspaceStore.getState().roots));
+  const canOpenTab = (kind: RightTabKind) =>
+    kind === "terminal" ? hasLocalFolder : kind === "review" || kind === "diff" ? hasShownFolder : true;
   const runningSideTaskCount = useSideTaskStore(selectRunningSideTaskCount);
   const runningSubagentCount = useSubagentStore(selectRunningSubagentCount);
   const runningShellCount = useBackgroundShellStore(selectRunningShellTaskCount);
@@ -497,6 +504,8 @@ function App() {
     if (!isTauri()) return;
     let cancelled = false;
     const refresh = async () => {
+      // Asking another computer every few seconds would be too much for a number.
+      if (remoteFolder) return setChangedFileCount(0);
       if (!primaryRoot(useWorkspaceStore.getState().roots)) return;
       try {
         const files = await invoke<unknown[]>("git_changed_files");
@@ -511,7 +520,7 @@ function App() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeRightTab]);
+  }, [activeRightTab, remoteFolder]);
 
   // Tabs whose visibility ALSO lives in a store, because feature code far
   // from this shell asks for them (a browser automation step, a message's
@@ -1541,10 +1550,7 @@ function App() {
                   <button
                     key={kind}
                     type="button"
-                    disabled={
-                      (kind === "terminal" || kind === "review" || kind === "diff") &&
-                      !primaryRoot(useWorkspaceStore.getState().roots)
-                    }
+                    disabled={!canOpenTab(kind)}
                     onClick={() => openRightTab(kind)}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
                   >
@@ -1665,10 +1671,7 @@ function App() {
                         <button
                           key={kind}
                           type="button"
-                          disabled={
-                            (kind === "terminal" || kind === "review" || kind === "diff") &&
-                            !primaryRoot(useWorkspaceStore.getState().roots)
-                          }
+                          disabled={!canOpenTab(kind)}
                           onClick={() => openRightTab(kind)}
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-foreground hover:bg-surface-2 disabled:opacity-50"
                         >
@@ -1724,12 +1727,12 @@ function App() {
                     )}
                     <div className="flex min-h-0 flex-1 flex-col">
                       {kind === "review" ? (
-                        <ReviewPanel onClose={() => closeRightTab("review")} view="continuous" />
+                        <ReviewPanel key={shownFolder} onClose={() => closeRightTab("review")} view="continuous" />
                       ) : kind === "diff" ? (
                         // Same component: the standalone Diff panel folded into
                         // ReviewPanel, whose "working" base and "single" view are
                         // exactly what it did. Both tabs and both shortcuts stay.
-                        <ReviewPanel onClose={() => closeRightTab("diff")} view="single" />
+                        <ReviewPanel key={shownFolder} onClose={() => closeRightTab("diff")} view="single" />
                       ) : kind === "sideTasks" ? (
                         // Side tasks are CONVERSATIONS, so this tab hosts the
                         // whole pane — its own task tab strip and its composer —
@@ -1791,10 +1794,14 @@ function App() {
                             <ArtifactPane />
                           ) : (
                             <div className="flex min-h-0 flex-1 flex-col">
-                              <div className="min-h-0 flex-[3] border-b border-border">
-                                <FileTree key={rootsVersion} onSelectFile={handleSelectFile} />
+                              <div className={`min-h-0 flex-[3] ${remoteFolder ? "" : "border-b border-border"}`}>
+                                <FileTree
+                                  key={remoteFolder ? shownFolder : rootsVersion}
+                                  onSelectFile={remoteFolder ? undefined : handleSelectFile}
+                                />
                               </div>
-                              <div className="flex min-h-0 flex-[2] flex-col">
+                              {/* Compares with the file as it was opened, which is only kept for files here. */}
+                              <div className={remoteFolder ? "hidden" : "flex min-h-0 flex-[2] flex-col"}>
                                 <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
                                   <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
                                     {t("App.diffPanelTitle")}
@@ -1853,7 +1860,7 @@ function App() {
           variant={rightTabShowing("diff") ? "active" : "ghost"}
           className="relative"
           onClick={() => toggleRightTab("diff")}
-          disabled={!primaryRoot(useWorkspaceStore.getState().roots)}
+          disabled={!hasShownFolder}
           aria-label={rightTabShowing("diff") ? t("App.closeDiff") : t("App.openDiff")}
           title={rightTabShowing("diff") ? t("App.closeDiff") : t("App.openDiff")}
         >
@@ -1871,7 +1878,7 @@ function App() {
           // terminal to the right on the way. The bottom dock is still
           // reachable from the terminal panel's own dock button.
           onClick={() => toggleRightTab("terminal")}
-          disabled={!primaryRoot(useWorkspaceStore.getState().roots)}
+          disabled={!hasLocalFolder}
           aria-label={rightTabShowing("terminal") ? t("App.closeTerminal") : t("App.openTerminal")}
           title={rightTabShowing("terminal") ? t("App.closeTerminal") : t("App.openTerminal")}
         >

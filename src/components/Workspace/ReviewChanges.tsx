@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ScanSearch, Square } from "lucide-react";
+import { shownFolder } from "../../lib/chatFolder";
 import { reviewDiff, type ReviewedFile } from "../../lib/diffReview";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import { useDiffCommentStore } from "../../store/diffCommentStore";
-import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { Button } from "../ui";
 
 export type ReviewState =
@@ -27,7 +27,7 @@ export function useReview(files: readonly ReviewedFile[], unreadable: readonly s
   const start = async () => {
     const abort = new AbortController();
     running.current = abort;
-    const root = primaryRoot(useWorkspaceStore.getState().roots)?.path ?? "";
+    const root = shownFolder();
     const comments = useDiffCommentStore.getState();
     comments.clear(root, "review");
     let found = 0;

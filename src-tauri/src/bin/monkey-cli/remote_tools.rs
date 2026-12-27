@@ -21,7 +21,7 @@ use std::time::Duration;
 use little_monkey_lib::execution_target::{SshRunnerConfig, TargetConfig, TargetRegistry};
 use little_monkey_lib::recipes::RemoteWorkspaceSnapshot;
 use little_monkey_lib::workspace::{self, WorkspaceRoot};
-use little_monkey_lib::{checkpoints, remote_checkpoints, AppState};
+use little_monkey_lib::{checkpoints, git, remote_checkpoints, AppState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -72,6 +72,16 @@ const DESCRIBE_EDIT: &str = "describe_edit";
 const LOCATE: &str = "locate";
 /// Does something with the files of an earlier turn.
 const EARLIER_TURN: &str = "earlier_turn";
+/// Shows files and changes to the person. It changes nothing.
+const LOOK: &str = "look";
+
+/// What is sent of one file to be looked at. The panel shows no more, and one
+/// character above it tells that there is more.
+const LOOK_FILE_CHARS: usize = 200_001;
+const LOOK_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// The app reads at most 4 MiB of one answer, and text grows in JSON.
+const LOOK_TEXT_BYTES: usize = 2 * 1024 * 1024;
+const LOOK_ENTRIES: usize = 20_000;
 
 // ------------------------------------------------------------------ this side
 
@@ -449,10 +459,20 @@ pub fn earlier_turn(
     path: &str,
     checkpoints: &[String],
 ) -> Result<Value, String> {
+    let args = json!({ "action": action, "checkpoints": checkpoints });
+    call_once(computer, path, EARLIER_TURN, args)
+}
+
+/// What a panel of the app shows of the folder there: see [`look_at`].
+pub fn look(view: &str, computer: &str, path: &str, of: &str) -> Result<Value, String> {
+    call_once(computer, path, LOOK, json!({ "view": view, "of": of }))
+}
+
+fn call_once(computer: &str, path: &str, tool: &str, args: Value) -> Result<Value, String> {
     let (mut connection, _) = connect(&place(computer, path)?, None)?;
     let call = Call {
-        tool: EARLIER_TURN.to_string(),
-        args: json!({ "action": action, "checkpoints": checkpoints }),
+        tool: tool.to_string(),
+        args,
     };
     connection
         .exchange(&call, CALL_TIMEOUT)
@@ -704,6 +724,7 @@ async fn carry_out(
                 .map_err(|error| error.to_string())?;
             remote_checkpoints::carry_out(&kept_files()?, text("action"), &ids)
         }
+        LOOK => look_at(state, text("view"), text("of")),
         "edit_file" => tools_cli::edit_file(state, &mut perms, &args, checkpoint)
             .await
             .map(Value::String),
@@ -721,6 +742,61 @@ async fn carry_out(
             "The tool '{other}' does not work on another computer"
         )),
     }
+}
+
+/// The same answers that the panels get for a folder on their own computer.
+fn look_at(state: &AppState, view: &str, of: &str) -> Result<Value, String> {
+    let (root, _) = workspace::resolve_path_and_root(state, ".")?;
+    let shown = match view {
+        "folder" => {
+            let entries = tools_cli::list_dir(state, of)?;
+            if entries.len() > LOOK_ENTRIES {
+                return Err(format!("'{of}' holds too many files to be shown from here"));
+            }
+            Value::Array(entries)
+        }
+        "file" => {
+            let (file, _) = workspace::resolve_path_and_root(state, of)?;
+            let size = std::fs::metadata(&file)
+                .map_err(|error| format!("Failed to read '{of}': {error}"))?;
+            if !size.is_file() {
+                return Err(format!("'{of}' is not a file"));
+            }
+            if size.len() > LOOK_FILE_BYTES {
+                return Err(format!("'{of}' is too large to be shown from here"));
+            }
+            let text = std::fs::read_to_string(&file)
+                .map_err(|error| format!("Failed to read '{of}': {error}"))?;
+            Value::String(text.chars().take(LOOK_FILE_CHARS).collect())
+        }
+        "review" => {
+            let mut review = git::review(&root, of)?;
+            let mut left = LOOK_TEXT_BYTES;
+            for file in &mut review.files {
+                let size = file.old_content.len() + file.new_content.len();
+                if size > left {
+                    file.old_content.clear();
+                    file.new_content.clear();
+                    file.omitted = true;
+                } else {
+                    left -= size;
+                }
+            }
+            json!(review)
+        }
+        "changed" => json!(git::changed_files(&root)?),
+        "diff" => {
+            let mut diff = git::file_diff(&root, of)?;
+            if diff.original.len() + diff.current.len() > LOOK_TEXT_BYTES {
+                diff.original.clear();
+                diff.current.clear();
+                diff.oversize = true;
+            }
+            json!(diff)
+        }
+        other => return Err(format!("There is no view named '{other}'")),
+    };
+    Ok(shown)
 }
 
 #[cfg(test)]

@@ -1546,6 +1546,7 @@ const translated: Record<string, string> = {
   "FileTree.closeButton": "閉じる",
   "FileTree.loadingPreview": "プレビューを読み込み中…",
   "FileTree.previewTruncated": "プレビューは省略されています — ファイルが{{maxSize}}を超えています。",
+  "FileTree.notShownFromElsewhere": "この種類のファイルは、別のコンピューターからは表示できません。",
   "TextFileEditor.edit": "編集",
   "TextFileEditor.mixedLineEnds": "このファイルは行末の改行が統一されていないため、ここで編集するとすべての行が変わります。",
   "TextFileEditor.unsaved": "未保存",

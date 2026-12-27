@@ -48,6 +48,18 @@ pub async fn remote_folder_check(computer: String, path: String) -> Result<Value
     parse_json(&command(args.map(str::to_string).to_vec()).await?)
 }
 
+/// What the panels for files and changes show of a chat's folder on `computer`.
+#[tauri::command]
+pub async fn remote_folder_look(
+    view: String,
+    computer: String,
+    path: String,
+    of: String,
+) -> Result<Value, String> {
+    let args = ["runner", "look", "--", &view, &computer, &path, &of];
+    answer_of(args.map(str::to_string).to_vec()).await
+}
+
 #[tauri::command]
 pub async fn execution_targets_list() -> Result<Value, String> {
     let registry =

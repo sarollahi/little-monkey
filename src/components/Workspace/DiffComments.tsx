@@ -2,10 +2,10 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Pencil, Send, Trash2, Wrench } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useT } from "../../lib/i18n";
+import { useShownFolder } from "../../lib/chatFolder";
 import { sendFirst } from "../../lib/messageQueue";
 import { anchorOf, formatDiffComments, isOn, useDiffCommentStore, type DiffComment } from "../../store/diffCommentStore";
 import { useSessionStore } from "../../store/sessionStore";
-import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { Button, IconButton } from "../ui";
 import type { DiffLine } from "./DiffViewer";
 
@@ -24,8 +24,6 @@ export function useOpenChat() {
     },
   };
 }
-
-export const useRoot = () => useWorkspaceStore((s) => primaryRoot(s.roots)?.path ?? "");
 
 function Editor({ initial = "", onSave, onCancel }: { initial?: string; onSave: (text: string) => void; onCancel: () => void }) {
   const { t } = useT();
@@ -123,7 +121,7 @@ const NUMBER_CLASSES = "w-10 shrink-0 select-none whitespace-nowrap pr-2 text-ri
 /** `path` is null for a diff that cannot be commented on. */
 export function useDiffComments(path: string | null, lines: readonly DiffLine[]): DiffComments {
   const { t } = useT();
-  const root = useRoot();
+  const root = useShownFolder();
   // Only this file's: a comment must not redraw every other file's diff.
   const comments = useDiffCommentStore(useShallow((s) =>
     path === null ? [] : s.comments.filter((comment) => comment.root === root && comment.path === path)));
@@ -189,7 +187,7 @@ export function useDiffComments(path: string | null, lines: readonly DiffLine[])
 /** Sends every comment on this workspace's changes to the open chat. */
 export function DiffCommentBar() {
   const { t } = useT();
-  const root = useRoot();
+  const root = useShownFolder();
   const own = useDiffCommentStore(useShallow((s) => s.comments.filter((comment) => comment.root === root)));
   const { session, send } = useOpenChat();
   if (own.length === 0) return null;
