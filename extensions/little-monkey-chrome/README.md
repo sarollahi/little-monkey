@@ -11,7 +11,9 @@ There is nothing to build. The app contains these files, writes them to a folder
 
 The extension has no access to any site when it is installed. The user allows each site in the popup, which is a Chrome permission: Chrome enforces it, and the user can take it back there or in Chrome's own settings.
 
-A new file must be added to the list in `chrome_bridge.rs`. Raise `version` in `manifest.json` with every change, because that is how an installed extension notices that it has to reload.
+A new file must be added to the list in `chrome_bridge.rs`. Raise `version` in `manifest.json` with every change, because that is how an installed extension notices that it has to reload. It is the extension's own version, not the app's. A release stops before anything is built when the files changed since the last one and the version did not go up.
+
+A release carries the files as `little-monkey-chrome-<version>.zip`. `node scripts/package-chrome-extension.mjs --out <folder>` makes the same package from the last commit.
 
 A copy in the Chrome Web Store would get an ID of its own, which has to be added to `allowed_origins` in `chrome_bridge.rs`.
 

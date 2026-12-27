@@ -9,6 +9,7 @@ const base = [
   "little-monkey-sbom.cyclonedx.json",
   "little-monkey-vscode-1.0.0.vsix",
   "little-monkey-jetbrains-1.0.0.zip",
+  "little-monkey-chrome-1.0.0.zip",
   "Little.Monkey_1.12.0_aarch64.dmg",
   "Little.Monkey_aarch64.app.tar.gz",
   "Little.Monkey_1.12.0_arm64-setup.exe",
@@ -63,6 +64,18 @@ test("missing SBOM, updater index and code-signing public key are all blockers",
     m.assets = m.assets.filter((a) => a.name !== name);
     assert.equal(inspectReleaseDraft(m, version).pass, false, name);
   }
+});
+test("the browser extension is required once, with a version in its name", () => {
+  const gate = (change) => {
+    const m = fixture();
+    change(m.assets);
+    return inspectReleaseDraft(m, version).failures.join(" ");
+  };
+  const at = (assets) => assets.findIndex((a) => a.name === "little-monkey-chrome-1.0.0.zip");
+  assert.match(gate((assets) => assets.splice(at(assets), 1)), /browser extension package.*found 0/);
+  assert.match(gate((assets) => { assets[at(assets)].name = "little-monkey-chrome-.zip"; }), /browser extension package.*found 0/);
+  // A draft that was built twice can hold the package of both times.
+  assert.match(gate((assets) => assets.push({ ...assets[at(assets)], name: "little-monkey-chrome-1.0.1.zip" })), /browser extension package.*found 2/);
 });
 test("not a draft, version mismatches and invalid SHA-256 are blockers", () => {
   const m = fixture();

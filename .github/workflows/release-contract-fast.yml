@@ -6,6 +6,8 @@ on:
       - ".github/workflows/release-contract-fast.yml"
       - ".github/workflows/release.yml"
       - "scripts/**"
+      - "extensions/little-monkey-chrome/**"
+      - "src-tauri/src/chrome_bridge.rs"
       - "docs/**"
       - "README.md"
       - "ROADMAP.md"
@@ -68,6 +70,8 @@ jobs:
             scripts/release-trust-pins.json
             scripts/release-trust-pins.test.mjs
             scripts/release-manifest-gate.test.mjs
+            scripts/package-chrome-extension.mjs
+            scripts/package-chrome-extension.test.mjs
             examples/first-run/normalize.mjs
             examples/first-run/normalize.test.mjs
           if-no-files-found: error
@@ -106,6 +110,7 @@ jobs:
             scripts/release-asset-integrity.test.mjs \
             scripts/release-workflow-policy.contract.test.mjs \
             scripts/release-manifest-gate.test.mjs \
+            scripts/package-chrome-extension.test.mjs \
             scripts/release-ci-source-gate.test.mjs \
             scripts/release-trust-pins.test.mjs
 

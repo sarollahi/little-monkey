@@ -68,6 +68,18 @@ jobs:
             fi
           fi
 
+      # Here rather than where it is packed: that is hours later, after every
+      # installer was built. `latest` is the app's release, never a runtime's.
+      - name: Refuse a changed browser extension under an already released version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREVIOUS="$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name)"
+          git fetch --quiet --depth 1 origin "refs/tags/$PREVIOUS:refs/tags/$PREVIOUS"
+          node scripts/package-chrome-extension.mjs --check-since "$PREVIOUS"
+
       - name: Enforce production updater and Linux installer signing credentials
         shell: bash
         env:
@@ -271,6 +283,10 @@ jobs:
             IDE clients are attached to this release as `little-monkey-vscode-1.0.0.vsix`
             and `little-monkey-jetbrains-1.0.0.zip`.
 
+            The browser extension is attached as `little-monkey-chrome-<version>.zip`, for
+            Google Chrome, Chromium, Brave, Microsoft Edge and Vivaldi, and for Arc on macOS.
+            The app brings the same files along: **Settings → Chrome** sets them up.
+
             Linux installers ship a detached signature. To check one:
 
             ```
@@ -367,7 +383,7 @@ jobs:
 
   ide-extensions:
     needs: release
-    name: package IDE extensions
+    name: package IDE and browser extensions
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -379,6 +395,10 @@ jobs:
         with:
           package-manager-cache: false
           node-version: 20
+
+      # Its tests run with those of the app, which the release waits for.
+      - name: Package browser extension
+        run: node scripts/package-chrome-extension.mjs --out "$GITHUB_WORKSPACE"
 
       - name: Test and package VS Code extension
         working-directory: extensions/little-monkey-vscode
@@ -400,7 +420,7 @@ jobs:
           gradle test buildPlugin --no-daemon
           cp build/distributions/*.zip "$GITHUB_WORKSPACE/little-monkey-jetbrains-1.0.0.zip"
 
-      - name: Attach IDE extension packages
+      - name: Attach extension packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -409,6 +429,7 @@ jobs:
           gh release upload "$VERSION" \
             little-monkey-vscode-1.0.0.vsix \
             little-monkey-jetbrains-1.0.0.zip \
+            little-monkey-chrome-*.zip \
             --clobber
 
   # Installs what the matrix just built, on the platform it was built for
