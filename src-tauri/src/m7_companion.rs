@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::artifact_store::{ArtifactBlob, ArtifactStore};
 use crate::executable_extensions::{CapabilityKind, ExtensionManager};
+use crate::global_keys::Purpose;
 
 const CONFIG_SCHEMA_VERSION: u32 = 1;
 const CONFIG_FILE: &str = "companion-config-v1.json";
@@ -1408,7 +1409,7 @@ fn save_validated_config(
     let previous = previous_config.overlay_shortcut.clone();
     if previous == config.overlay_shortcut {
         // Another program may have had it at the start and given it back since.
-        crate::global_keys::reserve(app, "companion", &previous);
+        crate::global_keys::reserve(app, Purpose::Companion, &previous);
         return state.save_config(config);
     }
 
@@ -1427,6 +1428,7 @@ fn save_validated_config(
             "Could not release the previous shortcut; restored the previous companion configuration: {error}"
         ));
     }
+    crate::global_keys::forget_refusal(app, Purpose::Companion);
     Ok(state.config()?)
 }
 
