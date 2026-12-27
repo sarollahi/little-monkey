@@ -8,9 +8,9 @@
  *
  * It installs the built package into a scratch prefix — never onto the runner
  * — and asserts that the install produced the binaries a user would get and no
- * other programs, that the CLI it ships reports this release's version, and (when a previous
- * release's artifacts are supplied) that installing over it keeps the user's
- * data directory intact.
+ * other programs, that the CLI it ships reports this release's version, and
+ * (when a previous release's artifacts are supplied) that installing over it
+ * keeps the user's data directory intact.
  *
  * # The contract, and it is the whole point
  *
@@ -129,7 +129,12 @@ function main() {
     const expected = expectedPayload(platform);
     const found = expected.filter((want) => installed.some((path) => path.endsWith(want)));
     report("clean install", checkPayload(found, expected));
-    report("programs", checkPrograms(programsIn(prefix, installed)));
+    report(
+      "programs",
+      plan.kind === "appimage"
+        ? { outcome: OUTCOME.Skip, reason: "an AppImage also carries programs of the system it was built on" }
+        : checkPrograms(programsIn(prefix, installed)),
+    );
 
     const cli = cliPath(prefix, installed);
     if (!cli) {
