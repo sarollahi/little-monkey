@@ -1553,12 +1553,16 @@ fn main() {
         }
         return;
     }
-    // The app starts it like this to run dev servers in a Windows account of their own.
+    // The app starts it like this to run dev servers in a Windows account of their own,
+    // and commands of the agent in a sign-in session of their own.
     #[cfg(target_os = "windows")]
-    if let Some(code) = little_monkey_lib::windows_server_account::play_role(
-        &std::env::args().collect::<Vec<_>>(),
-    ) {
-        std::process::exit(code);
+    {
+        let arguments: Vec<_> = std::env::args().collect();
+        if let Some(code) = little_monkey_lib::windows_server_account::play_role(&arguments)
+            .or_else(|| little_monkey_lib::windows_commands::play_role(&arguments))
+        {
+            std::process::exit(code);
+        }
     }
     let cli = Cli::parse();
 

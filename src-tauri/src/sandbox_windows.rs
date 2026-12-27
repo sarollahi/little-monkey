@@ -41,12 +41,14 @@
 //! nothing granted them, not because a list remembered to leave them out.
 //!
 //! One documented narrowing, the filesystem counterpart to the loopback one
-//! below: **`cmd`'s `dir` does not work in a sandboxed run.** The tree itself is
-//! enumerable — through `FindFirstFile`, through `System.IO`, through any
+//! below: **`cmd`'s `dir` does not work in a run on a disposable copy.** The tree
+//! itself is enumerable — through `FindFirstFile`, through `System.IO`, through any
 //! language's directory API — but `DIR` reads the volume first, and the grant is
 //! one directory tree with nothing above it, so `C:\` is reachable by nothing the
-//! container holds. Widening that would put an ACE on the drive root for every
-//! run. See [`AppContainer::grant_tree_access`] for the evidence and the trade.
+//! container holds. See [`AppContainer::grant_tree_access`] for the evidence and
+//! the trade. A command in a live workspace can see the names in the folders above
+//! once an administrator has allowed it, because Git and Node need that; see
+//! [`crate::windows_commands`].
 //!
 //! # Network
 //!
@@ -140,22 +142,22 @@ use windows_sys::Win32::Foundation::{
     HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
-    GetExplicitEntriesFromAclW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    ACCESS_MODE, EXPLICIT_ACCESS_W, GRANT_ACCESS, REVOKE_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    GetExplicitEntriesFromAclW, GetNamedSecurityInfoW, GetSecurityInfo, SetEntriesInAclW,
+    SetNamedSecurityInfoW, SetSecurityInfo, ACCESS_MODE, EXPLICIT_ACCESS_W, GRANT_ACCESS,
+    REVOKE_ACCESS, SE_FILE_OBJECT, SE_KERNEL_OBJECT, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::{
-    CopySid, CreateWellKnownSid, EqualSid, FreeSid, GetAce, GetLengthSid,
-    GetSecurityDescriptorControl, InitializeSecurityDescriptor, SetFileSecurityW,
-    SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl,
-    WinBuiltinUsersSid, WinCapabilityInternetClientSid, WinCapabilityPrivateNetworkClientServerSid,
+    CopySid, EqualSid, FreeSid, GetAce, GetLengthSid, GetSecurityDescriptorControl,
+    InitializeSecurityDescriptor, SetFileSecurityW, SetKernelObjectSecurity,
+    SetSecurityDescriptorControl, SetSecurityDescriptorDacl, WinBuiltinUsersSid,
+    WinCapabilityInternetClientSid, WinCapabilityPrivateNetworkClientServerSid,
     WinCreatorOwnerRightsSid, WinLocalSystemSid, WinWorldSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
     DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, NO_INHERITANCE, PSECURITY_DESCRIPTOR, PSID,
-    SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SECURITY_DESCRIPTOR, SECURITY_MAX_SID_SIZE,
-    SE_DACL_AUTO_INHERITED, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED, SID_AND_ATTRIBUTES,
+    SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, SECURITY_DESCRIPTOR, SE_DACL_AUTO_INHERITED,
+    SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED, SID_AND_ATTRIBUTES,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT, WELL_KNOWN_SID_TYPE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
@@ -163,7 +165,9 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES,
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING, READ_CONTROL,
 };
-use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE};
+use windows_sys::Win32::System::Console::{
+    GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicUIRestrictions,
     JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
@@ -180,9 +184,10 @@ use windows_sys::Win32::System::Threading::{
     GetExitCodeProcess, InitializeProcThreadAttributeList, OpenProcess, ResumeThread,
     TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW,
     CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-    PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+    LOGON_NETCREDENTIALS_ONLY, PROCESS_INFORMATION, PROCESS_QUERY_INFORMATION, PROCESS_SET_QUOTA,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    STARTUPINFOW,
 };
 
 /// Live processes allowed in one sandboxed tree.
@@ -1087,6 +1092,8 @@ pub struct AppContainer {
     name: Vec<u16>,
     sid: PSID,
     delete_profile_on_drop: bool,
+    /// See [`crate::windows_commands::capability`].
+    sees_folders_above: bool,
 }
 
 // The SID is an owned allocation only ever passed to syscalls that read it.
@@ -1205,6 +1212,7 @@ pub fn create_app_container(tag: &str) -> io::Result<AppContainer> {
         name,
         sid,
         delete_profile_on_drop: true,
+        sees_folders_above: false,
     })
 }
 
@@ -1286,10 +1294,52 @@ pub fn open_workspace_app_container(
         name,
         sid,
         delete_profile_on_drop: false,
+        sees_folders_above: true,
     })
 }
 
 impl AppContainer {
+    /// The one that [`open_workspace_app_container`] made, in another process.
+    pub(crate) fn of_workspace(name: Vec<u16>) -> io::Result<Self> {
+        if name.last() != Some(&0) {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        let mut sid: PSID = std::ptr::null_mut();
+        let derived = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+        if derived < 0 {
+            return Err(io::Error::other(format!(
+                "could not open the workspace AppContainer profile (derive HRESULT {derived:#x})"
+            )));
+        }
+        Ok(Self {
+            name,
+            sid,
+            delete_profile_on_drop: false,
+            sees_folders_above: true,
+        })
+    }
+
+    /// With the terminating zero.
+    pub(crate) fn name(&self) -> &[u16] {
+        &self.name
+    }
+
+    pub(crate) fn sid(&self) -> PSID {
+        self.sid
+    }
+
+    /// Lets it see that `folder` is there, and nothing in it, where the person may
+    /// decide that.
+    pub(crate) fn ensure_sees(&self, folder: &Path) -> io::Result<()> {
+        let grants = [(self.sid, FILE_READ_ATTRIBUTES)];
+        if_permitted(ensure_access(folder, &grants, Reach::Folder))
+    }
+
+    /// The same for the names in `folder`, but none of the files.
+    pub(crate) fn ensure_lists(&self, folder: &Path) -> io::Result<()> {
+        if_permitted(let_list(folder, self.sid))
+    }
+
     /// Grant this container full access to one directory tree, inheritably.
     ///
     /// This is the disposable staged run's entire filesystem grant. Everything
@@ -1423,29 +1473,13 @@ impl AppContainer {
     }
 }
 
-/// A well-known capability SID, in a caller-owned buffer.
+/// A well-known capability SID.
 ///
 /// Capabilities are how an AppContainer is granted anything beyond its own
 /// ACL'd tree. Only the two network ones are ever requested here, and only when
 /// the run opted into network.
-fn capability_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<u8>> {
-    let mut buffer = vec![0u8; SECURITY_MAX_SID_SIZE as usize];
-    let mut size = buffer.len() as u32;
-    // Safe: the buffer is at least `SECURITY_MAX_SID_SIZE`, which is the
-    // documented upper bound for any SID this can produce.
-    let created = unsafe {
-        CreateWellKnownSid(
-            kind,
-            std::ptr::null_mut(),
-            buffer.as_mut_ptr().cast(),
-            &mut size,
-        )
-    };
-    if created == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    buffer.truncate(size as usize);
-    Ok(buffer)
+fn capability_sid(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Vec<u32>> {
+    well_known_sid(kind)
 }
 
 /// What a confined run produced.
@@ -1493,6 +1527,8 @@ pub struct ConfinedChild {
     _limit: Option<ServerLimit>,
     /// The same for a server in an account of its own.
     _desktop: Option<PrivateDesktop>,
+    /// What keeps the sign-in session of a command, until this is closed.
+    _session: Option<std::fs::File>,
     pid: u32,
 }
 
@@ -1542,6 +1578,7 @@ impl ConfinedChild {
         drop(self._container.take());
         drop(self._limit.take());
         drop(self._desktop.take());
+        drop(self._session.take());
     }
 }
 
@@ -1591,7 +1628,7 @@ fn piped() -> io::Result<(OwnedHandle, OwnedHandle)> {
 
 /// An inheritable handle to `NUL`, so the child's stdin reads EOF rather than
 /// inheriting this process's console.
-fn null_device() -> io::Result<OwnedHandle> {
+pub(crate) fn null_device() -> io::Result<OwnedHandle> {
     let name = wide("NUL");
     let attributes = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -1781,29 +1818,108 @@ fn spawn_confined(
     env: &[(String, String)],
     allow_network: bool,
 ) -> io::Result<SpawnedConfined> {
+    let (stdout_read, stdout_write) = piped()?;
+    let (stderr_read, stderr_write) = piped()?;
+    let stdin = null_device()?;
+    let suspended = create_suspended(
+        boundary,
+        shell_command,
+        workspace_dir,
+        env,
+        allow_network,
+        [&stdin, &stdout_write, &stderr_write].map(AsRawHandle::as_raw_handle),
+    )?;
+
+    // The primary thread has not run a single instruction. Assignment therefore
+    // closes the process-tree gap before the command can spawn a descendant.
+    if let Err(error) = job.assign_raw(suspended.process.as_raw_handle()) {
+        let cleanup = terminate_process_result(suspended.process.as_raw_handle());
+        return Err(with_cleanup_error(error, cleanup));
+    }
+    if let Err(error) = suspended.resume() {
+        let cleanup = job
+            .terminate_result()
+            .or_else(|_| terminate_process_result(suspended.process.as_raw_handle()));
+        return Err(with_cleanup_error(error, cleanup));
+    }
+
+    // The child now holds its own copies, and the parent's must go or the reads
+    // below never see EOF.
+    drop(stdout_write);
+    drop(stderr_write);
+    drop(stdin);
+
+    // `File` rather than `OwnedHandle` so the reads below are plain `io::Read`,
+    // and because both are `Send` and can therefore cross an `await`.
+    let stdout_file = unsafe { std::fs::File::from_raw_handle(stdout_read.into_raw_handle()) };
+    let stderr_file = unsafe { std::fs::File::from_raw_handle(stderr_read.into_raw_handle()) };
+    Ok(SpawnedConfined {
+        process: suspended.process,
+        pid: suspended.pid,
+        stdout: stdout_file,
+        stderr: stderr_file,
+    })
+}
+
+/// A confined process that has not run a single instruction yet.
+struct Suspended {
+    process: OwnedHandle,
+    thread: OwnedHandle,
+    pid: u32,
+}
+
+impl Suspended {
+    /// Ends it if `is_held` fails.
+    fn run_once_held(&self, is_held: impl FnOnce(u32) -> io::Result<()>) -> io::Result<()> {
+        is_held(self.pid)
+            .and_then(|()| self.resume())
+            .map_err(|error| {
+                let cleanup = terminate_process_result(self.process.as_raw_handle());
+                with_cleanup_error(error, cleanup)
+            })
+    }
+
+    fn resume(&self) -> io::Result<()> {
+        if unsafe { ResumeThread(self.thread.as_raw_handle()) } == u32::MAX {
+            return Err(os_error("ResumeThread"));
+        }
+        Ok(())
+    }
+}
+
+/// Creates the process of [`spawn_confined`] with `streams` as its standard input,
+/// output and error, all of them inheritable.
+fn create_suspended(
+    boundary: Option<Boundary<'_>>,
+    shell_command: &str,
+    workspace_dir: &Path,
+    env: &[(String, String)],
+    allow_network: bool,
+    streams: [HANDLE; 3],
+) -> io::Result<Suspended> {
     let (container, limit) = match boundary {
         Some(Boundary::Container(container)) => (Some(container), None),
         Some(Boundary::ServerLimit(limit)) => (None, Some(limit)),
         None => (None, None),
     };
-    let (stdout_read, stdout_write) = piped()?;
-    let (stderr_read, stderr_write) = piped()?;
-    let stdin = null_device()?;
 
     // Capability SIDs and the `SID_AND_ATTRIBUTES` array that points into them
     // must both outlive the `CreateProcessW` call, so they are bound here rather
     // than built inline in the attribute update below.
-    let capability_sids = match (container.is_some(), allow_network) {
+    let mut capability_sids = match (container.is_some(), allow_network) {
         (true, true) => vec![
             capability_sid(WinCapabilityInternetClientSid)?,
             capability_sid(WinCapabilityPrivateNetworkClientServerSid)?,
         ],
         _ => Vec::new(),
     };
+    if container.is_some_and(|container| container.sees_folders_above) {
+        capability_sids.push(crate::windows_commands::capability());
+    }
     let mut capabilities: Vec<SID_AND_ATTRIBUTES> = capability_sids
         .iter()
         .map(|sid| SID_AND_ATTRIBUTES {
-            Sid: sid.as_ptr() as PSID,
+            Sid: as_psid(sid),
             // SE_GROUP_ENABLED. A capability that is present but not enabled
             // grants nothing, which would look exactly like a denied network.
             Attributes: 0x4,
@@ -1823,11 +1939,7 @@ fn spawn_confined(
     // thread during this spawn. The explicit list reduces that process-wide
     // race to the three standard handles, for both AppContainer and legacy
     // job-only runs.
-    let inherited_handles = [
-        stdin.as_raw_handle(),
-        stdout_write.as_raw_handle(),
-        stderr_write.as_raw_handle(),
-    ];
+    let inherited_handles = streams;
     let attribute_count = if security.is_some() { 2 } else { 1 };
     let mut attribute_size: usize = 0;
     // Expected to fail with ERROR_INSUFFICIENT_BUFFER; that is how the size is
@@ -1888,9 +2000,9 @@ fn spawn_confined(
             cb: size_of::<STARTUPINFOEXW>() as u32,
             lpDesktop: limit.map_or(std::ptr::null_mut(), ServerLimit::desktop),
             dwFlags: STARTF_USESTDHANDLES,
-            hStdInput: stdin.as_raw_handle(),
-            hStdOutput: stdout_write.as_raw_handle(),
-            hStdError: stderr_write.as_raw_handle(),
+            hStdInput: streams[0],
+            hStdOutput: streams[1],
+            hStdError: streams[2],
             ..unsafe { std::mem::zeroed() }
         },
         lpAttributeList: attribute_list,
@@ -1966,43 +2078,12 @@ fn spawn_confined(
     }
     // Safe: both handles come from a successful `CreateProcessW` and are owned
     // here from this point.
-    let (child, thread) = unsafe {
-        (
-            OwnedHandle::from_raw_handle(process.hProcess),
-            OwnedHandle::from_raw_handle(process.hThread),
-        )
-    };
-
-    // The primary thread has not run a single instruction. Assignment therefore
-    // closes the process-tree gap before the command can spawn a descendant.
-    if let Err(error) = job.assign_raw(child.as_raw_handle()) {
-        let cleanup = terminate_process_result(child.as_raw_handle());
-        return Err(with_cleanup_error(error, cleanup));
-    }
-    if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
-        let error = os_error("ResumeThread");
-        let cleanup = job
-            .terminate_result()
-            .or_else(|_| terminate_process_result(child.as_raw_handle()));
-        return Err(with_cleanup_error(error, cleanup));
-    }
-    drop(thread);
-
-    // The child now holds its own copies, and the parent's must go or the reads
-    // below never see EOF.
-    drop(stdout_write);
-    drop(stderr_write);
-    drop(stdin);
-
-    // `File` rather than `OwnedHandle` so the reads below are plain `io::Read`,
-    // and because both are `Send` and can therefore cross an `await`.
-    let stdout_file = unsafe { std::fs::File::from_raw_handle(stdout_read.into_raw_handle()) };
-    let stderr_file = unsafe { std::fs::File::from_raw_handle(stderr_read.into_raw_handle()) };
-    Ok(SpawnedConfined {
-        process: child,
-        pid: process.dwProcessId,
-        stdout: stdout_file,
-        stderr: stderr_file,
+    Ok(unsafe {
+        Suspended {
+            process: OwnedHandle::from_raw_handle(process.hProcess),
+            thread: OwnedHandle::from_raw_handle(process.hThread),
+            pid: process.dwProcessId,
+        }
     })
 }
 
@@ -2038,6 +2119,7 @@ pub fn spawn_confined_child(
         _container: Some(container),
         _limit: None,
         _desktop: None,
+        _session: None,
         pid: spawned.pid,
     })
 }
@@ -2164,6 +2246,76 @@ impl<'a> ServerFolders<'a> {
     }
 }
 
+/// Lets `sid` read the names in `folder`, but none of the files.
+pub(crate) fn let_list(folder: &Path, sid: PSID) -> io::Result<()> {
+    ensure_access(folder, &[(sid, FILE_GENERIC_READ)], Reach::Folder)
+}
+
+/// Whether [`let_list`] was called for it.
+pub(crate) fn may_list(folder: &Path, sid: PSID) -> io::Result<bool> {
+    let _mutation = acquire_dacl_mutation_lock()?;
+    tree_access_is_present_locked(folder, sid, FILE_GENERIC_READ, NO_INHERITANCE)
+}
+
+/// Takes back [`let_list`].
+pub(crate) fn no_longer_list(folder: &Path, sid: PSID) -> io::Result<()> {
+    let _mutation = acquire_dacl_mutation_lock()?;
+    let entry = access_entry(sid, REVOKE_ACCESS, 0, NO_INHERITANCE);
+    change_dacl_locked(folder, &[entry], Reach::Folder)
+}
+
+/// Adds `permissions` for `sid` to the ACL of an open object that is not a file.
+pub(crate) fn also_allow(object: &OwnedHandle, sid: PSID, permissions: u32) -> io::Result<()> {
+    let mut dacl: *mut ACL = std::ptr::null_mut();
+    let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    let read = unsafe {
+        GetSecurityInfo(
+            object.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut descriptor,
+        )
+    };
+    if read != ERROR_SUCCESS {
+        return Err(io::Error::from_raw_os_error(read as i32));
+    }
+    // No ACL would mean that everybody may do everything already, and one made from
+    // that would lock everybody else out.
+    let changed = if dacl.is_null() {
+        ERROR_SUCCESS
+    } else {
+        let entry = access_entry(sid, GRANT_ACCESS, permissions, NO_INHERITANCE);
+        let mut acl: *mut ACL = std::ptr::null_mut();
+        unsafe {
+            match SetEntriesInAclW(1, &entry, dacl, &mut acl) {
+                ERROR_SUCCESS => {
+                    let set = SetSecurityInfo(
+                        object.as_raw_handle(),
+                        SE_KERNEL_OBJECT,
+                        DACL_SECURITY_INFORMATION,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        acl,
+                        std::ptr::null(),
+                    );
+                    LocalFree(acl.cast());
+                    set
+                }
+                error => error,
+            }
+        }
+    };
+    unsafe { LocalFree(descriptor.cast()) };
+    if changed != ERROR_SUCCESS {
+        return Err(io::Error::from_raw_os_error(changed as i32));
+    }
+    Ok(())
+}
+
 fn if_permitted(result: io::Result<()>) -> io::Result<()> {
     match result {
         Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => Ok(()),
@@ -2197,6 +2349,7 @@ pub fn spawn_limited_server(
         _container: None,
         _limit: Some(limit),
         _desktop: None,
+        _session: None,
         pid: spawned.pid,
     })
 }
@@ -2222,127 +2375,230 @@ pub(crate) fn spawn_in_account(
     start: AccountStart<'_>,
     job: JobConfinement,
 ) -> io::Result<ConfinedChild> {
-    let (order_read, order_write) = piped()?;
-    let (stdout_read, stdout_write) = piped()?;
-    let (stderr_read, stderr_write) = piped()?;
-    // Here the child reads.
-    for (handle, inherited) in [(&order_read, HANDLE_FLAG_INHERIT), (&order_write, 0)] {
-        if unsafe { SetHandleInformation(handle.as_raw_handle(), HANDLE_FLAG_INHERIT, inherited) }
-            == 0
-        {
-            return Err(os_error("SetHandleInformation"));
-        }
-    }
-    let startup = STARTUPINFOW {
-        cb: size_of::<STARTUPINFOW>() as u32,
-        lpDesktop: start.desktop.name().as_ptr().cast_mut(),
-        dwFlags: STARTF_USESTDHANDLES,
-        hStdInput: order_read.as_raw_handle(),
-        hStdOutput: stdout_write.as_raw_handle(),
-        hStdError: stderr_write.as_raw_handle(),
-        ..unsafe { std::mem::zeroed() }
-    };
-    let mut command_line = wide(&format!(
-        "\"{}\" {}",
-        start.program.display(),
-        start.arguments
-    ));
-    let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     // Without its profile: nothing that a server leaves in there can then reach
     // the server of another project.
-    let started = unsafe {
-        CreateProcessWithLogonW(
-            wide(start.account).as_ptr(),
-            wide(".").as_ptr(),
-            wide(start.password).as_ptr(),
-            0,
-            wide_path(start.program).as_ptr(),
-            command_line.as_mut_ptr(),
-            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
-            std::ptr::null(),
-            // One that the account can be in.
-            wide(&system_root()).as_ptr(),
-            &startup,
-            &mut process,
-        )
-    };
-    if started == 0 {
-        return Err(os_error("CreateProcessWithLogonW"));
-    }
-    let (starter, thread) = unsafe {
-        (
-            OwnedHandle::from_raw_handle(process.hProcess),
-            OwnedHandle::from_raw_handle(process.hThread),
-        )
-    };
-    drop((order_read, stdout_write, stderr_write));
-
+    let starter = Starter::new(
+        &SignIn {
+            account: start.account,
+            password: start.password,
+            how: 0,
+            desktop: start.desktop.name().as_ptr().cast_mut(),
+        },
+        start.program,
+        start.arguments,
+    )?;
     let prepared = job
         .without_ui_limits()
-        .and_then(|()| job.assign_raw(starter.as_raw_handle()))
-        .and_then(|()| close_to_other_servers(&[&starter, &thread]))
-        .and_then(|()| {
-            if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
-                return Err(os_error("ResumeThread"));
-            }
-            Ok(())
-        });
+        .and_then(|()| job.assign_raw(starter.process.as_raw_handle()))
+        .and_then(|()| close_to_other_servers(&[&starter.process, &starter.thread]));
     if let Err(error) = prepared {
-        let cleanup = terminate_process_result(starter.as_raw_handle());
-        return Err(with_cleanup_error(error, cleanup));
+        return Err(with_cleanup_error(error, starter.end()));
     }
-
-    let mut order = unsafe { std::fs::File::from_raw_handle(order_write.into_raw_handle()) };
-    let mut stdout = unsafe { std::fs::File::from_raw_handle(stdout_read.into_raw_handle()) };
-    let mut stderr = unsafe { std::fs::File::from_raw_handle(stderr_read.into_raw_handle()) };
-    let taken_over = (|| {
-        writeln!(order, "{}", start.order)?;
-        let answer = first_line(&mut stdout)?;
-        let Ok(pid) = answer.parse::<u32>() else {
-            let mut said = answer;
-            stderr.read_to_string(&mut said)?;
-            return Err(io::Error::other(format!(
-                "The server could not be started in its Windows account: {}",
-                said.trim()
-            )));
-        };
-        let server = unsafe {
-            OpenProcess(
-                PROCESS_QUERY_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE,
-                0,
-                pid,
-            )
-        };
-        if server.is_null() {
-            return Err(os_error("OpenProcess"));
-        }
-        let server = unsafe { OwnedHandle::from_raw_handle(server) };
-        if !job.contains(pid)? {
-            return Err(io::Error::other(
+    let taken_over = starter.take_over(start.order, |_, pid| {
+        if job.contains(pid)? {
+            Ok(())
+        } else {
+            Err(io::Error::other(
                 "The server in its Windows account is outside its job",
-            ));
+            ))
         }
-        writeln!(order, "go")?;
-        Ok((server, pid))
-    })();
-    let (server, pid) = match taken_over {
+    });
+    let server = match taken_over {
         Ok(server) => server,
         Err(error) => return Err(with_cleanup_error(error, job.terminate_result())),
     };
     Ok(ConfinedChild {
         job: Some(job),
-        process: server,
-        stdout: Some(stdout),
-        stderr: Some(stderr),
+        process: server.process,
+        stdout: Some(server.stdout),
+        stderr: Some(server.stderr),
         _grants: Vec::new(),
         _container: None,
         _limit: None,
         _desktop: Some(start.desktop),
-        pid,
+        _session: None,
+        pid: server.pid,
     })
 }
 
-/// Byte by byte, because what follows is the output of the server.
+/// Like [`spawn_confined_child`] without a network, but in the session of `starter`.
+/// See [`crate::windows_commands`].
+pub(crate) fn spawn_in_session(
+    starter: Starter,
+    container: AppContainer,
+    job: JobConfinement,
+    grants: Vec<AppContainerTreeGrant>,
+    order: &str,
+) -> io::Result<ConfinedChild> {
+    // The starter itself is not in the job. It ends when `order` is closed, which
+    // Windows does if this process ends.
+    let command = starter.take_over(order, |command, _| job.assign_raw(command.as_raw_handle()))?;
+    Ok(ConfinedChild {
+        job: Some(job),
+        process: command.process,
+        stdout: Some(command.stdout),
+        stderr: Some(command.stderr),
+        _grants: grants,
+        _container: Some(container),
+        _limit: None,
+        _desktop: None,
+        _session: Some(command.order),
+        pid: command.pid,
+    })
+}
+
+struct SignIn<'a> {
+    account: &'a str,
+    password: &'a str,
+    how: u32,
+    desktop: *mut u16,
+}
+
+/// A program, suspended, that starts another one in its place.
+pub(crate) struct Starter {
+    process: OwnedHandle,
+    thread: OwnedHandle,
+    order: std::fs::File,
+    stdout: std::fs::File,
+    stderr: std::fs::File,
+}
+
+/// What a [`Starter`] has started.
+struct TakenOver {
+    process: OwnedHandle,
+    pid: u32,
+    order: std::fs::File,
+    stdout: std::fs::File,
+    stderr: std::fs::File,
+}
+
+impl Starter {
+    /// One that is the same user as this process, in a sign-in session of its own.
+    pub(crate) fn in_own_session(program: &Path, arguments: &str) -> io::Result<Self> {
+        // Windows would use this name on the network only, and checks it only there.
+        let sign_in = SignIn {
+            account: "little-monkey",
+            password: "none",
+            how: LOGON_NETCREDENTIALS_ONLY,
+            desktop: std::ptr::null_mut(),
+        };
+        Self::new(&sign_in, program, arguments)
+    }
+
+    fn new(sign_in: &SignIn<'_>, program: &Path, arguments: &str) -> io::Result<Self> {
+        let (order_read, order_write) = piped()?;
+        let (stdout_read, stdout_write) = piped()?;
+        let (stderr_read, stderr_write) = piped()?;
+        // Here the child reads.
+        for (handle, inherited) in [(&order_read, HANDLE_FLAG_INHERIT), (&order_write, 0)] {
+            if unsafe {
+                SetHandleInformation(handle.as_raw_handle(), HANDLE_FLAG_INHERIT, inherited)
+            } == 0
+            {
+                return Err(os_error("SetHandleInformation"));
+            }
+        }
+        let startup = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            lpDesktop: sign_in.desktop,
+            dwFlags: STARTF_USESTDHANDLES,
+            hStdInput: order_read.as_raw_handle(),
+            hStdOutput: stdout_write.as_raw_handle(),
+            hStdError: stderr_write.as_raw_handle(),
+            ..unsafe { std::mem::zeroed() }
+        };
+        let mut command_line = wide(&format!("\"{}\" {arguments}", program.display()));
+        let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+        let started = unsafe {
+            CreateProcessWithLogonW(
+                wide(sign_in.account).as_ptr(),
+                wide(".").as_ptr(),
+                wide(sign_in.password).as_ptr(),
+                sign_in.how,
+                wide_path(program).as_ptr(),
+                command_line.as_mut_ptr(),
+                CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+                std::ptr::null(),
+                // One that every account can be in.
+                wide(&system_root()).as_ptr(),
+                &startup,
+                &mut process,
+            )
+        };
+        if started == 0 {
+            return Err(os_error("CreateProcessWithLogonW"));
+        }
+        Ok(unsafe {
+            Self {
+                process: OwnedHandle::from_raw_handle(process.hProcess),
+                thread: OwnedHandle::from_raw_handle(process.hThread),
+                order: std::fs::File::from_raw_handle(order_write.into_raw_handle()),
+                stdout: std::fs::File::from_raw_handle(stdout_read.into_raw_handle()),
+                stderr: std::fs::File::from_raw_handle(stderr_read.into_raw_handle()),
+            }
+        })
+    }
+
+    fn end(&self) -> io::Result<()> {
+        terminate_process_result(self.process.as_raw_handle())
+    }
+
+    /// Gives it `order`, one line, and lets what it starts run after `hold`.
+    fn take_over(
+        mut self,
+        order: &str,
+        hold: impl FnOnce(&OwnedHandle, u32) -> io::Result<()>,
+    ) -> io::Result<TakenOver> {
+        let taken_over = (|| {
+            if unsafe { ResumeThread(self.thread.as_raw_handle()) } == u32::MAX {
+                return Err(os_error("ResumeThread"));
+            }
+            writeln!(self.order, "{order}")?;
+            let answer = first_line(&mut self.stdout)?;
+            let Ok(pid) = answer.parse::<u32>() else {
+                let mut said = answer;
+                self.stderr.read_to_string(&mut said)?;
+                return Err(io::Error::other(format!(
+                    "Windows did not start it: {}",
+                    said.trim()
+                )));
+            };
+            let process = unsafe {
+                OpenProcess(
+                    PROCESS_QUERY_INFORMATION
+                        | PROCESS_SYNCHRONIZE
+                        | PROCESS_TERMINATE
+                        | PROCESS_SET_QUOTA,
+                    0,
+                    pid,
+                )
+            };
+            if process.is_null() {
+                return Err(os_error("OpenProcess"));
+            }
+            let process = unsafe { OwnedHandle::from_raw_handle(process) };
+            hold(&process, pid)?;
+            writeln!(self.order, "go")?;
+            Ok((process, pid))
+        })();
+        match taken_over {
+            Ok((process, pid)) => Ok(TakenOver {
+                process,
+                pid,
+                order: self.order,
+                stdout: self.stdout,
+                stderr: self.stderr,
+            }),
+            // It ends what it has made when it does not hear `go`.
+            Err(error) => {
+                drop(self.order);
+                Err(error)
+            }
+        }
+    }
+}
+
+/// Byte by byte, because what follows is the output of what it started.
 fn first_line(stream: &mut std::fs::File) -> io::Result<String> {
     let mut line = Vec::new();
     let mut byte = [0];
@@ -2384,11 +2640,7 @@ pub(crate) fn start_from_account(
     is_held: impl FnOnce(u32) -> io::Result<()>,
 ) -> io::Result<()> {
     let stdin = null_device()?;
-    let [stdout, stderr] = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| unsafe {
-        let handle = GetStdHandle(which);
-        SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-        handle
-    });
+    let [stdout, stderr] = own_streams();
     let startup = STARTUPINFOW {
         cb: size_of::<STARTUPINFOW>() as u32,
         lpDesktop: limit.desktop(),
@@ -2424,23 +2676,54 @@ pub(crate) fn start_from_account(
     {
         return Err(os_error("CreateProcessAsUserW"));
     }
-    let (server, thread) = unsafe {
-        (
-            OwnedHandle::from_raw_handle(process.hProcess),
-            OwnedHandle::from_raw_handle(process.hThread),
-        )
-    };
-    let runs = is_held(process.dwProcessId).and_then(|()| {
-        if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
-            return Err(os_error("ResumeThread"));
+    let server = unsafe {
+        Suspended {
+            process: OwnedHandle::from_raw_handle(process.hProcess),
+            thread: OwnedHandle::from_raw_handle(process.hThread),
+            pid: process.dwProcessId,
         }
-        Ok(())
-    });
-    if let Err(error) = runs {
-        let cleanup = terminate_process_result(server.as_raw_handle());
-        return Err(with_cleanup_error(error, cleanup));
+    };
+    server.run_once_held(is_held)
+}
+
+/// The other side of [`spawn_in_session`]: starts the command with the standard
+/// streams of this process, which has none afterwards, and lets it run once
+/// `is_held` returns.
+pub(crate) fn start_from_session(
+    container: &AppContainer,
+    shell_command: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+    stdin: &OwnedHandle,
+    is_held: impl FnOnce(u32) -> io::Result<()>,
+) -> io::Result<()> {
+    let [stdout, stderr] = own_streams();
+    create_suspended(
+        Some(Boundary::Container(container)),
+        shell_command,
+        cwd,
+        env,
+        false,
+        [stdin.as_raw_handle(), stdout, stderr],
+    )?
+    .run_once_held(is_held)?;
+    // Otherwise the app would wait for more output as long as this process is there.
+    for (which, stream) in [(STD_OUTPUT_HANDLE, stdout), (STD_ERROR_HANDLE, stderr)] {
+        unsafe {
+            SetStdHandle(which, std::ptr::null_mut());
+            CloseHandle(stream);
+        }
     }
     Ok(())
+}
+
+/// The standard output and error of this process, which a child can then have.
+fn own_streams() -> [HANDLE; 2] {
+    [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| unsafe {
+        let handle = GetStdHandle(which);
+        SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        handle
+    })
 }
 
 fn system_root() -> String {
