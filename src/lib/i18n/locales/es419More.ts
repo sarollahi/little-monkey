@@ -3164,6 +3164,7 @@ export const es419More: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "No disponible aquí",
   "UpdatesPanel.componentApp": "Firma de la aplicación",
   "UpdatesPanel.componentLlama": "Motor llama.cpp",
+  "UpdatesPanel.componentLlamaGpu": "Motor llama.cpp para tarjetas gráficas",
   "UpdatesPanel.componentLlamaTts": "Motor de voz",
   "UpdatesPanel.componentSd": "Motor de imagen y video",
   "VoiceSettings.composerDictation": "Dictado en el campo de mensaje",

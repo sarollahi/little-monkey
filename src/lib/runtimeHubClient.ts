@@ -43,7 +43,20 @@ export interface AcceleratorCapability {
   device_names: string[];
   total_memory_bytes: number | null;
   available_memory_bytes: number | null;
+  /** One entry per card; missing from snapshots of older versions. */
+  devices?: Array<{
+    index: number;
+    name: string;
+    total_memory_bytes: number | null;
+    available_memory_bytes: number | null;
+  }>;
+  /** One number per card when someone chose them, empty otherwise. */
+  chosen_shares?: number[];
 }
+
+export type DeviceSplit =
+  | { mode: "singleDevice"; index: number }
+  | { mode: "across"; main: number; weights: number[] };
 
 export interface PlatformCapabilities {
   os: string;
@@ -451,6 +464,8 @@ export interface OffloadPlan {
   parallel_sequences: number;
   available_ram_bytes: number;
   available_vram_bytes: number;
+  /** Which cards the weights go on; missing from plans of older versions. */
+  device_split?: DeviceSplit;
   rationale: OffloadRationale[];
   improvement_suggestions: string[];
 }

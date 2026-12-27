@@ -1350,7 +1350,7 @@ async fn generation_run_impl(
             // chosen for this run rather than belonging to the model entry.
             generation::validate_conditioning(&spec, &validated)?;
             let _mlx_owner = if spec.engine == GenerationEngineKind::MlxVideo {
-                Some(m3.mlx_ownership.acquire().await)
+                Some(m3.mlx_ownership.acquire().await?)
             } else {
                 None
             };

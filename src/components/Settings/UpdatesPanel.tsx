@@ -62,6 +62,7 @@ const STATUS_LABEL_KEYS: Record<IntegrityStatus, string> = {
 const COMPONENT_LABEL_KEYS: Record<string, string> = {
   app: "UpdatesPanel.componentApp",
   llama: "UpdatesPanel.componentLlama",
+  "llama-gpu": "UpdatesPanel.componentLlamaGpu",
   "llama-tts": "UpdatesPanel.componentLlamaTts",
   sd: "UpdatesPanel.componentSd",
 };

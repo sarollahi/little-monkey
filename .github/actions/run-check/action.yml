@@ -28,9 +28,9 @@ runs:
         "computer-use-mixed-browser", "computer-use-remote-windows",
         "execution-target-contract", "execution-target-docker",
         "execution-target-ssh", "extension-developer-loop",
-        "extension-host-runtime", "extension-sdk-guests", "hnsw-acceptance",
-        "imessage-harness", "local-whisper", "messaging-harnesses",
-        "mlx-hardware", "rust-tests", "sd-runtime", "sd-rust-compile",
+        "extension-host-runtime", "extension-sdk-guests", "graphics-cards",
+        "hnsw-acceptance", "imessage-harness", "local-whisper", "lora-training",
+        "messaging-harnesses", "mlx-hardware", "rust-tests", "sd-runtime", "sd-rust-compile",
         "service-email", "service-home-assistant", "service-matrix",
         "service-mattermost", "service-webchat", "wake-word-bundle",
         "wake-word-runtime", "whisper-bundle", "whisper-transcription"]'), inputs.check)
@@ -120,6 +120,11 @@ runs:
       with:
         save-cache: ${{ inputs.save-cache }}
 
+    - if: inputs.check == 'graphics-cards'
+      uses: ./.github/actions/graphics-cards
+      with:
+        save-cache: ${{ inputs.save-cache }}
+
     - if: inputs.check == 'hnsw-acceptance'
       uses: ./.github/actions/hnsw-acceptance
       with:
@@ -134,6 +139,11 @@ runs:
       uses: ./.github/actions/local-whisper
       with:
         target: ${{ steps.release.outputs.target }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'lora-training'
+      uses: ./.github/actions/lora-training
+      with:
         save-cache: ${{ inputs.save-cache }}
 
     - if: inputs.check == 'messaging-harnesses'

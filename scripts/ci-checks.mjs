@@ -121,6 +121,27 @@ const MLX = [
   "scripts/swarm-mlx-training-deployment-rollback.contract.test.mjs",
   ".github/actions/mlx-hardware/**",
 ];
+const GRAPHICS_CARDS = [
+  ...CARGO,
+  "scripts/stage-managed-runtime.mjs",
+  "scripts/lib/managedRuntimeManifest.mjs",
+  "src-tauri/build.rs",
+  "src-tauri/src/graphics_cards.rs",
+  "src-tauri/src/managed_runtime.rs",
+  "src-tauri/src/runtime_adapter.rs",
+  "src-tauri/src/m3_production.rs",
+  "src-tauri/tests/m3_compatibility_harness.rs",
+  ".github/actions/graphics-cards/**",
+];
+const LORA_TRAINING = [
+  "src-tauri/src/lora_training.rs",
+  "src-tauri/src/lora_training/**",
+  "packaging/mlx/service/mlx_server.py",
+  "packaging/mlx/service/runtime_router.py",
+  // Pins the versions of MLX and mlx-lm.
+  "scripts/build-mlx-package.mjs",
+  ".github/actions/lora-training/**",
+];
 
 const LINUX = "ubuntu-22.04";
 const WINDOWS = "windows-latest";
@@ -175,6 +196,7 @@ export const CHECKS = {
     ...on([LINUX, WINDOWS, MAC], "channel-secure-store", 60, SECURE_STORE),
     ...on(RELEASE_RUNNERS, "sd-runtime", 45, SD_RUNTIME),
     ...on([WINDOWS, "windows-11-arm"], "artifact-isolation", 90, ARTIFACT_ISOLATION),
+    ...on(LINUX, "graphics-cards", 60, GRAPHICS_CARDS),
     ...on(LINUX, "hnsw-acceptance", 150, HNSW),
     // These five talk to a real server that runs on the same machine. The other
     // services need accounts of a person, so CI only compiles their programs.
@@ -186,6 +208,7 @@ export const CHECKS = {
     ...on(LINUX, "messaging-harnesses", 60, MESSAGING_HARNESSES),
     ...on("macos-15", "imessage-harness", 30, IMESSAGE),
     ...on("macos-15", "mlx-hardware", 50, MLX),
+    ...on("macos-15", "lora-training", 90, LORA_TRAINING),
   ],
   // `sd-runtime-qualification.yml`, which decides by itself when to run.
   "sd-qualification": [

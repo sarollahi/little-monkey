@@ -1,12 +1,12 @@
 use std::convert::Infallible;
 
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::Full;
 use hyper::body::{Bytes, Incoming};
 use hyper::header::CONTENT_TYPE;
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use little_monkey_lib::http_listener::{self, BodyRefusal, ConnectionLimit};
 use tokio::net::TcpListener;
 
 use super::ledger::SharedLedger;
@@ -16,27 +16,62 @@ use super::trigger::{
     ingest_signed_delivery, IngestOutcome, KeyringSecretStore, SignedDelivery, MAX_WEBHOOK_BYTES,
 };
 
+/// Deliveries and media streams at once. The whole internet comes from one address
+/// here, that of the tunnel, so there is no bound for a single one.
+const MAX_CONNECTIONS: usize = 64;
+
 pub async fn spawn_local_listener(paths: DaemonPaths, port: u16) -> Result<(), String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|error| format!("Failed to bind daemon webhook listener: {error}"))?;
+    let places = ConnectionLimit::new(MAX_CONNECTIONS, MAX_CONNECTIONS);
     tokio::spawn(async move {
         loop {
-            let Ok((stream, _address)) = listener.accept().await else {
+            let (stream, address) = http_listener::accept(&listener).await;
+            let Some(place) = places.try_admit(address.ip()) else {
                 continue;
             };
-            let io = TokioIo::new(stream);
             let paths = paths.clone();
             tokio::spawn(async move {
-                let service = service_fn(move |request| {
-                    let paths = paths.clone();
-                    async move { Ok::<_, Infallible>(handle(paths, request).await) }
-                });
-                let _ = http1::Builder::new().serve_connection(io, service).await;
+                let _place = place;
+                serve(TokioIo::new(stream), move |request| {
+                    handle(paths.clone(), request)
+                })
+                .await;
             });
         }
     });
     Ok(())
+}
+
+/// Serves one connection. A function of its own so that the tests go through it
+/// too: without `with_upgrades` a carrier gets its `101` and then no socket, which
+/// no test with a server of its own can notice.
+async fn serve<I, H, F>(io: I, handler: H)
+where
+    I: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+    H: Fn(Request<Incoming>) -> F + Send + 'static,
+    F: std::future::Future<Output = Response<Full<Bytes>>> + Send + 'static,
+{
+    let service = service_fn(move |request| {
+        let answer = handler(request);
+        async move { Ok::<_, Infallible>(answer.await) }
+    });
+    let _ = http_listener::http1_builder()
+        .serve_connection(io, service)
+        .with_upgrades()
+        .await;
+}
+
+fn refused_body(refusal: BodyRefusal) -> Response<Full<Bytes>> {
+    response(
+        refusal.status(),
+        match refusal {
+            BodyRefusal::TooLarge => "payload_too_large",
+            BodyRefusal::TooSlow => "payload_too_slow",
+            BodyRefusal::Broken => "payload_incomplete",
+        },
+    )
 }
 
 async fn handle(paths: DaemonPaths, request: Request<Incoming>) -> Response<Full<Bytes>> {
@@ -138,12 +173,9 @@ async fn handle(paths: DaemonPaths, request: Request<Incoming>) -> Response<Full
     else {
         return response(StatusCode::BAD_REQUEST, "missing_signature_headers");
     };
-    let collected = match Limited::new(request.into_body(), MAX_WEBHOOK_BYTES)
-        .collect()
-        .await
-    {
-        Ok(value) => value.to_bytes(),
-        Err(_) => return response(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+    let collected = match http_listener::read_body(request.into_body(), MAX_WEBHOOK_BYTES).await {
+        Ok(value) => value,
+        Err(refusal) => return refused_body(refusal),
     };
     let now_ms = match super::now_ms() {
         Ok(value) => value,
@@ -202,12 +234,9 @@ async fn handle_channel_delivery(
                 .map(|value| (name.as_str().to_ascii_lowercase(), value.to_string()))
         })
         .collect();
-    let body = match Limited::new(request.into_body(), MAX_WEBHOOK_BYTES)
-        .collect()
-        .await
-    {
-        Ok(value) => value.to_bytes(),
-        Err(_) => return response(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+    let body = match http_listener::read_body(request.into_body(), MAX_WEBHOOK_BYTES).await {
+        Ok(value) => value,
+        Err(refusal) => return refused_body(refusal),
     };
     let now_ms = match super::now_ms()
         .and_then(|value| i64::try_from(value).map_err(|_| "clock is beyond bounds".to_string()))
@@ -638,12 +667,9 @@ async fn handle_carrier_callback(
                 .map(|value| (name.as_str().to_ascii_lowercase(), value.to_string()))
         })
         .collect();
-    let body = match Limited::new(request.into_body(), MAX_WEBHOOK_BYTES)
-        .collect()
-        .await
-    {
-        Ok(value) => value.to_bytes(),
-        Err(_) => return response(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
+    let body = match http_listener::read_body(request.into_body(), MAX_WEBHOOK_BYTES).await {
+        Ok(value) => value,
+        Err(refusal) => return refused_body(refusal),
     };
     let now_ms = match super::now_ms()
         .and_then(|value| i64::try_from(value).map_err(|_| "clock is beyond bounds".to_string()))
@@ -974,13 +1000,10 @@ pub(crate) mod test_route {
         let (mut client, server) = tokio::io::duplex(1024 * 1024);
         let served = paths.clone();
         let connection = tokio::spawn(async move {
-            let service = service_fn(move |request| {
-                let paths = served.clone();
-                async move { Ok::<_, Infallible>(handle(paths, request).await) }
-            });
-            let _ = http1::Builder::new()
-                .serve_connection(TokioIo::new(server), service)
-                .await;
+            serve(TokioIo::new(server), move |request| {
+                handle(served.clone(), request)
+            })
+            .await;
         });
         client.write_all(raw).await.expect("write request");
         client.flush().await.expect("flush request");
@@ -1078,6 +1101,37 @@ mod tests {
             record_delivery_receipts(&mut store, vec![receipt(DeliveryState::Delivered)]),
             1
         );
+    }
+
+    /// A carrier's audio is a request that turns into a socket. The handler can
+    /// only wait for that socket; whether it ever comes is up to `serve`.
+    #[tokio::test]
+    async fn a_connection_that_upgrades_becomes_a_socket() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let (mut client, server) = tokio::io::duplex(4096);
+        tokio::spawn(serve(TokioIo::new(server), |request| async {
+            tokio::spawn(async {
+                let socket = hyper::upgrade::on(request).await.expect("a socket");
+                TokioIo::new(socket).write_all(b"audio").await.unwrap();
+            });
+            Response::builder()
+                .status(StatusCode::SWITCHING_PROTOCOLS)
+                .header("connection", "upgrade")
+                .header("upgrade", "websocket")
+                .body(Full::new(Bytes::new()))
+                .unwrap()
+        }));
+        client
+            .write_all(
+                b"GET / HTTP/1.1\r\nhost: x\r\nconnection: upgrade\r\nupgrade: websocket\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut said = String::new();
+        client.read_to_string(&mut said).await.unwrap();
+        assert!(said.starts_with("HTTP/1.1 101"), "{said}");
+        assert!(said.ends_with("\r\n\r\naudio"), "{said}");
     }
 
     #[test]

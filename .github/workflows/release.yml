@@ -468,11 +468,12 @@ jobs:
           set -euo pipefail
           VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
           mkdir -p previous
-          # The newest published, non-draft release that is not this one. Absent
+          # The newest published, non-draft release that is not this one, and is a
+          # version of the app: runtime packages are releases here too. Absent
           # for the first release ever, which the upgrade leg reports as a skip
           # rather than treating as a pass.
           PREVIOUS="$(gh release list --limit 20 --json tagName,isDraft,isPrerelease \
-            --jq "[.[] | select(.isDraft == false and .isPrerelease == false) | .tagName] | map(select(. != \"$VERSION\")) | .[0] // empty")"
+            --jq "[.[] | select(.isDraft == false and .isPrerelease == false) | .tagName] | map(select(. != \"$VERSION\" and test(\"^[0-9]+[.][0-9]+[.][0-9]+\$\"))) | .[0] // empty")"
           if [ -z "$PREVIOUS" ]; then
             echo "PREVIOUS_VERSION=" >> "$GITHUB_ENV"
             echo "no previous release found — the upgrade leg will report SKIPPED with that reason"
@@ -497,6 +498,27 @@ jobs:
             --metadata "$RUNNER_TEMP/release-assets.json" \
             --artifacts artifacts
 
+      # First, while nothing has touched the system: the next step runs the setup
+      # on Windows too, into a folder of its own, and that leaves entries behind.
+      - name: Install what the test needs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring xvfb x11-utils xdg-utils \
+            desktop-file-utils libgtk-3-bin
+
+      - name: Install, upgrade, use and uninstall it like a user
+        shell: bash
+        run: |
+          display=()
+          if [ "$RUNNER_OS" = Linux ]; then
+            display=(scripts/with-fresh-keyring.sh xvfb-run -a --server-args='-screen 0 1600x1000x24')
+          fi
+          "${display[@]}" node scripts/system-install.mjs --confirm-disposable \
+            --artifacts artifacts \
+            --previous previous \
+            --previous-version "${PREVIOUS_VERSION:-}"
+
       - name: Clean install and upgrade smoke test
         shell: bash
         run: |
@@ -506,6 +528,71 @@ jobs:
             --previous-version "${PREVIOUS_VERSION:-}" \
             --require-clean
 
+  # What anybody can do to a program that they do not have the rights for, done to
+  # the program from this release's installers. An attack that gets through, or one
+  # that could not be tried, leaves the release a draft. It is no replacement for a
+  # penetration test by people from outside; docs/security.md says what it covers.
+  attack:
+    needs: release
+    name: attack the release (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            label: macOS
+          - platform: ubuntu-22.04
+            label: Linux
+          - platform: windows-latest
+            label: Windows
+
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 30
+    permissions:
+      # GitHub requires write access to discover and download draft releases.
+      contents: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          package-manager-cache: false
+          node-version: 24
+
+      - name: Download this release's files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          mkdir -p artifacts
+          gh release download "$VERSION" --dir artifacts --clobber
+
+      # The program is taken out of its package and not installed, so nothing has
+      # brought the libraries that the package asks for.
+      - name: Install a keychain and what the program needs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring
+          sudo apt-get satisfy -y "$(dpkg-deb -f artifacts/*_amd64.deb Depends)"
+
+      - name: Attack the program and check the update files
+        # This job's token can change releases. Only the step above gets it.
+        shell: bash
+        run: |
+          set -euo pipefail
+          attack=(node scripts/attack-release.mjs --artifacts artifacts --strict --confirm-disposable)
+          if [ "$RUNNER_OS" = Linux ]; then
+            attack=(scripts/with-fresh-keyring.sh "${attack[@]}")
+          fi
+          "${attack[@]}"
+
   # Publishing is what makes the release real: GitHub serves no draft assets,
   # so until this runs `/releases/latest/download/latest.json` 404s and no
   # installed app sees the update. It needs the whole matrix, so a target that
@@ -514,7 +601,7 @@ jobs:
     # A platform missing its required clean-install artifact now fails closed.
     # Skipped optional upgrade or platform-unsupported legs stay visible, not passes.
     # Physical upgrades, code-signing and rollback still need manual evidence.
-    needs: [release, install-smoke, ide-extensions]
+    needs: [release, install-smoke, attack, ide-extensions]
     runs-on: ubuntu-22.04
 
     steps:

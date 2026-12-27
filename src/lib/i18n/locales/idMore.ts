@@ -3178,6 +3178,7 @@ export const idMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "Tidak tersedia di sini",
   "UpdatesPanel.componentApp": "Tanda tangan aplikasi",
   "UpdatesPanel.componentLlama": "Runtime llama.cpp",
+  "UpdatesPanel.componentLlamaGpu": "Runtime llama.cpp untuk kartu grafis",
   "UpdatesPanel.componentLlamaTts": "Runtime suara",
   "UpdatesPanel.componentSd": "Runtime gambar dan video",
   "VoiceSettings.composerDictation": "Dikte di kolom pesan",

@@ -155,17 +155,36 @@ const PROJECTOR_PLACEMENT_LABEL: Record<OffloadPlan["projector_placement"], stri
   not_applicable: "N/A",
 };
 
+/** The cards a plan spreads a model over with the part each one gets, or null
+ * when it goes on one card or on none that is known by name. */
+export function describeDeviceSplit(
+  plan: OffloadPlan,
+  hardware: HardwareSnapshot | null | undefined,
+): string | null {
+  const split = plan.device_split;
+  if (split?.mode !== "across") return null;
+  const devices = hardware?.platform.accelerators.find(
+    (entry) => entry.kind === plan.accelerator,
+  )?.devices;
+  return split.weights
+    .map((weight, index) => `${devices?.[index]?.name ?? `#${index}`} ${Math.round(weight * 100)}%`)
+    .join(" · ");
+}
+
 function OffloadPlanPanel({
   plan,
+  hardware,
   busy,
   error,
 }: {
   plan: OffloadPlan | undefined;
+  hardware: HardwareSnapshot | null | undefined;
   busy: boolean | undefined;
   error: string | undefined;
 }) {
   const { t } = useT();
   if (!plan && !busy && !error) return null;
+  const split = plan ? describeDeviceSplit(plan, hardware) : null;
   return (
     <div className="mt-3 rounded-md border border-border bg-surface-2 p-3" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,6 +203,7 @@ function OffloadPlanPanel({
             <span>{t("RuntimeHubRuntimes.gpuLayers", { gpuLayers: plan.gpu_layers, estimatedTotalLayers: plan.estimated_total_layers })}</span>
             <span>{t(plan.cpu_spill_layers === 1 ? "RuntimeHubRuntimes.cpuSpillLayer" : "RuntimeHubRuntimes.cpuSpillLayers", { cpuSpillLayers: plan.cpu_spill_layers })}</span>
             <span>{t("RuntimeHubRuntimes.parallelSequences", { parallelSequences: plan.parallel_sequences })}</span>
+            {split && <span className="sm:col-span-3">{t("RuntimeHubRuntimes.deviceSplit", { split })}</span>}
             {plan.projector_placement !== "not_applicable" && (
               <span>{t("RuntimeHubRuntimes.projector", { placement: PROJECTOR_PLACEMENT_LABEL[plan.projector_placement] })}</span>
             )}
@@ -690,7 +710,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
               <p className="text-xs leading-5 text-warning">{missingProjectorWarning(selectedModel)}</p>
             </div>
           )}
-          <OffloadPlanPanel plan={offloadPlan} busy={offloadBusy} error={offloadError} />
+          <OffloadPlanPanel plan={offloadPlan} hardware={hardware} busy={offloadBusy} error={offloadError} />
           <ErrorNotice message={errors[`load:${runtimeId}`]} />
           {runtime.descriptor.kind === "llama_cpp" && (
             <Suspense fallback={<p className="mt-2 text-xs text-muted">{t("RuntimeHubRuntimes.loadingModelLoadHistory")}</p>}>
