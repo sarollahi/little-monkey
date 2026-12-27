@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, Check, FileSpreadsheet, Loader2, Sparkles, X, XCircle } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   cellRef,
   columnLetters,
@@ -198,7 +198,7 @@ export function SpreadsheetCopilotPanel({ onClose }: SpreadsheetCopilotPanelProp
 
       {store.error && (
         <div role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {store.error}
+          {shownError(store.error)}
         </div>
       )}
 
@@ -229,7 +229,7 @@ export function SpreadsheetCopilotPanel({ onClose }: SpreadsheetCopilotPanelProp
                 {t("SpreadsheetCopilot.proposeButton")}
               </Button>
             </form>
-            {proposeError && <p className="text-xs text-danger">{proposeError}</p>}
+            {proposeError && <p className="text-xs text-danger">{shownError(proposeError)}</p>}
           </div>
 
           <div className="min-h-0 overflow-y-auto rounded-lg border border-border bg-surface p-4">
@@ -281,7 +281,7 @@ export function SpreadsheetCopilotPanel({ onClose }: SpreadsheetCopilotPanelProp
                   {t("SpreadsheetCopilot.approveWarning")}
                 </p>
 
-                {approveError && <p className="text-xs text-danger">{approveError}</p>}
+                {approveError && <p className="text-xs text-danger">{shownError(approveError)}</p>}
 
                 <div className="flex gap-2">
                   <Button size="sm" variant="danger" onClick={() => store.reject()} disabled={store.approving}>

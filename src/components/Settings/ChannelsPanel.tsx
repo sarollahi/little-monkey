@@ -44,7 +44,7 @@ import { Button } from "../ui";
 import { ChannelRoutesSection } from "./ChannelRoutesSection";
 import { IngressTurnsSection } from "./IngressTurnsSection";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -244,7 +244,7 @@ export function ChannelsPanel() {
         )}
       </section>
 
-      {error && <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
+      {error && <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>}
       {notice && <p className="rounded-md border border-border bg-background p-2 text-xs text-muted">{notice}</p>}
 
       {exposure && (
@@ -302,7 +302,7 @@ export function ChannelsPanel() {
             {describeExposure(exposure).text}
           </p>
           {exposure.lastError && (
-            <p className="mt-1 break-words text-xs text-faint" data-testid="exposure-error">{exposure.lastError}</p>
+            <p className="mt-1 break-words text-xs text-faint" data-testid="exposure-error">{shownError(exposure.lastError)}</p>
           )}
           {exposure.publicBase && (
             <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -417,7 +417,7 @@ export function ChannelsPanel() {
                   events an adapter had to skip. Health with no detail is a
                   colour and nothing else. */}
               {account.health_detail && <p className="mt-1 text-xs text-muted">{account.health_detail}</p>}
-              {account.last_error && <p className="mt-1 text-xs text-danger">{account.last_error}</p>}
+              {account.last_error && <p className="mt-1 text-xs text-danger">{shownError(account.last_error)}</p>}
               {account.credential_required && !account.has_credential && (
                 <p className="mt-1 text-xs text-warning">{t("ChannelsPanel.needsCredential")}</p>
               )}

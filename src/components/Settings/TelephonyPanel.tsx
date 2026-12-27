@@ -40,7 +40,7 @@ import {
 import type { ChannelHealthState } from "../../lib/channelsClient";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -161,7 +161,7 @@ export function TelephonyPanel() {
       </section>
 
       {error && (
-        <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>
+        <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>
       )}
       {notice && (
         <p className="rounded-md border border-border bg-background p-2 text-xs text-muted">{notice}</p>
@@ -205,7 +205,7 @@ export function TelephonyPanel() {
               <h4 className="text-sm font-semibold">{account.from_number}</h4>
               <p className="mt-1 text-xs text-muted">{account.kind_label}</p>
               {account.health.last_error && (
-                <p className="mt-1 text-xs text-danger">{account.health.last_error}</p>
+                <p className="mt-1 text-xs text-danger">{shownError(account.health.last_error)}</p>
               )}
               {!account.has_credential && (
                 <p className="mt-1 text-xs text-warning">{t("TelephonyPanel.needsCredential")}</p>

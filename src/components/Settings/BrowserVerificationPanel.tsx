@@ -19,7 +19,7 @@ import {
 } from "../../lib/browserVerification";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 function message(error: unknown): string {
@@ -154,7 +154,7 @@ export function BrowserVerificationPanel() {
       )}
 
       {busy && <p role="status" className="text-xs text-muted">{t("BrowserVerificationPanel.running", { busy })}</p>}
-      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{shownError(error)}</p>}
     </section>
   );
 }

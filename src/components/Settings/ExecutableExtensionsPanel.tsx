@@ -34,7 +34,7 @@ import {
   type TrustState,
 } from "../../lib/executableExtensionsClient";
 import { errorMessage } from "../../lib/errors";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
@@ -418,7 +418,7 @@ export function ExecutableExtensionsPanel() {
   if (items === null && loadError) {
     return (
       <div role="alert" className="rounded-lg border border-danger/40 bg-danger-soft p-4 text-sm text-danger">
-        <p>{loadError}</p>
+        <p>{shownError(loadError)}</p>
         <Button className="mt-3" size="sm" onClick={() => void refresh()}>
           <RefreshCw size={13} /> {t("ExecutableExtensions.retry")}
         </Button>
@@ -456,12 +456,12 @@ export function ExecutableExtensionsPanel() {
 
       {loadError && (
         <p role="alert" className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning">
-          {loadError}
+          {shownError(loadError)}
         </p>
       )}
       {actionError && (
         <p role="alert" className="rounded-md border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger">
-          {actionError}
+          {shownError(actionError)}
         </p>
       )}
       {notice && (
@@ -711,7 +711,7 @@ export function ExecutableExtensionsPanel() {
                   {selected.health.last_error && (
                     <>
                       <dt className="text-faint">{t("ExecutableExtensions.lastError")}</dt>
-                      <dd className="break-words text-danger">{selected.health.last_error}</dd>
+                      <dd className="break-words text-danger">{shownError(selected.health.last_error)}</dd>
                     </>
                   )}
                 </dl>

@@ -19,7 +19,7 @@ import { useEffect, useState } from 'react';
 import { realtimeVoiceClient, type RealtimeVoiceStatus, type VoiceConfig } from '../../lib/companionClient';
 import type { VoiceRouteRecord } from '../../lib/daemonClient';
 import type { RealtimeVoiceState } from '../../lib/realtimeVoice';
-import { useT } from '../../lib/i18n';
+import { useT, shownError } from '../../lib/i18n';
 import { Button } from '../ui';
 import { useRealtimeVoiceSession } from '../Talk/useRealtimeVoiceSession';
 import "../../lib/i18n/settingsTexts";
@@ -107,7 +107,7 @@ export function RealtimeTalkBar({
 
       {session.error && (
         <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2">
-          <p className="text-danger">{session.error}</p>
+          <p className="text-danger">{shownError(session.error)}</p>
           <Button className="mt-1.5" size="sm" variant="secondary" onClick={() => void session.start()}>{t('RealtimeTalk.retrySameProvider')}</Button>
         </div>
       )}

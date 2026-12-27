@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import {
   useConnectorsStore,
@@ -138,7 +138,7 @@ export function OAuthReconnect({ account, secret, onDone }: {
           <StatusPill tone={CONNECTOR_OAUTH_PHASE_TONE[phase] ?? "neutral"}>{t(`McpPanel.oauthPhase_${phase}`)}</StatusPill>
         </div>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       <div className="flex justify-end gap-2">
         {registered && !changesApp && !connecting && (
           <Button variant="ghost" size="sm" onClick={() => setChangesApp(true)}>
@@ -216,7 +216,7 @@ export function TokenReconnect({ account, tokenPlaceholderKey, onDone }: {
         autoComplete="off"
         className={FIELD}
       />
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDone} disabled={saving}>
           {t("ConnectorsPanel.cancelButton")}

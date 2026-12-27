@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from "react";
 import { lazy } from "../../app/lazy";
 import { AlertTriangle, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button, Tabs } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { EcosystemDiscover } from "./EcosystemDiscover";
 import { EcosystemPackages } from "./EcosystemPackages";
@@ -70,7 +70,7 @@ export function EcosystemPanel() {
 
       {error && (
         <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
-          <span className="flex min-w-0 items-start gap-2"><AlertTriangle size={15} className="mt-0.5 shrink-0" /><span className="whitespace-pre-wrap break-words">{error}</span></span>
+          <span className="flex min-w-0 items-start gap-2"><AlertTriangle size={15} className="mt-0.5 shrink-0" /><span className="whitespace-pre-wrap break-words">{shownError(error)}</span></span>
           <button type="button" className="shrink-0 font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-danger" onClick={clearError}>{t("EcosystemPanel.dismiss")}</button>
         </div>
       )}

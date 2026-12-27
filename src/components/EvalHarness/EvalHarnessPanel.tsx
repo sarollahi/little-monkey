@@ -37,7 +37,7 @@ import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -182,7 +182,7 @@ function CaseEditor({ suiteId, testCase, target }: { suiteId: string; testCase: 
           <label className={`${LABEL_CLASS} lg:col-span-2`}>
             {t("EvalHarnessPanel.expectedJsonSubset")}
             <textarea rows={4} className={`${FIELD_CLASS} resize-y font-mono text-xs`} value={jsonText} onChange={(event) => setJsonText(event.target.value)} onBlur={commitJsonSubset} placeholder={t("EvalHarnessPanel.statusOk")} />
-            {jsonError && <span className="block font-normal text-danger">{jsonError}</span>}
+            {jsonError && <span className="block font-normal text-danger">{shownError(jsonError)}</span>}
           </label>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -276,7 +276,7 @@ function RunReport({ run }: { run: EvalRun }) {
             <span className="text-xs font-normal text-faint">{t("EvalHarnessPanel.ms2", { latencyMs: result.latencyMs })}</span>
           </summary>
           <div className="space-y-2 border-t border-border px-3 py-2">
-            {result.error && <p className="text-xs text-danger">{result.error}</p>}
+            {result.error && <p className="text-xs text-danger">{shownError(result.error)}</p>}
             <ul className="space-y-1">
               {result.assertions.map((assertion) => (
                 <li key={assertion.id} className="flex items-start gap-1.5 text-xs">

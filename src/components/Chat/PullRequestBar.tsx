@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Wrench } from "lucide-react";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { sendFirst } from "../../lib/messageQueue";
 import { MAX_FIXES } from "../../lib/pullRequestWatch";
 import { selectQueue, useMessageQueueStore } from "../../store/messageQueueStore";
@@ -132,7 +132,7 @@ export function PullRequestBar({ sessionId, pullRequest }: { sessionId: string; 
           </span>
         )}
       </div>
-      {error && <p role="alert" className="mt-1 whitespace-pre-wrap break-words text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-1 whitespace-pre-wrap break-words text-danger">{shownError(error)}</p>}
     </section>
   );
 }

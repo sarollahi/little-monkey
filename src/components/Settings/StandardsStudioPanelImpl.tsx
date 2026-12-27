@@ -6,7 +6,7 @@ import { useVerifyStore } from "../../store/verifyStore";
 import type { VerifyResult } from "../../store/verifyTypes";
 import type { EngineeringStandard, StandardStatus } from "../../lib/standards";
 import { Button, StatusPill, type PillTone } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -168,7 +168,7 @@ function StandardCard({ standard }: { standard: EngineeringStandard }) {
             </label>
           ))}
           <Button size="sm" disabled={busy || standard.checker_command_ids.length === 0} onClick={() => void executeCheckers()}><Play size={13} /> {t("StandardsStudioPanelImpl.runBoundChecks")}</Button>
-          {checkerError && <p role="alert" className="text-danger">{checkerError}</p>}
+          {checkerError && <p role="alert" className="text-danger">{shownError(checkerError)}</p>}
           {checkerResults.map((result) => (
             <div key={result.commandId} className="rounded border border-border bg-background p-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -248,7 +248,7 @@ export function StandardsStudioPanelImpl() {
             <Button size="sm" disabled={loading || !document} onClick={() => void exportAgentOs()}><Download size={13} /> {t("StandardsStudioPanelImpl.exportAgentOs")}</Button>
           </div>
         </div>
-        {error && <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger-soft p-2 text-xs text-danger">{error}</p>}
+        {error && <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger-soft p-2 text-xs text-danger">{shownError(error)}</p>}
       </section>
 
       <section className="rounded-lg border border-border bg-surface p-3">

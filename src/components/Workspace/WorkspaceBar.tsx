@@ -9,7 +9,7 @@ import { AttachmentChip } from "../Chat";
 import { selectSessionMessages, useSessionStore } from "../../store/sessionStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useWorktreeWishStore, wishForWorktree } from "../../lib/chatWorktree";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 
 /** Mirrors `GitStatusPayload` returned by the Rust `git_status` command (see
  * src-tauri/src/git.rs). Field names are left as-is (snake_case) since the
@@ -686,7 +686,7 @@ function LocalWorkspaceBar({ sessionId }: { sessionId: string }) {
                 rows={3}
                 className="w-full resize-none rounded-md border border-border bg-surface-2 p-1.5 font-mono text-xs text-foreground outline-none placeholder:text-faint focus-visible:border-accent"
               />
-              {commitError && <p className="mt-1.5 text-xs text-danger">{commitError}</p>}
+              {commitError && <p className="mt-1.5 text-xs text-danger">{shownError(commitError)}</p>}
               <div className="mt-2 flex justify-end">
                 <Button
                   variant="primary"

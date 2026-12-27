@@ -20,7 +20,7 @@ import {
   type DictationUnlisten,
 } from "../../lib/dictationClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { Tooltip } from "./MessageActions";
 
 interface ActiveDictation {
@@ -440,7 +440,7 @@ export const DictationButton = forwardRef<DictationButtonHandle, DictationButton
         {isStarting ? <LoaderCircle size={16} className="animate-spin" /> : <Mic size={16} className={isActive ? "animate-pulse" : ""} />}
       </button>
       <Tooltip text={tooltipText} />
-      {error && <span role="status" className="sr-only">{error}</span>}
+      {error && <span role="status" className="sr-only">{shownError(error)}</span>}
     </span>
   );
 });

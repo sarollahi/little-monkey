@@ -12,7 +12,7 @@ import {
 
 import { cancelCrewRun, crewActorPlainOutput, retryCrewRun } from "../../lib/crewRunner";
 import type { CrewActorRun, CrewActorStatus, CrewRunStatus } from "../../lib/crewTypes";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useSessionStore } from "../../store/sessionStore";
 import { Button } from "../ui";
 import Markdown from "./Markdown";
@@ -136,7 +136,7 @@ function ActorCard({ actor }: { actor: CrewActorRun }) {
 
         {actor.error && (
           <p className="rounded-md border border-danger/40 bg-danger-soft px-2.5 py-2 text-xs text-danger">
-            {actor.error}
+            {shownError(actor.error)}
           </p>
         )}
 

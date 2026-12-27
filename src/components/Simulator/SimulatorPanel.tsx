@@ -3,7 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Copy, House, ImagePlus, PackagePlus, Power, X } from "lucide-react";
 
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { deviceToShow, iosSimulator, touchBetween, type SimulatorTouch, type SimulatorView } from "../../lib/iosSimulator";
 import { useBrowserWorkbenchStore } from "../../store/browserWorkbenchStore";
@@ -168,7 +168,7 @@ export function SimulatorPanel({ sessionId, onClose }: { sessionId: string; onCl
         </IconButton>
       </div>
 
-      {error && <p role="alert" className="shrink-0 px-3 pt-2 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="shrink-0 px-3 pt-2 text-xs text-danger">{shownError(error)}</p>}
 
       <div className="flex min-h-0 flex-1 items-center justify-center p-3">
         {shown && device ? (

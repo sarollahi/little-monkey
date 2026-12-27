@@ -4,7 +4,7 @@ import { ArrowRight, FolderOpen, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { formatBytes } from "../../lib/format";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   revealInFileManager,
   STORAGE_CLEANUPS,
@@ -98,7 +98,7 @@ export function StoragePanel({ onOpenTab }: { onOpenTab: (tab: SettingsTab) => v
 
       {error && (
         <p role="alert" className="rounded-lg border border-danger bg-danger-soft px-3 py-2 text-xs text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
       {cleaned && (

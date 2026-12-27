@@ -23,7 +23,7 @@ import { validateCreateRequest } from "../../lib/gitDelivery";
 import { useGitDeliveryStore } from "../../store/gitDeliveryStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { Button, Tabs, Phrase } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -194,7 +194,7 @@ export function GitDeliveryPanel() {
         onChange={(id) => setSection(id as Section)}
       />
 
-      {store.error && <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{store.error}</div>}
+      {store.error && <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{shownError(store.error)}</div>}
       {store.notice && <div role="status" className="rounded-md border border-success/40 bg-success/10 p-3 text-xs text-success">{store.notice}</div>}
 
       {section === "worktrees" && (
@@ -269,7 +269,7 @@ export function GitDeliveryPanel() {
               </div>
               <p className="mt-2 text-[10px] leading-4 text-faint">{t("GitDeliveryPanel.mergeForcePushBranchDeletion")}</p>
             </fieldset>
-            {createErrors.map((error) => <p key={error} className="mt-2 text-[11px] text-warning">{error}</p>)}
+            {createErrors.map((error) => <p key={error} className="mt-2 text-[11px] text-warning">{shownError(error)}</p>)}
             <Button type="submit" variant="primary" className="mt-3" disabled={busy || createErrors.length > 0 || !workspace}><GitBranch size={14} /> {t("GitDeliveryPanel.previewOwnedWorktree")}</Button>
           </form>
         </div>
@@ -436,7 +436,7 @@ export function GitDeliveryPanel() {
                       </div>
                       <span className="text-[10px] text-faint">{formatDate(execution.updatedAtMs)}</span>
                     </div>
-                    {execution.error && <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-5 text-muted">{execution.error}</p>}
+                    {execution.error && <p className="mt-2 whitespace-pre-wrap break-words text-[11px] leading-5 text-muted">{shownError(execution.error)}</p>}
                     <label className="mt-3 block text-xs text-muted">{t("GitDeliveryPanel.verificationNote")}<textarea className={`${CONTROL} min-h-20 resize-y`} maxLength={4096} placeholder={t("GitDeliveryPanel.whatDidInspectWhatExact")} value={note} onChange={(event) => setReconciliationNotes((current) => ({ ...current, [execution.requestDigest]: event.target.value }))} /></label>
                     <div className="mt-2 flex flex-wrap gap-2">
                       <Button size="sm" variant="primary" disabled={busy || !note.trim()} onClick={() => prepare({ kind: "resolve_reconciliation", payload: { requestDigest: execution.requestDigest, resolution: "completed", note: note.trim() } })}><CheckCircle2 size={13} /> {t("GitDeliveryPanel.verifiedCompleted")}</Button>

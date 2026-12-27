@@ -6,7 +6,7 @@ import { AddModelForm } from "../../Studio/AddModelForm";
 import { StudioLicenseRegionControl } from "../../Studio/StudioLicenseRegionControl";
 import { Button, StatusPill } from "../../ui";
 import { confirmAction } from "../../../lib/confirmAction";
-import { useT } from "../../../lib/i18n";
+import { useT, shownError } from "../../../lib/i18n";
 import {
   formatBytes,
   SectionHeading,
@@ -116,7 +116,7 @@ function StudioModelCard({
         </div>
       )}
 
-      {error && <p className="mt-3 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-3 text-xs text-danger">{shownError(error)}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         {!model.installed && !blockedByLicense && (
           <Button type="button" size="sm" variant="primary" onClick={() => void download()} disabled={busy || !model.fitsInMemory}>
@@ -283,7 +283,7 @@ export function RuntimeHubStudioModels() {
         </div>
       )}
 
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       {models.length ? (
         <div className="grid gap-3 lg:grid-cols-2">
           {models.map((model) => (

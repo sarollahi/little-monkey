@@ -30,7 +30,7 @@ import { StatusPill } from "../../ui";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, Field, SectionHeading } from "./RuntimeHubShared";
 import { errorMessage } from "../../../lib/errors";
 import { formatBytes } from "../../../lib/format";
-import { translate, useT } from "../../../lib/i18n";
+import { translate, useT, shownError } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
 /** Mirrors `benchmark::MIN_OUTPUT_TOKENS` and friends. The backend refuses
@@ -466,7 +466,7 @@ export function RuntimeHubBenchmark() {
         </div>
 
         <ErrorNotice message={backendError} />
-        {localError && !busy && <p className="text-xs leading-5 text-muted">{localError}</p>}
+        {localError && !busy && <p className="text-xs leading-5 text-muted">{shownError(localError)}</p>}
 
         <div className="flex justify-end">
           <BusyButton type="submit" variant="primary" busy={busy} disabled={Boolean(localError)}>

@@ -95,7 +95,7 @@ import SubagentRow from "./SubagentRow";
 import SubagentGroupCard, { type SubagentGroupTask } from "./SubagentGroupCard";
 import WorkflowChatCard from "./WorkflowChatCard";
 import { CheckpointPreviewModal } from "../../app/lazyComponents";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { samePlainData } from "./samePlainData";
 import { useRecentRows } from "./useRecentRows";
 import { ActivityRow, formatJson } from "./ActivityRow";
@@ -725,7 +725,7 @@ const CheckpointRow = memo(function CheckpointRow({
             <span>{t("MessageList.checkpointShellRanCaveat")}</span>
           </div>
         )}
-        {error && <div className="text-danger">{error}</div>}
+        {error && <div className="text-danger">{shownError(error)}</div>}
       </div>
       {previewOpen && previewSubject && (
         <Suspense fallback={null}>
@@ -798,7 +798,7 @@ const MemoryRow = memo(function MemoryRow({
             </button>
           )}
         </div>
-        {error && <div className="text-danger">{error}</div>}
+        {error && <div className="text-danger">{shownError(error)}</div>}
       </div>
     </div>
   );

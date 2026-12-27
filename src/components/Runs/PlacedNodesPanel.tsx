@@ -10,7 +10,7 @@ import {
   type RemotePlacementRow,
 } from "../../lib/daemonClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { formatTimestamp } from "../../lib/format";
 import { Button, StatusPill, type PillTone } from "../ui";
 import { wordFor } from "../../lib/i18n/words";
@@ -94,7 +94,7 @@ export function PlacedNodesPanel() {
 
       {error && (
         <p role="alert" className="mt-2 rounded-md border border-danger/30 bg-danger-soft p-2 text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
 
@@ -143,7 +143,7 @@ export function PlacedNodesPanel() {
                   </span>
                 )}
               </div>
-              {placement.last_error && <p className="mt-1 text-faint">{placement.last_error}</p>}
+              {placement.last_error && <p className="mt-1 text-faint">{shownError(placement.last_error)}</p>}
             </li>
           ))}
         </ul>

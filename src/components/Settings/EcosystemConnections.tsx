@@ -11,7 +11,7 @@ import {
   type UiActionApprovalChallenge,
   type UiBridgeRequest,
 } from "../../lib/ecosystemClient";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { errorMessage } from "../../lib/errors";
 import { usePublishedPage } from "../../lib/usePublishedPage";
@@ -423,7 +423,7 @@ export function EcosystemMcpApps() {
               <div className="grid grid-cols-2 gap-2 border-b border-border p-3">
                 {hostSummary.map((item) => <div key={item.label} className="flex items-center gap-1.5 text-[11px] text-muted">{item.safe ? <Check size={12} className="text-success" /> : <X size={12} className="text-danger" />}{item.label}</div>)}
               </div>
-              {published.error && <p role="alert" className="p-3 text-xs text-danger">{published.error}</p>}
+              {published.error && <p role="alert" className="p-3 text-xs text-danger">{shownError(published.error)}</p>}
               {published.url && (
                 <iframe
                   ref={iframeRef}

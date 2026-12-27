@@ -2,6 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useLocaleStore } from "../../store/localeStore";
 import { DEFAULT_LOCALE, LOCALES, type LocaleCode } from "./locales";
 import { en } from "./locales/en";
+import { causeOf } from "./causes";
 
 export { LOCALES, DEFAULT_LOCALE };
 export type { LocaleCode };
@@ -69,16 +70,45 @@ function translationSnapshot(): number {
 
 type TranslateVars = Record<string, string | number>;
 
-function interpolate(template: string, vars?: TranslateVars): string {
+/** The placeholders that carry the text of an error into a sentence. */
+const ERROR_VARS = new Set(["error", "skillError", "cause", "problem", "reason", "e"]);
+
+function interpolate(locale: LocaleCode, template: string, vars?: TranslateVars): string {
   if (!vars) return template;
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) =>
-    key in vars ? String(vars[key]) : match,
-  );
+  return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
+    if (!(key in vars)) return match;
+    const value = String(vars[key]);
+    return ERROR_VARS.has(key) ? explained(locale, value) : value;
+  });
 }
 
 function lookUp(locale: LocaleCode, key: string, vars?: TranslateVars): string {
   const fallback = TRANSLATIONS[DEFAULT_LOCALE] ?? en;
-  return interpolate(TRANSLATIONS[locale]?.[key] ?? fallback[key] ?? key, vars);
+  return interpolate(locale, TRANSLATIONS[locale]?.[key] ?? fallback[key] ?? key, vars);
+}
+
+/**
+ * An error with its cause in the chosen language and the original text behind
+ * it. The text comes back as it is in English, when no cause is recognised,
+ * and when it was explained before.
+ */
+function explained(locale: LocaleCode, text: string): string {
+  const dict = TRANSLATIONS[locale];
+  if (locale === DEFAULT_LOCALE || !dict) return text;
+  const key = causeOf(text);
+  const cause = key ? dict[key] : undefined;
+  const frame = dict["ErrorCause.withDetails"];
+  if (!cause || !frame || text.includes(cause)) return text;
+  return frame.replace(/\{\{(\w+)\}\}/g, (_, part: string) => (part === "cause" ? cause : text.trim()));
+}
+
+/**
+ * An error the way a person should see it: use it where the text of an error
+ * is put on the screen. The app itself keeps the original text, because code
+ * compares it and logs carry it.
+ */
+export function shownError<T>(error: T): T | string {
+  return typeof error === "string" ? explained(useLocaleStore.getState().locale, error) : error;
 }
 
 /**
@@ -111,8 +141,8 @@ export function useT() {
 
   const t = useCallback((key: string, vars?: TranslateVars): string => {
     const template = dict[key] ?? fallback[key] ?? key;
-    return interpolate(template, vars);
-  }, [dict, fallback]);
+    return interpolate(locale, template, vars);
+  }, [dict, fallback, locale]);
 
   return { t, locale };
 }

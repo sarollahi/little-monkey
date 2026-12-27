@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { ArrowRight, RefreshCw } from "lucide-react";
 
 import { Button, StatusPill, Tabs } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { formatTimestamp } from "../../lib/format";
 import type { SchedulerDecision } from "../../lib/daemonClient";
@@ -365,7 +365,7 @@ export function ResourceLedgerPanel() {
 
           {ledgerError && (
             <p role="alert" className="rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">
-              {ledgerError}
+              {shownError(ledgerError)}
             </p>
           )}
 
@@ -419,7 +419,7 @@ export function ResourceLedgerPanel() {
 
           {decisionsError && (
             <div role="alert" className="rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">
-              <p>{decisionsError}</p>
+              <p>{shownError(decisionsError)}</p>
               <p className="mt-1 text-[11px] text-muted">{t("ResourceLedgerPanel.decisionsUnavailableHint")}</p>
             </div>
           )}

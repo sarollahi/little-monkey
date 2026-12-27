@@ -4,7 +4,7 @@ import { CheckCircle2, ChevronRight, Clock, FolderOpen, Pencil, Play, Plus, Tras
 
 import { Button, IconButton, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { useRecipeStore, type DiscoveredRecipe, type Recipe } from "../../store/recipeStore";
 import { useAutomationsStore } from "../../store/automationsStore";
@@ -55,7 +55,7 @@ function RecipeRow({
         <XCircle size={14} className="mt-0.5 shrink-0 text-danger" />
         <div className="min-w-0">
           <p className="truncate font-medium text-foreground">{entry.path}</p>
-          <p className="text-danger">{entry.error}</p>
+          <p className="text-danger">{shownError(entry.error)}</p>
         </div>
       </div>
     );
@@ -312,8 +312,8 @@ export function ScheduledTasksPanel() {
         </Button>
       </div>
 
-      {listError && <p className="text-xs text-danger">{listError}</p>}
-      {actionError && <p className="text-xs text-danger">{actionError}</p>}
+      {listError && <p className="text-xs text-danger">{shownError(listError)}</p>}
+      {actionError && <p className="text-xs text-danger">{shownError(actionError)}</p>}
 
       <div className={`rounded-lg border px-3 py-2 text-xs leading-5 ${scheduler.authority === "daemon" ? scheduler.daemonRunning ? "border-success/40 bg-success/5 text-success" : "border-warning/40 bg-warning/5 text-warning" : scheduler.authority === "in_app" ? "border-border bg-surface text-muted" : "border-warning/40 bg-warning/5 text-warning"}`}>
         {scheduler.authority === "daemon"
@@ -323,7 +323,7 @@ export function ScheduledTasksPanel() {
           : scheduler.authority === "in_app"
             ? t("ScheduledTasksPanel.schedulerInApp")
             : t("ScheduledTasksPanel.schedulerUnknown")}
-        {scheduler.syncError && <p className="mt-1 text-danger">{scheduler.syncError}</p>}
+        {scheduler.syncError && <p className="mt-1 text-danger">{shownError(scheduler.syncError)}</p>}
       </div>
 
       <KeepAwakeCard />

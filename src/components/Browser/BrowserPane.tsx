@@ -17,7 +17,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe2, Loader2, Plus, RotateCw, ShieldQuestion, X } from "lucide-react";
 
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   MIN_PANE_WIDTH,
   useBrowserPaneStore,
@@ -426,7 +426,7 @@ export function BrowserPane({
 
       {error !== null && (
         <div className="flex shrink-0 items-start justify-between gap-2 border-b border-border bg-danger/10 px-3 py-2 text-xs text-danger">
-          <span className="min-w-0 break-words">{error}</span>
+          <span className="min-w-0 break-words">{shownError(error)}</span>
           <button
             type="button"
             onClick={() => setError(null)}

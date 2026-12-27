@@ -5,7 +5,7 @@ import { Cloud, Cpu, Search, Server, X } from "lucide-react";
 import { providerIsConnected, useModelStore, type ProviderConfig } from "../../store/modelStore";
 import { useSettingsStore, DEFAULT_PROVIDER_MODEL_FILTER } from "../../store/settingsStore";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { ModelManager } from "../Models";
 import { OllamaPanel } from "../Ollama";
 import { Button, IconButton, StatusPill } from "../ui";
@@ -350,7 +350,7 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
                     >
                       {customBusy ? t("AddCustomProviderForm.addingButton") : t("AddCustomProviderForm.addButton")}
                     </Button>
-                    {customError && <p className="text-xs text-danger">{customError}</p>}
+                    {customError && <p className="text-xs text-danger">{shownError(customError)}</p>}
                   </div>
                 </div>
               </div>

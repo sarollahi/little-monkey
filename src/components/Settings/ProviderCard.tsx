@@ -7,7 +7,7 @@ import { providerIsConnected, useModelStore, type ProviderConfig, type ProviderM
 import { isVisionCapableProviderModel } from "../../lib/visionModels";
 import { cloudModelRetirementWarning } from "../../lib/modelRetirement";
 import { useSettingsStore } from "../../store/settingsStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** Model lists past this size get a filter input above them (OpenRouter alone returns 400+). */
@@ -208,11 +208,11 @@ export function ProviderCard({ provider }: ProviderCardProps) {
             {oauthBusy ? t("ProviderCard.completeLoginBrowser") : provider.has_key ? t("ProviderCard.signAnotherOpenrouterAccount") : t("ProviderCard.signOpenrouter")}
           </Button>
           <p className="text-xs text-muted">{t("ProviderCard.officialOpenrouterOauthPkceCreates")}</p>
-          {oauthError && <p role="alert" className="text-xs text-danger">{oauthError}</p>}
+          {oauthError && <p role="alert" className="text-xs text-danger">{shownError(oauthError)}</p>}
           {oauthConnected && <p role="status" className="text-xs text-success">{t("ProviderCard.openrouterConnected")}</p>}
         </div>
       )}
-      {errorMessage && <p className="text-xs text-danger">{errorMessage}</p>}
+      {errorMessage && <p className="text-xs text-danger">{shownError(errorMessage)}</p>}
 
       {providerIsConnected(provider) && providerModels.length > 0 && (
         <div className="flex flex-col gap-2">

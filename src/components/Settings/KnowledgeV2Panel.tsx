@@ -33,7 +33,7 @@ import {
 } from "../../store/knowledgeV2Store";
 import type { KnowledgeStack } from "../../store/stackStore";
 import { confirmAction } from "../../lib/confirmAction";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
@@ -823,7 +823,7 @@ export function KnowledgeV2Panel({
                 </div>
               )}
 
-              {formError && <p className="mt-2 text-xs text-danger">{formError}</p>}
+              {formError && <p className="mt-2 text-xs text-danger">{shownError(formError)}</p>}
               <div className="mt-3 flex justify-end gap-2">
                 <Button variant="ghost" size="sm" onClick={resetForm}>{t("KnowledgeV2Panel.cancel")}</Button>
                 <Button variant="primary" size="sm" disabled={busy} onClick={() => void handleAdd()}>
@@ -1028,7 +1028,7 @@ function OcrControl({
               {busy && <Loader2 size={12} className="animate-spin" />} {t("KnowledgeV2Panel.downloadVerifyActivate")}
             </Button>
           </details>
-          {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+          {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
         </div>
       )}
     </div>
@@ -1076,7 +1076,7 @@ function SourceRow({
           <span>{t("KnowledgeV2Panel.lastRefresh", { lastRefreshAtMs: formatWhen(source.last_refresh_at_ms) })}</span>
           <span className="truncate font-mono">{t("KnowledgeV2Panel.checkpoint", { checkpoint: source.checkpoint ?? t("KnowledgeV2Panel.none") })}</span>
           <span className="truncate font-mono sm:col-span-2">{t("KnowledgeV2Panel.cursor", { cursor: source.cursor ?? t("KnowledgeV2Panel.none") })}</span>
-          {source.last_error && <span className="text-danger sm:col-span-2">{source.last_error}</span>}
+          {source.last_error && <span className="text-danger sm:col-span-2">{shownError(source.last_error)}</span>}
           {source.retries.length > 0 && (
             <details className="sm:col-span-2">
               <summary className="cursor-pointer">{t("KnowledgeV2Panel.retryRecordS", { count: source.retries.length })}</summary>
@@ -1266,7 +1266,7 @@ function RetrievalInspector({
               </label>
             ))}
           </div>
-          {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+          {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
           {result && (
             <div className="mt-3 space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
@@ -1366,7 +1366,7 @@ function PrivacyPreview({ onPreview }: { onPreview: (text: string) => Promise<Pi
             <Button variant="secondary" size="sm" disabled={!text} onClick={() => void scan()}>{t("KnowledgeV2Panel.scanLocally")}</Button>
             {result && <StatusPill tone={result.findings.length ? "warning" : "success"}>{t("KnowledgeV2Panel.findingS", { count: result.findings.length })}</StatusPill>}
           </div>
-          {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+          {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
           {result && (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               <div className="rounded-md bg-background p-2">

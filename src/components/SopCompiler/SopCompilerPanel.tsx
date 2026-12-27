@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useSopCompilerStore, type SopCompilationDraft } from "../../store/sopCompilerStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
@@ -108,7 +108,7 @@ export function SopCompilerPanel({ onClose, onOpenSkillProposals }: SopCompilerP
         </div>
         {store.error && (
           <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">
-            {store.error}
+            {shownError(store.error)}
           </div>
         )}
       </div>
@@ -247,7 +247,7 @@ export function SopCompilerPanel({ onClose, onOpenSkillProposals }: SopCompilerP
 
               {sendError && (
                 <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">
-                  {sendError}
+                  {shownError(sendError)}
                 </div>
               )}
 

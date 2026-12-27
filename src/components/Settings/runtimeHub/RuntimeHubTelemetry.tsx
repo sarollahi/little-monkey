@@ -9,7 +9,7 @@ import { StatusPill } from "../../ui";
 import { BusyButton, CONTROL_CLASS, ErrorNotice, JsonView, SectionHeading, SuccessNotice } from "./RuntimeHubShared";
 import { errorMessage } from "../../../lib/errors";
 import { formatBytes, formatDuration } from "../../../lib/format";
-import { useT } from "../../../lib/i18n";
+import { useT, shownError } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 import { wordFor } from "../../../lib/i18n/words";
 
@@ -62,7 +62,7 @@ function TraceCard({ trace }: { trace: RuntimeTraceRecord }) {
       )}
 
       {trace.errorMessage && (
-        <p className="mt-2 rounded-md border border-danger/30 bg-danger-soft px-2 py-1.5 text-danger">{trace.errorMessage}</p>
+        <p className="mt-2 rounded-md border border-danger/30 bg-danger-soft px-2 py-1.5 text-danger">{shownError(trace.errorMessage)}</p>
       )}
 
       {trace.unavailable.length > 0 && (

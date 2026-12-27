@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { CheckCircle2, Loader2, ShieldCheck, X, XCircle } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useBriefStudioStore } from "../../store/briefStudioStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { useStackStore } from "../../store/stackStore";
@@ -222,7 +222,7 @@ export function BriefStudioPanel({ onClose }: BriefStudioPanelProps) {
           {store.error && (
             <div role="alert" className="mb-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
               <p className="font-medium">{t("BriefStudio.errorHeading")}</p>
-              <p className="mt-1 whitespace-pre-wrap break-words">{store.error}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words">{shownError(store.error)}</p>
             </div>
           )}
 

@@ -16,7 +16,7 @@ import {
   type DiagnosticFinding,
   type DiagnosticStatus,
 } from "../../store/diagnosticsStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 
 const STATUS_ORDER: Record<DiagnosticStatus, number> = {
   critical: 0,
@@ -305,7 +305,7 @@ export function DiagnosticsPanel() {
       )}
       {error && (
         <div role="alert" className="flex items-start justify-between gap-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          <span>{error}</span>
+          <span>{shownError(error)}</span>
           <button type="button" className="shrink-0 font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-danger" onClick={clearError}>
             {t("DiagnosticsPanel.dismiss")}
           </button>

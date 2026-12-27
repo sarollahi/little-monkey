@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { artifactDataUrl, readDurableArtifact } from "../../lib/durableArtifacts";
 import type {
   MonitorAssertionType,
@@ -201,7 +201,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
 
       {storeError && (
         <div role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {storeError}
+          {shownError(storeError)}
         </div>
       )}
 
@@ -330,7 +330,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               </label>
             </div>
 
-            {formError && <p className="text-xs text-danger">{formError}</p>}
+            {formError && <p className="text-xs text-danger">{shownError(formError)}</p>}
 
             <div className="flex justify-end gap-2 pt-1">
               {editingId && (

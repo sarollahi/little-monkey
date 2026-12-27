@@ -5,7 +5,7 @@ import { formatPlanNotice, runAgentTurn, type PlanNotice } from "../../lib/agent
 import { selectTurnRunning, useSessionStore } from "../../store/sessionStore";
 import { usePermissionStore } from "../../store/permissionStore";
 import { Button } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import Markdown from "./Markdown";
 import { PROSE_CLASSES } from "./MessageBubble";
 import { errorMessage } from "../../lib/errors";
@@ -135,7 +135,7 @@ export function PlanCard({ sessionId, notice, messageIndex }: PlanCardProps) {
           ) : (
             <span className="text-xs font-medium text-muted">{t("PlanCard.dismissedStatus")}</span>
           )}
-          {error && <span className="text-xs text-danger">{error}</span>}
+          {error && <span className="text-xs text-danger">{shownError(error)}</span>}
         </div>
       </div>
     </div>

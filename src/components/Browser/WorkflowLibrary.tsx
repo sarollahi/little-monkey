@@ -23,7 +23,7 @@ import { startWorkflowReplay, type ReplayRun, type ReplayStepLog } from "../../l
 import { useWorkflowDraftStore } from "../../store/workflowDraftStore";
 import { Button, IconButton, StatusPill } from "../ui";
 import { WorkflowDraftReview } from "./WorkflowDraftReview";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -78,7 +78,7 @@ function RunLog({ run }: { run: ReplayRun }) {
             <StepStatusIcon status={step.status} />
             <span className="min-w-0 flex-1 truncate text-foreground">{step.detail || step.status}</span>
           </div>
-          {step.error && <p className="mt-1 text-[11px] text-danger">{step.error}</p>}
+          {step.error && <p className="mt-1 text-[11px] text-danger">{shownError(step.error)}</p>}
           <StepEvidenceThumbnail artifactId={step.screenshotArtifactId} />
         </div>
       ))}

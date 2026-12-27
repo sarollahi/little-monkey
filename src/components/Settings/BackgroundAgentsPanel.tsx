@@ -51,7 +51,7 @@ import { Button, Tabs, Phrase } from "../ui";
 // of the SettingsModal chunk to respect the production bundle budget.
 const SwarmPanel = lazy(() => import("./SwarmPanel").then(mod => ({ default: mod.SwarmPanel })));
 import { errorMessage } from "../../lib/errors";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -469,7 +469,7 @@ export function BackgroundAgentsPanel() {
                   </div>}
                   {row.recent_commands.length > 0 && <ul className="mt-2 space-y-1">
                     {row.recent_commands.map((command) => <li key={command.command_id} className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="text-muted">{wordFor(command.capability)} · <span className="text-foreground">{commandStateWord(command)}</span>{command.error && <span className="text-faint"> — {command.error}</span>}</span>
+                      <span className="text-muted">{wordFor(command.capability)} · <span className="text-foreground">{commandStateWord(command)}</span>{command.error && <span className="text-faint"> — {shownError(command.error)}</span>}</span>
                       {["queued", "leased", "running"].includes(command.state) && <Button size="sm" variant="danger" disabled={busy !== null} onClick={async () => { if (await confirmAction(command.state === "running" ? t("BackgroundAgentsPanel.commandHasAlreadyStartedDevice") : t("BackgroundAgentsPanel.cancelQueuedCommand"))) void act("cancel command", () => remoteDeviceCancel(command.command_id), () => void refreshDevices()); }}>{t("BackgroundAgentsPanel.cancel")}</Button>}
                     </li>)}
                   </ul>}
@@ -504,7 +504,7 @@ export function BackgroundAgentsPanel() {
 
       {busy && <p role="status" className="flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> {busy}…</p>}
       {notice && <p className="rounded-md border border-success/40 bg-success/10 p-2 text-xs text-success">{notice}</p>}
-      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>}
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button, IconButton } from "../ui";
 import { studioClient, type GenerationEntry, type VideoJob, type VideoTimeline, type VideoTimelineSegment } from "../../lib/studioClient";
 import { useStudioRunStore } from "../../store/studioRunStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -183,7 +183,7 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
           {busy ? t("VideoTimelinePanel.working") : t("VideoTimelinePanel.exportMp4")}
         </Button>
       </div>
-      {error && <p role="alert" className="mt-2 text-[11px] text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-[11px] text-danger">{shownError(error)}</p>}
       {timelines.length > 0 && <div className="mt-3 space-y-1 border-t border-border pt-2">
         <p className="text-[11px] font-medium">{t("VideoTimelinePanel.timelineExports")}</p>
         {timelines.slice(0, 12).map((timeline) =>
@@ -191,7 +191,7 @@ export function VideoTimelinePanel({ jobs }: { jobs: VideoJob[] }) {
             <span className="min-w-0 flex-1 truncate">{timeline.title}</span>
             <span className="text-muted">{wordFor(timeline.status)}</span>
             {timeline.outputEntryId && <span className="text-success">{t("VideoTimelinePanel.savedGallery")}</span>}
-            {timeline.error && <span className="max-w-48 truncate text-danger" title={timeline.error}>{timeline.error}</span>}
+            {timeline.error && <span className="max-w-48 truncate text-danger" title={timeline.error}>{shownError(timeline.error)}</span>}
             {(timeline.status === "failed" || timeline.status === "interrupted") &&
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => void retry(timeline.id)}>
                 {t("VideoTimelinePanel.retry")}

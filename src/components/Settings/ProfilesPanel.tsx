@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Plus, Trash2, UserCheck } from "lucide-react";
 import { Button, StatusPill } from "../ui";
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 
 /** Mirrors `profiles::ProfileQuota` (serde camelCase). `null` is unbounded. */
 export type ProfileQuota = {
@@ -183,7 +183,7 @@ export function ProfilesPanel() {
 
         {error && (
           <div className="mb-3 flex items-center justify-between gap-2 rounded-md bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-            <span>{error}</span>
+            <span>{shownError(error)}</span>
             <button type="button" onClick={() => setError(null)} className="shrink-0 underline">
               {t("ProfilesPanel.dismissError")}
             </button>

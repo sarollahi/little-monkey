@@ -5,7 +5,7 @@ import type { DraftWorkflow, DraftWorkflowInput, DraftWorkflowStep } from "../..
 import { useWorkflowDraftStore } from "../../store/workflowDraftStore";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 interface WorkflowDraftReviewProps {
@@ -198,7 +198,7 @@ export function WorkflowDraftReview({ initialDraft, onDiscard, onSaved }: Workfl
             })}
           </ol>
 
-          {error && <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">{error}</p>}
+          {error && <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger/10 p-2.5 text-xs text-danger">{shownError(error)}</p>}
         </div>
 
         <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">

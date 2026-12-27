@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { Button, StatusPill, type PillTone } from "../ui";
 import { formatCheckpointNotice, isCheckpointNotice, parseCheckpointNotice } from "../../lib/agentLoop";
 import { sessionMessages, useSessionStore } from "../../store/sessionStore";
@@ -287,7 +287,7 @@ export function CheckpointPreviewModal({ sessionId, checkpoint, onClose, onChang
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {loading && <p className="py-6 text-center text-xs text-faint">{t("CheckpointPreview.loading")}</p>}
-          {loadError && <p className="py-6 text-center text-xs text-danger">{loadError}</p>}
+          {loadError && <p className="py-6 text-center text-xs text-danger">{shownError(loadError)}</p>}
 
           {!loading && !loadError && context && (
             <div className="flex flex-col gap-4">
@@ -480,7 +480,7 @@ export function CheckpointPreviewModal({ sessionId, checkpoint, onClose, onChang
 
         {!loading && !loadError && context && !checkpoint.reverted && (
           <div className="flex flex-col gap-2 border-t border-border px-4 py-3">
-            {actionError && <p className="text-xs text-danger">{actionError}</p>}
+            {actionError && <p className="text-xs text-danger">{shownError(actionError)}</p>}
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
                 {t("CheckpointPreview.cancelButton")}

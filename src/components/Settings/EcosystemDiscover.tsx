@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Button, StatusPill } from "../ui";
 import type { PillTone } from "../ui/StatusPill";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import type { AdditionalRegistryRecord, PackageCatalogEntry, RegistrySnapshot, VulnerabilitySeverity } from "../../lib/ecosystemClient";
 import {
@@ -147,7 +147,7 @@ function RegistriesView({ onBack }: { onBack: () => void }) {
                       <p className="mt-1 text-xs text-muted">{t("EcosystemDiscover.registryPackages", { count: packageCount })}</p>
                     )}
                     {record.last_verification_error && (
-                      <p className="mt-1 whitespace-pre-wrap break-words text-xs text-danger">{record.last_verification_error}</p>
+                      <p className="mt-1 whitespace-pre-wrap break-words text-xs text-danger">{shownError(record.last_verification_error)}</p>
                     )}
                   </div>
                   {confirmRemove === record.source.source_id ? (

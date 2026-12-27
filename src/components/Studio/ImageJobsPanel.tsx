@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { studioClient, type VideoJob } from "../../lib/studioClient";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -39,11 +39,11 @@ export function ImageJobsPanel() {
   if (!jobs.length && !error) return null;
   return <section aria-label={t("ImageJobsPanel.savedImageJobs")} className="p-3 text-xs">
     <h3 className="font-semibold">{t("ImageJobsPanel.imageJobs")}</h3>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{shownError(error)}</p>}
     {jobs.map(job => <div key={job.id} className="flex items-center gap-3 py-1">
       <span className="min-w-0 flex-1 truncate">{job.prompt}</span>
       <span>{wordFor(job.status)}</span>
-      {job.error && <span role="status">{job.error}</span>}
+      {job.error && <span role="status">{shownError(job.error)}</span>}
       {(job.status === "failed" || job.status === "interrupted") &&
         <button disabled={busy !== null} onClick={() => void act(job, true)}>{t("ImageJobsPanel.retrySavedRequest")}</button>}
       {(job.status === "queued" || job.status === "running") &&

@@ -27,7 +27,7 @@ import {
 import { dictationClient, type DictationCapabilities } from '../../lib/dictationClient';
 import { errorMessage } from '../../lib/errors';
 import { Phrase } from "../ui";
-import { useT } from '../../lib/i18n';
+import { useT, shownError } from '../../lib/i18n';
 import '../../lib/i18n/settingsTexts';
 import {
   BoundedPcmQueue,
@@ -634,7 +634,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
         </span>
         {modelError && (
           <span role="alert" className="mt-1 block text-[11px] text-danger">
-            {modelError}
+            {shownError(modelError)}
           </span>
         )}
       </label>
@@ -1062,7 +1062,7 @@ export function VoiceSettingsSection({ config, onChange, onSave }: VoiceSettings
       {note && <p className="mt-3 text-xs text-muted">{note}</p>}
       {error && (
         <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
 

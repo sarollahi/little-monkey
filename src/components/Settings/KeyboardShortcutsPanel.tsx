@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Command, Monitor, Pencil, Plus, RotateCcw, Save, Search, Trash2 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { DEFAULT_PALETTE_SHORTCUT, paletteClient } from "../../lib/paletteClient";
 import { useRefusedShortcut } from "../../lib/refusedShortcuts";
 import { selectPermissionPrompting, usePermissionStore } from "../../store/permissionStore";
@@ -125,7 +125,7 @@ function GlobalCommandPaletteShortcutCard() {
       </div>
       <RefusedShortcutNotice className="mt-2" refusal={refusal} />
       {status && <p className="mt-1.5 text-xs text-success">{status}</p>}
-      {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-danger">{shownError(error)}</p>}
     </div>
   );
 }
@@ -647,7 +647,7 @@ export function KeyboardShortcutsPanel() {
                             <p id={`shortcut-recorder-help-${shortcut.id}`} className="basis-full text-xs leading-5 text-muted">
                               {t("KeyboardShortcutsPanel.listeningInstructions")}
                             </p>
-                            {editorError && <p className="basis-full text-xs text-danger" role="alert">{editorError}</p>}
+                            {editorError && <p className="basis-full text-xs text-danger" role="alert">{shownError(editorError)}</p>}
                           </div>
                         ) : draft ? (
                           <div
@@ -678,7 +678,7 @@ export function KeyboardShortcutsPanel() {
                             </Button>
                             {validationError && (
                               <p className="basis-full text-xs text-danger" role="alert">
-                                {validationError}
+                                {shownError(validationError)}
                               </p>
                             )}
                           </div>

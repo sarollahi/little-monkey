@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Loader2, Scale, Square, Swords, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { wordFor } from "../../lib/i18n/words";
 import { DEBATE_ROLES, cancelDebate, startDebate } from "../../lib/debateRunner";
 import {
@@ -160,7 +160,7 @@ export function DebatePanel({ onClose }: DebatePanelProps) {
                 className="mt-2 w-full resize-none rounded-md border border-border bg-background p-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
               {validationError && (
-                <p className="mt-2 text-xs text-danger">{validationError}</p>
+                <p className="mt-2 text-xs text-danger">{shownError(validationError)}</p>
               )}
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="text-xs text-faint">{t("Debate.roleListHint")}</p>
@@ -196,7 +196,7 @@ export function DebatePanel({ onClose }: DebatePanelProps) {
                 {activeRun.error && (
                   <div role="alert" className="flex items-start gap-2 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
                     <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                    <span>{activeRun.error}</span>
+                    <span>{shownError(activeRun.error)}</span>
                   </div>
                 )}
 

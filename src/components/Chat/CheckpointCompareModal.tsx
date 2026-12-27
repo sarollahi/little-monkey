@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, FileText, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { StatusPill, type PillTone } from "../ui";
 import type { CheckpointInfo } from "../../store/checkpointStore";
 import {
@@ -206,7 +206,7 @@ export function CheckpointCompareModal({ checkpoints, initial, onClose }: Checkp
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {loading && <p className="py-6 text-center text-xs text-faint">{t("CheckpointPreview.loading")}</p>}
-          {error && <p className="py-6 text-center text-xs text-danger">{error}</p>}
+          {error && <p className="py-6 text-center text-xs text-danger">{shownError(error)}</p>}
           {!loading && !error && result && (
             <div className="flex flex-col gap-2">
               <p className="text-xs text-faint">

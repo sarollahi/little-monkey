@@ -14,7 +14,7 @@ import {
   subscribeToProcessChanges,
   useProcessStore,
 } from "../../store/processStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { formatElapsed } from "../../lib/taskFormat";
 
 /**
@@ -287,7 +287,7 @@ export function ProcessesPanel({ onClose }: ProcessesPanelProps) {
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         {error && (
           <div className="flex items-start gap-2 rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">
-            <span className="min-w-0 flex-1">{error}</span>
+            <span className="min-w-0 flex-1">{shownError(error)}</span>
             <button
               type="button"
               className="cursor-pointer underline"

@@ -47,7 +47,7 @@ import {
   type ConnectorProvider,
 } from "../../store/connectorsStore";
 import { useMcpStore, type McpOAuthPhase } from "../../store/mcpStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { CONNECTOR_OAUTH_DONE, CONNECTOR_OAUTH_PHASE_TONE } from "./connectorOAuthPhase";
 import { OAuthAppFields, OAuthReconnect, TokenReconnect, useRegisteredApp } from "./ReconnectAccount";
@@ -441,7 +441,7 @@ function AppConnectorCard({ template }: { template: AppConnectorTemplate }) {
             </div>
           )}
           {usesOAuth && phase === "error" && phaseInfo?.error && <p className="text-xs text-danger">{lastAppErrorLine(phaseInfo.error)}</p>}
-          {error && <p className="text-xs text-danger">{error}</p>}
+          {error && <p className="text-xs text-danger">{shownError(error)}</p>}
         </div>
       ) : (
         <div className="mt-3 flex flex-col gap-1.5">
@@ -538,7 +538,7 @@ function AppConnectorCard({ template }: { template: AppConnectorTemplate }) {
             </div>
           )}
           {usesOAuth && phase === "error" && phaseInfo?.error && <p className="text-xs text-danger">{lastAppErrorLine(phaseInfo.error)}</p>}
-          {error && <p className="text-xs text-danger">{error}</p>}
+          {error && <p className="text-xs text-danger">{shownError(error)}</p>}
         </div>
       )}
     </article>
@@ -589,7 +589,7 @@ function GithubConnectCard() {
           {connected && (
             <p className="text-success">{t("ConnectorsPanel.githubConnectedAs", { login: connected.identity ?? "" })}</p>
           )}
-          {error && <p className="text-danger">{error}</p>}
+          {error && <p className="text-danger">{shownError(error)}</p>}
         </div>
         <Button size="sm" onClick={() => void handleConnect()} disabled={connecting} className="shrink-0">
           {connecting ? t("ConnectorsPanel.connectingButton") : t("ConnectorsPanel.githubConnectButton")}
@@ -679,7 +679,7 @@ function TokenConnectForm({ info, onDone }: { info: TokenProviderInfo; onDone: (
           className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
         />
       </div>
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDone} disabled={submitting}>
           {t("ConnectorsPanel.cancelButton")}
@@ -945,7 +945,7 @@ function S3ConnectForm({ onDone }: { onDone: () => void }) {
           className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
         />
       </div>
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDone} disabled={submitting}>
           {t("ConnectorsPanel.cancelButton")}
@@ -1065,8 +1065,8 @@ export function AccountRow({ account }: { account: ConnectorAccount }) {
       )}
       {readable === "yes" && <p className="mt-1 text-xs text-faint">{t("ConnectorsPanel.readableHint")}</p>}
       {readable === "reconnect" && <p className="mt-1.5 text-xs text-warning">{t("ConnectorsPanel.reconnectToReadHint")}</p>}
-      {account.last_error && <p className="mt-1.5 text-xs text-danger">{account.last_error}</p>}
-      {actionError && <p className="mt-1.5 text-xs text-danger">{actionError}</p>}
+      {account.last_error && <p className="mt-1.5 text-xs text-danger">{shownError(account.last_error)}</p>}
+      {actionError && <p className="mt-1.5 text-xs text-danger">{shownError(actionError)}</p>}
       {reconnecting && oauth && (
         <OAuthReconnect account={account} secret={oauth.secret} onDone={() => setReconnecting(false)} />
       )}
@@ -1107,7 +1107,7 @@ function AuditExport() {
           {loading ? t("ConnectorsPanel.exportingButton") : t("ConnectorsPanel.exportAuditButton")}
         </Button>
       </div>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       {audit && (
         <pre className="max-h-64 overflow-auto rounded-md border border-border bg-surface-2 p-2 text-[11px] leading-4 text-muted">
           {JSON.stringify(audit, null, 2)}
@@ -1195,7 +1195,7 @@ export function ConnectorsPanel() {
     <div className="flex flex-col gap-3 py-2">
       <p className="text-xs text-muted">{t("ConnectorsPanel.description")}</p>
       <p className="rounded-md bg-surface-2 px-2 py-1.5 text-xs text-muted">{t("ConnectorsPanel.nonGoalNotice")}</p>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       <section className="rounded-lg border border-border bg-surface p-3">
         <h3 className="text-sm font-semibold text-foreground">{t("ConnectorsPanel.appConnectorsHeading")}</h3>

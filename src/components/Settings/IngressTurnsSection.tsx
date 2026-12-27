@@ -11,7 +11,7 @@ import {
 } from "../../lib/ingressClient";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -96,7 +96,7 @@ export function IngressTurnsSection() {
       </div>
       <p className="mt-1 text-xs text-muted">{t("IngressTurns.intro")}</p>
 
-      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-danger">{shownError(error)}</p>}
 
       {turns !== null && turns.length === 0 && !error && (
         <p className="mt-3 text-xs text-faint">{t("IngressTurns.empty")}</p>

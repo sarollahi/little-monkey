@@ -59,7 +59,7 @@ import { useMcpStore } from '../../store/mcpStore';
 import { selectWorkflowRunList, useWorkflowStore } from '../../store/workflowStore';
 import { Button } from '../ui';
 import { Phrase } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
@@ -771,7 +771,7 @@ export function SwarmPanel() {
             </label>;
           })}
         </div>}
-        {config.problem && goal.trim() && <p className="mt-3 text-xs text-warning" role="alert">{config.problem}</p>}
+        {config.problem && goal.trim() && <p className="mt-3 text-xs text-warning" role="alert">{shownError(config.problem)}</p>}
         {config.spec && <p className="mt-3 text-xs text-muted">
           <ShieldCheck className="mr-1 inline" size={14}/> {t("SwarmPanel.orderedPhases", { count: config.spec.phases.length })} · {t("SwarmPanel.agents", { value: config.spec.phases.reduce((count, phase) => count + phase.agents.length, 0) })} · {mode === 'analyze' ? t("SwarmPanel.noCodeWritesPermittedLocal") : t("SwarmPanel.codeToolsRequireExistingApprovals")}
         </p>}
@@ -780,7 +780,7 @@ export function SwarmPanel() {
           <Button disabled={!config.spec} onClick={() => void copyConfig()}><Copy size={14}/> {t("SwarmPanel.copyToolArguments")}</Button>
         </div>
         {notice && <p role="status" className="mt-2 text-xs text-muted">{notice}</p>}
-        {error && <p role="alert" className="mt-2 text-xs text-warning">{error}</p>}
+        {error && <p role="alert" className="mt-2 text-xs text-warning">{shownError(error)}</p>}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">
         <h4 className="text-sm font-semibold text-foreground">{t("SwarmPanel.verifiedFixtureModelAccuracy")}</h4>

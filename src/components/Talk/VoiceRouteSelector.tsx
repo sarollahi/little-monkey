@@ -14,7 +14,7 @@ import {
 } from '../../lib/daemonClient';
 import { errorMessage } from '../../lib/errors';
 import { IconButton } from '../ui';
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 
 const localId = (direction: 'input' | 'output', id: string | null | undefined) =>
   `local:${direction}:${id || 'default'}`;
@@ -343,7 +343,7 @@ export function VoiceRouteSelector({
       <IconButton size="sm" aria-label={t("VoiceRouteSelector.refreshAudioEndpoints")} disabled={busy} onClick={() => void refresh()}>
         {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
       </IconButton>
-      {error && <p role="alert" className="w-full text-[11px] text-danger">{error}</p>}
+      {error && <p role="alert" className="w-full text-[11px] text-danger">{shownError(error)}</p>}
     </div>
   );
 }

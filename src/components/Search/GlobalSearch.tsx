@@ -20,7 +20,7 @@ import {
 
 import { globalProfileSearch, type GlobalSearchHit, type SearchSourceKind } from "../../lib/profileSearch";
 import type { UniversalSearchSourceKind } from "../../lib/universalSearch";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useSessionStore } from "../../store/sessionStore";
 import { useUniversalSearchStore } from "../../store/universalSearchStore";
 import { IconButton, StatusPill } from "../ui";
@@ -271,7 +271,7 @@ export function GlobalSearch({ onClose, onOpenRun }: GlobalSearchProps) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto [overscroll-behavior:contain]">
-        {error ? <p role="alert" className="m-4 rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm text-danger">{error}</p>
+        {error ? <p role="alert" className="m-4 rounded-lg border border-danger/30 bg-danger-soft p-3 text-sm text-danger">{shownError(error)}</p>
           : !query.trim() ? <p className="p-8 text-center text-sm text-faint">{t("GlobalSearch.startHint")}</p>
             : !isLoading && !hasAnyResults ? <p className="p-8 text-center text-sm text-faint">{t("GlobalSearch.noResults")}</p>
               : <div aria-live="polite">

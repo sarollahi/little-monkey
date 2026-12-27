@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { sendFirst } from "../../lib/messageQueue";
 import { branchName, suggestText } from "../../lib/newPullRequest";
 import { usePullRequestStore, type NewPullRequest } from "../../store/pullRequestStore";
@@ -141,7 +141,7 @@ export function CreatePullRequest({ sessionId, onClose }: { sessionId: string; o
               {t("NewPullRequest.asDraft")}
             </label>
           </div>
-          {error && <p role="alert" className="whitespace-pre-wrap break-words text-xs text-danger">{error}</p>}
+          {error && <p role="alert" className="whitespace-pre-wrap break-words text-xs text-danger">{shownError(error)}</p>}
         </fieldset>
 
         <footer className="flex items-center gap-2 border-t border-border px-4 py-3">

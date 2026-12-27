@@ -12,7 +12,7 @@ import {
 } from "../../lib/graphicsCards";
 import { errorMessage } from "../../lib/errors";
 import { formatBytes } from "../../lib/format";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Button, IconButton } from "../ui";
 
@@ -147,7 +147,7 @@ export function GraphicsCardsPanel() {
 
       {problem ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-danger">
-          <span className="min-w-0 flex-1 break-words">{problem}</span>
+          <span className="min-w-0 flex-1 break-words">{shownError(problem)}</span>
           {chosen.length > 0 && (
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => choose([])}>
               {t("GraphicsCardsPanel.useNone")}

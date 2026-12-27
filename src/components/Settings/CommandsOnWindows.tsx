@@ -3,7 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** `FoldersAbove` in `src-tauri/src/workspace_shell.rs`. */
@@ -51,7 +51,7 @@ export function CommandsOnWindows() {
         )}
         {error !== null && (
           <p role="alert" className="break-words text-xs text-danger">
-            {error}
+            {shownError(error)}
           </p>
         )}
       </div>

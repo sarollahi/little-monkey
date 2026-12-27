@@ -20,7 +20,7 @@ import {
 } from "../../store/subagentStore";
 import { useBrowserPaneStore } from "../../store/browserPaneStore";
 import { useSessionStore } from "../../store/sessionStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { localPage } from "../../lib/localPage";
 import { cancelSubagentRun, steerSubagentRun } from "../../lib/subagent";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
@@ -826,7 +826,7 @@ export function BackgroundTasksPanel({ sessionId, onClose }: BackgroundTasksPane
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         {shellError && (
-          <p className="rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{shellError}</p>
+          <p className="rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{shownError(shellError)}</p>
         )}
 
         <SavedWorkflowsSection />

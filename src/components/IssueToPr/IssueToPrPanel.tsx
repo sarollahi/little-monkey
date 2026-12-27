@@ -23,7 +23,7 @@ import type { IssueToPrRun, IssueToPrStatus } from "../../lib/issueToPr";
 import { issueToPrDeliveryRevisionValid } from "../../lib/issueToPr";
 import { isTerminalIssueToPrStatus } from "../../lib/issueToPr";
 import { isSpecTooVague, SPEC_DIMENSIONS } from "../../lib/specScorer";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { useIssueToPrStore } from "../../store/issueToPrStore";
 import { useSpecScorerStore } from "../../store/specScorerStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
@@ -279,7 +279,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
 
       {store.error && (
         <div role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {store.error}
+          {shownError(store.error)}
         </div>
       )}
 
@@ -437,7 +437,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
               {selected.error && (
                 <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
                   <p className="flex items-center gap-1.5 font-medium"><AlertTriangle size={13} /> {t("IssueToPr.errorHeading")}</p>
-                  <p className="mt-1 whitespace-pre-wrap break-words">{selected.error}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words">{shownError(selected.error)}</p>
                 </div>
               )}
 
@@ -493,7 +493,7 @@ export function IssueToPrPanel({ onClose, onOpenRunCapsule }: IssueToPrPanelProp
                           onChange={(event) => pr.setConfirmation(event.target.value)}
                         />
                       </label>
-                      {pr.error && <p className="mt-2 text-danger">{pr.error}</p>}
+                      {pr.error && <p className="mt-2 text-danger">{shownError(pr.error)}</p>}
                       <div className="mt-2 flex justify-end gap-2">
                         <Button size="sm" disabled={pr.busy} onClick={() => pr.reset()}>
                           {t("IssueToPr.confirmCancel")}

@@ -9,7 +9,7 @@ import { useSessionStore, type SubagentWorktreeInfo } from "../../store/sessionS
 import { agentWorktreeClient } from "../../lib/agentWorktree";
 import { errorMessage } from "../../lib/errors";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
-import { translate, useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import {
   activityCallCommandLine,
   activityCallCopyText,
@@ -307,7 +307,7 @@ function WorktreeFooter({ sessionId, taskId, worktree }: { sessionId: string; ta
       {worktree.diffstat && (
         <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-muted">{worktree.diffstat}</pre>
       )}
-      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-1 text-xs text-danger">{shownError(error)}</p>}
     </div>
   );
 }

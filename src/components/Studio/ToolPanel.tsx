@@ -19,7 +19,7 @@ import { Trash2 } from "lucide-react";
 import { Button, IconButton, Listbox, StatusPill } from "../ui";
 import { SettingsCard } from "./SettingsCard";
 import { pickImageBase64 } from "../../lib/imageAttachment";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { formatBytes, studioClient, type GenerationEntry } from "../../lib/studioClient";
 import { CreatorHubPanel } from "./CreatorHubPanel";
 import {
@@ -291,7 +291,7 @@ export function ToolPanel({ railSlot }: Props) {
 
       {error && (
         <p className="mb-3 rounded border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
 

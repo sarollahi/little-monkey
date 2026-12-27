@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { importCodingSessionFiles } from "../../lib/codingSessionImport";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 
 /** Separate from Knowledge 2.0 ingestion: these become resumable chat sessions. */
@@ -29,6 +29,6 @@ export function CodingSessionImportCard() {
       {busy ? t("CodingSessionImportCard.importing") : t("CodingSessionImportCard.selectCodingSessionFiles")}
     </button>
     {success && <p role="status" className="mt-2 text-xs text-success">{success}</p>}
-    {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+    {error && <p role="alert" className="mt-2 text-xs text-danger">{shownError(error)}</p>}
   </section>;
 }

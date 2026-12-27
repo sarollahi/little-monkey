@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, Plus, Trash2, UserCheck } from "lucide-react";
 import { Button, StatusPill, type PillTone } from "../ui";
 import { confirmAction } from "../../lib/confirmAction";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useTeamModeStore, type TeamAuditReport, type TeamMember, type TeamRole } from "../../store/teamModeStore";
 
 const ROLES: TeamRole[] = ["owner", "approver", "operator", "viewer"];
@@ -154,7 +154,7 @@ export function TeamModePanel() {
 
         {error && (
           <div className="mb-3 flex items-center justify-between gap-2 rounded-md bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-            <span>{error}</span>
+            <span>{shownError(error)}</span>
             <button type="button" onClick={clearError} className="shrink-0 underline">
               {t("TeamModePanel.dismissError")}
             </button>
