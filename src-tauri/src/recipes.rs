@@ -225,6 +225,18 @@ pub struct DesktopContextPolicySnapshot {
     pub limit_tokens: Option<u64>,
 }
 
+/// Where a turn stands in its chat, so that what it changes can be reverted there.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopCheckpointSnapshot {
+    /// Position of the turn's message in the chat.
+    pub anchor_index: u32,
+    /// The start of that message.
+    pub label: String,
+    /// How many turns stay revertable; older ones are deleted.
+    pub max_keep: u32,
+}
+
 /// Frozen M6A desktop request carried inside the ordinary daemon recipe
 /// snapshot. This is audit/input data only; execution still goes through the
 /// daemon's one queue and `monkey-cli task run` agent loop.
@@ -265,6 +277,8 @@ pub struct DesktopTurnSnapshot {
     /// runtime's own defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_policy: Option<DesktopContextPolicySnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<DesktopCheckpointSnapshot>,
     /// Set instead of `workspace` when the chat works on another computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_workspace: Option<RemoteWorkspaceSnapshot>,
@@ -539,6 +553,11 @@ impl DesktopTurnSnapshot {
         if let Some(context) = &self.context_policy {
             if !(10..=100).contains(&context.threshold_percent) || context.limit_tokens == Some(0) {
                 return Err("desktop context policy is out of range".to_string());
+            }
+        }
+        if let Some(checkpoint) = &self.checkpoint {
+            if checkpoint.max_keep == 0 || checkpoint.label.chars().count() > 120 {
+                return Err("desktop checkpoint is out of range".to_string());
             }
         }
         if self.tool_profile.standards_checker_command_ids.len() > 256
@@ -2420,6 +2439,7 @@ mod tests {
             }],
             workspace_mutation_required: true,
             context_policy: None,
+            checkpoint: None,
             remote_workspace: None,
         });
         recipe
@@ -2505,6 +2525,19 @@ mod tests {
         assert!(validate_recipe(&bad_rounds)
             .unwrap_err()
             .contains("verify_max_rounds"));
+
+        for (max_keep, length) in [(0, 1), (20, 121)] {
+            let mut bad_checkpoint = desktop_recipe();
+            bad_checkpoint.desktop_turn.as_mut().unwrap().checkpoint =
+                Some(DesktopCheckpointSnapshot {
+                    anchor_index: 0,
+                    label: "x".repeat(length),
+                    max_keep,
+                });
+            assert!(validate_recipe(&bad_checkpoint)
+                .unwrap_err()
+                .contains("checkpoint"));
+        }
 
         for (threshold_percent, limit_tokens) in [(9, None), (101, None), (85, Some(0))] {
             let mut bad_policy = desktop_recipe();

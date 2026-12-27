@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use little_monkey_lib::checkpoints;
 use little_monkey_lib::recipes::{
-    DesktopGenerationSettingsSnapshot, DesktopToolProfileSnapshot, DesktopTurnSnapshot,
-    DesktopWorkspaceRootSnapshot, RemoteWorkspaceSnapshot, DESKTOP_TURN_SCHEMA_VERSION,
+    DesktopCheckpointSnapshot, DesktopGenerationSettingsSnapshot, DesktopToolProfileSnapshot,
+    DesktopTurnSnapshot, DesktopWorkspaceRootSnapshot, RemoteWorkspaceSnapshot,
+    DESKTOP_TURN_SCHEMA_VERSION,
 };
 use little_monkey_lib::run_protocol::{
     CapabilityAssessment, CapabilityState, ModelCapabilitiesSnapshot, ModelTargetSnapshot,
@@ -168,6 +170,11 @@ fn recipe(model: &str, folder: Option<&Path>, remote: Option<RemoteWorkspaceSnap
         attachments: Vec::new(),
         workspace_mutation_required: false,
         context_policy: None,
+        checkpoint: Some(DesktopCheckpointSnapshot {
+            anchor_index: 4,
+            label: "Mend it".to_string(),
+            max_keep: 20,
+        }),
         remote_workspace: remote,
     };
     json!({
@@ -283,6 +290,19 @@ impl Runner {
 
     fn state(&self, turn: usize) -> Option<JobState> {
         Some(self.job(self.turns().get(turn)?.job_id.as_deref()?).0)
+    }
+
+    /// The checkpoints that the run's events name.
+    fn checkpoints(&self, turn: usize) -> Vec<String> {
+        let events: Value = serde_json::from_str(&self.events(turn)).expect("events");
+        events
+            .as_array()
+            .expect("a list")
+            .iter()
+            .filter(|envelope| envelope["event"]["type"] == "checkpoint_linked")
+            .map(|envelope| envelope["event"]["payload"]["checkpoint_id"].as_str())
+            .map(|id| id.expect("an id").to_string())
+            .collect()
     }
 
     fn events(&self, turn: usize) -> String {
@@ -415,6 +435,33 @@ async fn cut_off(root: PathBuf) {
         "{}",
         rest[0]
     );
+
+    // The ended process left its checkpoint open. The app closes it, and the chat
+    // can take back what the turn did.
+    let kept = little_monkey_lib::app_paths::data_dir()
+        .expect("data")
+        .join("checkpoints");
+    let filed = || checkpoints::list_impl(&kept, Some(SESSION)).expect("checkpoints");
+    assert!(filed().is_empty());
+    let linked: Vec<String> = [0, 1]
+        .into_iter()
+        .flat_map(|turn| runner.checkpoints(turn))
+        .collect();
+    let changed: Vec<_> = linked
+        .iter()
+        .filter_map(|id| checkpoints::finished_impl(&kept, id).expect("close it"))
+        .filter(|summary| !summary.files.is_empty())
+        .collect();
+    assert_eq!(changed.len(), 1, "{linked:?}");
+    let file = project.join("a.txt");
+    assert_eq!(changed[0].files, [file.to_string_lossy()]);
+    let filed = filed();
+    assert_eq!((filed.len(), filed[0].anchor_index), (1, 4));
+    assert_eq!(filed[0].label, "Mend it");
+    checkpoints::revert_impl(&kept, &changed[0].id).expect("revert");
+    assert!(!file.exists());
+    checkpoints::reapply_impl(&kept, &changed[0].id).expect("reapply");
+    assert_eq!(std::fs::read_to_string(&file).expect("a.txt"), "two\n");
 }
 
 /// The page works again once a second edit has put right what the first one
@@ -519,6 +566,10 @@ async fn broken_page(root: PathBuf) {
         std::fs::read_to_string(project.join("app.js")).expect("app.js"),
         "mended\n"
     );
+    let kept = data.join("checkpoints");
+    let filed = checkpoints::list_impl(&kept, Some(SESSION)).expect("checkpoints");
+    assert_eq!((filed.len(), filed[0].files), (1, 1));
+    assert_eq!(runner.checkpoints(0), [filed[0].id.clone()]);
     let asked: Vec<_> = asked
         .lock()
         .expect("asked")

@@ -2090,14 +2090,25 @@ pub async fn run_prepared_turn_with_max_iterations(
     let anchor_index = history.len() - 1;
     let label: String = user_label.chars().take(120).collect();
     let checkpoint_id = checkpoints_cli::base_dir().and_then(|base| {
-        checkpoints::begin_impl(
-            state,
-            &base,
-            checkpoints_cli::CLI_SESSION_ID.to_string(),
-            anchor_index,
-            label.clone(),
-            None,
-        )
+        match &options.checkpoint {
+            // A chat of the app: filed under that chat, which offers to revert it.
+            Some(turn) => checkpoints::begin_impl(
+                state,
+                &base,
+                options.chat_id.clone(),
+                turn.anchor_index as usize,
+                turn.label.clone(),
+                Some(turn.max_keep as usize),
+            ),
+            None => checkpoints::begin_impl(
+                state,
+                &base,
+                checkpoints_cli::CLI_SESSION_ID.to_string(),
+                anchor_index,
+                label.clone(),
+                None,
+            ),
+        }
         .ok()
     });
 

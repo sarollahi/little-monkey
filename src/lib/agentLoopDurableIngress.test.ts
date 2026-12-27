@@ -56,7 +56,7 @@ vi.mock("./ingressClient", async (importOriginal) => ({
   recoverableDesktopTurns: mocks.recoverableDesktopTurns,
 }));
 
-import { runAgentTurn } from "./agentLoop";
+import { isCheckpointNotice, observeRecoveredDesktopTurn, parseCheckpointNotice, runAgentTurn } from "./agentLoop";
 import { recoverDaemonDesktopTurns } from "./daemonTurnRecovery";
 import { providerModelTargetKey } from "./modelTargets";
 import { useCostControlStore } from "../store/costControlStore";
@@ -306,6 +306,64 @@ describe("long turns and long chats", () => {
     useSettingsStore.setState({ pageCheckEnabled: true });
   });
 
+  it("files what the turn changes under the chat, whole characters only", async () => {
+    useSettingsStore.setState({ checkpointRetention: 7 });
+    seedSession("s-1");
+    useSessionStore.getState().addMessage("s-1", { role: "user", content: "earlier" });
+    const text = `${"a".repeat(119)}\u{1F412} and more`;
+    await runAgentTurn("s-1", text, []);
+
+    expect(submittedRecipe().desktop_turn).toMatchObject({
+      checkpoint: { anchor_index: 1, label: `${"a".repeat(119)}\u{1F412}`, max_keep: 7 },
+    });
+  });
+
+  it("does not tell the model about the offer to revert", async () => {
+    seedSession("s-1");
+    const store = useSessionStore.getState();
+    store.addMessage("s-1", { role: "user", content: "write it" });
+    store.addMessage("s-1", { role: "assistant", content: "Done." });
+    store.addMessage("s-1", { role: "system", content: '[Checkpoint] {"id":"c-1","files":["/a"],"anchorIndex":0,"label":"x","shellRan":false}' });
+    await runAgentTurn("s-1", "and now?", []);
+
+    const { history } = submittedRecipe().desktop_turn;
+    expect(history).toEqual([
+      expect.objectContaining({ role: "user", content: "write it" }),
+      expect.objectContaining({ role: "assistant", content: "Done." }),
+      expect.objectContaining({ role: "user" }),
+    ]);
+  });
+
+  it("offers once to take back what an ended turn changed", async () => {
+    const answered = await mocks.watchDaemonDesktopTurn();
+    mocks.watchDaemonDesktopTurn.mockResolvedValue({ ...answered, terminalStatus: "cancelled", checkpoints: ["c-1", "c-2"] });
+    const plain = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (command: string, args?: { id?: string }) => {
+      if (command === "checkpoint_list") return [];
+      if (command !== "checkpoint_finished") return plain(command, args);
+      // The second run of the turn changed nothing.
+      return args?.id === "c-1"
+        ? { id: "c-1", files: ["/workspace/project/a.txt"], anchorIndex: 0, label: "write it", shellRan: false }
+        : null;
+    });
+    const notices = () => useSessionStore.getState().sessions[0].messages.filter(isCheckpointNotice).map(parseCheckpointNotice);
+
+    await runAgentTurn("s-1", "write it", []);
+    expect(notices()).toEqual([
+      { id: "c-1", files: ["/workspace/project/a.txt"], anchorIndex: 0, label: "write it", shellRan: false },
+    ]);
+
+    // Watched again after a restart, and once more when the chat has gone on.
+    const link = { sessionId: "s-1", turnId: "t", runId: "run-1", assistantIndex: 1, lastSequence: 0, output: "" };
+    const again = () => new Promise<void>((resolve) => { observeRecoveredDesktopTurn(link, undefined, resolve); });
+    await again();
+    expect(notices()).toHaveLength(1);
+    useSessionStore.getState().truncateFromIndex("s-1", 2);
+    useSessionStore.getState().addMessage("s-1", { role: "user", content: "next" });
+    await again();
+    expect(notices()).toEqual([]);
+  });
+
   it("shows a stopped turn's notice and progress report once, not as a run error", async () => {
     const notice = "Stopped after reaching the safety limit of 100 tool-calling iterations without a final answer.";
     const finished = {
@@ -552,6 +610,27 @@ describe("long-lived cross-window daemon observation", () => {
       expect(mocks.watchDaemonDesktopTurn).toHaveBeenCalledTimes(1);
     } finally {
       dispose?.();
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves an answer away that the person took back", async () => {
+    vi.useFakeTimers();
+    const store = useSessionStore.getState();
+    store.addMessage("s-1", { role: "user", content: "write it" });
+    store.addMessage("s-1", { role: "assistant", content: "Done.", durableTurn: { turnId: "t", runId: "taken-back" } });
+    store.truncateFromIndex("s-1", 0);
+    mocks.recoverableDesktopTurns.mockResolvedValue({ turns: [{
+      ingress_id: "ing", source: "desktop", source_account_id: "s-1", source_event_id: "t", state: "queued",
+      created_at_ms: 1, run_id: "taken-back", job_id: "job", run_state: "succeeded", execution_version: 1,
+    }] });
+    const dispose = recoverDaemonDesktopTurns();
+    try {
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(useSessionStore.getState().sessions[0].messages).toEqual([]);
+      expect(mocks.watchDaemonDesktopTurn).not.toHaveBeenCalled();
+    } finally {
+      dispose();
       vi.useRealTimers();
     }
   });

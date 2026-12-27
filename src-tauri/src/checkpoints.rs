@@ -27,6 +27,10 @@
 //!    reverted) is the inverse: it plays the `redo/` backups back over the
 //!    files revert touched and flips `reverted` back to `false`.
 //!
+//! In the installed app a chat's turn runs in the background service, which does
+//! steps 1 to 3 itself, in the same directory. The app asks for the outcome with
+//! `checkpoint_finished` once the turn has ended, and the rest is the same.
+//!
 //! Revert and reapply are both idempotent (a repeat call on an
 //! already-reverted/-reapplied checkpoint is a no-op) and serialized per id
 //! via `AppState::checkpoint_locks` — see `revert_impl`/`reapply_impl` and
@@ -55,6 +59,11 @@ use crate::AppState;
 const MAX_CHECKPOINTS: usize = 20;
 
 const MANIFEST_FILE: &str = "manifest.json";
+
+/// What an open checkpoint has recorded so far, in the form of a manifest.
+/// Stopping a turn of the background service ends its process, which then
+/// never closes its checkpoint: [`finished_impl`] does it from this file.
+const OPEN_FILE: &str = "open.json";
 
 /// Current on-disk manifest schema version — see [`CheckpointManifest`].
 const MANIFEST_VERSION: u8 = 3;
@@ -451,6 +460,36 @@ pub struct ActiveCheckpoint {
     pub prev_id: Option<String>,
 }
 
+impl ActiveCheckpoint {
+    fn manifest(&self, resume: Option<ResumeState>) -> CheckpointManifest {
+        CheckpointManifest {
+            version: MANIFEST_VERSION,
+            created_at_ms: self.created_at_ms,
+            session_id: self.session_id.clone(),
+            anchor_index: self.anchor_index,
+            label: self.label.clone(),
+            shell_ran: self.shell_ran,
+            external_effects: self.external_effects.iter().copied().collect(),
+            // `Some` even when empty: this code observes commits, so an empty list
+            // is a real "nothing completed", not the absence `None` stands for.
+            committed_effects: Some(self.committed_effects.iter().copied().collect()),
+            reverted: false,
+            prev_id: self.prev_id.clone(),
+            entries: self.entries.clone(),
+            remembered_facts: self.remembered_facts.clone(),
+            staged_task_suggestions: self.staged_task_suggestions.clone(),
+            resume,
+        }
+    }
+
+    /// Best-effort: a turn that ends in an orderly way does not need the file.
+    fn note(&self) {
+        if !self.entries.is_empty() {
+            let _ = write_manifest_as(&self.dir, OPEN_FILE, &self.manifest(None));
+        }
+    }
+}
+
 /// Summary returned to the frontend by `checkpoint_end`. The renamed fields
 /// mirror the camelCase `CheckpointNotice` payload in `src/lib/agentLoop.ts`,
 /// which stores this verbatim inside the transcript's checkpoint notice.
@@ -465,6 +504,18 @@ pub struct CheckpointSummary {
     pub label: String,
     #[serde(rename = "shellRan")]
     pub shell_ran: bool,
+}
+
+impl CheckpointSummary {
+    fn from_manifest(id: &str, manifest: &CheckpointManifest) -> Self {
+        CheckpointSummary {
+            id: id.to_string(),
+            files: manifest.entries.iter().map(|e| e.path.clone()).collect(),
+            anchor_index: manifest.anchor_index,
+            label: manifest.label.clone(),
+            shell_ran: manifest.shell_ran,
+        }
+    }
 }
 
 /// Summary of one checkpoint on disk, returned by `checkpoint_list` for the
@@ -766,6 +817,7 @@ pub fn record_original(state: &AppState, id: Option<&str>, resolved: &Path) -> R
         redo: None,
         after: None,
     });
+    active.note();
     Ok(())
 }
 
@@ -821,6 +873,7 @@ pub fn record_external_effect(
     if kind == ExternalEffectKind::Shell {
         active.shell_ran = true;
     }
+    active.note();
     Ok(())
 }
 
@@ -850,6 +903,7 @@ pub fn commit_external_effect(
         .map_err(|_| "Checkpoint lock poisoned".to_string())?;
     if let Some(active) = guard.get_mut(id) {
         active.committed_effects.insert(kind);
+        active.note();
     }
     Ok(())
 }
@@ -936,22 +990,7 @@ pub fn freeze_live_impl(
             ));
         }
     }
-    let manifest = CheckpointManifest {
-        version: MANIFEST_VERSION,
-        created_at_ms: active.created_at_ms,
-        session_id: active.session_id.clone(),
-        anchor_index: active.anchor_index,
-        label: active.label.clone(),
-        shell_ran: active.shell_ran,
-        external_effects: active.external_effects.iter().copied().collect(),
-        committed_effects: Some(active.committed_effects.iter().copied().collect()),
-        reverted: false,
-        prev_id: active.prev_id.clone(),
-        entries: active.entries.clone(),
-        remembered_facts: active.remembered_facts.clone(),
-        staged_task_suggestions: active.staged_task_suggestions.clone(),
-        resume: Some(resume),
-    };
+    let manifest = active.manifest(Some(resume));
     // No `after/` snapshots, unlike `end_impl`. Those record what the turn
     // *produced*, and this turn has not produced it yet — capturing them now
     // would label a mid-turn state as the finished one. `checkpoint_end` fills
@@ -1137,6 +1176,7 @@ pub fn record_remembered_fact(
         .any(|held| held.id == fact.id)
     {
         active.remembered_facts.push(fact);
+        active.note();
     }
     Ok(())
 }
@@ -1165,6 +1205,7 @@ pub fn record_task_suggestion(
     // queue two withdrawals of one chip.
     if !active.staged_task_suggestions.contains(&suggestion_id) {
         active.staged_task_suggestions.push(suggestion_id);
+        active.note();
     }
     Ok(())
 }
@@ -1345,9 +1386,13 @@ fn read_manifest(base_dir: &Path, id: &str) -> Result<CheckpointManifest, String
 /// `sessions.rs`, so a crash mid-write can never leave a truncated manifest
 /// that would make the checkpoint unrevertable.
 fn write_manifest(dir: &Path, manifest: &CheckpointManifest) -> Result<(), String> {
+    write_manifest_as(dir, MANIFEST_FILE, manifest)
+}
+
+fn write_manifest_as(dir: &Path, name: &str, manifest: &CheckpointManifest) -> Result<(), String> {
     let payload = serde_json::to_string_pretty(manifest)
         .map_err(|e| format!("Failed to serialize checkpoint manifest: {}", e))?;
-    let path = dir.join(MANIFEST_FILE);
+    let path = dir.join(name);
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, payload)
         .map_err(|e| format!("Failed to write checkpoint manifest: {}", e))?;
@@ -1392,14 +1437,23 @@ pub fn end_impl(state: &AppState, id: &str) -> Result<CheckpointSummary, String>
         });
     }
 
-    // Snapshot each touched file's post-turn ("after") content now, while
-    // it's still guaranteed to be exactly what this turn produced — see
-    // `CheckpointEntry::after`'s doc comment. Best-effort, like `redo`: a
-    // copy failure just leaves `after: None` for that entry rather than
-    // failing the whole `checkpoint_end` call, since this is purely an
-    // enrichment for later preview/compare, not something revert depends on.
-    let mut entries = active.entries.clone();
-    let after_dir = active.dir.join(AFTER_DIR);
+    // An ordinary turn checkpoint, not a freeze. `freeze_process` is what
+    // fills `resume`, and `restorability` refuses anything that has not been.
+    let mut manifest = active.manifest(None);
+    keep_results(&active.dir, &mut manifest.entries);
+    write_manifest(&active.dir, &manifest)?;
+    let _ = std::fs::remove_file(active.dir.join(OPEN_FILE));
+
+    Ok(CheckpointSummary::from_manifest(id, &manifest))
+}
+
+/// Snapshots each touched file's post-turn ("after") content, while it's still
+/// what the turn produced — see [`CheckpointEntry::after`]'s doc comment.
+/// Best-effort, like `redo`: a copy failure just leaves `after: None` for that
+/// entry rather than failing the caller, since this is purely an enrichment for
+/// later preview/compare, not something revert depends on.
+fn keep_results(dir: &Path, entries: &mut [CheckpointEntry]) {
+    let after_dir = dir.join(AFTER_DIR);
     for (i, entry) in entries.iter_mut().enumerate() {
         let target = Path::new(&entry.path);
         if target.is_file() && std::fs::create_dir_all(&after_dir).is_ok() {
@@ -1409,36 +1463,26 @@ pub fn end_impl(state: &AppState, id: &str) -> Result<CheckpointSummary, String>
             }
         }
     }
+}
 
-    let manifest = CheckpointManifest {
-        version: MANIFEST_VERSION,
-        created_at_ms: active.created_at_ms,
-        session_id: active.session_id,
-        anchor_index: active.anchor_index,
-        label: active.label.clone(),
-        shell_ran: active.shell_ran,
-        external_effects: active.external_effects.iter().copied().collect(),
-        // `Some` even when empty: this code observes commits, so an empty list
-        // is a real "nothing completed", not the absence `None` stands for.
-        committed_effects: Some(active.committed_effects.iter().copied().collect()),
-        reverted: false,
-        prev_id: active.prev_id,
-        entries: entries.clone(),
-        remembered_facts: active.remembered_facts.clone(),
-        staged_task_suggestions: active.staged_task_suggestions.clone(),
-        // An ordinary turn checkpoint, not a freeze. `freeze_process` is what
-        // fills this, and `restorability` refuses anything that has not been.
-        resume: None,
+/// What a turn of another process changed, once that turn has ended; `None` if
+/// it changed no file. A turn that was stopped, or whose process died, left its
+/// checkpoint open. It is closed here, so that it can be reverted like any other.
+pub fn finished_impl(base_dir: &Path, id: &str) -> Result<Option<CheckpointSummary>, String> {
+    validate_id(id)?;
+    let dir = base_dir.join(id);
+    if let Ok(manifest) = read_manifest(base_dir, id) {
+        return Ok(Some(CheckpointSummary::from_manifest(id, &manifest)));
+    }
+    let open = dir.join(OPEN_FILE);
+    let Ok(raw) = std::fs::read_to_string(&open) else {
+        return Ok(None);
     };
-    write_manifest(&active.dir, &manifest)?;
-
-    Ok(CheckpointSummary {
-        id: id.to_string(),
-        files: entries.iter().map(|e| e.path.clone()).collect(),
-        anchor_index: active.anchor_index,
-        label: active.label,
-        shell_ran: active.shell_ran,
-    })
+    let mut manifest = parse_manifest(&raw, &dir, id)?;
+    keep_results(&dir, &mut manifest.entries);
+    write_manifest(&dir, &manifest)?;
+    let _ = std::fs::remove_file(open);
+    Ok(Some(CheckpointSummary::from_manifest(id, &manifest)))
 }
 
 /// Subdirectory (inside a checkpoint's own dir) holding redo backups —
@@ -2378,6 +2422,18 @@ pub fn checkpoint_end(
     id: String,
 ) -> Result<CheckpointSummary, String> {
     end_impl(state.inner(), &id)
+}
+
+/// What a turn that ran in the background service changed. Only for a turn that
+/// has ended: see [`finished_impl`].
+#[tauri::command]
+pub fn checkpoint_finished(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Option<CheckpointSummary>, String> {
+    let _lock = acquire_revert_lock(state.inner(), &id)?;
+    finished_impl(&checkpoints_base_dir(&app)?, &id)
 }
 
 /// RAII guard for one entry in `AppState::checkpoint_locks`: removes `id`
@@ -3431,6 +3487,49 @@ mod tests {
             "v1",
             "revert must restore the true pre-turn original, not an intermediate version"
         );
+    }
+
+    /// Another process ran the turn and was ended in the middle of it.
+    #[test]
+    fn a_turn_that_was_stopped_can_be_reverted_like_any_other() {
+        let base = TempDir::new("base");
+        let ws = TempDir::new("ws");
+        let existing = ws.path.join("existing.txt");
+        let created = ws.path.join("created.txt");
+        std::fs::write(&existing, "original").unwrap();
+
+        let id = {
+            let state = AppState::default();
+            let id = begin(&state, &base.path);
+            assert!(finished_impl(&base.path, &id).unwrap().is_none());
+            record_original(&state, Some(&id), &existing).unwrap();
+            std::fs::write(&existing, "mutated").unwrap();
+            record_original(&state, Some(&id), &created).unwrap();
+            std::fs::write(&created, "brand new").unwrap();
+            record_shell(&state, Some(&id)).unwrap();
+            id
+        };
+        assert!(list_impl(&base.path, None).unwrap().is_empty());
+
+        for _ in 0..2 {
+            let summary = finished_impl(&base.path, &id).unwrap().unwrap();
+            assert_eq!((summary.files.len(), summary.shell_ran), (2, true));
+        }
+        assert_eq!(
+            list_impl(&base.path, Some("test-session")).unwrap().len(),
+            1
+        );
+        assert_eq!(revert_impl(&base.path, &id).unwrap(), 2);
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "original");
+        assert!(!created.exists());
+        // Asking again does not forget that it was reverted.
+        finished_impl(&base.path, &id).unwrap();
+        assert_eq!(reapply_impl(&base.path, &id).unwrap(), 2);
+        assert_eq!(std::fs::read_to_string(&existing).unwrap(), "mutated");
+        assert_eq!(std::fs::read_to_string(&created).unwrap(), "brand new");
+
+        assert!(finished_impl(&base.path, "../elsewhere").is_err());
+        assert!(finished_impl(&base.path, "unknown").unwrap().is_none());
     }
 
     #[test]

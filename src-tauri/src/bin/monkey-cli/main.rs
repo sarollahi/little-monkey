@@ -345,6 +345,7 @@ impl ChatFlags {
             chat_search: None,
             beside_the_app: false,
             chat_id: String::new(),
+            checkpoint: None,
             pictures: false,
             page_check: false,
             remote_workspace: None,
