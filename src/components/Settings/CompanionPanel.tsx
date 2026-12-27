@@ -14,10 +14,12 @@ import {
   executableExtensionsClient,
   type ActiveCapability,
 } from "../../lib/executableExtensionsClient";
+import { useRefusedShortcut } from "../../lib/refusedShortcuts";
 import { Button } from "../ui";
 import { VoiceSettingsSection } from "./VoiceSettingsSection";
 import { errorMessage } from "../../lib/errors";
 import { DictateAnywhereCard } from "./DictateAnywhereCard";
+import { RefusedShortcutNotice } from "./RefusedShortcutNotice";
 import { TrayCard } from "./TrayCard";
 import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
@@ -105,6 +107,7 @@ export function CompanionPanel() {
   const [busy, setBusy] = useState<string | null>(null);
   const [transcript, setTranscript] = useState("");
   const [meetingMode, setMeetingMode] = useState(false);
+  const refusal = useRefusedShortcut("companion");
 
   const load = useCallback(async () => {
     const discover = (kind: "stt" | "tts" | "realtime_voice", label: string) =>
@@ -218,9 +221,11 @@ export function CompanionPanel() {
             size="sm"
             variant="primary"
             disabled={busy !== null || !config.overlayShortcut.trim()}
-            onClick={() => void saveConfig(config, t("CompanionPanel.companionShortcutUpdatedActive"))}
+            // One that was refused may still be, and the notice below says so.
+            onClick={() => void saveConfig(config, refusal ? undefined : t("CompanionPanel.companionShortcutUpdatedActive"))}
           ><Save size={14} />{t("CompanionPanel.saveShortcut")}</Button>
         </div>
+        <RefusedShortcutNotice className="mt-2" refusal={refusal} />
       </section>
 
       <DictateAnywhereCard />

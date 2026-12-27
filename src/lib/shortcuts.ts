@@ -482,6 +482,25 @@ export function formatShortcutBinding(
   return parts;
 }
 
+/** Keys as Tauri writes them ("CommandOrControl+Shift+Escape"), as the keyboard shows them. */
+export function acceleratorLabel(
+  accelerator: string,
+  platform: ShortcutPlatformInput = detectShortcutPlatform(),
+): string {
+  const names = accelerator.split("+").map((name) => name.trim());
+  const key = names.pop() ?? "";
+  const has = (...modifiers: string[]) => names.some((name) => modifiers.includes(name.toLowerCase()));
+  const binding = {
+    key,
+    primary: has("commandorcontrol", "commandorctrl", "cmdorctrl", "cmdorcontrol"),
+    control: has("control", "ctrl"),
+    meta: has("command", "cmd", "super"),
+    alt: has("alt", "option"),
+    shift: has("shift"),
+  };
+  return formatShortcutBinding(binding, platform).join(shortcutBindingSeparator(platform));
+}
+
 export function shortcutDisplayLabel(
   id: ShortcutId,
   platform: ShortcutPlatformInput = detectShortcutPlatform(),

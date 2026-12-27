@@ -9,12 +9,14 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 import { DictateAnywhereCard } from "./DictateAnywhereCard";
 
 let settings = { enabled: false, shortcut: "Alt+Shift+D", needsCommand: false, command: "little-monkey --dictate" };
+let refused: object[] = [];
 const saved = () => invoke.mock.calls.filter(([name]) => name === "dictate_anywhere_save").map(([, args]) => args.config);
 
 beforeEach(() => {
   settings = { ...settings, enabled: false, shortcut: "Alt+Shift+D", needsCommand: false };
+  refused = [];
   invoke.mockReset().mockImplementation(async (name: string, args?: { config: object }) =>
-    name === "dictate_anywhere_save" ? (settings = { ...settings, ...args?.config }) : settings);
+    name === "refused_shortcuts" ? refused : name === "dictate_anywhere_save" ? (settings = { ...settings, ...args?.config }) : settings);
 });
 afterEach(cleanup);
 
@@ -40,6 +42,12 @@ it("keeps the old key when the new one is taken", async () => {
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
   expect(screen.getByRole("alert").textContent).toContain("could not be reserved");
   expect(settings.shortcut).toBe("Alt+Shift+D");
+});
+
+it("says that the key does nothing when the system refused it at the start", async () => {
+  refused = [{ purpose: "dictation", keys: "Alt+Shift+D", taken: true, reason: "" }];
+  render(<DictateAnywhereCard />);
+  expect((await screen.findByRole("alert")).textContent).toContain("Another program already uses");
 });
 
 it("names the command where the app cannot reserve a key", async () => {

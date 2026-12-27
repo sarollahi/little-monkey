@@ -10,8 +10,10 @@ import {
 import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import { Button } from "../ui";
+import { RefusedShortcutNotice } from "./RefusedShortcutNotice";
 import { errorMessage } from "../../lib/errors";
 import { wordFor } from "../../lib/i18n/words";
+import { useRefusedShortcut } from "../../lib/refusedShortcuts";
 
 /**
  * Native Computer Use grant surface. See
@@ -83,6 +85,7 @@ export function DesktopControlPanel() {
   const requestAction = useDesktopControlStore((s) => s.requestAction);
   const respondAction = useDesktopControlStore((s) => s.respondAction);
   const emergencyStop = useDesktopControlStore((s) => s.emergencyStop);
+  const refusedStop = useRefusedShortcut("emergencyStop");
 
   const [allowlistInput, setAllowlistInput] = useState("");
   const [allowedWindowsInput, setAllowedWindowsInput] = useState("");
@@ -240,6 +243,7 @@ export function DesktopControlPanel() {
             description={t("DesktopControlPanel.enableDescription")}
           />
         </div>
+        {enabled && <RefusedShortcutNotice className="mt-3" refusal={refusedStop} stopButton="onThisPage" />}
         {activeSessions.length > 0 && (
           <div className="mt-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs text-foreground">
             {t("DesktopControlPanel.littleMonkeyControlling")} {activeSessions.map((session) => session.allowedApplications.join(", ")).join("; ")}
