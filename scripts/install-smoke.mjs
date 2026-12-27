@@ -61,8 +61,8 @@ function arg(name) {
   return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
-const artifactsDir = arg("artifacts");
-const previousDir = arg("previous");
+const artifactsDir = arg("artifacts") && resolve(arg("artifacts"));
+const previousDir = arg("previous") && resolve(arg("previous"));
 const platform = process.platform;
 const legs = [];
 const requireClean = process.argv.includes("--require-clean");
