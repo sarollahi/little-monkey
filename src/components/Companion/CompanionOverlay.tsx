@@ -12,6 +12,8 @@ import {
   type CaptureKind,
 } from "../../lib/companionClient";
 import { wrapUntrustedContent } from "../../lib/untrustedContent";
+import { useRefusedShortcut } from "../../lib/refusedShortcuts";
+import { RefusedShortcutNotice } from "../Settings/RefusedShortcutNotice";
 import { Button, IconButton } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
@@ -44,6 +46,7 @@ export function CompanionOverlay() {
   // heard is a thing to opt into, not a default.
   const [handsFree, setHandsFree] = useState(false);
   const [desktopSessions, setDesktopSessions] = useState<DesktopControlSession[]>([]);
+  const refusedStop = useRefusedShortcut("emergencyStop");
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -311,6 +314,7 @@ export function CompanionOverlay() {
             ))}
             <Button size="sm" variant="danger" onClick={() => void emergencyStop()}><Octagon size={13} />{t("CompanionOverlay.emergencyStop")}</Button>
           </div>
+          <RefusedShortcutNotice refusal={refusedStop} stopButton="besideThis" />
         </section>
       )}
 

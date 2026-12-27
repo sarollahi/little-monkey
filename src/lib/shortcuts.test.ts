@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  acceleratorLabel,
   defaultShortcutBindings,
   detectShortcutPlatform,
   effectiveShortcutBindings,
@@ -333,6 +334,14 @@ describe("shortcut recording and validation", () => {
 });
 
 describe("shortcut display and search", () => {
+  it("labels the keys that Tauri was given like the others", () => {
+    expect(acceleratorLabel("CommandOrControl+Shift+Escape", "macos")).toBe("⌘⇧Esc");
+    expect(acceleratorLabel("Control+Alt+Escape", "windows")).toBe("Ctrl+Alt+Esc");
+    expect(acceleratorLabel("CommandOrControl+Shift+Space", "linux")).toBe("Ctrl+Shift+Space");
+    expect(acceleratorLabel("super + k", "linux")).toBe("Super+K");
+    expect(acceleratorLabel("F5", "linux")).toBe("F5");
+  });
+
   it("formats platform-native modifier labels", () => {
     const shortcut = shortcutById("openShortcuts");
     const macOpenShortcuts = defaultShortcutBindings(shortcut, "macos")[0];
