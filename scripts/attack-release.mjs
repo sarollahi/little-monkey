@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { apiServer } from "./lib/attack/apiServer.mjs";
-import { VERDICT, attackSurface } from "./lib/attack/harness.mjs";
+import { VERDICT, attackSurfaces } from "./lib/attack/harness.mjs";
 import { hostileModelSurface } from "./lib/attack/hostileModel.mjs";
 import { pairedServer, webhooks } from "./lib/attack/pairedServer.mjs";
 import { updateFiles } from "./lib/attack/updates.mjs";
@@ -78,8 +78,7 @@ const surfaces = [
 
 const say = ({ surface, attack, verdict, detail }) =>
   console.log(`${verdict.padEnd(8)}${surface}: ${attack}${detail ? `\n        ${detail}` : ""}`);
-// Side by side: each surface has its own installation and mostly waits.
-const results = (await Promise.all(surfaces.map((surface) => attackSurface(surface, say)))).flat();
+const results = await attackSurfaces(surfaces, say);
 
 const count = (verdict) => results.filter((result) => result.verdict === verdict).length;
 const summary = `${results.length} attacks: ${count(VERDICT.held)} held, ${count(VERDICT.breach)} got through, ${count(VERDICT.broken)} undecided, ${count(VERDICT.skipped)} skipped`;
