@@ -14,7 +14,7 @@ function variants(source: string, name: string): string[] {
 
 describe("the words for what the backend says", () => {
   it.each([
-    ["problem", "problem.rs", "ProblemCode", 44],
+    ["problem", "problem.rs", "ProblemCode", 46],
     ["skip", "dataset.rs", "SkipReason", 6],
     ["state", "store.rs", "RunState", 4],
     ["phase", "store.rs", "Phase", 4],
@@ -33,7 +33,7 @@ describe("the words for what the backend says", () => {
   });
 
   it("only uses values that the backend sends", () => {
-    const sent = new Set([...`${rust("dataset.rs")}${rust("preflight.rs")}${rust("trainer.rs")}${rust("runner.rs")}${rust("store.rs")}${rust("base_model.rs")}${rust("../lora_training.rs")}`
+    const sent = new Set([...`${rust("dataset.rs")}${rust("preflight.rs")}${rust("trainer.rs")}${rust("runner.rs")}${rust("store.rs")}${rust("base_model.rs")}${rust("pytorch.rs")}${rust("../lora_training.rs")}`
       .matchAll(/\.with\(\s*"(\w+)"/g)].map(([, name]) => name));
     for (const [key, text] of Object.entries(en)) {
       if (!key.startsWith("LoraTraining.problem.")) continue;
@@ -43,7 +43,7 @@ describe("the words for what the backend says", () => {
 
   it("puts sizes and names of settings into words", () => {
     const problem = { code: "notEnoughDisk", params: { neededBytes: String(3 * 1024 ** 3), freeBytes: "1048576" } };
-    expect(problemText(translate, problem)).toBe("This run needs 3.00 GB of disk space, and 1.00 MB is free.");
+    expect(problemText(translate, problem)).toBe("3.00 GB of disk space is needed, and 1.00 MB is free.");
     expect(problemText(translate, { code: "settingOutOfRange", params: { setting: "batchSize", low: "1", high: "64" } }))
       .toBe("Examples per step must be between 1 and 64.");
   });
