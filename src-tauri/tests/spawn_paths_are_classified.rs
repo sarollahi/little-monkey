@@ -161,6 +161,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the bundled llama.cpp server, supervised by its own health and restart policy",
     ),
     (
+        "graphics_cards.rs",
+        Class::HostUtility,
+        "asks the bundled llama.cpp server for its list of graphics cards, with one fixed \
+         argument and a time limit",
+    ),
+    (
         "runner_shell.rs",
         Class::ManagedService,
         "this program again, as the supervisor of one background command; the command itself \

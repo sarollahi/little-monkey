@@ -45,7 +45,7 @@ There is not yet a checked-in recording of a real desktop run. The [recording pr
 
 | What you need | How Little Monkey approaches it |
 | :-- | :-- |
-| **Local or BYOK models** | Use the managed `llama.cpp` runtime, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
+| **Local or BYOK models** | Use the managed `llama.cpp` runtime on the processor or spread over the graphics cards you choose, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
 | **Inspectable execution** | File edits, commands and tool calls are subject to explicit permissions and workspace boundaries; see [Security](docs/security.md). |
 | **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. A chat turn that a crash cut off goes on by itself when no step can be half done, and otherwise names the step and asks you; see [Durable session recovery](docs/durable-session-recovery.md). |
 | **Review rather than blind trust** | See file changes, tool activity and verification evidence. Tests should be independently rerun before relying on a result. |

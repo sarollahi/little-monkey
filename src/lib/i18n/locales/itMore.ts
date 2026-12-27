@@ -3174,6 +3174,7 @@ export const itMore: Record<string, string> = {
   "UpdatesPanel.statusUnsupported": "Non disponibile qui",
   "UpdatesPanel.componentApp": "Firma dell'applicazione",
   "UpdatesPanel.componentLlama": "Runtime llama.cpp",
+  "UpdatesPanel.componentLlamaGpu": "Runtime llama.cpp per schede grafiche",
   "UpdatesPanel.componentLlamaTts": "Runtime vocale",
   "UpdatesPanel.componentSd": "Runtime per immagini e video",
   "VoiceSettings.composerDictation": "Dettatura nel campo di testo",

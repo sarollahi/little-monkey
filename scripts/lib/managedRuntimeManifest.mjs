@@ -4,8 +4,10 @@
 // exact pinned upstream commit by stage-managed-runtime.mjs, so Studio remains
 // available on every desktop architecture Little Monkey ships.
 //
-// Three runtimes ship on these rails:
+// Four runtimes ship on these rails:
 //   llama     — llama.cpp `llama-server`, chat and embedding inference
+//   llama-gpu — the same `llama-server` release built for Vulkan, started
+//               instead of `llama` once someone chooses graphics cards
 //   llama-tts — llama.cpp `llama-tts`, speech generation and voice cloning
 //   sd        — stable-diffusion.cpp `sd-server`, image and video generation
 //
@@ -63,6 +65,23 @@ export const MANAGED_LLAMA_ASSETS = Object.freeze({
   "x86_64-pc-windows-msvc": {
     archive: `llama-${MANAGED_LLAMA_VERSION}-bin-win-cpu-x64.zip`,
     sha256: "f7783c2b8c007f95e710ac40f26a24861a80b603b0b739fc54d7c926a4716c1e",
+  },
+});
+
+// The same release as the chat runtime, built for Vulkan: one archive for
+// NVIDIA, AMD and Intel cards. A tree of its own rather than a replacement,
+// because the archives above run on the processor and always start, while this
+// one depends on the graphics driver it finds. Only the two targets where cards
+// are common and the package already carries a Vulkan program (sd-server); a Mac
+// needs none of it, the archive above uses Metal.
+export const MANAGED_LLAMA_GPU_ASSETS = Object.freeze({
+  "x86_64-unknown-linux-gnu": {
+    archive: `llama-${MANAGED_LLAMA_VERSION}-bin-ubuntu-vulkan-x64.tar.gz`,
+    sha256: "6ca268d758aae9e8518afa43042678e8b60b47f0d34df7d6efff4ca622c74313",
+  },
+  "x86_64-pc-windows-msvc": {
+    archive: `llama-${MANAGED_LLAMA_VERSION}-bin-win-vulkan-x64.zip`,
+    sha256: "a353945604cffdac3d0d6da6392de78ca565a531a6f2ff3521f44b9b7c6e553f",
   },
 });
 
@@ -128,6 +147,9 @@ export const MANAGED_SD_ASSETS = Object.freeze({
 for (const asset of Object.values(MANAGED_LLAMA_ASSETS)) {
   asset.url = `${llamaBase}/${asset.archive}`;
 }
+for (const asset of Object.values(MANAGED_LLAMA_GPU_ASSETS)) {
+  asset.url = `${llamaBase}/${asset.archive}`;
+}
 for (const asset of Object.values(MANAGED_TTS_ASSETS)) {
   asset.url = `${ttsBase}/${asset.archive}`;
 }
@@ -142,6 +164,15 @@ export const MANAGED_RUNTIMES = Object.freeze({
     version: MANAGED_LLAMA_VERSION,
     serverBaseName: "llama-server",
     assets: MANAGED_LLAMA_ASSETS,
+  }),
+  "llama-gpu": Object.freeze({
+    id: "llama-gpu",
+    manifestRuntime: "llama.cpp",
+    version: MANAGED_LLAMA_VERSION,
+    serverBaseName: "llama-server",
+    assets: MANAGED_LLAMA_GPU_ASSETS,
+    // Staging it for a target without an archive is nothing to do, not an error.
+    optional: true,
   }),
   "llama-tts": Object.freeze({
     id: "llama-tts",

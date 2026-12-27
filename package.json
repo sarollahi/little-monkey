@@ -71,7 +71,7 @@
     "install:system": "node scripts/system-install.mjs",
     "test:attack": "node --test scripts/lib/attack/attacks.test.mjs",
     "attack": "node scripts/attack-release.mjs",
-    "stage:runtime": "node scripts/stage-managed-runtime.mjs",
+    "stage:runtime": "node scripts/stage-managed-runtime.mjs && node scripts/stage-managed-runtime.mjs llama-gpu",
     "stage:runtime:tts": "node scripts/stage-managed-runtime.mjs llama-tts",
     "stage:runtime:sd": "node scripts/stage-managed-runtime.mjs sd",
     "mlx:package": "node scripts/build-mlx-package.mjs",

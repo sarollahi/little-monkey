@@ -12,7 +12,7 @@ and where the code lives.
   `pnpm stage:wake-word`. The build hook re-verifies native archives before
   extraction. Installers include the KWS model; there is no first-launch wake
   download. See [Local wake-word detection](local-wake-word.md).
-- Desktop releases include a pinned, checksum-verified `llama.cpp` runtime. Source builds stage the same official runtime before `tauri dev` and `tauri build`; a system `llama-server` is a development fallback only.
+- Desktop releases include a pinned, checksum-verified `llama.cpp` runtime. Source builds stage the same official runtime before `tauri dev` and `tauri build`; a system `llama-server` is a development fallback only. For x86_64 Linux and Windows `pnpm stage:runtime` also stages the same release built for Vulkan (about 36 MB to download), which runs when graphics cards are chosen.
 - Studio generation (optional): the managed `sd-server` and `llama-tts` runtimes, staged with `pnpm stage:runtime:sd` and `pnpm stage:runtime:tts`. `sd-server` exists for Apple Silicon (Metal), x86_64 Linux (Vulkan), and x86_64 Windows (Vulkan) only. Model weights are yours to supply.
 - Ollama runtime (optional): reachable at `http://127.0.0.1:11434` for the explicit Ollama provider or daemon-management commands.
 - MLX runtime (optional): supported Apple Silicon; Runtime Hub downloads and verifies the signed package automatically.

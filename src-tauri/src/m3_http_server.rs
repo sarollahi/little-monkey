@@ -2633,6 +2633,7 @@ mod tests {
                     total_memory_bytes: None,
                     available_memory_bytes: None,
                     devices: Vec::new(),
+                    chosen_shares: Vec::new(),
                 }]),
             })
         }
