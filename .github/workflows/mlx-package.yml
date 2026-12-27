@@ -94,6 +94,18 @@ jobs:
           "./$python" -B service/runtime_router.py --help
           "./$python" -B service/mlx_server.py --help | grep -- --adapter-path
 
+      - name: Try the image runtime archive before anyone gets it
+        if: inputs.packages != 'mlx'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unpacked-image"
+          tar -xzf packaging/mflux/mflux-image-runtime-*.tar.gz -C "$RUNNER_TEMP/unpacked-image"
+          mv packaging/mflux/dist "$RUNNER_TEMP/built-image"
+          cd "$RUNNER_TEMP/unpacked-image"
+          python="$(jq --raw-output .pythonExecutable mlx-package.json)"
+          "./$python" -B -c 'import mlx.core as mx; from mflux.models.flux.variants.txt2img.flux import Flux1; print(Flux1.__name__, mx.default_device(), mx.sum(mx.arange(4)).item())'
+          "./$python" -B service/mflux_image_server.py --help | grep -- --quantize
+
       - name: Publish the archive
         if: inputs.packages != 'image'
         env:
