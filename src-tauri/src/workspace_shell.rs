@@ -691,9 +691,8 @@ fn spawn_windows_server(
         env.push((key.to_string(), folder.to_string_lossy().into_owned()));
     }
     if let Some(account) = crate::windows_server_account::saved().map_err(io::Error::other)? {
-        let program = crate::cli_install::bundled_cli_path().ok_or_else(|| {
-            io::Error::other("Could not find monkey-cli, which starts the server")
-        })?;
+        let program = crate::cli_install::bundled_cli_path()
+            .ok_or_else(|| io::Error::other("Could not find monkey-cli, which starts the server"))?;
         let server = crate::windows_server_account::Server {
             workspace: &runtime.workspace_root,
             command: shell_command,
@@ -1500,18 +1499,8 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         fs::create_dir_all(&workspace).unwrap();
         fs::write(workspace.join("server.pl"), SERVER).unwrap();
         let run = |listen: bool| {
-            let spawn = if listen {
-                spawn_listening
-            } else {
-                spawn_background
-            };
-            spawn(
-                &workspace,
-                &workspace,
-                "/usr/bin/perl server.pl 2>&1",
-                ProcessLimits::default(),
-            )
-            .unwrap()
+            let spawn = if listen { spawn_listening } else { spawn_background };
+            spawn(&workspace, &workspace, "/usr/bin/perl server.pl 2>&1", ProcessLimits::default()).unwrap()
         };
 
         let mut started = run(true);
@@ -1519,20 +1508,13 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         let mut said = String::new();
         let port = loop {
             let mut line = String::new();
-            assert_ne!(
-                io::BufRead::read_line(&mut output, &mut line).unwrap(),
-                0,
-                "{said}"
-            );
+            assert_ne!(io::BufRead::read_line(&mut output, &mut line).unwrap(), 0, "{said}");
             said.push_str(&line);
             if let Some(port) = line.strip_prefix("port ") {
                 break port.trim().parse::<u16>().unwrap();
             }
         };
-        assert!(
-            !said.contains("ALLOWED") && !said.contains("failed"),
-            "{said}"
-        );
+        assert!(!said.contains("ALLOWED") && !said.contains("failed"), "{said}");
         let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         client.write_all(b"you").unwrap();
         let mut answer = String::new();
@@ -1542,12 +1524,7 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
 
         // Without being asked for, it cannot even open the port.
         let mut said = String::new();
-        run(false)
-            .stdout
-            .take()
-            .unwrap()
-            .read_to_string(&mut said)
-            .unwrap();
+        run(false).stdout.take().unwrap().read_to_string(&mut said).unwrap();
         assert!(!said.contains("port ") && said.contains("Error"), "{said}");
     }
 
@@ -1737,8 +1714,7 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         fs::write(&inside_probe, "inside-probe").expect("write inside probe");
         // Configure first: on macOS this prepares the /dev/fd handle and
         // buffer, so only child-side enumeration can see the later descriptor.
-        let runtime =
-            ShellRuntime::create(&workspace, &workspace, false).expect("create shell runtime");
+        let runtime = ShellRuntime::create(&workspace, &workspace, false).expect("create shell runtime");
         let mut command = configure_tokio(
             &runtime,
             &format!(
