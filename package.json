@@ -102,7 +102,7 @@
     "test:first-run:live": "node scripts/first-run-live-e2e.mjs",
     "test:release-integrity:contract": "node --check scripts/release-asset-integrity.mjs && node --test scripts/release-asset-integrity.test.mjs",
     "test:release-policy:contract": "node --test scripts/release-workflow-policy.contract.test.mjs && node scripts/check-canonical-links.mjs && pnpm test:release-manifest:contract",
-    "test:release-manifest:contract": "node --test scripts/release-manifest-gate.test.mjs"
+    "test:release-manifest:contract": "node --test scripts/release-manifest-gate.test.mjs scripts/package-chrome-extension.test.mjs"
   },
   "dependencies": {
     "@babel/parser": "^7.29.7",

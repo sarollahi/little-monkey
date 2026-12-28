@@ -86,6 +86,29 @@ cd ../little-monkey-jetbrains
 gradle test buildPlugin --no-daemon
 ```
 
+## Browser extension releases
+
+The browser extension has a version of its own too, the one in its
+`manifest.json`. Desktop GitHub releases carry it as
+`little-monkey-chrome-<version>.zip`.
+
+Most people don't need the download: **Settings → Chrome → Set up** writes the
+same files to a folder and shows where to load it. To use the download instead:
+
+1. Choose **Settings → Chrome → Set up** in the app once. Only that lets the
+   browser start Little Monkey's program, without which the extension stays
+   disconnected.
+2. Unpack the `.zip` to a folder that stays where it is.
+3. Open `chrome://extensions`, turn **Developer mode** on, choose **Load
+   unpacked** and pick that folder.
+
+Such a copy is not updated together with the app. The browsers it works in are
+listed in [Limitations](limitations.md#enforcement-and-isolation).
+
+`node scripts/package-chrome-extension.mjs --out <folder>` makes the package from
+the last commit. A release stops before anything is built when the extension
+changed since the last release and its version did not go up.
+
 Opt-in checks that need real local models or hardware:
 
 ```sh

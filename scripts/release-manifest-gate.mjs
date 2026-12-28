@@ -45,6 +45,7 @@ export function inspectReleaseDraft(metadata, version) {
   exact("little-monkey-sbom.cyclonedx.json");
   check("VS Code package", (s) => /^little-monkey-vscode-.+\.vsix$/.test(s));
   check("JetBrains package", (s) => /^little-monkey-jetbrains-.+\.zip$/.test(s));
+  check("browser extension package", (s) => /^little-monkey-chrome-\d+(\.\d+){0,3}\.zip$/.test(s));
   exact("Little.Monkey_" + version + "_aarch64.dmg");
   const macUpdater = exact("Little.Monkey_aarch64.app.tar.gz");
   if (macUpdater) updater.push(macUpdater);

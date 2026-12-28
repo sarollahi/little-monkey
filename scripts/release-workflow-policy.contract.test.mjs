@@ -54,6 +54,14 @@ test("every release is attacked on every system before it is published", () => {
   assert.equal(tests.match(/node scripts\/attack-release\.mjs --cli/g)?.length, 2, "Linux, and the two others");
 });
 
+test("the browser extension is released under a version of its own", () => {
+  const job = (name) => workflow.split(`\n  ${name}:\n`)[1]?.split(/\n  \w[\w-]*:\n/)[0] ?? "";
+  // Before anything is built, because a release can only be stopped cheaply there.
+  assert.match(job("preflight"), /releases\/latest[^]*package-chrome-extension\.mjs --check-since "\$PREVIOUS"/);
+  assert.match(job("ide-extensions"), /package-chrome-extension\.mjs --out[^]*gh release upload[^]*little-monkey-chrome-\*\.zip/);
+  assert.match(workflow.split("releaseBody: |")[1].split("generateReleaseNotes")[0], /little-monkey-chrome-<version>\.zip/);
+});
+
 test("fast release gate actually executes source-commit and signing-key tests", () => {
   const fast = readFileSync(new URL("../.github/workflows/release-contract-fast.yml", import.meta.url), "utf8");
   const execution = fast.split("      - name: Real Node tests of all offline acceptance and publication contracts")[1]
@@ -62,6 +70,7 @@ test("fast release gate actually executes source-commit and signing-key tests", 
   assert.match(execution, /scripts\/release-ci-source-gate\.test\.mjs/);
   assert.match(execution, /scripts\/release-trust-pins\.test\.mjs/);
   assert.match(execution, /scripts\/release-manifest-gate\.test\.mjs/);
+  assert.match(execution, /scripts\/package-chrome-extension\.test\.mjs/);
   assert.match(execution, /scripts\/lib\/attack\/attacks\.test\.mjs/);
 });
 
