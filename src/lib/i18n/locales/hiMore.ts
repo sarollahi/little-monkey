@@ -961,6 +961,8 @@ export const hiMore: Record<string, string> = {
   "Studio.mlx.retry": "MLX सेटअप फिर से करें",
   "Studio.mflux.preparing": "MFLUX Image Runtime तैयार हो रहा है…",
   "Studio.mflux.notReady": "MFLUX Image Runtime अपने आप तैयार नहीं हो सका।",
+  "Studio.mflux.cannotStart": "इंस्टॉल किया गया MFLUX Image Runtime इस Mac पर शुरू नहीं हो सकता, और अभी कोई नया वर्शन नहीं है।",
+  "Studio.mflux.pinnedCannotStart": "इंस्टॉल किया गया MFLUX Image Runtime इस Mac पर शुरू नहीं हो सकता। इसका वर्शन पिन किया गया है, इसलिए यह अपने आप नहीं बदला जाता। सेटिंग्स → Runtime Hub → कंपोनेंट में दूसरा वर्शन इंस्टॉल करें।",
   "Studio.mflux.retry": "MFLUX सेटअप फिर से करें",
   "Studio.prompt": "प्रॉम्प्ट",
   "Studio.negativePrompt": "नेगेटिव प्रॉम्प्ट",

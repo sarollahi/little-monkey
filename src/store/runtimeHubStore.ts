@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { translate } from "../lib/i18n";
 import {
   createM3OperationId,
   runtimeHubClient,
@@ -182,7 +183,8 @@ interface RuntimeHubStoreState {
    * supported MLX runtime is present but has no working package. */
   ensureMlxRuntime: () => Promise<void>;
   /** Fetches the trusted MFLUX catalog and installs or repairs its package
-   * when Studio selects an MFLUX image model on Apple Silicon. */
+   * when Studio selects an MFLUX image model on Apple Silicon. Replaces an
+   * installed version that cannot start on this Mac with a newer one. */
   ensureMfluxRuntime: () => Promise<void>;
   /** Installs a signed MLX service package from a directory on this machine. */
   installMlxPackage: (packageDirectory: string) => Promise<void>;
@@ -766,7 +768,31 @@ export const useRuntimeHubStore = create<RuntimeHubStoreState>((set, get) => {
           // The component hub can retain a verified artifact while the
           // production package tree is missing or damaged. Reinstalling from
           // that artifact repairs the tree without another download.
-          await runtimeHubClient.mfluxInstallComponent(MFLUX_COMPONENT_ID);
+          const repaired = await runtimeHubClient.mfluxInstallComponent(MFLUX_COMPONENT_ID);
+          if (repaired.starts) return;
+          // The package is intact and still does not start on this Mac, so only
+          // another version can help. That is worth a download. An installed
+          // version that starts is left alone, however old it is.
+          if (installed?.channel === "pinned") {
+            throw new Error(translate("Studio.mflux.pinnedCannotStart"));
+          }
+          let catalogError: unknown;
+          try {
+            await get().syncComponentCatalog();
+          } catch (error) {
+            catalogError = error;
+          }
+          // The backend's own check, because it stays on the installed channel.
+          const checks = await runtimeHubClient.componentCheckUpdates({
+            operationId: createM3OperationId("component-check-updates"),
+            timeoutMs: 30_000,
+          });
+          const check = checks.find((candidate) => candidate.componentId === MFLUX_COMPONENT_ID);
+          const newer = check?.latestAvailable;
+          if (!check || !newer || newer.publishedAtMs <= check.installedPublishedAtMs) {
+            throw catalogError ?? new Error(translate("Studio.mflux.cannotStart"));
+          }
+          await get().installComponent(newer);
           return;
         }
 

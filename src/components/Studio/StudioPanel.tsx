@@ -803,6 +803,12 @@ export function StudioPanel({ mode, railSlot, onOpenModels, onOpenTools }: Props
     void refresh();
   }, [completions, refresh]);
 
+  // A failed run can have found that the installed MFLUX runtime does not start
+  // on this Mac. Only the engine status says so, and the setup above waits for it.
+  useEffect(() => {
+    if (runError) void refresh();
+  }, [runError, refresh]);
+
   const phase = !progress
     ? null
     : progress.phase === "running" && progress.queuePosition > 0

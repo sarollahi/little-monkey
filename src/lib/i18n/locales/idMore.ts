@@ -970,6 +970,8 @@ export const idMore: Record<string, string> = {
   "Studio.mlx.retry": "Ulangi penyiapan MLX",
   "Studio.mflux.preparing": "Menyiapkan MFLUX Image Runtime…",
   "Studio.mflux.notReady": "MFLUX Image Runtime tidak dapat disiapkan otomatis.",
+  "Studio.mflux.cannotStart": "MFLUX Image Runtime yang terpasang tidak dapat dijalankan di Mac ini, dan belum ada versi yang lebih baru.",
+  "Studio.mflux.pinnedCannotStart": "MFLUX Image Runtime yang terpasang tidak dapat dijalankan di Mac ini. Versinya disematkan, jadi tidak diganti otomatis. Pasang versi lain di Pengaturan → Runtime Hub → Komponen.",
   "Studio.mflux.retry": "Ulangi penyiapan MFLUX",
   "Studio.prompt": "Prompt",
   "Studio.negativePrompt": "Prompt negatif",

@@ -4496,6 +4496,20 @@ pub struct MlxInstalledPackageView {
     pub manifest_sha256: String,
 }
 
+/// The same for the MFLUX runtime, and whether it starts on this Mac.
+///
+/// An intact package that does not start is not an install error: the bytes are
+/// the ones that were published, and installing them again changes nothing. The
+/// caller has to know the difference to look for another version.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfluxInstalledPackageView {
+    pub package_version: String,
+    pub manifest_sha256: String,
+    pub starts: bool,
+}
+
 /// Installs a built MLX package directory and makes it the active one.
 ///
 /// `package_directory` is a tree the user points at — the output of
@@ -4589,7 +4603,7 @@ fn install_mlx_from_artifact_with_verifier(
 pub fn install_mflux_from_artifact(
     app_data_dir: &Path,
     artifact_path: &Path,
-) -> M3HubResult<MlxInstalledPackageView> {
+) -> M3HubResult<MfluxInstalledPackageView> {
     install_mflux_from_artifact_with_verifier(
         app_data_dir,
         artifact_path,
@@ -4602,7 +4616,7 @@ fn install_mflux_from_artifact_with_verifier(
     app_data_dir: &Path,
     artifact_path: &Path,
     verifier: Arc<dyn MlxSignatureVerifier>,
-) -> M3HubResult<MlxInstalledPackageView> {
+) -> M3HubResult<MfluxInstalledPackageView> {
     let limits = MlxInstallLimits::for_mflux();
     let staging = std::env::temp_dir().join(format!("mflux-unpack-{}", uuid::Uuid::new_v4()));
     let unpacked = (|| {
@@ -4630,7 +4644,8 @@ fn install_mflux_from_artifact_with_verifier(
         .map_err(|error| M3HubError::Runtime(error.to_string()));
     let _ = fs::remove_dir_all(&staging);
     let installed = installed?;
-    Ok(MlxInstalledPackageView {
+    Ok(MfluxInstalledPackageView {
+        starts: crate::generation_commands::mflux_install_starts(&installed),
         package_version: installed.package_version,
         manifest_sha256: installed.manifest_sha256,
     })

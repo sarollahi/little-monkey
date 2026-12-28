@@ -74,6 +74,7 @@ vi.mock("../lib/runtimeHubClient", () => ({
   sha256Text: vi.fn().mockResolvedValue("license-digest"),
 }));
 
+import { translate } from "../lib/i18n";
 import { useRuntimeHubStore } from "./runtimeHubStore";
 
 const hardware = {
@@ -393,6 +394,136 @@ describe("runtimeHubStore", () => {
       request: { entry },
     }));
     expect(useRuntimeHubStore.getState().errors["mflux-auto-install"]).toBeUndefined();
+  });
+
+  describe("with an MFLUX package installed", () => {
+    const published = {
+      schemaVersion: 1,
+      sourceId: "local",
+      componentId: "mflux-image-runtime-apple-silicon",
+      kind: "mflux_image_runtime",
+      displayName: "MFLUX Image Runtime (Apple silicon)",
+      accelerator: null,
+      version: "mflux-0.18.0+py3.14+svc-72176e4d6561",
+      channel: "stable",
+      downloadUrl: "https://components.example.test/mflux-september.tar.gz",
+      sha256: "a".repeat(64),
+      sizeBytes: 128,
+      publishedAtMs: 2,
+      compatibilityNote: null,
+      metadata: {},
+    };
+    const newer = {
+      ...published,
+      version: "mflux-0.18.0+py3.14.7+svc-0123456789ab",
+      downloadUrl: "https://components.example.test/mflux-newer.tar.gz",
+      sha256: "c".repeat(64),
+      publishedAtMs: 3,
+    };
+
+    /** `latest` is what the backend's update check answers: the newest version on
+     *  the installed channel, or nothing for a pinned one. */
+    const install = ({ starts, latest, channel = "stable" }: {
+      starts: boolean;
+      latest: typeof published | null;
+      channel?: string;
+    }) => {
+      useRuntimeHubStore.setState({
+        hardware: hardware as never,
+        componentRegistry: [published] as never,
+        installedComponents: [{
+          componentId: published.componentId,
+          kind: published.kind,
+          displayName: published.displayName,
+          accelerator: null,
+          channel,
+          activeVersionKey: "b".repeat(64),
+          versions: [{ versionKey: "b".repeat(64), version: published.version, channel, active: true }],
+        }] as never,
+      });
+      mocks.client.mfluxInstallComponent.mockResolvedValue({
+        packageVersion: published.version,
+        manifestSha256: "d".repeat(64),
+        starts,
+      });
+      mocks.client.componentSyncCatalog.mockResolvedValue([published]);
+      mocks.client.componentCheckUpdates.mockResolvedValue([{
+        componentId: published.componentId,
+        channel,
+        installedVersion: published.version,
+        installedPublishedAtMs: published.publishedAtMs,
+        latestAvailable: latest,
+        updateAvailable: latest !== null && latest !== published,
+      }]);
+      mocks.client.componentInstall.mockResolvedValue({});
+      mocks.client.componentInstalled.mockResolvedValue([]);
+      mocks.client.componentListRegistry.mockResolvedValue([published]);
+    };
+    const setupError = () => useRuntimeHubStore.getState().errors["mflux-auto-install"];
+
+    it("downloads nothing when the repaired version starts, even if a newer one exists", async () => {
+      install({ starts: true, latest: newer });
+
+      await useRuntimeHubStore.getState().ensureMfluxRuntime();
+
+      expect(mocks.client.mfluxInstallComponent).toHaveBeenCalledWith(published.componentId);
+      expect(mocks.client.componentSyncCatalog).not.toHaveBeenCalled();
+      expect(mocks.client.componentInstall).not.toHaveBeenCalled();
+      expect(setupError()).toBeUndefined();
+    });
+
+    it("replaces a version that cannot start with the newer one in the catalog", async () => {
+      install({ starts: false, latest: newer });
+
+      await useRuntimeHubStore.getState().ensureMfluxRuntime();
+
+      expect(mocks.client.componentSyncCatalog).toHaveBeenCalledOnce();
+      expect(mocks.client.componentInstall).toHaveBeenCalledOnce();
+      expect(mocks.client.componentInstall).toHaveBeenCalledWith(expect.objectContaining({
+        request: { entry: newer },
+      }));
+      expect(setupError()).toBeUndefined();
+    });
+
+    it("says so when the catalog has nothing newer, instead of downloading the same package", async () => {
+      install({ starts: false, latest: published });
+
+      await expect(useRuntimeHubStore.getState().ensureMfluxRuntime()).rejects.toThrow();
+
+      expect(mocks.client.componentInstall).not.toHaveBeenCalled();
+      expect(setupError()).toBe(translate("Studio.mflux.cannotStart"));
+    });
+
+    it("leaves a pinned version alone and says why", async () => {
+      install({ starts: false, latest: null, channel: "pinned" });
+
+      await expect(useRuntimeHubStore.getState().ensureMfluxRuntime()).rejects.toThrow();
+
+      expect(mocks.client.componentSyncCatalog).not.toHaveBeenCalled();
+      expect(mocks.client.componentInstall).not.toHaveBeenCalled();
+      expect(setupError()).toBe(translate("Studio.mflux.pinnedCannotStart"));
+    });
+
+    it("does not claim that nothing newer exists when the catalog was out of reach", async () => {
+      install({ starts: false, latest: published });
+      mocks.client.componentSyncCatalog.mockRejectedValue(new Error("catalog offline"));
+
+      await expect(useRuntimeHubStore.getState().ensureMfluxRuntime()).rejects.toThrow("catalog offline");
+
+      expect(setupError()).toBe("catalog offline");
+    });
+
+    it("installs a newer version it already knows while the catalog is out of reach", async () => {
+      install({ starts: false, latest: newer });
+      mocks.client.componentSyncCatalog.mockRejectedValue(new Error("catalog offline"));
+
+      await useRuntimeHubStore.getState().ensureMfluxRuntime();
+
+      expect(mocks.client.componentInstall).toHaveBeenCalledWith(expect.objectContaining({
+        request: { entry: newer },
+      }));
+      expect(setupError()).toBeUndefined();
+    });
   });
 
   it("refreshes MLX readiness after repairing an active component", async () => {

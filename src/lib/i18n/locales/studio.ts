@@ -20,6 +20,10 @@ export const studioLocale: Record<string, string> = {
   "Studio.mlx.retry": "Retry MLX setup",
   "Studio.mflux.preparing": "Preparing the MFLUX Image Runtime…",
   "Studio.mflux.notReady": "The MFLUX Image Runtime could not be prepared automatically.",
+  "Studio.mflux.cannotStart":
+    "The installed MFLUX Image Runtime cannot start on this Mac, and there is no newer version yet.",
+  "Studio.mflux.pinnedCannotStart":
+    "The installed MFLUX Image Runtime cannot start on this Mac. Its version is pinned, so it is not replaced automatically. Install a different version in Settings → Runtime Hub → Components.",
   "Studio.mflux.retry": "Retry MFLUX setup",
   "Studio.add.speechHint":
     "A speech model is its backbone on --model plus its projector on --mmproj.",

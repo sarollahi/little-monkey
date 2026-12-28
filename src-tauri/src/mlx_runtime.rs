@@ -700,32 +700,37 @@ impl MlxPackageInstaller {
     /// launch path still calls `verify_active` before spawning anything, so
     /// nothing unverified is ever executed.
     pub fn active_install_present(&self) -> bool {
-        let Ok(_guard) = lock(&self.operation_lock) else {
-            return false;
-        };
-        let Ok(bytes) = read_regular_bounded(
+        self.active_version_directory_unverified().is_some()
+    }
+
+    /// Where the activated install is, under the same terms as
+    /// [`Self::active_install_present`]: a name to compare, never a place to
+    /// execute from.
+    pub fn active_version_directory_unverified(&self) -> Option<PathBuf> {
+        let _guard = lock(&self.operation_lock).ok()?;
+        let bytes = read_regular_bounded(
             &self.root.join(ACTIVE_STATE_FILE),
             self.limits.max_manifest_bytes,
-        ) else {
-            return false;
-        };
-        let Ok(active) = serde_json::from_slice::<MlxActiveState>(&bytes) else {
-            return false;
-        };
+        )
+        .ok()?;
+        let active = serde_json::from_slice::<MlxActiveState>(&bytes).ok()?;
         if active.schema_version != MLX_ACTIVE_STATE_SCHEMA_VERSION
             || validate_id(&active.package_version, "active.packageVersion").is_err()
             || validate_sha256(&active.manifest_sha256, "active.manifestSha256").is_err()
         {
-            return false;
+            return None;
         }
-        self.root
+        let directory = self
+            .root
             .join(VERSIONS_DIRECTORY)
             .join(version_directory_name(
                 &active.package_version,
                 &active.manifest_sha256,
-            ))
+            ));
+        directory
             .join(INSTALL_MANIFEST_FILE)
             .is_file()
+            .then_some(directory)
     }
 
     /// The active install, re-read in full: signature, declared shape, and
@@ -2862,6 +2867,11 @@ pub(crate) mod tests {
             .install_and_activate(&package(), &supported_host())
             .expect("verified install");
         assert!(installer.active_install_present());
+        assert_eq!(
+            installer.active_version_directory_unverified(),
+            Some(installed.version_directory.clone()),
+            "the status and a launch must name the same install"
+        );
 
         // The whole point: a status probe answers from the manifest's
         // existence, so a corrupted payload still reads as installed here and
