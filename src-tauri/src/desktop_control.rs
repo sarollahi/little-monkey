@@ -2594,6 +2594,12 @@ fn native_semantic_action(
                 ("LM_APP_NAME", target.application_name.clone()),
                 ("LM_WINDOW_INDEX", window_index.to_string()),
                 ("LM_ELEMENT_INDEX", element_index.to_string()),
+                (
+                    "LM_ELEMENT_STABLE",
+                    element_native_stable(element_id)
+                        .unwrap_or_default()
+                        .to_string(),
+                ),
                 ("LM_ACTION", action.to_string()),
                 ("LM_VALUE", value.unwrap_or_default().to_string()),
             ],
