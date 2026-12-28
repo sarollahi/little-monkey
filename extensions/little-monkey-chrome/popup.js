@@ -31,11 +31,13 @@ const state = await tell({ type: "status" });
 find("state").textContent = text(state.connected ? "connected" : "notConnected");
 find("missing").hidden = state.connected;
 
-// Not every browser with Chrome's extensions has a side panel for them.
-if (state.connected && tab && chrome.sidePanel?.open) {
+if (state.connected && tab) {
+  const { windowId } = tab;
   find("beside").hidden = false;
   find("beside").addEventListener("click", async () => {
-    await chrome.sidePanel.open({ windowId: tab.windowId });
+    // Opera has Chrome's extensions, but not its side panel for them.
+    if (chrome.sidePanel?.open) await chrome.sidePanel.open({ windowId });
+    else await chrome.windows.create({ url: `panel.html?beside=${windowId}`, type: "popup", width: 400, height: 720 });
     window.close();
   });
 }

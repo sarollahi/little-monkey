@@ -17,7 +17,8 @@ for (const element of document.querySelectorAll("[data-text]")) element.textCont
 find("text").placeholder = text("write");
 find("text").setAttribute("aria-label", text("write"));
 
-const { id: windowId } = await chrome.windows.getCurrent();
+/** The window with the page. This may be a window of its own; see popup.js. */
+const windowId = Number(new URLSearchParams(location.search).get("beside")) || (await chrome.windows.getCurrent()).id;
 const kept = `chat${windowId}`;
 const panel = crypto.randomUUID();
 let chat = (await chrome.storage.session.get(kept))[kept] ?? null;
@@ -121,7 +122,7 @@ let page = null;
 /** Chrome lets the extension read a page after a click on its icon, or on a
  * site that the user allowed. */
 async function lookAtPage() {
-  const [tab] = await chrome.tabs.query({ active: true, windowId });
+  const [tab] = await chrome.tabs.query({ active: true, windowId }).catch(() => []);
   const [found] = tab
     ? await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ url: location.href, title: document.title }) }).catch(() => [])
     : [];
