@@ -870,12 +870,19 @@ impl DaemonStore {
             .map_err(|error| error.to_string())
     }
 
-    pub fn expire_channel_senders(&mut self, now_ms: i64) -> Result<u32, String> {
+    /// Forget the requests of this account whose code ran out, so that they stop
+    /// taking the places of new ones.
+    pub fn expire_channel_senders(
+        &mut self,
+        account_id: &str,
+        now_ms: i64,
+    ) -> Result<u32, String> {
         self.connection
             .execute(
                 "DELETE FROM channel_sender_authorizations
-                 WHERE state='pending' AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?1",
-                [now_ms],
+                 WHERE account_id=?1 AND state='pending'
+                   AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?2",
+                params![account_id, now_ms],
             )
             .map(|changed| u32::try_from(changed).unwrap_or(u32::MAX))
             .map_err(|error| error.to_string())
@@ -3098,7 +3105,7 @@ mod tests {
             2
         );
 
-        let removed = store.expire_channel_senders(10_000).expect("expire");
+        let removed = store.expire_channel_senders("acct-1", 10_000).expect("expire");
         assert_eq!(removed, 1);
         assert_eq!(
             store
