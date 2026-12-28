@@ -80,8 +80,9 @@ jobs:
           # On a pull request this is the merge commit, as for every other job.
           HELPER_SHA: ${{ inputs.sha || github.sha }}
           # In a pull request, a newer push replaces the checks of the last one.
-          # Elsewhere only a second attempt of the same run does.
-          HELPER_GROUP: ${{ github.event.pull_request.number && format('pull-request-{0}', github.event.pull_request.number) || format('{0}-{1}', inputs.set, github.run_id) }}
+          # Elsewhere only a second attempt of the same run does. The set is part
+          # of the name because a pull request can start more than one.
+          HELPER_GROUP: ${{ format('{0}-{1}', inputs.set, github.event.pull_request.number || github.run_id) }}
           HELPER_WAIT: ${{ inputs.wait }}
           # The commit people see, not the merge commit.
           HELPER_STATUS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

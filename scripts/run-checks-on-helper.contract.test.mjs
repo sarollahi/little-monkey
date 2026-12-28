@@ -87,6 +87,12 @@ test("the table and the action agree on the checks", () => {
   assert.deepEqual(run.map((match) => match[2]), names);
 });
 
+test("two sets of checks for one pull request do not replace each other", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/helper-checks.yml", import.meta.url), "utf8");
+  const [, group] = /HELPER_GROUP: \$\{\{ (.+) \}\}/.exec(workflow);
+  assert.equal(group, "format('{0}-{1}', inputs.set, github.event.pull_request.number || github.run_id)");
+});
+
 test("says which check failed while the others still run", async (t) => {
   const failed = { id: 9, name: "rust-tests (windows-latest)", status: "completed", conclusion: "failure",
     started_at: "2026-12-25T10:00:00Z", completed_at: "2026-12-25T10:12:30Z", html_url: "https://example.test/9" };
