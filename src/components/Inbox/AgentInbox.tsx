@@ -105,6 +105,9 @@ const RISK_TONE: Record<RiskLevel, PillTone> = {
   high: "danger",
 };
 
+/** How often the open inbox reads what the background service did. */
+const LOOK_AGAIN_MS = 5_000;
+
 const COST_BUCKETS: CostBucket[] = ["unknown", "free", "under_0_50", "under_2", "2_plus"];
 
 
@@ -547,6 +550,7 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
   const runsShowArchived = useRunStore((state) => state.showArchived);
   const setRunsShowArchived = useRunStore((state) => state.setShowArchived);
   const refreshRuns = useRunStore((state) => state.refresh);
+  const lookAgain = useRunStore((state) => state.lookAgain);
   const archiveRunAction = useRunStore((state) => state.archiveRun);
   const unarchiveRunAction = useRunStore((state) => state.unarchiveRun);
 
@@ -600,11 +604,15 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
     void daemonStatus().then(setDaemon).catch(() => setDaemon(null));
   }, []);
 
+  // Both together, or the header would count a waiting run the list lacks.
   useEffect(() => {
     refreshDaemon();
-    const interval = window.setInterval(refreshDaemon, 15_000);
+    const interval = window.setInterval(() => {
+      refreshDaemon();
+      void lookAgain();
+    }, LOOK_AGAIN_MS);
     return () => window.clearInterval(interval);
-  }, [refreshDaemon]);
+  }, [refreshDaemon, lookAgain]);
 
   const requestEnrichment = useCallback((runId: string, updatedAtMs: number) => {
     const cached = enrichmentCache.current.get(runId);

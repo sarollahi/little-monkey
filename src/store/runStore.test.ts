@@ -67,6 +67,63 @@ describe("runStore", () => {
     await vi.waitFor(() => expect(mocks.getRun).toHaveBeenCalledWith("run-1"));
   });
 
+  it("brings the list and the chosen run up to date when a screen opens again", async () => {
+    const older = run("run-old", 1);
+    mocks.listRuns.mockResolvedValue([older]);
+    mocks.getRun.mockResolvedValue(older);
+    await initializeRunStore();
+    const newer = { ...run("run-new", 2), status: "waiting_for_permission" };
+    mocks.listRuns.mockResolvedValue([newer, older]);
+    mocks.loadRunEvents.mockClear();
+
+    await initializeRunStore();
+
+    expect(useRunStore.getState().runs.map((entry) => entry.spec.run_id)).toEqual(["run-new", "run-old"]);
+    expect(useRunStore.getState().selectedRunId).toBe("run-old");
+    expect(mocks.loadRunEvents).toHaveBeenCalledWith("run-old");
+    expect(mocks.onRunsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks again without showing it, and keeps a chosen run that is too old for the list", async () => {
+    const chosen = run("run-chosen", 1);
+    const newer = run("run-new", 2);
+    useRunStore.setState({ runs: [chosen], selectedRunId: "run-chosen" });
+    let answer: (runs: RunRecord[]) => void = () => {};
+    mocks.listRuns.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+
+    const looking = useRunStore.getState().lookAgain();
+    expect(useRunStore.getState().loading).toBe(false);
+    answer([newer]);
+    await looking;
+
+    expect(useRunStore.getState().runs).toEqual([newer, chosen]);
+  });
+
+  it("leaves the list to a refresh that began in the meantime", async () => {
+    const stale = run("run-stale", 1);
+    const fresh = run("run-fresh", 2);
+    let answer: (runs: RunRecord[]) => void = () => {};
+    mocks.listRuns.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    mocks.listRuns.mockResolvedValue([fresh]);
+    mocks.getRun.mockResolvedValue(fresh);
+
+    const looking = useRunStore.getState().lookAgain();
+    await useRunStore.getState().refresh();
+    answer([stale]);
+    await looking;
+
+    expect(useRunStore.getState().runs).toEqual([fresh]);
+    expect(useRunStore.getState().loading).toBe(false);
+  });
+
+  it("keeps the list when looking again fails", async () => {
+    const known = run("run-1", 1);
+    useRunStore.setState({ runs: [known] });
+    mocks.listRuns.mockRejectedValue(new Error("database is locked"));
+    await useRunStore.getState().lookAgain();
+    expect(useRunStore.getState()).toMatchObject({ runs: [known], error: "database is locked" });
+  });
+
   it("surfaces integrity violations without discarding history", async () => {
     mocks.checkRunLedgerIntegrity.mockResolvedValue({ ok: false, violations: ["sequence gap"] });
     await useRunStore.getState().checkIntegrity();
