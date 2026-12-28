@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { SAFARI_RULE } from "./lib/safariTrial.mjs";
+
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
 const preamble = workflow.split("\npermissions:")[0];
 test("successful main push CI triggers a release, with manual dispatch available", () => {
@@ -73,10 +75,21 @@ test("the extension for Safari is released only with the app's own signature", (
     "flags=.*runtime",
     "^Timestamp=",
     "com.apple.security.app-sandbox",
+    `--check-notarization \\\n            -R='${SAFARI_RULE}' "$SAFARI"`,
   ]) assert.ok(own.includes(wanted), wanted);
   // It is signed while the app is built, so the certificate has to be there before.
   assert.ok(workflow.indexOf("Import Apple signing certificate") < workflow.indexOf("uses: tauri-apps/tauri-action@"));
   assert.match(workflow.split("uses: tauri-apps/tauri-action@")[1].split("with:")[0], /APPLE_SIGNING_IDENTITY: /);
+});
+
+test("every release tries its extension in an ordinary Safari, and does not wait for the result", () => {
+  const job = workflow.split("\n  safari:\n")[1]?.split(/\n  \w[\w-]*:\n/)[0];
+  assert.ok(job, "release.yml has no safari job");
+  assert.match(job, /runs-on: macos-/);
+  assert.match(job, /try-safari-extension\.mjs --artifacts artifacts --confirm-disposable/);
+  // A failure has to be seen.
+  assert.doesNotMatch(job, /continue-on-error|\|\| true/);
+  assert.doesNotMatch(workflow.match(/\n  publish:\n[^]*?needs: \[(.*)\]/)[1], /safari/);
 });
 
 test("fast release gate actually executes source-commit and signing-key tests", () => {

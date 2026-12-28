@@ -62,6 +62,13 @@ authority and the configured team ID, and require a successful macOS
 Gatekeeper `spctl --assess`. This is a real CI trust check for the built
 artifact, not a substitute for installation on a clean user's Mac.
 
+It also holds the browser extension inside the app against Safari's own rule for
+extensions from outside the App Store: signed with a Developer ID and notarized.
+The job **try the extension in Safari** then installs the disk image, turns the
+extension on in an ordinary Safari and looks whether it is still on after Safari
+was closed. Publishing does not wait for that job, so read its result. It does
+not try the extension at work with the installed app.
+
 Windows Authenticode signing, SmartScreen reputation and actual installer
 trust on clean Windows machines remain manual acceptance requirements.
 Do not imply that Tauri's updater signature is a Windows OS code signature.
