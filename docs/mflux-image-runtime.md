@@ -4,7 +4,7 @@ MFLUX is an Apple Silicon-only Studio engine. It is installed as its own signed 
 
 ## Setup
 
-1. Select an MFLUX model in Studio; the signed **MFLUX Image Runtime** is fetched and installed automatically through Runtime Hub. Settings → Runtime Hub → Components remains available for inspection, updates, and repair. An installed version that cannot start on this Mac is replaced when the catalog has a newer one, unless its version is pinned. Character training in Studio prepares and replaces the runtime in the same way.
+1. Select an MFLUX model in Studio; the signed **MFLUX Image Runtime** is fetched and installed automatically through Runtime Hub. Settings → Runtime Hub → Components remains available for inspection, updates, and repair. An installed version whose files are damaged is restored from the package that was downloaded for it, without another download, as soon as a run finds the damage. One that cannot start on this Mac is replaced when the catalog has a newer one, unless its version is pinned. Character training in Studio prepares and replaces the runtime in the same way.
 2. In Studio, choose **Add model** and select **MFLUX image**.
 3. Keep the default repository `black-forest-labs/FLUX.1-dev`, choose **8-bit**, and enable text-to-image and/or image-to-image.
 4. If the repository requires it, enter an access token. It is stored in the OS credential store and is not written to the model JSON.

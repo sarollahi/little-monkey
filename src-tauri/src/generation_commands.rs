@@ -359,7 +359,7 @@ fn mflux_image_command(app_data: &Path) -> Result<EngineCommand, String> {
     }
     let installer = crate::m3_production::production_mflux_installer(&app_data.join("m3"))
         .map_err(|error| error.to_string())?;
-    let install = installer.verify_active().map_err(|error| {
+    let install = verify_mflux_install(&installer).map_err(|error| {
         format!(
             "The MFLUX image engine is not ready: {error}. Install the MFLUX Image Runtime from Settings → Runtime Hub → Components."
         )
@@ -499,11 +499,33 @@ fn binary_starts(binary: &Path) -> bool {
 #[cfg(target_os = "macos")]
 pub(crate) const MFLUX_CANNOT_START: &str = "The installed MFLUX Image Runtime cannot start on this Mac. Studio replaces it when a newer version is available.";
 
-/// The MFLUX install whose interpreter did not start here when last tried.
+/// The MFLUX install that could not be started here when last tried, because its
+/// files are damaged or its interpreter does not run on this Mac.
 ///
 /// One slot is enough: only the active install is ever launched or repaired.
 #[cfg(target_os = "macos")]
 static MFLUX_NOT_STARTING: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The active MFLUX install, checked in full, as every launch needs it.
+///
+/// One that fails the check is remembered like one that does not start. Its
+/// manifest is still there, so the status would go on counting it, and Studio
+/// would never ask for the repair that replaces the damaged files.
+#[cfg(target_os = "macos")]
+pub(crate) fn verify_mflux_install(
+    installer: &crate::mlx_runtime::MlxPackageInstaller,
+) -> crate::mlx_runtime::MlxResult<crate::mlx_runtime::VerifiedMlxInstall> {
+    let verified = installer.verify_active();
+    if verified.is_err() {
+        if let (Some(directory), Ok(mut not_starting)) = (
+            installer.active_version_directory_unverified(),
+            MFLUX_NOT_STARTING.lock(),
+        ) {
+            *not_starting = Some(directory);
+        }
+    }
+    verified
+}
 
 /// Starts the interpreter of an MFLUX install and remembers the answer.
 ///
@@ -2159,11 +2181,15 @@ mod tests {
     /// Studio asks for a runtime again only when the status says there is none,
     /// so an install that does not start has to stop counting as one. It has to
     /// count again as soon as it starts, and it must not take the version that
-    /// replaces it down with it.
+    /// replaces it down with it. The same goes for one whose files are damaged.
+    ///
+    /// One test for all of it, because there is one slot to remember it in.
     #[cfg(target_os = "macos")]
     #[test]
     fn an_mflux_install_that_does_not_start_is_remembered_until_it_does() {
-        use crate::mlx_runtime::VerifiedMlxInstall;
+        use crate::mlx_runtime::{
+            self, MlxHostCapabilities, MlxInstallLimits, MlxPackageInstaller, VerifiedMlxInstall,
+        };
         use std::os::unix::fs::PermissionsExt;
 
         let root = std::env::temp_dir().join(format!("lm-mflux-start-{}", Uuid::new_v4().simple()));
@@ -2200,6 +2226,36 @@ mod tests {
         assert!(!super::mflux_known_not_to_start(
             &repaired.version_directory
         ));
+
+        // A damaged install, whose manifest still says that there is one.
+        let limits = MlxInstallLimits::default();
+        let archive = root.join("package.tar.gz");
+        mlx_runtime::tests::write_test_signed_archive(&archive, "damaged", true);
+        mlx_runtime::extract_package_archive(&archive, &root.join("unpacked"), &limits).unwrap();
+        let bundle =
+            mlx_runtime::read_package_directory(&root.join("unpacked"), &limits).unwrap();
+        let installer = MlxPackageInstaller::new(
+            root.join("mflux"),
+            std::sync::Arc::new(mlx_runtime::tests::TestSignatureVerifier),
+            limits,
+        )
+        .unwrap();
+        assert!(super::verify_mflux_install(&installer).is_err());
+        let host = MlxHostCapabilities::current();
+        let installed = installer.install_and_activate(&bundle, &host).unwrap();
+        super::verify_mflux_install(&installer).unwrap();
+        assert!(!super::mflux_known_not_to_start(
+            &installed.version_directory
+        ));
+        std::fs::write(&installed.service_entry, "damaged").unwrap();
+        assert!(super::verify_mflux_install(&installer).is_err());
+        assert!(installer.active_install_present());
+        assert!(super::mflux_known_not_to_start(
+            &installed.version_directory
+        ));
+        // What Studio asks for then.
+        installer.install_and_activate(&bundle, &host).unwrap();
+        super::verify_mflux_install(&installer).unwrap();
 
         std::fs::remove_dir_all(&root).unwrap();
     }
