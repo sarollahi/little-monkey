@@ -53,5 +53,46 @@
   },
   "siteHint": {
     "message": "Il y agit en votre nom, avec votre connexion. L'application vous consulte toujours sur ses actions."
+  },
+  "openPanel": {
+    "message": "Ouvrir à côté de la page"
+  },
+  "newChat": {
+    "message": "Nouvelle discussion"
+  },
+  "openInApp": {
+    "message": "Ouvrir dans l'application"
+  },
+  "panelEmpty": {
+    "message": "Posez une question ou confiez une tâche à l'agent sur les sites que vous avez autorisés. La discussion s'affiche ici et dans Little Monkey."
+  },
+  "asksInApp": {
+    "message": "L'agent attend votre réponse. Pour votre sécurité, elle se donne dans Little Monkey."
+  },
+  "write": {
+    "message": "Écrire à Little Monkey"
+  },
+  "send": {
+    "message": "Envoyer"
+  },
+  "stop": {
+    "message": "Arrêter"
+  },
+  "working": {
+    "message": "Little Monkey travaille…"
+  },
+  "withPage": {
+    "message": "Joindre le texte de « $PAGE$ »",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "Pour joindre cette page, cliquez d'abord sur l'icône de Little Monkey."
+  },
+  "pageChanged": {
+    "message": "La page a changé. Vérifiez ce qui est joint, puis renvoyez."
   }
 }

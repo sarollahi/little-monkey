@@ -16,12 +16,13 @@
 //! to the allowed sites itself. Chrome has no way to ask for it later, so it is in
 //! the manifest only while the user wants it, and the extension reloads for it.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -43,6 +44,8 @@ const EXTENSION: &str = "extension";
 const PROGRAM: &str = "program";
 const CONNECTIONS: &str = "connections";
 const QUESTIONS: &str = "questions";
+/// The chats that are shown beside a page, while any is.
+const PANELS: &str = "panels.json";
 /// There while the user wants the extension to have `debugger`. In the directory
 /// of a connection: while the extension at its end has it.
 const CONTROL: &str = "control";
@@ -76,9 +79,14 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "control.js",
     "inspect.js",
     "page.js",
+    "markdown.js",
+    "panel.html",
+    "panel.css",
+    "panel.js",
     "popup.html",
     "popup.css",
     "popup.js",
+    "site.js",
     "icons/32.png",
     "icons/128.png",
     "_locales/de/messages.json",
@@ -374,6 +382,7 @@ fn pass_on(
         let (chrome, closed) = (chrome.clone(), closed.clone());
         let running = running.clone();
         move || {
+            let mut panels = BTreeSet::new();
             while let Ok(Some(message)) = read_message(&mut input) {
                 if message["type"] == "hello" {
                     let control = message["control"] == true;
@@ -386,12 +395,27 @@ fn pass_on(
                     }
                     continue;
                 }
+                if let (Some("panel"), Some(panel)) =
+                    (message["type"].as_str(), message["panel"].as_str())
+                {
+                    if message["op"] == "close" {
+                        panels.remove(panel);
+                    } else {
+                        panels.insert(panel.to_string());
+                    }
+                }
                 receive(&directory, &own, &chrome, message);
+            }
+            // The browser is gone, and its panels had no time to say so.
+            for panel in panels {
+                let close = json!({ "type": "panel", "panel": panel, "op": "close" });
+                let _ = ask_app(&directory.join(QUESTIONS), close);
             }
             closed.store(true, Ordering::Release);
         }
     });
     let mut looked: Option<Instant> = None;
+    let mut shown = None;
     // The directory goes when the user removes the extension in the settings.
     while !closed.load(Ordering::Acquire) && helper_requests::is_open(&own) {
         let running = running.lock().ok().and_then(|running| running.clone());
@@ -402,6 +426,16 @@ fn pass_on(
             if let Some(version) = other_edition(directory, &running) {
                 let _ = chrome.send(&json!({ "type": "reload", "version": version }));
             }
+        }
+        let panels = changed(&directory.join(PANELS));
+        if panels != shown {
+            // Without the file, no panel shows a chat.
+            let views = fs::read(directory.join(PANELS))
+                .ok()
+                .and_then(|views| serde_json::from_slice(&views).ok())
+                .unwrap_or_else(|| json!({}));
+            let _ = chrome.send(&json!({ "type": "panels", "views": views }));
+            shown = panels;
         }
         for (id, action) in helper_requests::take::<Value>(&own) {
             let sent = send_files(&own, &chrome, &action)
@@ -414,6 +448,12 @@ fn pass_on(
     }
     let _ = fs::remove_dir_all(&own);
     Ok(())
+}
+
+/// Tells one state of a file from another. It is replaced as a whole.
+fn changed(path: &Path) -> Option<(SystemTime, u64)> {
+    let metadata = fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
 }
 
 /// Sends the files of a step ahead of it, in parts that Chrome accepts.
@@ -491,7 +531,7 @@ fn receive<W: Write + Send + 'static>(
     let id = message["id"].as_str().unwrap_or_default().to_string();
     match message["type"].as_str() {
         // On its own, because the app may take a moment, and answers must not wait.
-        Some("ask") => {
+        Some("ask" | "panel") => {
             let (directory, chrome) = (directory.join(QUESTIONS), chrome.clone());
             std::thread::spawn(move || {
                 let mut answer = json!({ "type": "asked", "id": id });
@@ -544,10 +584,50 @@ struct Question {
     page: Page,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PanelOp {
+    Open,
+    Close,
+    Send,
+    Stop,
+    Show,
+}
+
+/// See `browserPanel.ts`.
+#[derive(Debug, Serialize, Deserialize)]
+struct PanelStep {
+    panel: String,
+    op: PanelOp,
+    #[serde(default)]
+    chat: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    page: Option<Page>,
+}
+
+/// What the user does in the extension.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum FromUser {
+    /// In the popup: a question for a new chat.
+    Ask(Question),
+    /// In the panel beside a page, which shows a chat.
+    Panel(PanelStep),
+}
+
 fn ask_app(directory: &Path, message: Value) -> Result<(), String> {
-    let question: Question = serde_json::from_value(message).map_err(|error| error.to_string())?;
-    let length = question.question.chars().count();
-    if question.question.trim().is_empty() || length > MAX_QUESTION_CHARS {
+    let question: FromUser = serde_json::from_value(message).map_err(|error| error.to_string())?;
+    let text = match &question {
+        FromUser::Ask(question) => Some(&question.question),
+        FromUser::Panel(step) if step.op == PanelOp::Send => {
+            Some(step.text.as_ref().ok_or("There is no text to send")?)
+        }
+        FromUser::Panel(_) => None,
+    };
+    if text.is_some_and(|text| text.trim().is_empty() || text.chars().count() > MAX_QUESTION_CHARS)
+    {
         return Err("The question is empty or too long".to_string());
     }
     if helper_requests::helper_since(directory).is_none() {
@@ -564,7 +644,11 @@ fn answer_questions(app: &tauri::AppHandle, directory: &Path) {
     STARTED.call_once(|| {
         std::thread::spawn(move || {
             let ended = helper_requests::serve(&directory, |question| {
-                start_chat(&app, &question).map(|()| Value::Null)
+                match &question {
+                    FromUser::Ask(question) => start_chat(&app, question),
+                    FromUser::Panel(step) => follow_panel(&app, step),
+                }
+                .map(|()| Value::Null)
             });
             if let Err(error) = ended {
                 eprintln!("chrome: questions from the extension do not arrive: {error}");
@@ -587,12 +671,47 @@ fn start_chat(app: &tauri::AppHandle, question: &Question) -> Result<(), String>
         }),
     )
     .map_err(|error| error.to_string())?;
+    bring_to_front(app);
+    Ok(())
+}
+
+fn follow_panel(app: &tauri::AppHandle, step: &PanelStep) -> Result<(), String> {
+    app.emit_to("main", "chrome://panel", step)
+        .map_err(|error| error.to_string())?;
+    if step.op == PanelOp::Show {
+        bring_to_front(app);
+    }
+    Ok(())
+}
+
+fn bring_to_front(app: &tauri::AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.show();
         let _ = main.unminimize();
         let _ = main.set_focus();
     }
-    Ok(())
+}
+
+fn show_panels(directory: &Path, views: &Value) -> Result<(), String> {
+    let path = directory.join(PANELS);
+    if views.as_object().is_none_or(serde_json::Map::is_empty) {
+        return match fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let views = serde_json::to_vec(views).map_err(|error| error.to_string())?;
+    // With room for what goes around it.
+    if views.len() > MAX_TO_CHROME - 1024 {
+        return Err("This is more than Chrome accepts at once".to_string());
+    }
+    atomic_write_private(&path, &views, true)
+}
+
+/// `views`: what each open panel shows, by the panel's id.
+#[tauri::command]
+pub async fn chrome_panels_show(views: Value) -> Result<(), String> {
+    show_panels(&directory()?, &views)
 }
 
 /// Brings what Chrome uses up to date with this version of the app.
@@ -603,6 +722,8 @@ pub(crate) fn start(app: &tauri::AppHandle) {
             if !directory.join(EXTENSION).is_dir() {
                 return Ok(());
             }
+            // From before this start: nobody follows those chats any more.
+            show_panels(&directory, &Value::Null)?;
             answer_questions(&app, &directory);
             set_up(&directory, &browsers(), &lasting_program(&directory)?)
         });
@@ -749,6 +870,7 @@ fn remove(directory: &Path, browsers: &[Browser]) -> Result<(), String> {
             _ => {}
         }
     }
+    show_panels(directory, &Value::Null)?;
     want_control(directory, false)
 }
 
@@ -1074,8 +1196,11 @@ mod tests {
         helper_requests::open(&questions).unwrap();
         extension.send(question);
         let asked = loop {
-            if let Some((id, asked)) = helper_requests::take::<Question>(&questions).pop() {
+            if let Some((id, asked)) = helper_requests::take::<FromUser>(&questions).pop() {
                 helper_requests::answer(&questions, &id, &Ok(Value::Null)).unwrap();
+                let FromUser::Ask(asked) = asked else {
+                    panic!("{asked:?}");
+                };
                 break asked;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1086,8 +1211,52 @@ mod tests {
         );
         assert_eq!(extension.receive(), json!({ "type": "asked", "id": "q1" }));
 
-        // Chrome closes.
+        // A chat beside a page: what the user sends there, and what it shows.
+        extension
+            .send(json!({ "type": "panel", "id": "p1", "panel": "a", "op": "send", "text": " " }));
+        assert!(extension.receive()["error"]
+            .as_str()
+            .unwrap()
+            .contains("empty"));
+        extension.send(json!({ "type": "panel", "id": "p2", "panel": "a", "op": "send", "text": "Hi", "chat": "c" }));
+        loop {
+            if let Some((id, asked)) = helper_requests::take::<FromUser>(&questions).pop() {
+                helper_requests::answer(&questions, &id, &Ok(Value::Null)).unwrap();
+                let FromUser::Panel(step) = asked else {
+                    panic!("{asked:?}");
+                };
+                assert_eq!((step.op, step.chat.as_deref()), (PanelOp::Send, Some("c")));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(extension.receive(), json!({ "type": "asked", "id": "p2" }));
+        for views in [json!({ "a": { "title": "Hi" } }), json!({})] {
+            show_panels(&directory, &views).unwrap();
+            assert_eq!(
+                extension.receive(),
+                json!({ "type": "panels", "views": views })
+            );
+        }
+        let long = json!({ "a": "x".repeat(MAX_TO_CHROME) });
+        assert!(show_panels(&directory, &long).is_err());
+
+        // Chrome closes, with the panel still open.
         drop(extension);
+        loop {
+            if let Some((id, asked)) = helper_requests::take::<FromUser>(&questions).pop() {
+                helper_requests::answer(&questions, &id, &Ok(Value::Null)).unwrap();
+                assert!(matches!(
+                    asked,
+                    FromUser::Panel(PanelStep {
+                        op: PanelOp::Close,
+                        ..
+                    })
+                ));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         program.join().unwrap().unwrap();
         assert!(connections(&directory).is_empty());
         let _ = fs::remove_dir_all(&directory);

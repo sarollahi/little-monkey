@@ -8,6 +8,7 @@
 import { clickAt, drag, hover, pressKeys, release, takePicture, target, typeAtCursor } from "./control.js";
 import { readConsole, readNetwork } from "./inspect.js";
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
+import { siteOf } from "./site.js";
 
 const HOST = "com.littlemonkey.browser";
 const LOAD_TIMEOUT = 15000;
@@ -26,6 +27,10 @@ let wanted = null;
 const questions = new Map();
 /** Files on their way into a page: the parts of each, in base64. */
 const files = new Map();
+/** The open panels beside a page, by the id that each has given itself. */
+const panels = new Map();
+/** What the app shows in them, by the same ids. */
+let views = {};
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -53,6 +58,11 @@ async function receive(message) {
     return;
   }
   if (message.type === "file") return keepPart(message);
+  if (message.type === "panels") {
+    views = message.views;
+    for (const [id, panel] of panels) panel.postMessage({ view: views[id] });
+    return;
+  }
   // The app brought a newer version of this extension along.
   if (message.type === "reload") return reload(message.version);
   let answer;
@@ -93,23 +103,11 @@ async function reload(version) {
 
 // ------------------------------------------------------------- what is allowed
 
-/** The permission that covers `address`, or null for what is no website. */
-export function patternFor(address) {
-  let url;
-  try {
-    url = new URL(address);
-  } catch {
-    return null;
-  }
-  if (!["http:", "https:"].includes(url.protocol)) return null;
-  return { host: url.hostname, pattern: `${url.protocol}//${url.hostname}/*` };
-}
-
 const isAllowed = (pattern) => chrome.permissions.contains({ origins: [pattern] });
 
 /** Returns once the user has allowed the site, and fails when they do not. */
 async function requireSite(address) {
-  const site = patternFor(address);
+  const site = siteOf(address);
   if (!site) throw new Error("Only web addresses that start with http:// or https:// can be opened");
   if (await isAllowed(site.pattern)) return;
   wanted = site;
@@ -163,7 +161,7 @@ async function carryOut(action) {
 /** Chrome tells the address only of tabs whose site is allowed. */
 async function tabs() {
   const all = await chrome.tabs.query({});
-  const known = all.filter((tab) => tab.url && patternFor(tab.url));
+  const known = all.filter((tab) => tab.url && siteOf(tab.url));
   return {
     tabs: known.map((tab) => ({ tab: tab.id, title: tab.title, url: tab.url, ...(tab.active ? { in_front: true } : {}) })),
     tabs_of_sites_that_are_not_allowed: all.length - known.length,
@@ -201,7 +199,7 @@ async function usable(tab) {
   const found = await chrome.tabs.get(id).catch(() => {
     throw new Error(`There is no tab ${id} any more`);
   });
-  const site = found.url && patternFor(found.url);
+  const site = found.url && siteOf(found.url);
   if (!site || !await isAllowed(site.pattern)) {
     await release(id);
     throw new Error(`Tab ${id} shows a site that the user has not allowed. They can allow it by clicking the Little Monkey icon while that tab is in front.`);
@@ -266,22 +264,24 @@ async function step(tab, act) {
   }
 }
 
-// ------------------------------------------------------------------- the popup
+// ------------------------------------------------------- the popup and the panel
 
-function ask(question) {
+/** Passes on what the user did, and returns once the app has taken it. */
+function tellApp(message) {
   connect();
   return new Promise((answer) => {
     const id = crypto.randomUUID();
     questions.set(id, answer);
-    port.postMessage({ type: "ask", id, ...question });
+    port.postMessage({ ...message, id });
     setTimeout(() => {
       if (questions.delete(id)) answer({ error: "timeout" });
     }, 10000);
   });
 }
 
-async function answerPopup(message) {
-  if (message.type === "ask") return ask(message.question);
+async function answerUser(message) {
+  if (message.type === "ask") return tellApp({ type: "ask", ...message.question });
+  if (message.type === "panel") return tellApp({ type: "panel", ...message.step });
   if (message.type === "refuse") {
     if (wanted) await stopWaiting(wanted);
     return {};
@@ -294,8 +294,20 @@ async function answerPopup(message) {
 
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (sender.id !== chrome.runtime.id) return false;
-  answerPopup(message).then(answer, (error) => answer({ error: error?.message ?? String(error) }));
+  answerUser(message).then(answer, (error) => answer({ error: error?.message ?? String(error) }));
   return true;
+});
+
+// Each panel keeps a connection open, which ends with it.
+chrome.runtime.onConnect.addListener((panel) => {
+  const id = /^panel (\S+)$/.exec(panel.name)?.[1];
+  if (!id) return;
+  panels.set(id, panel);
+  panel.postMessage({ view: views[id] });
+  panel.onDisconnect.addListener(() => {
+    panels.delete(id);
+    void tellApp({ type: "panel", panel: id, op: "close" });
+  });
 });
 
 // It worked, so the same change counts again another time.

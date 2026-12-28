@@ -53,5 +53,46 @@
   },
   "siteHint": {
     "message": "그곳에서 내 로그인 상태로 나를 대신해 동작합니다. 앱은 여전히 단계마다 사용자에게 확인합니다."
+  },
+  "openPanel": {
+    "message": "페이지 옆에 열기"
+  },
+  "newChat": {
+    "message": "새 채팅"
+  },
+  "openInApp": {
+    "message": "앱에서 열기"
+  },
+  "panelEmpty": {
+    "message": "질문하거나, 허용한 사이트에서 할 일을 에이전트에게 맡기세요. 채팅은 여기와 Little Monkey에 표시됩니다."
+  },
+  "asksInApp": {
+    "message": "에이전트가 답을 기다리고 있습니다. 안전을 위해 답은 Little Monkey에서 합니다."
+  },
+  "write": {
+    "message": "Little Monkey에게 쓰기"
+  },
+  "send": {
+    "message": "보내기"
+  },
+  "stop": {
+    "message": "중지"
+  },
+  "working": {
+    "message": "Little Monkey가 작업 중입니다…"
+  },
+  "withPage": {
+    "message": "“$PAGE$”의 텍스트도 보내기",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "이 페이지도 보내려면 먼저 Little Monkey 아이콘을 클릭하세요."
+  },
+  "pageChanged": {
+    "message": "페이지가 바뀌었습니다. 함께 보낼 내용을 확인하고 다시 보내세요."
   }
 }

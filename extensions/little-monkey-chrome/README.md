@@ -9,6 +9,8 @@ There is nothing to build. The app contains these files, writes them to a folder
 - `control.js` takes pictures and has a mouse and keyboard, through Chrome's `debugger` permission.
 - `inspect.js` reads the console and the network, through the same permission.
 - `popup.*` is what opens when the icon is clicked.
+- `panel.*` is the chat beside the page, and `markdown.js` shows the answers in it. The app has the chat: it passes what the panel shows through a file (`src/lib/browserPanel.ts`), and a question of the agent is answered only there, because any program of the user could write such a file.
+- `site.js` tells which site an address belongs to.
 - `src-tauri/src/chrome_bridge.rs` is the other end. Chrome starts `monkey-cli` and exchanges messages with it (native messaging). No port is opened.
 
 The extension has no access to any site when it is installed. The user allows each site in the popup, which is a Chrome permission: Chrome enforces it, and the user can take it back there or in Chrome's own settings.

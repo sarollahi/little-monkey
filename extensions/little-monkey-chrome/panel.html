@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="color-scheme" content="light dark">
+    <title>Little Monkey</title>
+    <link rel="stylesheet" href="popup.css">
+    <link rel="stylesheet" href="panel.css">
+  </head>
+  <body>
+    <header>
+      <img src="icons/32.png" alt="" width="20" height="20">
+      <h1 id="title">Little Monkey</h1>
+      <button id="show" data-text="openInApp" hidden></button>
+      <button id="newChat" data-text="newChat" hidden></button>
+    </header>
+    <p id="missing" data-text="missing" hidden></p>
+    <main id="messages" tabindex="-1">
+      <p id="empty" class="hint" data-text="panelEmpty"></p>
+    </main>
+    <section id="asks" hidden>
+      <p data-text="asksInApp"></p>
+      <div class="buttons"><button id="answerInApp" class="primary" data-text="openInApp"></button></div>
+    </section>
+    <form id="write">
+      <p id="working" role="status" class="hint"></p>
+      <p id="wrong" role="alert"></p>
+      <label class="page"><input id="withPage" type="checkbox"><span id="pageText"></span></label>
+      <textarea id="text" rows="3" autofocus></textarea>
+      <div class="buttons">
+        <button id="stop" type="button" data-text="stop" hidden></button>
+        <button id="send" class="primary" data-text="send"></button>
+      </div>
+    </form>
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>
