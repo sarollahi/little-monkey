@@ -62,6 +62,23 @@ test("the browser extension is released under a version of its own", () => {
   assert.match(workflow.split("releaseBody: |")[1].split("generateReleaseNotes")[0], /little-monkey-chrome-<version>\.zip/);
 });
 
+test("the extension for Safari is released only with the app's own signature", () => {
+  const job = workflow.split("\n      - name: Verify actual macOS app Developer ID signature")[1]?.split("\n      - name: ")[0] ?? "";
+  const own = job.split('SAFARI="$APP/Contents/PlugIns/LittleMonkeySafari.appex"')[1];
+  assert.ok(own, "the release does not look at the extension for Safari");
+  for (const wanted of [
+    'codesign --verify --strict --verbose=2 "$SAFARI"',
+    "Authority=Developer ID Application:",
+    "TeamIdentifier=$APPLE_TEAM_ID",
+    "flags=.*runtime",
+    "^Timestamp=",
+    "com.apple.security.app-sandbox",
+  ]) assert.ok(own.includes(wanted), wanted);
+  // It is signed while the app is built, so the certificate has to be there before.
+  assert.ok(workflow.indexOf("Import Apple signing certificate") < workflow.indexOf("uses: tauri-apps/tauri-action@"));
+  assert.match(workflow.split("uses: tauri-apps/tauri-action@")[1].split("with:")[0], /APPLE_SIGNING_IDENTITY: /);
+});
+
 test("fast release gate actually executes source-commit and signing-key tests", () => {
   const fast = readFileSync(new URL("../.github/workflows/release-contract-fast.yml", import.meta.url), "utf8");
   const execution = fast.split("      - name: Real Node tests of all offline acceptance and publication contracts")[1]
@@ -71,6 +88,7 @@ test("fast release gate actually executes source-commit and signing-key tests", 
   assert.match(execution, /scripts\/release-trust-pins\.test\.mjs/);
   assert.match(execution, /scripts\/release-manifest-gate\.test\.mjs/);
   assert.match(execution, /scripts\/package-chrome-extension\.test\.mjs/);
+  assert.match(execution, /scripts\/build-safari-extension\.test\.mjs/);
   assert.match(execution, /scripts\/lib\/attack\/attacks\.test\.mjs/);
 });
 

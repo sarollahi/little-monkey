@@ -8,6 +8,7 @@
 import { clickAt, drag, hover, pressKeys, release, takePicture, target, typeAtCursor } from "./control.js";
 import { readConsole, readNetwork } from "./inspect.js";
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
+import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { siteOf } from "./site.js";
 
 const HOST = "com.littlemonkey.browser";
@@ -40,12 +41,12 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function connect() {
   if (port) return;
-  const opened = chrome.runtime.connectNative(HOST);
+  const opened = IN_SAFARI ? connectInSafari(HOST) : chrome.runtime.connectNative(HOST);
   port = opened;
   problem = "";
   opened.onMessage.addListener((message) => void receive(message));
   opened.onDisconnect.addListener(() => {
-    problem = chrome.runtime.lastError?.message ?? "";
+    problem = chrome.runtime.lastError?.message ?? opened.problem ?? "";
     if (port === opened) port = null;
     for (const answer of questions.values()) answer({ error: "disconnected" });
     questions.clear();

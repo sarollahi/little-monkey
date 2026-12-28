@@ -152,6 +152,13 @@ const LORA_TRAINING_GGUF = [
   ".github/actions/lora-training-gguf/**",
 ];
 
+const SAFARI = [
+  "scripts/build-safari-extension.mjs",
+  "src-tauri/safari/**",
+  "extensions/little-monkey-chrome/**",
+  ".github/actions/safari-extension/**",
+];
+
 const LINUX = "ubuntu-22.04";
 const WINDOWS = "windows-latest";
 const MAC = "macos-latest";
@@ -216,6 +223,7 @@ export const CHECKS = {
     ...on(LINUX, "service-webchat", 45, service("webchat")),
     ...on(LINUX, "messaging-harnesses", 60, MESSAGING_HARNESSES),
     ...on("macos-15", "imessage-harness", 30, IMESSAGE),
+    ...on("macos-15", "safari-extension", 15, SAFARI),
     ...on("macos-15", "mlx-hardware", 50, MLX),
     ...on("macos-15", "lora-training", 90, LORA_TRAINING),
     ...on([LINUX, WINDOWS], "lora-training-gguf", 90, LORA_TRAINING_GGUF),

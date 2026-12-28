@@ -63,7 +63,7 @@ test("the packages hold exactly the files that the app brings along", (context) 
 test("each browser gets its own manifest, as manifest.json", (context) => {
   const { root, commit } = repository(context);
   const firefox = JSON.stringify({ version: "1.0.0", "of-firefox": 'é "quoted"\n' }, null, 2) + "\n";
-  commit({ "manifest.firefox.json": firefox });
+  commit({ "manifest.firefox.json": firefox, "manifest.safari.json": manifest("1.0.0") });
   // Its contents, which are stored or packed: sizes are enough to tell them apart.
   for (const [browser, content] of [["chrome", manifest("1.0.0")], ["firefox", firefox]]) {
     const file = packageExtension(temporary(context), browser, root);

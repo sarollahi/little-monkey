@@ -31,7 +31,7 @@ runs:
         "extension-host-runtime", "extension-sdk-guests", "graphics-cards",
         "hnsw-acceptance", "imessage-harness", "local-whisper", "lora-training",
         "lora-training-gguf",
-        "messaging-harnesses", "mlx-hardware", "rust-tests", "sd-runtime", "sd-rust-compile",
+        "messaging-harnesses", "mlx-hardware", "rust-tests", "safari-extension", "sd-runtime", "sd-rust-compile",
         "service-email", "service-home-assistant", "service-matrix",
         "service-mattermost", "service-webchat", "wake-word-bundle",
         "wake-word-runtime", "whisper-bundle", "whisper-transcription"]'), inputs.check)
@@ -165,6 +165,9 @@ runs:
       with:
         runner: ${{ inputs.runner }}
         save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'safari-extension'
+      uses: ./.github/actions/safari-extension
 
     - if: inputs.check == 'sd-runtime'
       uses: ./.github/actions/sd-runtime

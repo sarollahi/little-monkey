@@ -10,7 +10,8 @@ const texts = Object.fromEntries(languages.map((language) => [language, JSON.par
 
 it("is brought along by the app in full", () => {
   const files = fs.readdirSync(here, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && !/\.test\.js$|\.md$/.test(entry.name))
+    // The one for Safari comes with the app's own part in Safari.
+    .filter((entry) => entry.isFile() && !/\.test\.js$|\.md$|^manifest\.safari\.json$/.test(entry.name))
     .map((entry) => path.relative(here, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
   const listed = [...bridge.match(/extension_files!\[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map(([, name]) => name);
   expect(listed.sort()).toEqual(files.sort());
@@ -39,6 +40,17 @@ it("is the same extension in Firefox, as far as Firefox has it", () => {
   expect(firefox.sidebar_action.default_panel).toBe(chrome.side_panel.default_path);
   expect(firefox.host_permissions).toBeUndefined();
   expect(bridge).toContain(`"${firefox.browser_specific_settings.gecko.id}"`);
+});
+
+it("is the same extension in Safari, as far as Safari has it", () => {
+  const [chrome, safari] = ["manifest.json", "manifest.safari.json"].map((name) => JSON.parse(read(name)));
+  for (const key of ["name", "description", "version", "default_locale", "optional_host_permissions", "icons", "action"]) {
+    expect(safari[key], key).toEqual(chrome[key]);
+  }
+  expect(safari.permissions).toEqual(chrome.permissions.filter((one) => !["sidePanel", "tabGroups"].includes(one)));
+  // Safari does not start a worker of this version of manifests reliably.
+  expect(safari.background).toEqual({ scripts: [chrome.background.service_worker], type: "module" });
+  expect(safari.host_permissions).toBeUndefined();
 });
 
 it("asks for no site up front, and can never use one that the user did not allow", () => {
