@@ -39,7 +39,7 @@ use little_monkey_lib::server::{
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,6 +53,10 @@ const TEST_TOKEN: &str = "lmk-conformance-suite-test-token";
 const MODEL_ID: &str = "conformance-test-model";
 
 const READY_BUDGET: Duration = Duration::from_secs(10);
+
+/// How many ports [`Node::start`] tries. Three is enough for a lost port and
+/// few enough that a node that cannot start still fails fast.
+const START_ATTEMPTS: usize = 3;
 
 fn next_test_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -194,7 +198,7 @@ fn runtime_endpoints_listing(models: &str) -> CliRuntimeEndpoints {
 }
 
 struct Node {
-    base: String,
+    port: u16,
     data_dir: PathBuf,
     accept_loop: tokio::task::JoinHandle<Result<(), String>>,
 }
@@ -202,6 +206,43 @@ struct Node {
 impl Node {
     async fn start(label: &str, endpoints: CliRuntimeEndpoints) -> Option<Self> {
         let port = free_loopback_port().await?;
+        Self::start_on(port, label, endpoints).await
+    }
+
+    /// Starts on `port`, or on a new one if that is lost.
+    ///
+    /// `free_loopback_port` has released the port, and the node binds it only
+    /// later, inside its own task. A parallel test can take it in between.
+    ///
+    /// The last attempt panics with the real exit, so a node that cannot start
+    /// at all is reported and not retried into silence.
+    async fn start_on(mut port: u16, label: &str, endpoints: CliRuntimeEndpoints) -> Option<Self> {
+        for attempt in 1..=START_ATTEMPTS {
+            match Self::try_start(port, label, endpoints.clone()).await {
+                Ok(node) => return Some(node),
+                Err(outcome) if attempt < START_ATTEMPTS => eprintln!(
+                    "node start attempt {attempt} exited before readiness ({outcome}); \
+                     retrying on a new port"
+                ),
+                Err(outcome) => panic!("the node exited before readiness: {outcome}"),
+            }
+            port = free_loopback_port().await?;
+        }
+        unreachable!("the last attempt either returns or panics");
+    }
+
+    /// One start attempt on `port`. `Err` means that the node ended before it
+    /// was ready, which the caller retries.
+    ///
+    /// An answer from `port` does not make this node ready: if it lost the
+    /// port, the node of the test that took it answers `/health` just as well,
+    /// and the suite would grade that one. So the answer counts only once this
+    /// node has handled a request itself.
+    async fn try_start(
+        port: u16,
+        label: &str,
+        endpoints: CliRuntimeEndpoints,
+    ) -> Result<Self, String> {
         let data_dir = std::env::temp_dir().join(format!(
             "conformance-suite-{label}-{}-{}",
             std::process::id(),
@@ -236,16 +277,27 @@ impl Node {
         save_config_impl(&config_path, &config).expect("write the node's config");
         let m3_hub = test_m3_hub(&data_dir.join("m3-test-hub"));
 
+        // The node asks for the custom providers on every request before it
+        // answers, and nothing else holds this closure. A call therefore proves
+        // that this node owns the port.
+        let handled_a_request = Arc::new(AtomicBool::new(false));
+        let load_custom_providers = {
+            let handled_a_request = handled_a_request.clone();
+            move || {
+                handled_a_request.store(true, Ordering::SeqCst);
+                Vec::new()
+            }
+        };
         let accept_loop = tokio::spawn(run_cli_server_with_m3_hub_and_endpoints(
             port,
             config_path,
             m3_hub,
             endpoints,
-            Vec::new,
+            load_custom_providers,
         ));
 
         let mut node = Node {
-            base: format!("http://127.0.0.1:{port}"),
+            port,
             data_dir,
             accept_loop,
         };
@@ -255,27 +307,34 @@ impl Node {
             .timeout(READY_BUDGET)
             .build()
             .expect("readiness client");
+        // Let the node bind first. If it lost the port it has then already
+        // ended, and no probe goes to the node of another test.
+        tokio::task::yield_now().await;
         for _ in 0..200 {
-            if client
-                .get(format!("{}/health", node.base))
-                .send()
-                .await
-                .is_ok()
-            {
-                return Some(node);
-            }
             if node.accept_loop.is_finished() {
                 let outcome = (&mut node.accept_loop).await;
-                panic!("the node exited before readiness: {outcome:?}");
+                return Err(format!("{outcome:?}"));
+            }
+            let answered = client
+                .get(format!("{}/health", node.base()))
+                .send()
+                .await
+                .is_ok();
+            if answered && handled_a_request.load(Ordering::SeqCst) {
+                return Ok(node);
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("the node never answered /health");
+        panic!("the node itself never answered /health on 127.0.0.1:{port}");
+    }
+
+    fn base(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
     }
 
     fn options(&self) -> SuiteOptions {
         SuiteOptions {
-            base_url: self.base.clone(),
+            base_url: self.base(),
             token: Some(TEST_TOKEN.to_string()),
             sections: Vec::new(),
             model: None,
@@ -317,6 +376,23 @@ fn failures(report: &conformance::ConformanceReport) -> String {
         }
     }
     out
+}
+
+/// Forces the clash that parallel tests hit only now and then: the port is gone
+/// before the node binds it, and the node that has it answers `/health`.
+#[tokio::test]
+async fn a_node_that_lost_its_port_starts_on_a_new_one() {
+    let Some(other) = Node::start("port-owner", empty_runtime_endpoints()).await else {
+        return;
+    };
+    let Some(node) = Node::start_on(other.port, "port-lost", serving_runtime_endpoints()).await
+    else {
+        return;
+    };
+    assert_ne!(
+        node.port, other.port,
+        "another test's node answered /health and was taken for this test's own"
+    );
 }
 
 /// The headline: a real node, a real socket, the published suite, a verdict.
