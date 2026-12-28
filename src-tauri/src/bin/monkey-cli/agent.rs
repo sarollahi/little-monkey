@@ -1621,7 +1621,8 @@ async fn execute_tool_call(
             browser_panel_tool::run(perms, &args, &options.chat_id, options.pictures).await
         }
         chrome_tool::NAME if options.beside_the_app => {
-            chrome_tool::run(perms, &args, options.pictures).await
+            let files = options.remote_workspace.is_none();
+            chrome_tool::run(state, perms, &args, options.pictures, files).await
         }
         simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {
@@ -2312,7 +2313,11 @@ async fn run_tool_loop(
             tools_vec.extend(dev_server_tool::definition(state, perms));
         }
         tools_vec.extend(browser_panel_tool::definition(options.pictures));
-        tools_vec.extend(chrome_tool::definition(perms, options.pictures));
+        tools_vec.extend(chrome_tool::definition(
+            perms,
+            options.pictures,
+            options.remote_workspace.is_none(),
+        ));
         tools_vec.extend(simulator_tool::definition());
     }
     // `task` is offered only when `--subagents` was given — mirrors the

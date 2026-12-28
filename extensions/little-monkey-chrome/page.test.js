@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { clickElement, coveredParts, pageForQuestion, readPage, targetAt, typeText } from "./page.js";
+import { clickElement, coveredParts, pageForQuestion, putFiles, readPage, targetAt, typeText } from "./page.js";
 
 // jsdom lays nothing out.
 Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 });
@@ -98,4 +98,36 @@ it("names what a picture must not show", () => {
   document.querySelector("div").attachShadow({ mode: "open" }).innerHTML = `<input autocomplete="one-time-code">`;
   Object.defineProperty(document.querySelector("iframe"), "contentDocument", { value: null });
   expect(coveredParts().parts).toEqual(Array(4).fill({ x: 3, y: 4, width: 10, height: 10 }));
+});
+
+it("puts files into a field, or drops them where the page takes them", () => {
+  // jsdom has neither, and its field takes no other list.
+  vi.stubGlobal("DataTransfer", class {
+    files = [];
+    items = { add: (file) => this.files.push(file) };
+  });
+  vi.stubGlobal("DragEvent", class extends Event {
+    constructor(type, init) {
+      super(type, init);
+      this.dataTransfer = init.dataTransfer;
+    }
+  });
+  show(`<label>Receipt <input type="file" accept=".pdf" style="display:none"></label><button>Zone</button><button>Plain</button>`);
+  const [field, zone] = [document.querySelector("input"), document.querySelector("button")];
+  let taken = [];
+  Object.defineProperty(field, "files", { set: (files) => { taken = files; } });
+  const heard = vi.fn();
+  field.addEventListener("change", () => heard("change"));
+  zone.addEventListener("dragover", (event) => event.preventDefault());
+  zone.addEventListener("drop", (event) => heard(event.dataTransfer.files[0].name));
+
+  expect(readPage().elements[0]).toEqual({ element: 1, kind: "file", name: "Receipt", takes: ".pdf" });
+  const file = { name: "a.pdf", type: "application/pdf", data: btoa("pdf") };
+  expect(putFiles(1, [file])).toBe("");
+  expect(taken[0]).toMatchObject({ name: "a.pdf", type: "application/pdf", size: 3 });
+  expect(putFiles(1, [file, file])).toMatch(/only one/);
+  expect(putFiles(2, [file])).toBe("");
+  expect(putFiles(3, [file])).toMatch(/takes no files/);
+  expect(heard.mock.calls.flat()).toEqual(["change", "a.pdf"]);
+  vi.unstubAllGlobals();
 });

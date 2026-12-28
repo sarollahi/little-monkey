@@ -6,7 +6,7 @@
  * Only control.js could get past that, and checks for it itself.
  */
 import { clickAt, drag, hover, pressKeys, release, takePicture, target, typeAtCursor } from "./control.js";
-import { clickElement, readPage, scrollPage, typeText } from "./page.js";
+import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 
 const HOST = "com.littlemonkey.browser";
 const LOAD_TIMEOUT = 15000;
@@ -15,11 +15,16 @@ const SETTLE = 600;
 /** How long the user has to allow a site that the agent asks for. */
 const ALLOW_TIMEOUT = 60000;
 
+/** How long the parts of a file wait for the step that they belong to. */
+const FILE_TIMEOUT = 60000;
+
 let port = null;
 let problem = "";
 /** The site the agent waits for: `{ host, pattern }`. */
 let wanted = null;
 const questions = new Map();
+/** Files on their way into a page: the parts of each, in base64. */
+const files = new Map();
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -46,6 +51,7 @@ async function receive(message) {
     questions.delete(message.id);
     return;
   }
+  if (message.type === "file") return keepPart(message);
   // The app brought a newer version of this extension along.
   if (message.type === "reload") return reload(message.version);
   let answer;
@@ -55,6 +61,22 @@ async function receive(message) {
     answer = { id: message.id, error: error?.message ?? String(error) };
   }
   port?.postMessage(answer);
+}
+
+/** One message is too small for a file, so it arrives in parts, before its step. */
+function keepPart({ file, data }) {
+  if (!files.has(file)) {
+    files.set(file, []);
+    setTimeout(() => files.delete(file), FILE_TIMEOUT);
+  }
+  files.get(file).push(data);
+}
+
+function takeFile({ file, name, type }) {
+  const parts = files.get(file);
+  files.delete(file);
+  if (!parts) throw new Error(`${name} did not arrive. Try again.`);
+  return { name, type, data: parts.join("") };
 }
 
 /** As the app names it: with and without the permission are two. */
@@ -121,6 +143,10 @@ async function carryOut(action) {
     case "type": return step(await usable(action.tab), action.element === undefined
       ? (tab) => typeAtCursor(tab, action)
       : inPage(typeText, action.element, action.text, action.submit === true));
+    case "upload": {
+      const taken = action.files.map(takeFile);
+      return step(await usable(action.tab), inPage(putFiles, action.element, taken));
+    }
     case "scroll": return step(await usable(action.tab), inPage(scrollPage, action.up === true));
     case "look": return look(await usable(action.tab));
     case "target": return target(await usable(action.tab), action);
