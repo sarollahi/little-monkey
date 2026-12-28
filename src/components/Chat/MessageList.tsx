@@ -80,6 +80,7 @@ import {
   useSessionStore,
   type MessageTranslation,
 } from "../../store/sessionStore";
+import { useRunApprovalStore } from "../../store/runApprovalStore";
 import { liveTurnTokens, selectTurnStatus, useTurnStatusStore, type TurnStatus } from "../../store/turnStatusStore";
 import { formatCompactTokens, formatElapsed } from "../../lib/taskFormat";
 import { useCheckpointStore } from "../../store/checkpointStore";
@@ -198,7 +199,8 @@ function buildTimeline(messages: ChatMessage[], messageIndexOffset = 0): Timelin
     }
 
     if (msg.role === "assistant") {
-      const hasContent = textContent(msg.content).trim().length > 0;
+      // A background turn's tools are part of its message, also before its first word.
+      const hasContent = textContent(msg.content).trim().length > 0 || (msg.steps?.length ?? 0) > 0;
       const toolCalls = msg.tool_calls ?? [];
 
       if (hasContent) {
@@ -1011,6 +1013,7 @@ const STILL_THINKING_AFTER_MS = 60_000;
  */
 function TurnStatusLine({ status }: { status: TurnStatus }) {
   const { t } = useT();
+  const waits = useRunApprovalStore((state) => status.sessionId in state.waiting);
   const [, setTick] = useState(0);
   useEffect(() => {
     const interval = setInterval(() => setTick((value) => value + 1), 1000);
@@ -1020,9 +1023,11 @@ function TurnStatusLine({ status }: { status: TurnStatus }) {
   const elapsedMs = Date.now() - status.startedAt;
   const silentMs = Date.now() - status.lastEventAt;
   const { tokens, estimated } = liveTurnTokens(status);
-  const word = status.activity
-    ? `${liveActivityLabel(status.activity)}…`
-    : t(silentMs >= STILL_THINKING_AFTER_MS ? "MessageList.turnStatusStillThinking" : "MessageList.turnStatusThinking");
+  const word = waits
+    ? t("MessageList.turnStatusWaiting")
+    : status.activity
+      ? `${liveActivityLabel(status.activity)}…`
+      : t(silentMs >= STILL_THINKING_AFTER_MS ? "MessageList.turnStatusStillThinking" : "MessageList.turnStatusThinking");
 
   return (
     // Deliberately NOT a `role="status"` live region: the elapsed label

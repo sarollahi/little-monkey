@@ -101,6 +101,7 @@ import { useRulesStore } from '../store/rulesStore';
 import { captureConversationMemory } from './conversationAutoMemory';
 import { useCheckpointStore } from '../store/checkpointStore';
 import { usePermissionStore, type PermissionMode } from '../store/permissionStore';
+import { useRunApprovalStore } from '../store/runApprovalStore';
 import { useStackStore, type StackQueryResult } from '../store/stackStore';
 import { useMcpStore } from '../store/mcpStore';
 import { primaryRoot, useWorkspaceStore } from '../store/workspaceStore';
@@ -2025,7 +2026,9 @@ function daemonProjectionContent(
   projection: Awaited<ReturnType<typeof watchDaemonDesktopTurn>>,
 ): string {
   if (!projection.terminal) {
-    const attention = /Waiting for approval|paused|Reconnecting|Recovering|unavailable|incomplete/i
+    // The chat asks for it below the transcript, in the user's language.
+    if (projection.approval) return projection.output;
+    const attention = /paused|Reconnecting|Recovering|unavailable|incomplete/i
       .test(projection.status);
     return attention && projection.output
       ? `${projection.output}\n\n[Session: ${projection.status}]`
@@ -2094,7 +2097,9 @@ async function attachDaemonTurnToChat(
       },
       onProjection: (next) => {
         latestContent = daemonProjectionContent(next);
-        if (!observer) noteTurnWaiting(link.sessionId, !next.terminal && next.status.startsWith('Waiting for approval'));
+        const approval = next.terminal ? undefined : next.approval;
+        useRunApprovalStore.getState().note(link.sessionId, approval);
+        if (!observer) noteTurnWaiting(link.sessionId, approval !== undefined);
         useSessionStore.getState().updateMessageAt(link.sessionId, link.assistantIndex, {
           content: latestContent,
           steps: next.steps,
@@ -2134,6 +2139,7 @@ async function attachDaemonTurnToChat(
     // failure as terminal.
     throw error;
   } finally {
+    useRunApprovalStore.getState().note(link.sessionId, undefined);
     // Only terminal runs are removed by the successful path. A stopped UI
     // controller can return before the daemon commits Cancelled, so preserve
     // its link for startup recovery in that case.

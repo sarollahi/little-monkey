@@ -86,6 +86,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { openMicrophoneSettings } from "../../lib/microphoneAccess";
 import { TalkMenu } from "./TalkMenu";
 import { QueuedMessages } from "./QueuedMessages";
+import { RunApprovalBar } from "./RunApprovalBar";
 import { useFileDrop } from "./useFileDrop";
 import "../../lib/chatTitle";
 import { useNextPrompt } from "../../lib/nextPrompt";
@@ -1877,6 +1878,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
             <NewPullRequestBar sessionId={sessionId} />
           </Suspense>
         )}
+        <RunApprovalBar sessionId={sessionId} />
         <QueuedMessages
           sessionId={sessionId}
           running={sending}

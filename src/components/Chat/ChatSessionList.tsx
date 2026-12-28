@@ -18,6 +18,7 @@ import { useT } from "../../lib/i18n";
 import { ExternalConversationMenu, SessionMenu } from "../../app/lazyComponents";
 import { SessionListMenu, useEnvironmentLabel } from "./SessionListMenu";
 import { usePermissionStore } from "../../store/permissionStore";
+import { useRunApprovalStore } from "../../store/runApprovalStore";
 import { useSessionListViewStore } from "../../store/sessionListViewStore";
 import { useDraftStore } from "../../lib/composerDrafts";
 import { useExternalConversationStore } from "../../store/externalConversationStore";
@@ -179,7 +180,8 @@ export default function ChatSessionList() {
   const turnOutcomes = useSessionStore((state) => state.turnOutcomes);
   const turnSessions = useSessionStore((state) => state.turnSessions);
   const permissionQueue = usePermissionStore((state) => state.queue);
-  const awaitingPermission = sessionsAwaitingPermission(permissionQueue, turnSessions);
+  const runApprovals = useRunApprovalStore((state) => state.waiting);
+  const awaitingPermission = sessionsAwaitingPermission(permissionQueue, turnSessions, runApprovals);
   const newSession = useSessionStore((state) => state.newSession);
   const switchSession = useSessionStore((state) => state.switchSession);
   const renameSession = useSessionStore((state) => state.renameSession);
@@ -292,10 +294,10 @@ export default function ChatSessionList() {
         externalRow(conversation, externalMeta[`${conversation.environment} ${conversation.id}`]),
       ),
     ],
-    // `awaitingPermission` is a fresh Set every render; the queue it derives
-    // from is the real input.
+    // `awaitingPermission` is a fresh Set every render; what it derives from
+    // is the real input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessions, drafts, conversations, externalMeta, runningTurns, turnOutcomes, permissionQueue, t],
+    [sessions, drafts, conversations, externalMeta, runningTurns, turnOutcomes, permissionQueue, runApprovals, t],
   );
 
   const environments = useMemo(() => environmentOptions(rows), [rows]);

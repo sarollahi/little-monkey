@@ -43,6 +43,7 @@ import {
   saveActiveDaemonTurn,
   submitDaemonDesktopTurn,
   watchDaemonDesktopTurn,
+  type ActiveDaemonDesktopTurn,
   type DaemonTurnProjection,
 } from "./daemonDesktopTurn";
 
@@ -614,6 +615,28 @@ describe("daemon desktop routing and event replay", () => {
       terminal: true, terminalStatus: "needs_reconciliation",
       error: expect.stringContaining("ambiguous outcome"),
     });
+  });
+
+  it("still knows after a restart what a run waits for", async () => {
+    const events = [
+      { run_id: "r", sequence: 1, event: { type: "tool_proposed", payload: { tool_call_id: "c", tool_name: "write_file", arguments: { value: { path: "a.txt" } } } } },
+      { run_id: "r", sequence: 2, event: { type: "permission_requested", payload: {
+        request_id: "p", tool_call_id: "c", tool_name: "write_file", operation_sha256: "sha", expires_at_ms: Date.now() + 60_000, detail: "?", risk_level: null } } },
+      { run_id: "r", sequence: 3, event: { type: "awaiting_approval", payload: { request_id: "p", reason: "No interactive approval channel is available" } } },
+    ];
+    mocks.loadRunEvents.mockImplementation(async (_run: string, after: number) => events.filter(({ sequence }) => sequence > after) as RunEventEnvelopeWire[]);
+    mocks.getRun.mockResolvedValue({ status: "waiting_for_permission", lastSequence: 3 } as RunRecord);
+    const watch = (link: ActiveDaemonDesktopTurn) => {
+      const controller = new AbortController();
+      return watchDaemonDesktopTurn(link, controller.signal, { onProjection: () => controller.abort() }, false);
+    };
+    const approval = { runId: "r", requestId: "p", operationSha256: "sha", tool: "write_file", args: '{"path":"a.txt"}', question: "?", sensitive: false };
+    const link = { sessionId: "s", turnId: "t", runId: "r", assistantIndex: 1, lastSequence: 0, output: "" };
+    expect((await watch(link)).approval).toMatchObject(approval);
+    const saved = loadActiveDaemonTurns().find(({ runId }) => runId === "r")!;
+    expect(saved.lastSequence).toBe(3);
+    expect((await watch(saved)).approval).toMatchObject(approval);
+    removeActiveDaemonTurn("r");
   });
 
   it("detaches a recovered observer without cancelling daemon-owned execution", async () => {

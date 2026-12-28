@@ -85,7 +85,7 @@ async function reportEnd(sessionId: string, end: TurnEnd): Promise<void> {
   await show(sessionId, await describeEnd(session, end));
 }
 
-/** A background turn that waits for an approval, which is given in the inbox. */
+/** A background turn that waits for an approval, which its chat asks for. */
 async function reportWaiting(sessionId: string): Promise<void> {
   if (!useSessionStore.getState().runningTurns[sessionId] || (await looksAt(sessionId))) return;
   await show(sessionId, await t("TurnNotification.permission"));
