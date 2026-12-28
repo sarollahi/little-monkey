@@ -31,8 +31,9 @@ use tauri::{Emitter, Manager};
 use crate::helper_requests::{self, Answer};
 use crate::m4_runtime::atomic_write_private;
 
-/// Follows from `key` in the extension's manifest, wherever it is loaded from.
-const EXTENSION_ID: &str = "fccicjapppnkihelajkcfkehkgdljihp";
+/// The ID from the Chrome Web Store. It follows from `key` in the extension's
+/// manifest, so a copy that is loaded from a folder has it too.
+const EXTENSION_ID: &str = "fmoedbhkgjpkiooempmnehmeibafimno";
 /// The name the extension asks Chrome for.
 const HOST: &str = "com.littlemonkey.browser";
 
