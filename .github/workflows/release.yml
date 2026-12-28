@@ -286,7 +286,8 @@ jobs:
             The browser extension is attached as `little-monkey-chrome-<version>.zip`, for
             Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on
             macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which loads it
-            until it closes, because Mozilla has not signed it.
+            only until it closes. To keep it, install it from Mozilla's store:
+            https://addons.mozilla.org/firefox/addon/browser@little-monkey/
             The app brings the same files along: **Settings → Chrome** sets them up. Safari has
             its extension from the app, so there is no download for it.
 
