@@ -3,7 +3,9 @@
  * app's own small program for it (native messaging), so nothing listens on the
  * network. The agent only gets to sites that the user allowed in the popup:
  * Chrome itself refuses this extension every other page, and hides its address.
+ * Only control.js could get past that, and checks for it itself.
  */
+import { clickAt, drag, hover, pressKeys, release, takePicture, target, typeAtCursor } from "./control.js";
 import { clickElement, readPage, scrollPage, typeText } from "./page.js";
 
 const HOST = "com.littlemonkey.browser";
@@ -35,7 +37,7 @@ function connect() {
     for (const answer of questions.values()) answer({ error: "disconnected" });
     questions.clear();
   });
-  opened.postMessage({ type: "hello", version: chrome.runtime.getManifest().version });
+  opened.postMessage({ type: "hello", version: chrome.runtime.getManifest().version, control: Boolean(chrome.debugger) });
 }
 
 async function receive(message) {
@@ -55,10 +57,13 @@ async function receive(message) {
   port?.postMessage(answer);
 }
 
-/** Once per version: a copy from another folder never becomes the app's one. */
+/** As the app names it: with and without the permission are two. */
+const EDITION = `${chrome.runtime.getManifest().version}${chrome.debugger ? " with control" : ""}`;
+
+/** Once per edition: a copy from another folder never becomes the app's one. */
 async function reload(version) {
   const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
-  if (reloadedFor === version) return;
+  if (reloadedFor === version || version === EDITION) return;
   await chrome.storage.local.set({ reloadedFor: version });
   chrome.runtime.reload();
 }
@@ -110,9 +115,18 @@ async function carryOut(action) {
     case "tabs": return tabs();
     case "open": return open(action);
     case "read": return page(await usable(action.tab), action.from);
-    case "click": return step(await usable(action.tab), clickElement, [action.element]);
-    case "type": return step(await usable(action.tab), typeText, [action.element, action.text, action.submit === true]);
-    case "scroll": return step(await usable(action.tab), scrollPage, [action.up === true]);
+    case "click": return step(await usable(action.tab), action.how || action.x !== undefined
+      ? (tab) => clickAt(tab, action)
+      : inPage(clickElement, action.element));
+    case "type": return step(await usable(action.tab), action.element === undefined
+      ? (tab) => typeAtCursor(tab, action)
+      : inPage(typeText, action.element, action.text, action.submit === true));
+    case "scroll": return step(await usable(action.tab), inPage(scrollPage, action.up === true));
+    case "look": return look(await usable(action.tab));
+    case "target": return target(await usable(action.tab), action);
+    case "hover": return step(await usable(action.tab), (tab) => hover(tab, action));
+    case "drag": return step(await usable(action.tab), (tab) => drag(tab, action));
+    case "press": return step(await usable(action.tab), (tab) => pressKeys(tab, action));
     default: throw new Error(`This version of the extension does not know "${action.action}"`);
   }
 }
@@ -160,6 +174,7 @@ async function usable(tab) {
   });
   const site = found.url && patternFor(found.url);
   if (!site || !await isAllowed(site.pattern)) {
+    await release(id);
     throw new Error(`Tab ${id} shows a site that the user has not allowed. They can allow it by clicking the Little Monkey icon while that tab is in front.`);
   }
   await chrome.storage.session.set({ tab: id });
@@ -186,7 +201,19 @@ async function page(tab, from = 0) {
   return { tab, ...await run(tab, readPage, [from]) };
 }
 
-async function step(tab, func, args) {
+async function look(tab) {
+  await loaded(tab);
+  const picture = await takePicture(tab);
+  return { ...await page(tab), ...picture };
+}
+
+/** A step that `func` takes inside the page. It returns what is wrong. */
+const inPage = (func, ...args) => async (tab) => {
+  const wrong = await run(tab, func, args);
+  if (wrong) throw new Error(wrong);
+};
+
+async function step(tab, act) {
   const opened = [];
   // For a link that is cut off from its page, as target="_blank" is, Chrome
   // names the tab in front instead.
@@ -195,8 +222,7 @@ async function step(tab, func, args) {
   const note = ({ id, openerTabId }) => [tab, front?.id].includes(openerTabId) && opened.push(id);
   chrome.tabs.onCreated.addListener(note);
   try {
-    const wrong = await run(tab, func, args);
-    if (wrong) throw new Error(wrong);
+    await act(tab);
     await pause(SETTLE);
     const result = await page(tab);
     return opened.length ? { opened_tabs: opened, ...result } : result;
@@ -236,6 +262,9 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
   answerPopup(message).then(answer, (error) => answer({ error: error?.message ?? String(error) }));
   return true;
 });
+
+// It worked, so the same change counts again another time.
+chrome.storage.local.get("reloadedFor").then(({ reloadedFor }) => reloadedFor === EDITION && chrome.storage.local.remove("reloadedFor"));
 
 // An open connection keeps this worker alive. The app may be installed, or
 // updated, while Chrome runs, so it is tried again now and then.

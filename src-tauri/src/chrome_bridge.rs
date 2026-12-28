@@ -10,13 +10,18 @@
 //!
 //! Which sites the agent may use is not decided here. The user allows each one in
 //! Chrome, and Chrome itself refuses the extension every other page.
+//!
+//! Pictures of a page, and a mouse and keyboard like the user's, need Chrome's
+//! `debugger` permission. With it that is no longer so: the extension has to keep
+//! to the allowed sites itself. Chrome has no way to ask for it later, so it is in
+//! the manifest only while the user wants it, and the extension reloads for it.
 
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -37,6 +42,10 @@ const EXTENSION: &str = "extension";
 const PROGRAM: &str = "program";
 const CONNECTIONS: &str = "connections";
 const QUESTIONS: &str = "questions";
+/// There while the user wants the extension to have `debugger`. In the directory
+/// of a connection: while the extension at its end has it.
+const CONTROL: &str = "control";
+const CONTROL_PERMISSION: &str = "debugger";
 
 /// Longer than the extension may wait for the user and for the page together.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(100);
@@ -45,6 +54,8 @@ const QUESTION_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_TO_CHROME: usize = 1024 * 1024;
 const MAX_FROM_CHROME: usize = 8 * 1024 * 1024;
 const MAX_QUESTION_CHARS: usize = 20_000;
+/// How often a running extension is compared with the one on the disk.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
 macro_rules! extension_files {
     ($($name:literal),* $(,)?) => {
@@ -55,6 +66,7 @@ macro_rules! extension_files {
 const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.json",
     "background.js",
+    "control.js",
     "page.js",
     "popup.html",
     "popup.css",
@@ -92,15 +104,28 @@ pub enum Action {
     Click {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        element: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        how: Option<How>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
     },
+    /// Without an element: where the cursor is.
     Type {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
-        element: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
         text: String,
         #[serde(default)]
         submit: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
     },
     Scroll {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,6 +133,79 @@ pub enum Action {
         #[serde(default)]
         up: bool,
     },
+    /// Like [`Action::Read`], with a picture of the part in view.
+    Look {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+    },
+    /// Says what a step would meet, so that the user can be asked about that.
+    Target {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<u32>,
+    },
+    Hover {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+    },
+    Drag {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        from: Place,
+        to: Place,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen_to: Option<Seen>,
+    },
+    Press {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        key: String,
+        times: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum How {
+    Double,
+    Right,
+}
+
+/// A numbered element, or a point in the last picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<u32>,
+}
+
+/// What was there when the user was asked. The extension does nothing when it
+/// meets something else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seen {
+    pub kind: String,
+    pub name: String,
 }
 
 fn directory() -> Result<PathBuf, String> {
@@ -121,6 +219,13 @@ fn directory() -> Result<PathBuf, String> {
 /// Whether a Chrome with the extension is there to answer.
 pub fn is_connected() -> bool {
     directory().is_ok_and(|directory| connection(&directory).is_some())
+}
+
+/// Whether that Chrome can take pictures, and has a mouse and keyboard for us.
+pub fn has_control() -> bool {
+    directory().is_ok_and(|directory| {
+        connection(&directory).is_some_and(|connection| connection.join(CONTROL).is_file())
+    })
 }
 
 /// Has the extension carry out `action`. Blocks until then.
@@ -186,18 +291,41 @@ fn pass_on(
 
     let chrome = Chrome(Arc::new(Mutex::new(output)));
     let closed = Arc::new(AtomicBool::new(false));
+    let running = Arc::new(Mutex::new(None));
     std::thread::spawn({
         let (directory, own) = (directory.to_path_buf(), own.clone());
         let (chrome, closed) = (chrome.clone(), closed.clone());
+        let running = running.clone();
         move || {
             while let Ok(Some(message)) = read_message(&mut input) {
+                if message["type"] == "hello" {
+                    let control = message["control"] == true;
+                    if control {
+                        let _ = fs::write(own.join(CONTROL), []);
+                    }
+                    let version = message["version"].as_str().unwrap_or_default();
+                    if let Ok(mut running) = running.lock() {
+                        *running = Some(edition(version, control));
+                    }
+                    continue;
+                }
                 receive(&directory, &own, &chrome, message);
             }
             closed.store(true, Ordering::Release);
         }
     });
+    let mut looked: Option<Instant> = None;
     // The directory goes when the user removes the extension in the settings.
     while !closed.load(Ordering::Acquire) && helper_requests::is_open(&own) {
+        let running = running.lock().ok().and_then(|running| running.clone());
+        let due = looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN);
+        if let Some(running) = running.filter(|_| due) {
+            looked = Some(Instant::now());
+            // The extension reloads once for each, so it may hear of it again.
+            if let Some(version) = other_edition(directory, &running) {
+                let _ = chrome.send(&json!({ "type": "reload", "version": version }));
+            }
+        }
         for (id, action) in helper_requests::take::<Value>(&own) {
             if let Err(error) = chrome.send(&json!({ "id": &id, "action": action })) {
                 let _ = helper_requests::answer(&own, &id, &Err(error));
@@ -263,11 +391,6 @@ fn receive<W: Write + Send + 'static>(
 ) {
     let id = message["id"].as_str().unwrap_or_default().to_string();
     match message["type"].as_str() {
-        Some("hello") => {
-            if let Some(version) = newer_version(directory, message["version"].as_str()) {
-                let _ = chrome.send(&json!({ "type": "reload", "version": version }));
-            }
-        }
         // On its own, because the app may take a moment, and answers must not wait.
         Some("ask") => {
             let (directory, chrome) = (directory.join(QUESTIONS), chrome.clone());
@@ -289,12 +412,20 @@ fn receive<W: Write + Send + 'static>(
     }
 }
 
-/// The version that waits on the disk, when Chrome still runs another one.
-fn newer_version(directory: &Path, running: Option<&str>) -> Option<String> {
+/// The extension that waits on the disk, when Chrome still runs another one.
+fn other_edition(directory: &Path, running: &str) -> Option<String> {
     let manifest = fs::read(directory.join(EXTENSION).join("manifest.json")).ok()?;
     let manifest: Value = serde_json::from_slice(&manifest).ok()?;
-    let version = manifest["version"].as_str()?;
-    (Some(version) != running).then(|| version.to_string())
+    let control = manifest["permissions"]
+        .as_array()
+        .is_some_and(|all| all.iter().any(|one| one == CONTROL_PERMISSION));
+    let there = edition(manifest["version"].as_str()?, control);
+    (there != running).then_some(there)
+}
+
+/// The same version with and without the permission are two.
+fn edition(version: &str, control: bool) -> String {
+    format!("{version}{}", if control { " with control" } else { "" })
 }
 
 // ------------------------------------------------------------------- the app
@@ -460,8 +591,14 @@ fn browsers() -> Vec<Browser> {
 }
 
 fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), String> {
-    for (name, content) in FILES {
-        write_if_changed(&directory.join(EXTENSION).join(name), content)?;
+    // The manifest last: once it is there, a running extension reloads.
+    for (name, content) in FILES.iter().rev() {
+        let path = directory.join(EXTENSION).join(name);
+        if *name == "manifest.json" && directory.join(CONTROL).is_file() {
+            write_if_changed(&path, &with_control(content)?)?;
+        } else {
+            write_if_changed(&path, content)?;
+        }
     }
     let host = json!({
         "name": HOST,
@@ -478,6 +615,27 @@ fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), 
     Ok(())
 }
 
+fn with_control(manifest: &[u8]) -> Result<Vec<u8>, String> {
+    let mut manifest: Value =
+        serde_json::from_slice(manifest).map_err(|error| error.to_string())?;
+    manifest["permissions"]
+        .as_array_mut()
+        .ok_or("The extension's manifest has no permissions")?
+        .push(CONTROL_PERMISSION.into());
+    serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())
+}
+
+fn want_control(directory: &Path, on: bool) -> Result<(), String> {
+    let note = directory.join(CONTROL);
+    if on {
+        return write_if_changed(&note, b"");
+    }
+    match fs::remove_file(note) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
 fn remove(directory: &Path, browsers: &[Browser]) -> Result<(), String> {
     for browser in browsers {
         unregister(browser)
@@ -492,7 +650,7 @@ fn remove(directory: &Path, browsers: &[Browser]) -> Result<(), String> {
             _ => {}
         }
     }
-    Ok(())
+    want_control(directory, false)
 }
 
 fn write_if_changed(path: &Path, content: &[u8]) -> Result<(), String> {
@@ -590,6 +748,8 @@ pub struct ChromeExtensionView {
     folder: Option<String>,
     browsers: Vec<&'static str>,
     connected: bool,
+    /// Whether the user wants pictures, mouse and keyboard.
+    control: bool,
 }
 
 fn view(directory: &Path) -> ChromeExtensionView {
@@ -600,6 +760,7 @@ fn view(directory: &Path) -> ChromeExtensionView {
             .then(|| folder.to_string_lossy().into_owned()),
         browsers: browsers().iter().map(|browser| browser.name).collect(),
         connected: connection(directory).is_some(),
+        control: directory.join(CONTROL).is_file(),
     }
 }
 
@@ -613,6 +774,17 @@ pub async fn chrome_extension_set_up(app: tauri::AppHandle) -> Result<ChromeExte
     let directory = directory()?;
     set_up(&directory, &browsers(), &lasting_program(&directory)?)?;
     answer_questions(&app, &directory);
+    Ok(view(&directory))
+}
+
+#[tauri::command]
+pub async fn chrome_extension_set_control(on: bool) -> Result<ChromeExtensionView, String> {
+    let directory = directory()?;
+    if !directory.join(EXTENSION).is_dir() {
+        return Err("Set the extension up first".to_string());
+    }
+    want_control(&directory, on)?;
+    set_up(&directory, &browsers(), &lasting_program(&directory)?)?;
     Ok(view(&directory))
 }
 
@@ -665,8 +837,18 @@ mod tests {
             self.to_us.write_all(&bytes).unwrap();
         }
 
-        fn receive(&mut self) -> Value {
+        fn next(&mut self) -> Value {
             read_message(&mut self.from_us).unwrap().unwrap()
+        }
+
+        /// The next message that is not about another edition: those repeat.
+        fn receive(&mut self) -> Value {
+            loop {
+                let message = self.next();
+                if message["type"] != "reload" {
+                    return message;
+                }
+            }
         }
     }
 
@@ -693,11 +875,23 @@ mod tests {
         });
 
         extension.send(json!({ "type": "hello", "version": "1.0" }));
-        assert_eq!(
-            extension.receive(),
-            json!({ "type": "reload", "version": "2.0" })
-        );
+        let reload = json!({ "type": "reload", "version": "2.0" });
+        assert_eq!(extension.next(), reload);
         assert!(!left_over.exists());
+
+        // The same version with mouse and keyboard, which the user turned off.
+        let own = connection(&directory).unwrap();
+        assert!(!own.join(CONTROL).exists());
+        extension.send(json!({ "type": "hello", "version": "2.0", "control": true }));
+        while !own.join(CONTROL).exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(extension.next(), reload);
+        write_if_changed(
+            &directory.join(EXTENSION).join("manifest.json"),
+            br#"{"version":"2.0","permissions":["debugger"]}"#,
+        )
+        .unwrap();
 
         // A step of the agent, one that works and one that does not.
         for (answer, expected) in [
@@ -791,8 +985,31 @@ mod tests {
             );
         }
 
+        // Mouse and keyboard only while the user wants them, also after an update.
+        let has_permission = || {
+            let manifest = fs::read(directory.join(EXTENSION).join("manifest.json")).unwrap();
+            let manifest: Value = serde_json::from_slice(&manifest).unwrap();
+            let all = manifest["permissions"].as_array().unwrap().clone();
+            all.contains(&CONTROL_PERMISSION.into())
+        };
+        assert!(!has_permission());
+        want_control(&directory, true).unwrap();
+        for _ in 0..2 {
+            set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
+            assert!(has_permission() && view(&directory).control);
+        }
+        let there = other_edition(&directory, "").unwrap();
+        assert!(there.ends_with(" with control"));
+        assert_eq!(other_edition(&directory, &there), None);
+        want_control(&directory, false).unwrap();
+        want_control(&directory, false).unwrap();
+        set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
+        assert!(!has_permission());
+
+        want_control(&directory, true).unwrap();
         remove(&directory, &browsers).unwrap();
         remove(&directory, &browsers).unwrap();
+        assert!(!view(&directory).control);
         assert!(!host_file(&browsers[0]).exists() && !directory.join(EXTENSION).exists());
         assert!(others.exists());
         let _ = fs::remove_dir_all(&root);

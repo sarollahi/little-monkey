@@ -6,10 +6,13 @@ There is nothing to build. The app contains these files, writes them to a folder
 
 - `background.js` talks to the app and carries out the agent's steps.
 - `page.js` holds the functions that run inside a page.
+- `control.js` takes pictures and has a mouse and keyboard, through Chrome's `debugger` permission.
 - `popup.*` is what opens when the icon is clicked.
 - `src-tauri/src/chrome_bridge.rs` is the other end. Chrome starts `monkey-cli` and exchanges messages with it (native messaging). No port is opened.
 
 The extension has no access to any site when it is installed. The user allows each site in the popup, which is a Chrome permission: Chrome enforces it, and the user can take it back there or in Chrome's own settings.
+
+`debugger` is not in `manifest.json`, because Chrome does not let an extension ask for it later. The app adds it to its copy of the manifest while the user has the switch in **Settings → Chrome** on, and the extension reloads. With it, Chrome no longer keeps the extension to the allowed sites. Whatever uses it has to go through `allowed` in `control.js` first, which runs a script in the page: that, Chrome still refuses everywhere else. To try it with this folder, add the permission by hand and do not commit it; a test checks that.
 
 A new file must be added to the list in `chrome_bridge.rs`. Raise `version` in `manifest.json` with every change, because that is how an installed extension notices that it has to reload. It is the extension's own version, not the app's. A release stops before anything is built when the files changed since the last one and the version did not go up.
 

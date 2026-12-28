@@ -1486,6 +1486,8 @@ const translated: Record<string, string> = {
   "ChromeSettings.copied": "Copiado",
   "ChromeSettings.showFolder": "Mostrar carpeta",
   "ChromeSettings.allow": "Abre un sitio web, haz clic en el icono de Little Monkey y permite el sitio, o pregunta sobre la página.",
+  "ChromeSettings.control": "Permitir que el agente vea las páginas y use el ratón y el teclado",
+  "ChromeSettings.controlHint": "Para imágenes de una página, pasar el ratón por encima, arrastrar y pulsar teclas. Las imágenes van al modelo con el que chateas. Esto da a la extensión el permiso «debugger» de Chrome: Chrome muestra una barra mientras se usa, y ahí puedes detenerlo. Chrome deja entonces de limitar la extensión a los sitios que permitiste, así que lo comprueba la propia extensión. Se vuelve a cargar cuando cambias esto.",
   "ChromeSettings.remove": "Eliminar",
   "ChromeSettings.removeHint": "Elimina también la extensión del navegador.",
   "App.rightPanelSimulator": "iOS Simulator",

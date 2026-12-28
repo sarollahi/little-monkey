@@ -102,7 +102,8 @@ same files to a folder and shows where to load it. To use the download instead:
 3. Open `chrome://extensions`, turn **Developer mode** on, choose **Load
    unpacked** and pick that folder.
 
-Such a copy is not updated together with the app. The browsers it works in are
+Such a copy is not updated together with the app, and the switch for pictures, mouse
+and keyboard does not reach it. The browsers it works in are
 listed in [Limitations](limitations.md#enforcement-and-isolation).
 
 `node scripts/package-chrome-extension.mjs --out <folder>` makes the package from

@@ -1620,7 +1620,9 @@ async fn execute_tool_call(
         browser_panel_tool::NAME if options.beside_the_app => {
             browser_panel_tool::run(perms, &args, &options.chat_id, options.pictures).await
         }
-        chrome_tool::NAME if options.beside_the_app => chrome_tool::run(perms, &args).await,
+        chrome_tool::NAME if options.beside_the_app => {
+            chrome_tool::run(perms, &args, options.pictures).await
+        }
         simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {
             tools_cli::run_shell(
@@ -2310,7 +2312,7 @@ async fn run_tool_loop(
             tools_vec.extend(dev_server_tool::definition(state, perms));
         }
         tools_vec.extend(browser_panel_tool::definition(options.pictures));
-        tools_vec.extend(chrome_tool::definition(perms));
+        tools_vec.extend(chrome_tool::definition(perms, options.pictures));
         tools_vec.extend(simulator_tool::definition());
     }
     // `task` is offered only when `--subagents` was given — mirrors the
@@ -2710,8 +2712,13 @@ async fn run_tool_loop(
                 serde_json::json!({ "role": "tool", "tool_call_id": call.id, "content": model_content })
             });
             results.push(content);
-            if call.name == browser_panel_tool::NAME {
-                picture = browser_panel_tool::take_picture().or(picture);
+            let taken = match call.name.as_str() {
+                browser_panel_tool::NAME => Some(browser_panel_tool::take_picture()),
+                chrome_tool::NAME => Some(chrome_tool::take_picture()),
+                _ => None,
+            };
+            if let Some(taken) = taken {
+                picture = taken.or(picture);
                 if native {
                     if let Some(picture) = picture.take() {
                         tool_pictures::attach(history, native, picture);

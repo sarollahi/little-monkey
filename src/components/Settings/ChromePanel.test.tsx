@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { ChromePanel } from "./ChromePanel";
 
-const none = { folder: null, browsers: ["Google Chrome", "Brave"], connected: false };
+const none = { folder: null, browsers: ["Google Chrome", "Brave"], connected: false, control: false };
 const added = { ...none, folder: "/data/chrome/extension" };
 let answers: Record<string, unknown>;
 
@@ -34,6 +34,18 @@ it("sets the extension up, says how to add it, and takes it away again", async (
 
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   expect(await screen.findByRole("button", { name: "Set up" })).toBeTruthy();
+});
+
+it("gives the agent mouse and keyboard only when the user asks for it", async () => {
+  answers.chrome_extension_view = added;
+  answers.chrome_extension_set_control = { ...added, control: true };
+  render(<ChromePanel />);
+  const box = await screen.findByRole("checkbox", { name: /mouse and keyboard/ });
+  expect((box as HTMLInputElement).checked).toBe(false);
+  answers.chrome_extension_view = answers.chrome_extension_set_control;
+  fireEvent.click(box);
+  await waitFor(() => expect((box as HTMLInputElement).checked).toBe(true));
+  expect(invoke).toHaveBeenCalledWith("chrome_extension_set_control", { on: true });
 });
 
 it("notices when the browser connects", async () => {

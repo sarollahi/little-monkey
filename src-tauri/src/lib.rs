@@ -1480,6 +1480,7 @@ pub fn run() {
             ios_simulator::ios_simulator_touch,
             chrome_bridge::chrome_extension_view,
             chrome_bridge::chrome_extension_set_up,
+            chrome_bridge::chrome_extension_set_control,
             chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,
             cli_install::cli_install_set_enabled,
