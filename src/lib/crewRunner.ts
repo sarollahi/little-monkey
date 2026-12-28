@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+import { NOT_ON_ANOTHER_COMPUTER } from "./remoteWorkspace";
 import { resolveLoadedLocalEndpoint } from "./targetRouting";
 
 import {
@@ -10,7 +11,7 @@ import {
   toMessageContent,
   type AttachmentRef,
 } from "./agentLoop";
-import { composeReferencedText } from "./mentions";
+import { composeReferencedText, isWorkspaceReference } from "./mentions";
 import { currentSystemPrompt } from "./systemPrompt";
 import { freezeStandardsForTask } from "./standardsExecution";
 import {
@@ -41,6 +42,7 @@ import { useModelStore } from "../store/modelStore";
 import { usePromptStore } from "../store/promptStore";
 import { useRulesStore } from "../store/rulesStore";
 import { useSessionStore } from "../store/sessionStore";
+import { groupInstructions } from "./groupProject";
 import { useStackStore, type StackQueryResult } from "../store/stackStore";
 import { useUsageHistoryStore } from "../store/usageHistoryStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
@@ -1215,6 +1217,7 @@ export async function startCrew(
 
   const source = useSessionStore.getState().sessions.find((session) => session.id === sourceSessionId);
   if (!source) throw new Error("The source session no longer exists.");
+  if (source.remoteWorkspace) throw new Error(NOT_ON_ANOTHER_COMPUTER);
   if (source.crewRun || source.comparisonBranch) throw new Error("Start a Crew from a normal chat session.");
   if (useSessionStore.getState().runningTurns[sourceSessionId]) {
     throw new Error("Wait for the current response to finish before starting a Crew.");
@@ -1224,7 +1227,7 @@ export async function startCrew(
   const { textRefs, images, unresolved } = await resolveReferences(normalizedPrompt, [...attachments]);
   const standardsContext = await freezeStandardsForTask(
     normalizedPrompt,
-    textRefs.filter((reference) => reference.source !== "terminal").map((reference) => reference.path),
+    textRefs.filter(isWorkspaceReference).map((reference) => reference.path),
   );
   const historyContainsImages = baseMessages.some(
     (message) => Array.isArray(message.content) && message.content.some((part) => part.type === "image_url"),
@@ -1254,6 +1257,7 @@ export async function startCrew(
   }
   for (const actor of actors) preflightTarget(actor.modelTarget);
 
+  const shared = groupInstructions(useSessionStore.getState().groups, source);
   const coordinatorSystem = [
     composeSkillSystemPrompt(
       currentSystemPrompt(
@@ -1262,6 +1266,9 @@ export async function startCrew(
         source.docChatMode,
         standardsContext.promptSection,
         standardsContext.checkerCommandIds.length > 0,
+        false,
+        null,
+        shared,
       ),
       cloneValue([...skillInvocations]),
     ),
@@ -1280,6 +1287,9 @@ export async function startCrew(
           source.docChatMode,
           standardsContext.promptSection,
           standardsContext.checkerCommandIds.length > 0,
+          false,
+          null,
+          shared,
         ),
         cloneValue([...skillInvocations]),
       ),

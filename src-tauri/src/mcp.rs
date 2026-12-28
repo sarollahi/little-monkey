@@ -648,6 +648,7 @@ async fn connect_in_scope(
                 ));
             }
 
+            let (args, env) = crate::mcp_bundles::with_secrets(&entry.id, args, env)?;
             let mut command_builder = tokio::process::Command::new(command);
             command_builder.args(args).envs(env);
 
@@ -1252,7 +1253,7 @@ pub async fn mcp_list_servers(
 /// because that command's `app: tauri::AppHandle` is the concrete
 /// default-runtime type alias, which can't be constructed against
 /// `tauri::test::MockRuntime` for a unit test.
-fn add_server_with_state_impl(
+pub(crate) fn add_server_with_state_impl(
     state: &AppState,
     path: &Path,
     entry: McpServerEntry,
@@ -1292,7 +1293,7 @@ pub fn mcp_add_server(
 /// Core logic behind [`mcp_update_server`] — see
 /// [`add_server_with_state_impl`]'s doc comment for why this exists as an
 /// AppHandle-free, directly unit-testable wrapper around `update_server_impl`.
-fn update_server_with_state_impl(
+pub(crate) fn update_server_with_state_impl(
     state: &AppState,
     path: &Path,
     entry: McpServerEntry,
@@ -1378,6 +1379,7 @@ pub async fn mcp_remove_server(
     let _ = remove_http_token_impl(&server_id);
     let _ = crate::mcp_oauth::remove_oauth_credentials_impl(&server_id);
     let _ = crate::hosted_oauth::remove_oauth_credentials(&server_id);
+    crate::mcp_bundles::removed(&app, &server_id).await;
     Ok(())
 }
 

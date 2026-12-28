@@ -1,8 +1,7 @@
 /**
- * Studio — image and video generation over the managed stable-diffusion.cpp
- * runtime. English source of truth for the `Studio.*` / `App.section.*` key
- * namespace, spread into every other locale file and overridden there with a
- * real translation, like every other feature slice in this directory.
+ * Studio: image, video and audio generation: the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const studioLocale: Record<string, string> = {
   "App.section.switcher": "Section",
@@ -21,6 +20,10 @@ export const studioLocale: Record<string, string> = {
   "Studio.mlx.retry": "Retry MLX setup",
   "Studio.mflux.preparing": "Preparing the MFLUX Image Runtime…",
   "Studio.mflux.notReady": "The MFLUX Image Runtime could not be prepared automatically.",
+  "Studio.mflux.cannotStart":
+    "The installed MFLUX Image Runtime cannot start on this Mac, and there is no newer version yet.",
+  "Studio.mflux.pinnedCannotStart":
+    "The installed MFLUX Image Runtime cannot start on this Mac. Its version is pinned, so it is not replaced automatically. Install a different version in Settings → Runtime Hub → Components.",
   "Studio.mflux.retry": "Retry MFLUX setup",
   "Studio.add.speechHint":
     "A speech model is its backbone on --model plus its projector on --mmproj.",

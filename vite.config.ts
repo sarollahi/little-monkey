@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { previewFrame } from "./previewFramePlugin";
 
 const host = process.env.TAURI_DEV_HOST;
 const fullProductE2eBuild = process.env.VITE_COMPUTER_USE_FULL_PRODUCT_E2E === "1";
@@ -9,7 +10,15 @@ const productionBuild = {
   manifest: true,
   license: true,
   chunkSizeWarningLimit: 900,
+  // The app's content policy refuses fonts inside a stylesheet, so the small
+  // ones of the math renderer have to stay files as well.
+  assetsInlineLimit: (file: string) => (/[\\/]katex[\\/]/.test(file) ? false : undefined),
   rollupOptions: {
+    treeshake: {
+      // The math parser names KaTeX in a part that is never used. Unless KaTeX
+      // is known to do nothing by itself, that alone loads it at startup.
+      moduleSideEffects: (id: string) => !/[\\/]node_modules[\\/]katex[\\/].*\.mjs$/.test(id),
+    },
     output: {
       manualChunks(id: string) {
         if (!id.includes("node_modules")) return undefined;
@@ -17,7 +26,9 @@ const productionBuild = {
         // Isolate tree-shaken icon components without delaying first paint.
         if (/[\\/]node_modules[\\/]lucide-react[\\/]/.test(id)) return "icons-vendor";
         if (/[\\/]node_modules[\\/]@tauri-apps[\\/]/.test(id)) return "tauri-vendor";
-        if (/[\\/]node_modules[\\/](react-markdown|remark-|rehype-|unified|micromark|mdast-|hast-|unist-)/.test(id)) return "markdown-vendor";
+        // Otherwise it ends up with the math parser, which is loaded at startup.
+        if (/[\\/]node_modules[\\/]katex[\\/]/.test(id)) return "katex-vendor";
+        if (/[\\/]node_modules[\\/](react-markdown|remark-|rehype-|unified|micromark|mdast-|hast-|unist-|markdown-table|ccount|longest-streak|escape-string-regexp)/.test(id)) return "markdown-vendor";
         // Syntax highlighting is only used by the lazy ArtifactPane. Let
         // Rollup keep it with that async surface; forcing it into a manual
         // vendor chunk makes the entry import it to resolve a chunk cycle.
@@ -47,6 +58,7 @@ export default defineConfig(async () => ({
     },
     react(),
     tailwindcss(),
+    previewFrame(),
   ],
   // The full-product acceptance loads the built bundle through Tauri's local
   // asset server; relative URLs also work when that server is not rooted at

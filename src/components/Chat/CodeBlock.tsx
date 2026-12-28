@@ -1,20 +1,21 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import oneDark from "react-syntax-highlighter/dist/esm/styles/prism/one-dark";
-import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 import { Check, Copy, Play, TerminalSquare } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
+import { codeThemeDark, codeThemeLight } from "../../lib/codeTheme";
 import { useAppliedTheme } from "../../lib/theme";
 import { readableTerminalOutput, useTerminalStore } from "../../store/terminalStore";
+import { nameOfFolder, useRemoteFolder } from "../../lib/chatFolder";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
+import "../../lib/i18n/settingsTexts";
 
 /** Fence language token -> display label shown in a `CodeBlock`'s header
  * (e.g. `bash` -> `Bash`). Falls back to capitalizing the raw token, and to
  * "Text" when a fence has no language at all. */
 function displayLangLabel(lang: string): string {
-  if (!lang) return "Text";
+  if (!lang) return translate("CodeBlock.text");
   return lang.charAt(0).toUpperCase() + lang.slice(1);
 }
 
@@ -47,7 +48,8 @@ function ShellActions({ body, onRun }: { body: string; onRun: (state: RunState) 
   const { t } = useT();
   const roots = useWorkspaceStore((state) => state.roots);
   const [busy, setBusy] = useState(false);
-  const workspaceId = primaryRoot(roots)?.id ?? "";
+  // Where the chat works: the command is about the files there.
+  const workspaceId = nameOfFolder(useRemoteFolder(), primaryRoot(roots)?.id ?? "");
   const command = body.trim();
 
   const withSession = async (act: (sessionId: string, outputLength: number) => Promise<void>) => {
@@ -159,7 +161,7 @@ function RunOutput({ run }: { run: RunState }) {
  * budget (`scripts/check-bundle-budget.mjs`) the same way it did before this
  * file was split out.
  */
-export default function CodeBlock({
+function CodeBlock({
   lang,
   body,
   label,
@@ -220,7 +222,7 @@ export default function CodeBlock({
           alone can't break — a long unbroken path or URL. */}
       <SyntaxHighlighter
         language={lang || "text"}
-        style={dark ? oneDark : oneLight}
+        style={dark ? codeThemeDark : codeThemeLight}
         wrapLongLines
         customStyle={{ margin: 0, padding: "0.75rem", background: "transparent", fontSize: "12px" }}
         codeTagProps={{ style: { whiteSpace: "pre-wrap", wordBreak: "break-word" } }}
@@ -231,3 +233,6 @@ export default function CodeBlock({
     </div>
   );
 }
+
+/** Memoized because highlighting is the most expensive thing in a reply. */
+export default memo(CodeBlock);

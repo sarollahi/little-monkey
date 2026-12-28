@@ -1,9 +1,7 @@
 /**
- * Database Admin Guardrails (ROADMAP.md Phase 7, item 20) — English source
- * strings, spread into every locale's dictionary below with a REAL
- * translation per locale (see `de.ts`/`fr.ts`/etc.), matching this app's
- * normal per-locale i18n convention (`sopCompiler.ts` is the reference this
- * mirrors).
+ * Database Admin Guardrails (ROADMAP.md Phase 7, item 20): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const dbAdminGuardrailsLocale: Record<string, string> = {
   "AppMenu.dbAdminGuardrails": "Database Admin Guardrails",

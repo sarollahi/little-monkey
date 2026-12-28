@@ -23,6 +23,8 @@ import { textContent, type ChatMessage } from "./llamaClient";
 import type { ChatSession } from "../store/sessionStore";
 import type { RunRecord } from "./runProtocol";
 import type { BrowserChatEvidence } from "../store/browserWorkbenchStore";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 export type UniversalSearchSourceKind =
   | "session"
@@ -145,7 +147,7 @@ export function buildSessionHits(
     hits.push({
       id: `session:${session.id}`,
       sourceKind: "session",
-      title: session.title || "Untitled chat",
+      title: session.title || translate("UniversalSearch.untitledChat"),
       snippet: buildSnippet(matchedPart, query),
       occurredAtMs: session.updatedAt,
       sessionId: session.id,
@@ -294,7 +296,7 @@ export function buildBrowserEvidenceHits(
     hits.push({
       id: `browser_evidence:${evidence.id}`,
       sourceKind: "browser_evidence",
-      title: session.title || "Browser evidence",
+      title: session.title || translate("UniversalSearch.browserEvidence"),
       snippet: buildSnippet(evidence.summary, query, 80),
       occurredAtMs: session.updatedAt,
       sessionId,

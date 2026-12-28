@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { Button, StatusPill } from "../ui";
+import { CommandsOnWindows } from "./CommandsOnWindows";
+import { DevServersSection } from "./DevServersSection";
 import {
   MAX_CHECKPOINT_RETENTION,
   MAX_MAX_CONCURRENT_SUBAGENTS,
@@ -13,13 +15,15 @@ import {
   useSettingsStore,
   type ContextTrimStrategy,
 } from "../../store/settingsStore";
+import { MAX_MAX_TOOL_ROUNDS, MIN_MAX_TOOL_ROUNDS } from "../../lib/turnLimits";
 import { useModelStore } from "../../store/modelStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useVerifyStore, type VerifyCommand, type VerifyCommandKind } from "../../store/verifyStore";
 import { useWebStore, type FetchProvider, type SearchProvider } from "../../store/webStore";
 import { useCliInstallStore } from "../../store/cliInstallStore";
 import { providerModelKey } from "../../lib/visionModels";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { errorMessage } from "../../lib/errors";
 import {
   ROUTING_TASK_CLASSES,
@@ -30,6 +34,7 @@ import { buildModelTargetInventory } from "../../lib/modelTargets";
 import { useRoutingPolicyStore } from "../../store/routingPolicyStore";
 import { USER_HOOK_EVENTS, useUserHooksStore, type UserHookEvent } from "../../store/userHooksStore";
 import { useCustomAgentStore } from "../../store/customAgentStore";
+import { wordFor } from "../../lib/i18n/words";
 
 /** No shared toggle-switch component exists in `ui/` yet — this one is small and specific enough to keep local rather than promote prematurely. */
 function Toggle({
@@ -143,6 +148,7 @@ function VerifyCommandRow({ command }: { command: VerifyCommand }) {
         className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 font-mono text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
       />
       <select
+        aria-label={t("FieldName.kind")}
         value={command.kind}
         onChange={(event) => void updateCommand(command.id, { kind: event.target.value as VerifyCommandKind })}
         className="h-8 shrink-0 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -231,6 +237,7 @@ function SubagentModelOverrideRow({
     <div className="flex flex-wrap items-center gap-2 border-t border-border py-2.5 first:border-t-0">
       <span className="w-28 shrink-0 text-sm text-foreground">{t(labelKey)}</span>
       <select
+        aria-label={t("AutomationPanel.providerPlaceholderOption")}
         value={providerId}
         onChange={(event) => setProviderId(event.target.value)}
         className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -243,6 +250,7 @@ function SubagentModelOverrideRow({
         ))}
       </select>
       <select
+        aria-label={t("AutomationPanel.modelPlaceholderOption")}
         value={override?.providerId === providerId ? override.model : ""}
         onChange={(event) => {
           if (event.target.value) onSet(providerId, event.target.value);
@@ -308,7 +316,7 @@ function CustomAgentsSection() {
               <div key={def.name} className="flex flex-col gap-0.5 border-t border-border py-2.5 first:border-t-0">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-foreground">{def.name}</span>
-                  {def.effort && <StatusPill tone="neutral">{def.effort}</StatusPill>}
+                  {def.effort && <StatusPill tone="neutral">{wordFor(def.effort)}</StatusPill>}
                   <span className="ml-auto font-mono text-[10px] text-faint">{def.sourcePath}</span>
                 </div>
                 <span className="text-xs text-muted">{def.description}</span>
@@ -555,21 +563,21 @@ export function WebSettingsSection() {
               className="mt-1"
             />
             <span>
-              <span className="text-sm text-foreground">Executable extension</span>
-              <p className="text-xs text-muted">Use a healthy, active web-search capability installed under Extensions.</p>
+              <span className="text-sm text-foreground">{t("AutomationPanel.executableExtension")}</span>
+              <p className="text-xs text-muted">{t("AutomationPanel.useHealthyActiveWebSearch")}</p>
             </span>
           </label>
           {settings.search_provider === "executable_extension" && (
             <select
-              aria-label="Executable web-search capability"
+              aria-label={t("AutomationPanel.executableWebSearchCapability")}
               value={searchSelectionValue}
               onChange={(event) => void handleSearchCapabilityChange(event.target.value)}
               disabled={searchCapabilities.length === 0}
               className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
             >
               {settings.search_extension_capability_id && !searchSelectionAvailable
-                && <option value={searchSelectionValue}>Configured capability unavailable — reselect it</option>}
-              {searchCapabilities.length === 0 && <option value="">No healthy web-search capabilities</option>}
+                && <option value={searchSelectionValue}>{t("AutomationPanel.configuredCapabilityUnavailableReselect")}</option>}
+              {searchCapabilities.length === 0 && <option value="">{t("AutomationPanel.noHealthyWebSearchCapabilities")}</option>}
               {searchCapabilities.map((capability) => (
                 <option
                   key={`${capability.extension_id}:${capability.capability_id}`}
@@ -582,10 +590,10 @@ export function WebSettingsSection() {
           )}
         </div>
 
-        {settingsError && <p className="text-xs text-danger">{settingsError}</p>}
+        {settingsError && <p className="text-xs text-danger">{shownError(settingsError)}</p>}
 
         <div className="flex flex-col gap-2 border-t border-border pt-2.5">
-          <span className="text-sm font-medium text-foreground">Page fetch provider</span>
+          <span className="text-sm font-medium text-foreground">{t("AutomationPanel.pageFetchProvider")}</span>
           <label className="flex items-start gap-2">
             <input
               type="radio"
@@ -595,8 +603,8 @@ export function WebSettingsSection() {
               className="mt-1"
             />
             <span>
-              <span className="text-sm text-foreground">Built-in fetcher</span>
-              <p className="text-xs text-muted">Use Little Monkey's guarded HTTP and content-normalization pipeline.</p>
+              <span className="text-sm text-foreground">{t("AutomationPanel.builtFetcher")}</span>
+              <p className="text-xs text-muted">{t("AutomationPanel.useLittleMonkeysGuardedHttp")}</p>
             </span>
           </label>
           <label className="flex items-start gap-2">
@@ -609,21 +617,21 @@ export function WebSettingsSection() {
               className="mt-1"
             />
             <span>
-              <span className="text-sm text-foreground">Executable extension</span>
-              <p className="text-xs text-muted">Use a healthy, active web-fetch capability installed under Extensions.</p>
+              <span className="text-sm text-foreground">{t("AutomationPanel.executableExtension")}</span>
+              <p className="text-xs text-muted">{t("AutomationPanel.useHealthyActiveWebFetch")}</p>
             </span>
           </label>
           {settings.fetch_provider === "executable_extension" && (
             <select
-              aria-label="Executable web-fetch capability"
+              aria-label={t("AutomationPanel.executableWebFetchCapability")}
               value={fetchSelectionValue}
               onChange={(event) => void handleFetchCapabilityChange(event.target.value)}
               disabled={fetchCapabilities.length === 0}
               className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
             >
               {settings.fetch_extension_capability_id && !fetchSelectionAvailable
-                && <option value={fetchSelectionValue}>Configured capability unavailable — reselect it</option>}
-              {fetchCapabilities.length === 0 && <option value="">No healthy web-fetch capabilities</option>}
+                && <option value={fetchSelectionValue}>{t("AutomationPanel.configuredCapabilityUnavailableReselect")}</option>}
+              {fetchCapabilities.length === 0 && <option value="">{t("AutomationPanel.noHealthyWebFetchCapabilities")}</option>}
               {fetchCapabilities.map((capability) => (
                 <option
                   key={`${capability.extension_id}:${capability.capability_id}`}
@@ -671,7 +679,7 @@ export function WebSettingsSection() {
               </Button>
             </div>
           )}
-          {braveKeyError && <p className="text-xs text-danger">{braveKeyError}</p>}
+          {braveKeyError && <p className="text-xs text-danger">{shownError(braveKeyError)}</p>}
         </div>
 
         <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
@@ -893,6 +901,7 @@ function DispatchPolicySection() {
           <div key={policy.id} className="rounded-lg border border-border bg-background p-3">
             <div className="flex flex-wrap items-center gap-2">
               <input
+                aria-label={t("FieldName.policyName")}
                 value={policy.name}
                 onChange={(event) => updatePolicy(policy.id, { name: event.target.value })}
                 className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -1020,6 +1029,7 @@ function DispatchPolicySection() {
             <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3 text-xs">
               <span className="text-muted">{t("AutomationPanel.dispatchPreferredLabel")}</span>
               <select
+                aria-label={t("AutomationPanel.dispatchPreferredLabel")}
                 value=""
                 onChange={(event) => {
                   if (!event.target.value) return;
@@ -1105,8 +1115,22 @@ export function AutomationPanel() {
   const clearVisionOverride = useSettingsStore((s) => s.clearVisionOverride);
   const verifyEnabled = useSettingsStore((s) => s.verifyEnabled);
   const setVerifyEnabled = useSettingsStore((s) => s.setVerifyEnabled);
+  const turnNotifications = useSettingsStore((s) => s.turnNotifications);
+  const setTurnNotifications = useSettingsStore((s) => s.setTurnNotifications);
   const verifyMaxRounds = useSettingsStore((s) => s.verifyMaxRounds);
   const setVerifyMaxRounds = useSettingsStore((s) => s.setVerifyMaxRounds);
+  const suggestNextPrompt = useSettingsStore((s) => s.suggestNextPrompt);
+  const setSuggestNextPrompt = useSettingsStore((s) => s.setSuggestNextPrompt);
+  const pageCheckEnabled = useSettingsStore((s) => s.pageCheckEnabled);
+  const setPageCheckEnabled = useSettingsStore((s) => s.setPageCheckEnabled);
+  const nameChats = useSettingsStore((s) => s.nameChats);
+  const setNameChats = useSettingsStore((s) => s.setNameChats);
+  const maxToolRounds = useSettingsStore((s) => s.maxToolRounds);
+  const setMaxToolRounds = useSettingsStore((s) => s.setMaxToolRounds);
+  const showPullRequest = useSettingsStore((s) => s.showPullRequest);
+  const setShowPullRequest = useSettingsStore((s) => s.setShowPullRequest);
+  const archiveFinishedChats = useSettingsStore((s) => s.archiveFinishedChats);
+  const setArchiveFinishedChats = useSettingsStore((s) => s.setArchiveFinishedChats);
   const artifactScriptsEnabled = useSettingsStore((s) => s.artifactScriptsEnabled);
   const setArtifactScriptsEnabled = useSettingsStore((s) => s.setArtifactScriptsEnabled);
   const artifactAutoPreview = useSettingsStore((s) => s.artifactAutoPreview);
@@ -1161,10 +1185,40 @@ export function AutomationPanel() {
             description={t("AutomationPanel.autoFailoverDescription")}
           />
           <Toggle
+            checked={turnNotifications}
+            onChange={setTurnNotifications}
+            label={t("AutomationPanel.turnNotificationsLabel")}
+            description={t("AutomationPanel.turnNotificationsDescription")}
+          />
+          <Toggle
             checked={autoVisionSwitchEnabled}
             onChange={setAutoVisionSwitchEnabled}
             label={t("AutomationPanel.autoVisionSwitchLabel")}
             description={t("AutomationPanel.autoVisionSwitchDescription")}
+          />
+          <Toggle
+            checked={showPullRequest}
+            onChange={setShowPullRequest}
+            label={t("AutomationPanel.showPullRequestLabel")}
+            description={t("AutomationPanel.showPullRequestDescription")}
+          />
+          <Toggle
+            checked={archiveFinishedChats}
+            onChange={setArchiveFinishedChats}
+            label={t("AutomationPanel.archiveFinishedChatsLabel")}
+            description={t("AutomationPanel.archiveFinishedChatsDescription")}
+          />
+          <Toggle
+            checked={suggestNextPrompt}
+            onChange={setSuggestNextPrompt}
+            label={t("AutomationPanel.suggestNextPromptLabel")}
+            description={t("AutomationPanel.suggestNextPromptDescription")}
+          />
+          <Toggle
+            checked={nameChats}
+            onChange={setNameChats}
+            label={t("AutomationPanel.nameChatsLabel")}
+            description={t("AutomationPanel.nameChatsDescription")}
           />
         </div>
       </section>
@@ -1214,6 +1268,29 @@ export function AutomationPanel() {
               ))}
             </div>
           </div>
+          <label className="flex items-center justify-between gap-3 border-t border-border py-2.5 text-sm">
+            <span className="flex flex-col">
+              <span className="text-foreground">{t("AutomationPanel.maxToolRoundsLabel")}</span>
+              <span className="text-xs text-muted">{t("AutomationPanel.maxToolRoundsDescription")}</span>
+            </span>
+            {/* Applied on leaving the field: clamping every keystroke would
+                turn the "2" of "200" into the minimum. */}
+            <input
+              key={maxToolRounds}
+              type="number"
+              min={MIN_MAX_TOOL_ROUNDS}
+              max={MAX_MAX_TOOL_ROUNDS}
+              defaultValue={maxToolRounds}
+              onBlur={(event) => {
+                if (event.target.value.trim() !== "") setMaxToolRounds(Number(event.target.value));
+                event.target.value = String(useSettingsStore.getState().maxToolRounds);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              className="h-8 w-16 shrink-0 rounded-md border border-border bg-surface px-2 text-right text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+            />
+          </label>
         </div>
       </section>
 
@@ -1262,6 +1339,21 @@ export function AutomationPanel() {
         </div>
       </section>
 
+      <CommandsOnWindows />
+
+      <section>
+        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("DevServers.heading")}</h3>
+        <div className="divide-y divide-border rounded-lg border border-border bg-background px-3">
+          <Toggle
+            checked={pageCheckEnabled}
+            onChange={setPageCheckEnabled}
+            label={t("DevServers.pageCheck")}
+            description={t("DevServers.pageCheckDescription")}
+          />
+          {hasWorkspace && <DevServersSection rootsVersion={rootsVersion} />}
+        </div>
+      </section>
+
       <section>
         <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">{t("AutomationPanel.riskAnnotationsHeading")}</h3>
         <div className="rounded-lg border border-border bg-background px-3">
@@ -1304,8 +1396,8 @@ export function AutomationPanel() {
           <Toggle
             checked={sessionCollaborationEnabled}
             onChange={setSessionCollaborationEnabled}
-            label="Allow local agent messages between my chat sessions"
-            description="Off by default. Only desktop chats attached to exactly the same workspace may send bounded, untrusted messages. Recipients see a persisted notice; this does not wake an agent or grant permissions. Not a daemon-wide or cross-device messenger."
+            label={t("AutomationPanel.allowLocalAgentMessagesBetween")}
+            description={t("AutomationPanel.offDefaultOnlyDesktopChats")}
           />
           <label className="flex items-center justify-between gap-3 border-t border-border py-2.5 text-sm">
             <span className="flex flex-col">
@@ -1464,6 +1556,7 @@ export function AutomationPanel() {
         <div className="rounded-lg border border-border bg-background p-3">
           <div className="flex flex-wrap items-center gap-2">
             <select
+              aria-label={t("AutomationPanel.providerPlaceholderOption")}
               value={overrideProviderId}
               onChange={(event) => {
                 setOverrideProviderId(event.target.value);
@@ -1479,6 +1572,7 @@ export function AutomationPanel() {
               ))}
             </select>
             <select
+              aria-label={t("AutomationPanel.modelPlaceholderOption")}
               value={overrideModelId}
               onChange={(event) => setOverrideModelId(event.target.value)}
               disabled={!overrideProviderId}

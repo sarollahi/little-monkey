@@ -98,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--model", required=True)
+    # A trained LoRA adapter. The app looks for this option in this file to find
+    # out whether an installed package can load one.
+    parser.add_argument("--adapter-path")
     args = parser.parse_args(argv)
     if args.host != "127.0.0.1":
         parser.error("--host must be 127.0.0.1")
@@ -110,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     lily = root / "bin/lily"
     model = Path(args.model).resolve()
 
-    if _lily_eligible(model, lily):
+    # Lily knows no adapters, and answering without one would hide that.
+    if not args.adapter_path and _lily_eligible(model, lily):
         sys.stderr.write("mlx-runtime engine=lily eligibility=hardware+model\n")
         sys.stderr.flush()
         command = [
@@ -142,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
             "--model",
             str(model),
         ]
+        if args.adapter_path:
+            command += ["--adapter-path", str(Path(args.adapter_path).resolve())]
     os.execv(command[0], command)
     return 127
 

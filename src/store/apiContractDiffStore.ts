@@ -32,6 +32,8 @@ import {
   type MockExample,
 } from "../lib/apiContractDiff";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 /** Fixed pseudo-session id for this lab's one-shot model call — this run
  * never belongs to a chat session; `recordUsage: false` (see `compile`-style
@@ -42,7 +44,7 @@ const API_CONTRACT_DIFF_SESSION_ID = "api-contract-diff-lab";
 /** Reject an imported file above this size outright — mirrors
  * `sopCompilerStore.ts`'s own `stat().size` guard on file import. */
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
-const SPEC_DIALOG_FILTERS = [{ name: "OpenAPI spec", extensions: ["json", "yaml", "yml"] }];
+const SPEC_EXTENSIONS = ["json", "yaml", "yml"];
 
 export type DiffSlot = "old" | "new";
 
@@ -84,7 +86,7 @@ async function loadSpecFromDialog(slot: DiffSlot): Promise<LoadedSpec | null> {
     title: slot === "old" ? "Open the OLD OpenAPI spec" : "Open the NEW OpenAPI spec",
     multiple: false,
     directory: false,
-    filters: SPEC_DIALOG_FILTERS,
+    filters: [{ name: translate("FileDialog.openApiFiles"), extensions: SPEC_EXTENSIONS }],
   });
   if (typeof selected !== "string") return null;
   const fileInfo = await stat(selected);

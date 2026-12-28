@@ -10,7 +10,7 @@
   --c-border: #e4e4e7;
   --c-border-strong: #d4d4d8;
   --c-muted: #52525b;
-  --c-faint: #71717a;
+  --c-faint: #6b6b74;
   --c-accent: #4f46e5;
   --c-accent-hover: #4338ca;
   --c-accent-foreground: #ffffff;
@@ -23,6 +23,20 @@
   --c-success-soft: #f0fdf4;
   --c-warning: #d97706;
   --c-warning-soft: #fffbeb;
+  /* The same colors as words. A dot or a border needs 3:1 against what is
+   * behind it and small text 4.5:1, also on the tinted boxes of its own color.
+   * `text-danger` and the others use these; `scripts/lib/browserAccessibility.mjs`
+   * measures them. */
+  --c-accent-text: #4f46e5;
+  --c-danger-text: #b91c1c;
+  --c-success-text: #137035;
+  --c-warning-text: #9a4507;
+  /* Parts of a whole, in this order. Checked for color blindness against the background. */
+  --c-part-1: #257de0;
+  --c-part-2: #f47230;
+  --c-part-3: #00b894;
+  --c-part-4: #f2a600;
+  --c-part-5: #ee7fac;
   --app-font-scale: 1;
   --app-sidebar-width: 18rem;
   --app-line-height: 1.5;
@@ -40,7 +54,7 @@
   --c-border: #2c2c33;
   --c-border-strong: #3d3d46;
   --c-muted: #a1a1aa;
-  --c-faint: #85858f;
+  --c-faint: #8f8f99;
   --c-accent: #818cf8;
   --c-accent-hover: #a5b4fc;
   --c-accent-foreground: #111827;
@@ -53,6 +67,15 @@
   --c-success-soft: rgba(74, 222, 128, 0.14);
   --c-warning: #fbbf24;
   --c-warning-soft: rgba(251, 191, 36, 0.15);
+  --c-accent-text: var(--c-accent);
+  --c-danger-text: var(--c-danger);
+  --c-success-text: var(--c-success);
+  --c-warning-text: var(--c-warning);
+  --c-part-1: #338ced;
+  --c-part-2: #e76624;
+  --c-part-3: #00a888;
+  --c-part-4: #d28e05;
+  --c-part-5: #e24d8b;
 }
 
 :root[data-text-scale="small"] {
@@ -96,12 +119,14 @@
 
 :root[data-accent="indigo"] {
   --c-accent: #4f46e5;
+  --c-accent-text: #4f46e5;
   --c-accent-hover: #4338ca;
   --c-accent-foreground: #ffffff;
   --c-accent-soft: #eef2ff;
 }
 
 :root[data-theme="dark"][data-accent="indigo"] {
+  --c-accent-text: var(--c-accent);
   --c-accent: #818cf8;
   --c-accent-hover: #a5b4fc;
   --c-accent-foreground: #111827;
@@ -110,12 +135,14 @@
 
 :root[data-accent="blue"] {
   --c-accent: #2563eb;
+  --c-accent-text: #1d4ed8;
   --c-accent-hover: #1d4ed8;
   --c-accent-foreground: #ffffff;
   --c-accent-soft: #dbeafe;
 }
 
 :root[data-theme="dark"][data-accent="blue"] {
+  --c-accent-text: var(--c-accent);
   --c-accent: #60a5fa;
   --c-accent-hover: #93c5fd;
   --c-accent-foreground: #0f172a;
@@ -124,12 +151,14 @@
 
 :root[data-accent="teal"] {
   --c-accent: #0f766e;
-  --c-accent-hover: #0d9488;
+  --c-accent-text: #115e59;
+  --c-accent-hover: #115e59;
   --c-accent-foreground: #ffffff;
   --c-accent-soft: #ccfbf1;
 }
 
 :root[data-theme="dark"][data-accent="teal"] {
+  --c-accent-text: var(--c-accent);
   --c-accent: #2dd4bf;
   --c-accent-hover: #5eead4;
   --c-accent-foreground: #10201d;
@@ -138,12 +167,14 @@
 
 :root[data-accent="rose"] {
   --c-accent: #e11d48;
+  --c-accent-text: #be123c;
   --c-accent-hover: #be123c;
   --c-accent-foreground: #ffffff;
   --c-accent-soft: #ffe4e6;
 }
 
 :root[data-theme="dark"][data-accent="rose"] {
+  --c-accent-text: var(--c-accent);
   --c-accent: #fb7185;
   --c-accent-hover: #fda4af;
   --c-accent-foreground: #261015;
@@ -152,12 +183,14 @@
 
 :root[data-accent="amber"] {
   --c-accent: #d97706;
-  --c-accent-hover: #b45309;
+  --c-accent-text: #92400e;
+  --c-accent-hover: #f59e0b;
   --c-accent-foreground: #18181b;
   --c-accent-soft: #fef3c7;
 }
 
 :root[data-theme="dark"][data-accent="amber"] {
+  --c-accent-text: var(--c-accent);
   --c-accent: #fbbf24;
   --c-accent-hover: #fcd34d;
   --c-accent-foreground: #131316;
@@ -199,6 +232,10 @@
   --color-success-soft: var(--c-success-soft);
   --color-warning: var(--c-warning);
   --color-warning-soft: var(--c-warning-soft);
+  --text-color-accent: var(--c-accent-text);
+  --text-color-danger: var(--c-danger-text);
+  --text-color-success: var(--c-success-text);
+  --text-color-warning: var(--c-warning-text);
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --animate-fade-in: fade-in 0.15s ease-out;
@@ -248,6 +285,15 @@ body {
 
 ::selection { background-color: var(--color-accent-soft); }
 
+/* Tailwind's own placeholder is half of the text color, which is too light. */
+@layer base {
+  ::placeholder { color: var(--c-faint); }
+}
+
+/* A modal window takes the keyboard itself (`lib/modalFocus.ts`) until a
+ * control in it does. The window is what is on top; it needs no ring. */
+[aria-modal="true"][tabindex="-1"]:focus { outline: none; }
+
 /* Settings uses one comfortable height for its single-line text fields and
  * selects. Checkboxes, switches, ranges, and textareas keep their purpose-built
  * sizes. Buttons stay out on purpose: `:where()` contributes no specificity, so
@@ -264,15 +310,19 @@ body {
   min-height: 2.75rem;
 }
 
+/* Transitions are off (0s), not just short. Every element transitions `all`
+ * by default, so any other duration gives a transition to elements that never
+ * had one. A size read right after a style change is then still the old one,
+ * which made Mermaid draw small diagrams on a canvas of 2000 by 2000. */
 :root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
   animation-duration: 0.01ms !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
   }
 }
 
@@ -341,6 +391,28 @@ body {
 .app-session-sidebar {
   width: var(--app-sidebar-width);
   transition: width 180ms ease-out;
+}
+
+/* The empty layout shown until the app has loaded its chats (index.html). */
+.boot-shell {
+  display: none;
+}
+
+:root[data-boot-shell] .boot-shell {
+  display: flex;
+  height: 100vh;
+  background: var(--c-background);
+}
+
+.boot-shell > .app-session-sidebar {
+  background: var(--c-surface);
+  border-right: 1px solid var(--c-border);
+}
+
+/* However wide it was dragged, the right region leaves the chat enough room to
+ * read and type in when the window gets narrow. */
+.app-right-region {
+  max-width: calc(100vw - var(--app-sidebar-width) - 22rem);
 }
 
 /* Studio's column holds the run settings — sliders, number steppers, a mask
@@ -412,8 +484,12 @@ body {
   box-shadow: 0 0 0 2px var(--c-background), 0 0 0 5px var(--c-accent-soft) !important;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .app-session-sidebar {
     width: min(var(--app-sidebar-width), 15rem);
+  }
+
+  .app-right-region {
+    max-width: calc(100vw - min(var(--app-sidebar-width), 15rem) - 22rem);
   }
 }

@@ -11,7 +11,7 @@ export const PROGRAMMATIC_TOOL: ToolDef = {
   function: {
     name: PROGRAMMATIC_TOOL_NAME,
     description:
-      "Run one bounded JavaScript program that can call the other tools exposed in this turn through tools[<name>](args). Use it for repeated reads, filtering, fan-out queries, deterministic transformations, or several independent lookups. Prefer ordinary tool calls for one operation, interactive output, or an operation likely to need approval immediately. The program has no filesystem, network, process, environment, secret, import, or host API access. Return a JSON-compatible value.",
+      "Run one bounded JavaScript program that can call the other tools exposed in this turn through tools[<name>](args). Use it for repeated reads, filtering, fan-out queries, deterministic transformations, or several independent lookups. Prefer ordinary tool calls for one operation, interactive output, or an operation likely to need approval immediately. Inside a program, read_file returns the file's plain text, without line numbers. The program has no filesystem, network, process, environment, secret, import, or host API access. Return a JSON-compatible value.",
     parameters: {
       type: "object",
       properties: {

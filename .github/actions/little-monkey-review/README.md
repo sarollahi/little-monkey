@@ -27,7 +27,7 @@ jobs:
     runs-on: [self-hosted, little-monkey]
     steps:
       # Load the trusted action from the base branch, never from PR code.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false

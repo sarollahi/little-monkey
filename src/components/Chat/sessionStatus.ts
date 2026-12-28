@@ -1,5 +1,7 @@
 import { parsePlanNotice } from "../../lib/agentLoop";
+import { awaitsAnswer } from "../../lib/questions";
 import type { PermissionRequest } from "../../store/permissionStore";
+import type { RunApproval } from "../../lib/runApproval";
 import type { ChatSession } from "../../store/sessionStore";
 
 /**
@@ -21,12 +23,16 @@ export type SessionStatus = "working" | "attention" | "error" | "finished";
  * turn isn't in the map — one raised outside any turn, or by a turn this
  * window doesn't own — belongs to no row and is simply left out; the modal
  * still shows it.
+ *
+ * `runApprovals` (`runApprovalStore`) are those of turns in the background
+ * service, which never reach that queue.
  */
 export function sessionsAwaitingPermission(
   queue: readonly PermissionRequest[],
   turnSessions: Record<string, string>,
+  runApprovals: Record<string, RunApproval>,
 ): Set<string> {
-  const blocked = new Set<string>();
+  const blocked = new Set(Object.keys(runApprovals));
   for (const request of queue) {
     const sessionId = request.turn_id ? turnSessions[request.turn_id] : undefined;
     if (sessionId) blocked.add(sessionId);
@@ -51,7 +57,7 @@ export function sessionStatus(
 ): SessionStatus | null {
   if (awaitingPermission) return "attention";
   if (running) return "working";
-  if (awaitsPlanApproval(session)) return "attention";
+  if (awaitsPlanApproval(session) || awaitsAnswer(session)) return "attention";
   if (outcome === "error") return "error";
   if (outcome === "done" || session.unread) return "finished";
   return null;
@@ -64,7 +70,7 @@ export function sessionStatus(
  * standing request, and would otherwise pin an "attention" dot on the row
  * forever.
  */
-function awaitsPlanApproval(session: ChatSession): boolean {
+export function awaitsPlanApproval(session: ChatSession): boolean {
   for (let i = session.messages.length - 1; i >= 0; i -= 1) {
     const message = session.messages[i];
     if (message.role === "user") return false;

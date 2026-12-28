@@ -1,0 +1,13 @@
+name: Safari extension
+description: >
+  Builds the app's part in Safari and runs its code in the sandbox that Safari
+  asks for. Needs this repository checked out at the workspace root.
+
+runs:
+  using: composite
+  steps:
+    # Safari itself takes no part: it loads such an extension only with a
+    # Developer ID signature, which pull requests do not have.
+    - name: Build the extension and exchange messages with it in its sandbox
+      shell: bash
+      run: node scripts/build-safari-extension.mjs --test

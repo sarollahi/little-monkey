@@ -1,6 +1,7 @@
 import { Plus, Trash2, X } from "lucide-react";
 
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import type { PmRiskSeverity } from "../../lib/pmCopilot";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
 import { useWorkspaceStore, primaryRoot } from "../../store/workspaceStore";
@@ -178,6 +179,7 @@ export function PmCopilotPanel({ onClose }: PmCopilotPanelProps) {
                   {plan.acceptanceCriteria.map((criterion, index) => (
                     <div key={index} className="flex items-center gap-1.5">
                       <input
+                        aria-label={t("FieldName.criterion", { number: index + 1 })}
                         className={`${INPUT} flex-1`}
                         value={criterion}
                         onChange={(event) => state.updateAcceptanceCriterion(index, event.target.value)}
@@ -209,6 +211,7 @@ export function PmCopilotPanel({ onClose }: PmCopilotPanelProps) {
                           onChange={(event) => state.updateRisk(index, "description", event.target.value)}
                         />
                         <select
+                          aria-label={t("FieldName.severity")}
                           className={INPUT}
                           value={risk.severity}
                           onChange={(event) => state.updateRisk(index, "severity", event.target.value)}

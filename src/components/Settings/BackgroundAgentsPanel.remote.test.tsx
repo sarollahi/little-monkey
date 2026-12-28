@@ -25,6 +25,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: () => Promise.resolve("/keys/service-account.json"),
   save: () => Promise.resolve("/invites/little-monkey-pairing.json"),
 }));
+vi.mock("../../lib/confirmAction", () => ({ confirmAction: () => Promise.resolve(true) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: () => Promise.resolve() }));
 vi.mock("../../store/recipeStore", () => ({
   useRecipeStore: (selector: (state: unknown) => unknown) =>
@@ -98,7 +99,6 @@ function pushCard() {
 beforeEach(() => {
   invoke.mockReset();
   mock();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
 afterEach(() => {

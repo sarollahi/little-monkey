@@ -1,0 +1,98 @@
+{
+  "description": {
+    "message": "Chiedi all'app Little Monkey della pagina in cui ti trovi e lascia che il suo agente usi i siti che autorizzi."
+  },
+  "connected": {
+    "message": "Connesso"
+  },
+  "notConnected": {
+    "message": "Non connesso"
+  },
+  "missing": {
+    "message": "Little Monkey non è stato trovato su questo computer. Apri l'app e configura Chrome in Impostazioni → Chrome."
+  },
+  "wanted": {
+    "message": "L'agente chiede di usare $SITE$. Agirebbe lì a tuo nome, con il tuo accesso.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "Consenti"
+  },
+  "notNow": {
+    "message": "Non ora"
+  },
+  "askLabel": {
+    "message": "Chiedi di questa pagina"
+  },
+  "scopePage": {
+    "message": "La tua domanda va a Little Monkey con il testo di questa pagina."
+  },
+  "scopeSelection": {
+    "message": "La tua domanda va a Little Monkey con il testo selezionato."
+  },
+  "ask": {
+    "message": "Chiedi"
+  },
+  "asked": {
+    "message": "Inviato. La risposta è in Little Monkey."
+  },
+  "askFailed": {
+    "message": "Little Monkey non ha ricevuto la domanda. L'app è aperta?"
+  },
+  "allowSite": {
+    "message": "Lascia che l'agente usi $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "Agisce lì a tuo nome, con il tuo accesso. L'app ti chiede comunque conferma dei suoi passi."
+  },
+  "openPanel": {
+    "message": "Apri accanto alla pagina"
+  },
+  "newChat": {
+    "message": "Nuova chat"
+  },
+  "openInApp": {
+    "message": "Apri nell'app"
+  },
+  "panelEmpty": {
+    "message": "Chiedi qualcosa o affida all'agente un compito sui siti che hai consentito. La chat si vede qui e in Little Monkey."
+  },
+  "asksInApp": {
+    "message": "L'agente aspetta la tua risposta. Per la tua sicurezza, si dà in Little Monkey."
+  },
+  "write": {
+    "message": "Scrivi a Little Monkey"
+  },
+  "send": {
+    "message": "Invia"
+  },
+  "stop": {
+    "message": "Ferma"
+  },
+  "working": {
+    "message": "Little Monkey sta lavorando…"
+  },
+  "withPage": {
+    "message": "Invia anche il testo di “$PAGE$”",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "Per inviare anche questa pagina, fai prima clic sull'icona di Little Monkey."
+  },
+  "pageChanged": {
+    "message": "La pagina è cambiata. Controlla che cosa viene inviato, poi invia di nuovo."
+  }
+}

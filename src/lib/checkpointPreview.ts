@@ -169,7 +169,7 @@ export interface CheckpointImageAttachment {
  * criterion's four-way state split (file state is `CheckpointPreview`,
  * fetched separately from the backend). */
 export interface CheckpointTurnContext {
-  /** Artifacts (HTML/SVG/Mermaid fences) produced anywhere within this
+  /** Artifacts (all but plain code) produced anywhere within this
    * turn's messages — see `artifacts.ts`'s `extractArtifacts`. */
   artifacts: ArtifactBlock[];
   /** Image attachments within this turn's messages. */
@@ -206,7 +206,7 @@ export function gatherTurnContext(
   const [start, end] = turnMessageRange(messages, anchorIndex);
 
   const artifacts = extractArtifacts(messages).filter(
-    (block) => block.ref.messageIndex >= start && block.ref.messageIndex < end,
+    (block) => block.kind !== 'code' && block.ref.messageIndex >= start && block.ref.messageIndex < end,
   );
 
   const images: CheckpointImageAttachment[] = [];

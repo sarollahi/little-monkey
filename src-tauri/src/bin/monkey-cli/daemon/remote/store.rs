@@ -850,6 +850,11 @@ impl RemoteStore {
         })
     }
 
+    /// Accepts an invitation for everything it offers. Production pairing goes
+    /// through [`Self::accept_invitation_with_capabilities`], which also takes
+    /// what the device asked for; this remains for the tests that need a paired
+    /// device and do not care how it asked.
+    #[cfg(test)]
     pub fn accept_invitation(
         &mut self,
         pairing_id: &str,
@@ -870,6 +875,12 @@ impl RemoteStore {
         )
     }
 
+    /// Accepts an invitation once, for `requested_capabilities` or, when the
+    /// device named none, for everything the invitation offers.
+    ///
+    /// A device may leave out what comes on top of the run actions. It may not
+    /// add anything, drop a run action the invitation froze, or ask for nothing;
+    /// each of those is refused and leaves the invitation unused.
     #[allow(clippy::too_many_arguments)]
     pub fn accept_invitation_with_capabilities(
         &mut self,
@@ -939,6 +950,13 @@ impl RemoteStore {
                 .unwrap_or_else(|| legacy_capabilities(&scopes));
             scopes.validate_with_capabilities(&invited_capabilities)?;
             validate_capabilities(&invited_capabilities, &scopes)?;
+            // An empty set is stored for a device whose grants were cleared, and
+            // it is neither "everything" nor peer standing. A peer that could ask
+            // for it would no longer count as peer-only, and would reach the
+            // device routes that are closed to a peer.
+            if requested_capabilities.is_some_and(BTreeSet::is_empty) {
+                return Err("Pairing request must ask for at least one capability".to_string());
+            }
             let capabilities = requested_capabilities
                 .cloned()
                 .unwrap_or_else(|| invited_capabilities.clone());

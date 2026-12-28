@@ -588,9 +588,13 @@ fn train_character_impl(
     let app_data = app.profile_data_dir().map_err(|e| e.to_string())?;
     let installer = crate::m3_production::production_mflux_installer(&app_data.join("m3"))
         .map_err(|e| e.to_string())?;
-    let install = installer
-        .verify_active()
+    let install = crate::generation_commands::verify_mflux_install(&installer)
         .map_err(|e| format!("Install the verified MFLUX Image Runtime before training: {e}"))?;
+    // Before any photo is copied. It is also what makes the engine status stop
+    // counting this install, which is how the panel knows that it needs another.
+    if !crate::generation_commands::mflux_install_starts(&install) {
+        return Err(crate::generation_commands::MFLUX_CANNOT_START.into());
+    }
     let run_root = app_data
         .join("studio-v1")
         .join("character-training")

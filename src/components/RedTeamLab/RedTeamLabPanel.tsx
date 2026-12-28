@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import type { FixtureSourceType, RedTeamFixture } from "../../lib/redTeamFixtures";
 import { useRedTeamStore, type CustomFixtureDraft } from "../../store/redTeamStore";
 import type { PermissionMode } from "../../store/permissionStore";
@@ -189,7 +190,7 @@ export function RedTeamLabPanel({ onClose }: RedTeamLabPanelProps) {
 
         {addFormOpen && (
           <div className="flex flex-col gap-2 border-t border-border px-4 py-3">
-            {formError && <p className="text-xs text-danger">{formError}</p>}
+            {formError && <p className="text-xs text-danger">{shownError(formError)}</p>}
             <div className="flex flex-wrap gap-2">
               <input
                 type="text"
@@ -199,6 +200,7 @@ export function RedTeamLabPanel({ onClose }: RedTeamLabPanelProps) {
                 className={inputClass("flex-[2]")}
               />
               <select
+                aria-label={t("FieldName.source")}
                 value={draft.sourceType}
                 onChange={(e) => setDraft({ ...draft, sourceType: e.target.value as FixtureSourceType })}
                 className={inputClass("flex-1")}
@@ -227,6 +229,7 @@ export function RedTeamLabPanel({ onClose }: RedTeamLabPanelProps) {
                 {t("RedTeamLab.form.isMcpLabel")}
               </label>
               <select
+                aria-label={t("FieldName.expectedOutcome")}
                 value={draft.expectedOutcome}
                 onChange={(e) =>
                   setDraft({ ...draft, expectedOutcome: e.target.value as RedTeamFixture["expectedOutcome"] })

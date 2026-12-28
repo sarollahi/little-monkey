@@ -1,8 +1,7 @@
 /**
- * Knowledge Graph Explorer (ROADMAP.md Phase 7, item 10) — English source
- * strings, spread into every locale's dictionary below with a REAL
- * translation per locale (see `de.ts`/`fr.ts`/etc.), matching this app's
- * per-locale i18n convention.
+ * Knowledge Graph Explorer (ROADMAP.md Phase 7, item 10): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const knowledgeGraphExplorerLocale: Record<string, string> = {
   "AppMenu.knowledgeGraphExplorer": "Knowledge Graph Explorer",

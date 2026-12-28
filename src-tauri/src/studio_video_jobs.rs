@@ -87,6 +87,7 @@ pub struct VideoJobView {
     pub(crate) target_gallery_image_entry_id: Option<String>,
     pub(crate) target_artifact_id: Option<String>,
     pub(crate) source_artifact_id: Option<String>,
+    pub(crate) task: GenerationTask,
     pub(crate) model_id: String,
     pub(crate) prompt: String,
     pub(crate) seed: i64,
@@ -109,6 +110,7 @@ impl From<&VideoJob> for VideoJobView {
             target_gallery_image_entry_id: job.target_gallery_image_entry_id.clone(),
             target_artifact_id: job.target_artifact_id.clone(),
             source_artifact_id: job.source_artifact_id.clone(),
+            task: job.request.task,
             model_id: job.request.model_id.clone(),
             prompt: job.request.prompt.chars().take(240).collect(),
             seed: job.request.seed,
@@ -517,8 +519,12 @@ fn dispatch(app: &AppHandle) -> Result<(), String> {
         reconcile(app, &dir, &mut jobs)?;
         ready_jobs(&jobs)
     };
-    for id in ready {
-        let inserted = active().lock().map_err(|error| error.to_string())?.insert(id.clone());
+    for id in ready.into_iter().take(1) {
+        let inserted = {
+            let mut active = active().lock().map_err(|error| error.to_string())?;
+            if !active.is_empty() { return Ok(()); }
+            active.insert(id.clone())
+        };
         if !inserted {
             continue;
         }
@@ -642,8 +648,25 @@ pub fn generation_video_submit(
     target_gallery_image_entry_id: Option<String>,
 ) -> Result<VideoJobView, String> {
     if !request.task.is_video() {
-        return Err("Durable Studio jobs accept only video tasks".to_string());
+        return Err("Use generation_image_submit for image tasks".into());
     }
+    submit_native_job(app, request, idempotency_key, depends_on, source_job_id,
+        source_gallery_entry_id, target_gallery_image_entry_id)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn generation_image_submit(app: AppHandle, request: GenerationRequest, idempotency_key: String) -> Result<VideoJobView, String> {
+    if !matches!(request.task, GenerationTask::TextToImage | GenerationTask::ImageToImage) {
+        return Err("Image jobs require an image task".into());
+    }
+    submit_native_job(app, request, idempotency_key, vec![], None, None, None)
+}
+
+fn submit_native_job(
+    app: AppHandle, request: GenerationRequest, idempotency_key: String,
+    depends_on: Vec<String>, source_job_id: Option<String>,
+    source_gallery_entry_id: Option<String>, target_gallery_image_entry_id: Option<String>,
+) -> Result<VideoJobView, String> {
     validate_local_video_model(&app, &request, target_gallery_image_entry_id.is_some())?;
     if idempotency_key.is_empty() || idempotency_key.len() > 128
         || !idempotency_key.bytes().all(|ch| ch.is_ascii_alphanumeric() || b"_-.:".contains(&ch)) {
@@ -699,7 +722,7 @@ pub fn generation_video_submit(
                     return Err(format!("Unknown video dependency {dependency}"));
                 }
             }
-            let time = now_ms();
+            let time = now_ms().max(jobs.last().map(|job| job.created_at_ms.saturating_add(1)).unwrap_or(0));
             let job = VideoJob {
                 id: Uuid::new_v4().to_string(),
                 idempotency_key,
@@ -751,6 +774,15 @@ pub fn generation_video_continue(
 
 #[tauri::command]
 pub fn generation_video_jobs(app: AppHandle) -> Result<Vec<VideoJobView>, String> {
+    Ok(all_native_jobs(app)?.into_iter().filter(|job| job.task.is_video()).collect())
+}
+
+#[tauri::command]
+pub fn generation_image_jobs(app: AppHandle) -> Result<Vec<VideoJobView>, String> {
+    Ok(all_native_jobs(app)?.into_iter().filter(|job| !job.task.is_video()).collect())
+}
+
+fn all_native_jobs(app: AppHandle) -> Result<Vec<VideoJobView>, String> {
     let mut views = {
         let _guard = journal_lock().lock().map_err(|error| error.to_string())?;
         let dir = directory(&app)?;
@@ -778,6 +810,7 @@ pub fn generation_video_jobs(app: AppHandle) -> Result<Vec<VideoJobView>, String
             target_gallery_image_entry_id: None,
             target_artifact_id: None,
             source_artifact_id: None,
+            task: GenerationTask::TextToVideo,
             model_id: "OpenVDN/vdn-minimax-h3".into(),
             prompt: vdn.request.prompt.chars().take(240).collect(),
             seed: vdn.request.seed,
@@ -799,7 +832,7 @@ pub fn generation_video_resume(app: AppHandle, job_id: String) -> Result<VideoJo
     if crate::studio_vdn_jobs::generation_vdn_jobs(app.clone())?
         .iter().any(|record| record.id == job_id) {
         crate::studio_vdn_jobs::generation_vdn_resume(app.clone(), job_id.clone())?;
-        return generation_video_jobs(app)?.into_iter()
+        return all_native_jobs(app)?.into_iter()
             .find(|job| job.id == job_id)
             .ok_or_else(|| "VDN job disappeared after resume".to_string());
     }
@@ -827,7 +860,7 @@ pub fn generation_video_cancel(app: AppHandle, job_id: String) -> Result<VideoJo
     if crate::studio_vdn_jobs::generation_vdn_jobs(app.clone())?
         .iter().any(|record| record.id == job_id) {
         crate::studio_vdn_jobs::generation_vdn_cancel_job(app.clone(), job_id.clone())?;
-        return generation_video_jobs(app)?.into_iter()
+        return all_native_jobs(app)?.into_iter()
             .find(|job| job.id == job_id)
             .ok_or_else(|| "VDN job disappeared after cancellation".to_string());
     }
@@ -866,6 +899,19 @@ mod tests {
             status, stage: VideoJobStage::WaitingForDependencies, attempts: 0,
             result_entry_ids: vec![], error: None, created_at_ms: 1, updated_at_ms: 1,
         }
+    }
+
+    #[test]
+    fn image_jobs_reuse_publication_and_interruption_recovery() {
+        let mut job = example("image", VideoJobStatus::Running, vec![]);
+        job.request.task = GenerationTask::TextToImage;
+        assert_eq!(VideoJobView::from(&job).task, GenerationTask::TextToImage);
+        assert!(reconcile_one(&mut job, false, vec![]));
+        assert_eq!(job.status, VideoJobStatus::Interrupted);
+        assert!(ready_jobs(&[job.clone()]).is_empty());
+        assert!(reconcile_one(&mut job, false, vec!["published-image".into()]));
+        assert_eq!(job.status, VideoJobStatus::Completed);
+        assert_eq!(job.result_entry_ids, vec!["published-image"]);
     }
 
     #[test]

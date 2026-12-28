@@ -97,7 +97,7 @@ describe("simulateCall", () => {
       rawArgs: JSON.stringify({}), authToken: "tok", expected: "reject",
     });
     expect(result.actual).toBe("reject");
-    expect(result.reason).toMatch(/missing required field "invoiceId"/i);
+    expect(result.reason).toMatch(/missing required field “invoiceId”/i);
   });
 
   it("rejects a call with a wrong-typed field", () => {

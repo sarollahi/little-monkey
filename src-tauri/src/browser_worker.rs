@@ -2714,26 +2714,36 @@ fn reserve_quota(counter: &AtomicU64, limit: u64, bytes: u64) -> Result<(), Stri
         .map_err(|_| "Browser session disk quota exceeded".to_string())
 }
 
+/// Chromium creates and deletes files in its profile while this walks through
+/// it. What is gone before it could be measured takes no space, so it is skipped
+/// instead of failing the action that asked.
 fn owned_directory_size(root: &Path, limit: u64) -> Result<u64, String> {
-    if !root.exists() {
-        return Ok(0);
+    fn unless_gone<T>(result: std::io::Result<T>) -> Result<Option<T>, String> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("Cannot inspect browser profile quota: {error}")),
+        }
     }
+
     let mut total = 0_u64;
     let mut entries = 0_u64;
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(&directory)
-            .map_err(|error| format!("Cannot inspect browser profile quota: {error}"))?
-        {
-            let entry = entry.map_err(|error| error.to_string())?;
+        let Some(listing) = unless_gone(fs::read_dir(&directory))? else {
+            continue;
+        };
+        for entry in listing {
+            let Some(entry) = unless_gone(entry)? else {
+                continue;
+            };
             entries = entries.saturating_add(1);
             if entries > 250_000 {
                 return Err("Browser profile contains too many entries".to_string());
             }
-            let metadata = entry
-                .path()
-                .symlink_metadata()
-                .map_err(|error| error.to_string())?;
+            let Some(metadata) = unless_gone(entry.path().symlink_metadata())? else {
+                continue;
+            };
             if metadata.is_dir() {
                 pending.push(entry.path());
             } else if metadata.is_file() {
@@ -4839,6 +4849,45 @@ mod tests {
             .unwrap_err()
             .contains("Unknown browser session"));
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// Chromium deletes files while its profile is measured. That failed a
+    /// browser action with a bare "No such file or directory".
+    ///
+    /// Not on Windows, which can report a file that is being deleted as "access
+    /// denied", so the test would fail at random there.
+    #[cfg(unix)]
+    #[test]
+    fn files_deleted_while_the_profile_is_measured_do_not_fail_the_action() {
+        let root = std::env::temp_dir().join(format!("lm-profile-size-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("kept"), [0_u8; 1000]).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let chromium = {
+            let (root, stop) = (root.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    for index in 0..50 {
+                        let directory = root.join(format!("cache-{index}"));
+                        let _ = fs::create_dir(&directory);
+                        let _ = fs::write(directory.join("entry"), b"");
+                        let _ = fs::write(root.join(format!("journal-{index}")), b"");
+                    }
+                    for index in 0..50 {
+                        let _ = fs::remove_dir_all(root.join(format!("cache-{index}")));
+                        let _ = fs::remove_file(root.join(format!("journal-{index}")));
+                    }
+                }
+            })
+        };
+        let sizes: Vec<_> = (0..500)
+            .map(|_| owned_directory_size(&root, u64::MAX))
+            .collect();
+        stop.store(true, Ordering::SeqCst);
+        chromium.join().unwrap();
+        let _ = fs::remove_dir_all(&root);
+        assert!(sizes.iter().all(|size| *size == Ok(1000)), "{sizes:?}");
+        assert_eq!(owned_directory_size(&root, u64::MAX), Ok(0));
     }
 
     #[test]

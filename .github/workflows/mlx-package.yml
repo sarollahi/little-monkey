@@ -1,4 +1,5 @@
-# Builds, signs, and publishes the MLX service package.
+# Builds, signs, and publishes the MLX service package, the MFLUX image runtime,
+# or both.
 #
 # Kept out of release.yml on purpose: the app's release cadence and mlx-lm's
 # are unrelated, and rebuilding a 300 MB Python tree on every app tag — or
@@ -16,6 +17,11 @@ name: MLX package
 on:
   workflow_dispatch:
     inputs:
+      packages:
+        description: What to build and publish. The other entry of the catalog stays as it is.
+        type: choice
+        options: [mlx, image, both]
+        default: mlx
       channel:
         description: Catalog channel to publish under
         type: choice
@@ -32,7 +38,7 @@ jobs:
     # package nothing can install.
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       # Before setup-node, and not after: setup-node@v5 caches the package
       # manager's store by default, which shells out to `pnpm store path` and
@@ -44,9 +50,9 @@ jobs:
       # mutable third-party tag can be repointed at any commit by its owner —
       # which here would mean handing the signing key to whatever it points at.
       # CodeQL flags exactly this (code-scanning alert 28). Bump deliberately.
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: pnpm
@@ -63,16 +69,45 @@ jobs:
         env:
           MLX_SIGNING_KEY: ${{ secrets.MLX_SIGNING_PRIVATE_KEY }}
           MFLUX_SIGNING_KEY: ${{ secrets.MLX_SIGNING_PRIVATE_KEY }}
+          PACKAGES: ${{ inputs.packages }}
         run: |
           if [ -z "$MLX_SIGNING_KEY" ]; then
             echo "::error::MLX_SIGNING_PRIVATE_KEY is not set. See pnpm mlx:keygen."
             exit 1
           fi
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          pnpm mlx:package
-          pnpm mflux:package
+          if [ "$PACKAGES" != image ]; then pnpm mlx:package; fi
+          if [ "$PACKAGES" != mlx ]; then pnpm mflux:package; fi
+
+      # Unpacked in another place than it was built in, as on a user's Mac: an
+      # interpreter that still points at the build folder fails here and not there.
+      - name: Try the archive before anyone gets it
+        if: inputs.packages != 'image'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf packaging/mlx/mlx-runtime-*.tar.gz -C "$RUNNER_TEMP/unpacked"
+          mv packaging/mlx/dist "$RUNNER_TEMP/built"
+          cd "$RUNNER_TEMP/unpacked"
+          python="$(jq --raw-output .pythonExecutable mlx-package.json)"
+          "./$python" -B -c 'import mlx.core as mx, mlx_lm, mlx_vlm; print(mx.default_device(), mx.sum(mx.arange(4)).item())'
+          "./$python" -B service/runtime_router.py --help
+          "./$python" -B service/mlx_server.py --help | grep -- --adapter-path
+
+      - name: Try the image runtime archive before anyone gets it
+        if: inputs.packages != 'mlx'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/unpacked-image"
+          tar -xzf packaging/mflux/mflux-image-runtime-*.tar.gz -C "$RUNNER_TEMP/unpacked-image"
+          mv packaging/mflux/dist "$RUNNER_TEMP/built-image"
+          cd "$RUNNER_TEMP/unpacked-image"
+          python="$(jq --raw-output .pythonExecutable mlx-package.json)"
+          "./$python" -B -c 'import mlx.core as mx; from mflux.models.flux.variants.txt2img.flux import Flux1; print(Flux1.__name__, mx.default_device(), mx.sum(mx.arange(4)).item())'
+          "./$python" -B service/mflux_image_server.py --help | grep -- --quantize
 
       - name: Publish the archive
+        if: inputs.packages != 'image'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -88,6 +123,7 @@ jobs:
             --jq '.assets[0].url')" >> "$GITHUB_ENV"
 
       - name: Publish the image runtime archive
+        if: inputs.packages != 'mlx'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -106,27 +142,17 @@ jobs:
       # unchanged — it is over the archive, which was not rebuilt.
       - name: Write the catalog entry
         env:
+          GH_TOKEN: ${{ github.token }}
           MLX_DOWNLOAD_URL: ${{ env.MLX_DOWNLOAD_URL }}
           MFLUX_DOWNLOAD_URL: ${{ env.MFLUX_DOWNLOAD_URL }}
+          PACKAGES: ${{ inputs.packages }}
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const path = "packaging/mlx/mlx-catalog.json";
-            const entries = [
-              ...JSON.parse(fs.readFileSync(path, "utf8")),
-              ...JSON.parse(fs.readFileSync("packaging/mflux/mflux-catalog.json", "utf8")),
-            ];
-            for (const entry of entries) {
-              entry.downloadUrl = entry.kind === "mflux_image_runtime"
-                ? process.env.MFLUX_DOWNLOAD_URL
-                : process.env.MLX_DOWNLOAD_URL;
-              entry.channel = process.env.CHANNEL;
-              entry.publishedAtMs = Date.now();
-            }
-            fs.writeFileSync(path, JSON.stringify(entries, null, 2) + "\n");
-          '
+          # Missing before the very first publication only, and then the script
+          # insists on both packages.
+          gh release download mlx-catalog --pattern mlx-catalog.json --output "$RUNNER_TEMP/published-catalog.json" || true
+          node scripts/write-runtime-catalog.mjs "$RUNNER_TEMP/published-catalog.json" packaging/mlx/mlx-catalog.json
           cat packaging/mlx/mlx-catalog.json
 
       # The catalog names the archive and its digest. The app fetches this asset
@@ -153,7 +179,7 @@ jobs:
       - name: Summarize
         env:
           GH_TOKEN: ${{ github.token }}
-          MLX_DOWNLOAD_URL: ${{ env.MLX_DOWNLOAD_URL }}
+          ARCHIVES: ${{ env.MLX_DOWNLOAD_URL }} ${{ env.MFLUX_DOWNLOAD_URL }}
         run: |
           set -euo pipefail
           CATALOG_URL=$(gh release view mlx-catalog --json assets \
@@ -163,7 +189,7 @@ jobs:
             echo
             echo "| | |"
             echo "| --- | --- |"
-            echo "| Archive | $MLX_DOWNLOAD_URL |"
+            for archive in $ARCHIVES; do echo "| Archive | $archive |"; done
             echo "| Catalog | $CATALOG_URL |"
             echo
             echo "Install: open Runtime Hub → Runtimes on a supported Apple Silicon Mac. The"

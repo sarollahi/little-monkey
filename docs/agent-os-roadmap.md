@@ -3816,6 +3816,15 @@ told the upstream broke, and the correct response to a 502 is to retry the
 identical request. Retrying is the one thing that cannot work here. It is now
 its own error variant and a **413**, which asks for the shortening that actually
 helps. Nothing on this side failed: the request was never forwarded.
+
+**Shipped — the resident runner and `monkey-cli` compact, and follow the table.**
+Until this they had no compaction at all, and a packaged desktop turn runs there,
+not in the chat loop. `monkey-cli/compaction.rs` summarizes the oldest finished
+exchanges of a history, including those of the turn still running, and `task.rs`
+switches it off for a run whose class refuses. Each compaction is a status event
+on the run, which is what the Batch row asks for. A class that refuses has no
+budget of its own here: it goes on to the endpoint's refusal, as before.
+
 **Shipped — the context budget as a K4 limit, enforced before the request.**
 
 Migration V17 adds `max_context_tokens` to `agent_processes`, the fifth `max_*`
@@ -4583,9 +4592,9 @@ card can hold it. Two surfaces had drifted apart: the Driver Doctor enumerated
 multiple devices but carried no memory, and the snapshot the planner reads
 carried memory but had summed the devices away.
 
-- **`AcceleratorDevice`, one row per card**, with its own memory, in the ordinal
-  order `--main-gpu` and `--tensor-split` index by. The aggregate stays, marked
-  display-only in its own doc — it is not a budget.
+- **`AcceleratorDevice`, one row per card**, with its own memory, in the order
+  its detector lists them. The aggregate stays, marked display-only in its own
+  doc — it is not a budget.
 - **The budget asks the right question.** A runtime that cannot split gets the
   *largest single device*, never the sum. A capability that enumerated no
   devices keeps its aggregate, because with devices unenumerated the sum is
@@ -4596,12 +4605,19 @@ carried memory but had summed the devices away.
   across two: that buys cross-device traffic for nothing.
 - **Weights follow free memory**, so the smaller card is not handed a share it
   cannot hold, and only a real split may spend the sum as its budget.
-- **The refusal is per runtime, not per split.** `llama.cpp` takes
-  `--main-gpu`/`--tensor-split`; Ollama's HTTP surface has nothing that names a
-  device, so it errors with `UnsupportedCapability` rather than dropping the
-  split — a dropped split loads the model on one card with a budget computed for
-  several and dies at load time with an out-of-memory error that names nothing
-  about the cause.
+- **The split reaches the engine through a choice** (`graphics_cards.rs`). The
+  first version of this entry stopped at the plan: the function that turned a
+  split into arguments was called by its tests only, it counted cards the way
+  `nvidia-smi` does while llama.cpp counts its own way, and the bundled engine
+  for Linux and Windows had no graphics support to begin with. Now the engine
+  is asked for its cards (`--list-devices`), someone chooses among them, and
+  `--device` with an optional `--tensor-split` names exactly those. The planner
+  gets the same cards and shares, so plan, reservation and start agree. Ollama
+  and MLX offer nothing that names a card and are left alone.
+- **A second engine, not a replacement.** `llama-gpu` is the same llama.cpp
+  release built for Vulkan, in its own verified tree, started only after a
+  choice. The standard engine keeps starting on machines whose graphics driver
+  does not.
 
 **Shipped — "each device is a schedulable resource K7 reserves against
 independently."** `Resource` was `Ram | Vram`, so a second job was admitted
@@ -4611,8 +4627,8 @@ at load time with an out-of-memory error naming nothing about the cause. That is
 the same shape as the detection bug above, one layer down.
 
 - **`Resource::Accelerator(DeviceId)`.** A shortfall names the card, and the
-  `DeviceId` carries the runtime's own ordinal — what `--main-gpu` and a position
-  in `--tensor-split` mean, not an index into any local vector. `index: None` is
+  `DeviceId` carries the card's position in the snapshot: for chosen cards the
+  position in `--device` and `--tensor-split`. `index: None` is
   kept as a case for a machine that advertised accelerator memory without
   enumerating a device, on the same grounds `DeviceSplit::budget_bytes` gives:
   inventing device 0 would make a reservation no runtime flag could honour.
@@ -4650,7 +4666,7 @@ against independently.
 
 *Maps to: ROADMAP #7.*
 
-## K16. Driver coverage completion *(built; harness route owed)*
+## K16. Driver coverage completion *(built; a run on real cards owed)*
 
 **Today:** real detection of Metal, CUDA, ROCm, Vulkan, and best-effort
 DirectML, with per-backend `available` / `not_detected` / `driver_too_old` /
@@ -4678,13 +4694,12 @@ than inferred", which is a fact about the *probe*. Neither is a fact about
   to show. `execution_support(kind)` is exhaustive over the enum: a seventh
   backend cannot be added without answering the question for it, and a test
   asserts neither arm is ever empty.
-- **Three of the six do not execute, and each says why differently.** ROCm has no
+- **Those that do not execute each say why differently.** ROCm has no
   bundled archive. DirectML has no runtime targeting it, and Windows device
   enumeration can confirm a display adapter but not a working DirectML path.
-  Vulkan is the one that reads "yes" if you skim: the bundled `sd-server`
-  genuinely uses it — **for image and video** — while no chat or embedding
-  runtime targets it and it never enters the snapshot the planner reads, so a
-  model can never be placed there.
+  Vulkan depends on the package: x86_64 Linux and Windows carry a llama.cpp
+  build for it, and it enters the snapshot the planner reads once someone chose
+  graphics cards; elsewhere it stays detection-only.
 - **CUDA executes, with the qualification in the same breath**: no bundled
   archive is compiled for it, so it runs on a binary the user supplied.
 - **The Neural Engine is a variant that is never detected**, and that is the
@@ -4701,13 +4716,17 @@ than inferred", which is a fact about the *probe*. Neither is a fact about
   two report builders cannot drift — which is not hypothetical: the existing
   cross-builder test caught the second list when only the first had grown.
 
-**Remaining: the acceptance's parenthetical, "with a passing
-compatibility-harness route".** The harness mocks at the runtime-driver boundary
-and never spawns a process, and its `ApiBackend` is an API family
-(`ManagedLocal`/`Ollama`/`Mlx`/`CloudProvider`) rather than a hardware
-accelerator — there is no accelerator-keyed route anywhere. Proving execution
-*per backend* means running real work on real hardware, which is a per-machine
-claim this repo's CI cannot make for any backend but its own.
+- **Vulkan has a route that runs in CI.** The check `graphics-cards` takes the
+  engine a release carries through the app's own path: staged, verified, asked
+  for its devices, started on two of them with shares of 3 and 1, and answering
+  through the real listener. The devices are Mesa's software driver, listed
+  twice, so the route covers everything up to the driver and nothing about a
+  real card.
+
+**Remaining: "with a passing compatibility-harness route" on real hardware.**
+Metal and CUDA share one route, which a person has to start on a machine that
+has the card; Vulkan's passes on a software driver only. What a real card does
+is a per-machine claim that this repo's CI cannot make.
 
 ## K17. Remote node as a scheduled device *(built)*
 
@@ -5321,16 +5340,18 @@ SBOM, attached to each release as an asset.
 
 **Shipped since — the three CI-shaped gaps.**
 
-- **An accessibility audit in CI** (`src/lib/a11yAudit.ts`), over the built
-  shell and over rendered screens, in the existing frontend job. It is a
-  **named rule set, not a WCAG audit, and says so**: eleven rules, each
-  decidable from the DOM alone and each a defect this codebase can actually
-  introduce — an icon-only button one `aria-label` away from being unusable is
-  the one it exists for. Contrast, focus order, live-region timing and reading
-  order are *not* covered and are stated as not covered. axe-core is the better
-  tool; it needs a browser in CI, which is a larger change than the check
-  itself, and the upgrade path is to swap `auditDom`'s body for `axe.run` with
-  the call sites and the job unchanged.
+- **An accessibility audit in CI**, in two halves, and neither is a WCAG audit.
+  `src/lib/a11yAudit.ts` has eleven rules that need only the document.
+  `scripts/lib/browserAccessibility.mjs` opens every screen of the built app in a
+  real browser and checks what the first half cannot see: the contrast of each
+  text in twelve looks, the names that the browser gives to a screen reader,
+  reading order, focus order and its indicator, and whether a message is
+  announced. It needs no new package: it drives the Chrome of the machine, as the
+  controller's policy check already did. Its first run found colors that were too
+  light in four of the app's own tokens and in the code of every answer, 53
+  fields without a name, and modal windows that let the keyboard go on behind
+  them, the approval among them. [accessibility.md](accessibility.md) says what
+  is not checked.
 - **A clean-machine install/upgrade smoke test** in release CI, between the
   build matrix and publish, so a release that cannot be installed is never
   published. It unpacks the real `.deb`/`.dmg`/NSIS payload into a scratch
@@ -5343,6 +5364,16 @@ SBOM, attached to each release as an asset.
   to the job summary rather than left as silence. Only a real failure is fatal.
   What extraction does *not* cover — post-install scripts, registry and desktop
   entries — is named in the runner rather than implied to be tested.
+- **The same with the system's own installer** (`scripts/system-install.mjs`), which
+  covers what extraction cannot. In release CI it installs the previous release with
+  apt, `setup.exe` or into Applications, starts it from the start menu, puts the new
+  one over it and uninstalls it. In between it asks the system: the list of programs,
+  the start menu entry with its program and icon, `littlemonkey://` links,
+  notarization on macOS, whether a window appears and stays, and whether the user's
+  data are still there. Reading a real package for it showed that a link started the
+  app on Linux without telling it which link; the entry now passes it on
+  (`src-tauri/linux-entry.desktop`). Not covered: what the window shows, the MSI, the
+  RPM and the AppImage, and the update from inside the app.
 - **The locale key sets are equal, and now enforced.** The gap was not ~650: it
   had grown to **1,468 keys per locale across ten locales** while `keyLint`'s
   warning printed on every run, because a warning is not a gate. Each locale now
@@ -5358,13 +5389,34 @@ SBOM, attached to each release as an asset.
   genuinely translates, so coverage is an exact number rather than one inferred
   from "the string differs from English" — which plenty of real translations do
   not.
+- **The words are translated too.** That coverage number counted the texts which
+  a whole feature shared with English as translated, so the real gap was larger
+  than it said: about half of the app read as English in every language. Each
+  language now has its own text for every key, and `localeSync.test.ts` fails for
+  one that is missing, and for an English sentence copied into all of them.
+- **No text is left in the components.** Some 3,900 had been written straight into
+  the code, most of them in the technical settings panels, and showed in English
+  in every language. They have keys and translations now, and `fixedTexts.test.ts`
+  fails for a new one. A language comes in two files that load together, so that
+  neither passes the size limit of a chunk, and the texts the app needs at start
+  stay apart from the rest in English.
+- **Attacks before a release** (`scripts/attack-release.mjs`). The refusals were
+  tested inside the code, function by function, and nobody had tried the program
+  from outside. The first run ended the background service: a stranger who opened
+  connections and said nothing took all its files, and the listener stopped for
+  good at the first accept that failed. One module, `http_listener.rs`, now decides
+  for every server how long and how many. The release job attacks the program from
+  the installers, and a stand-in without defences proves that each attack would
+  notice. The same work showed that a phone carrier's audio never became a socket:
+  only the paired server was served with upgrades.
 
 **Still open:** signing beyond macOS (Windows needs a code-signing certificate
 this project does not have; Linux has no OS-level binary signature to verify,
 which is why the integrity check reports the runtime digests as the whole of
-the evidence there), a release penetration test, and the translation of those
-1,468 keys per locale — the key sets are complete and enforced, the *words* are
-still English, and the coverage number says so.
+the evidence there), a release penetration test, the texts that are still in
+English only (some 900 error details and validation messages in `src/lib` and
+`src/store`, the notes a run keeps in its record, and what the native core and the
+command line report), and a read-through of the translations by native speakers.
 
 **Acceptance:** ROADMAP #8 in full, plus a startup self-integrity check that
 verifies the app's own binary signature and the digests of every managed
@@ -5526,8 +5578,27 @@ whichever saved second, with nothing recording that the other edit existed.
   itself a revision. The rules editor loads a snapshot into the textarea rather
   than writing it, so the user's own Save records it.
 
-**Remaining:** the history is per-entity, so there is still no cross-entity view
-of what a given change touched.
+**Shipped — learned memory, and one view of all changes.** Every revision
+already carried the id of the write it came from, and `monkey revisions` read
+across entities; the desktop had no such view, and `memories.json` was the last
+store without a history.
+
+- **Memory** (`memory.rs`, kind `memory`). One log per scope rather than per
+  fact: a merge or an import changes several facts at once, and only the scope
+  as a whole can be put back without leaving a merged fact beside its originals.
+  Every change goes through `save_change`; the `last_used_at` stamp does not, as
+  nobody made it. The first change also records the state before it, so facts
+  older than the history can be restored, and an import is one entry however
+  many facts it brings.
+- **Forgetting stays possible.** A history that keeps what someone forgot needs
+  a way to end that: *Clear this history* deletes the scope's log and leaves its
+  current facts.
+- **Settings → Change history** lists changes across kinds. The document a
+  prompt or a server is stored in is shown only when none of its parts changed.
+- **The desktop read the wrong profile.** Writers use the active profile's data
+  folder, the history commands used the first profile's, so in a second profile
+  the panel showed, and could restore, the first one's MCP servers. Both now use
+  the active profile.
 
 *Maps to: ROADMAP #3.*
 

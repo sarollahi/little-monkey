@@ -8,8 +8,12 @@ import {
   type MouseButtonKind,
 } from "../../store/desktopControlStore";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { Button } from "../ui";
+import { RefusedShortcutNotice } from "./RefusedShortcutNotice";
 import { errorMessage } from "../../lib/errors";
+import { wordFor } from "../../lib/i18n/words";
+import { useRefusedShortcut } from "../../lib/refusedShortcuts";
 
 /**
  * Native Computer Use grant surface. See
@@ -81,6 +85,7 @@ export function DesktopControlPanel() {
   const requestAction = useDesktopControlStore((s) => s.requestAction);
   const respondAction = useDesktopControlStore((s) => s.respondAction);
   const emergencyStop = useDesktopControlStore((s) => s.emergencyStop);
+  const refusedStop = useRefusedShortcut("emergencyStop");
 
   const [allowlistInput, setAllowlistInput] = useState("");
   const [allowedWindowsInput, setAllowedWindowsInput] = useState("");
@@ -238,9 +243,10 @@ export function DesktopControlPanel() {
             description={t("DesktopControlPanel.enableDescription")}
           />
         </div>
+        {enabled && <RefusedShortcutNotice className="mt-3" refusal={refusedStop} stopButton="onThisPage" />}
         {activeSessions.length > 0 && (
           <div className="mt-3 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs text-foreground">
-            Little Monkey is controlling: {activeSessions.map((session) => session.allowedApplications.join(", ")).join("; ")}
+            {t("DesktopControlPanel.littleMonkeyControlling")} {activeSessions.map((session) => session.allowedApplications.join(", ")).join("; ")}
           </div>
         )}
       </section>
@@ -260,12 +266,12 @@ export function DesktopControlPanel() {
               />
             </label>
             <label className="mt-2 block text-xs text-muted">
-              Allowed window ids (optional, comma-separated)
+              {t("DesktopControlPanel.allowedWindowIdsOptionalComma")}
               <input
                 className={`${INPUT} mt-1`}
                 value={allowedWindowsInput}
                 onChange={(event) => setAllowedWindowsInput(event.target.value)}
-                placeholder="e.g. Notes::window-0"
+                placeholder={t("DesktopControlPanel.eGNotesWindow0")}
               />
             </label>
             <div className="mt-2 grid grid-cols-2 gap-2">
@@ -287,14 +293,14 @@ export function DesktopControlPanel() {
               <Toggle
                 checked={allowScreenshots}
                 onChange={setAllowScreenshots}
-                label="Allow screenshots"
-                description="Required for visual verification; regions remain bounded to the target."
+                label={t("DesktopControlPanel.allowScreenshots")}
+                description={t("DesktopControlPanel.requiredVisualVerificationRegionsRemain")}
               />
               <Toggle
                 checked={allowKeyboardInput}
                 onChange={setAllowKeyboardInput}
-                label="Allow keyboard input"
-                description="Needed for typing, keys, hotkeys, and semantic value changes."
+                label={t("DesktopControlPanel.allowKeyboardInput")}
+                description={t("DesktopControlPanel.neededTypingKeysHotkeysSemantic")}
               />
             </div>
             <Button
@@ -330,7 +336,7 @@ export function DesktopControlPanel() {
                         )}
                       </p>
                       <p className="text-muted">
-                        {session.active ? (session.paused ? "Paused" : t("DesktopControlPanel.statusActive")) : t("DesktopControlPanel.statusInactive")}
+                        {session.active ? (session.paused ? t("DesktopControlPanel.paused") : t("DesktopControlPanel.statusActive")) : t("DesktopControlPanel.statusInactive")}
                       </p>
                     </div>
                     {session.active && (
@@ -358,7 +364,7 @@ export function DesktopControlPanel() {
                     className="flex items-center justify-between rounded-md border border-border bg-background px-3 py-2 text-xs"
                   >
                     <span>
-                      <span className="mr-2 rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase text-muted">{pending.approvalLevel}</span>
+                      <span className="mr-2 rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase text-muted">{wordFor(pending.approvalLevel)}</span>
                       {describeAction(pending.action)}
                     </span>
                     <div className="flex gap-2">
@@ -384,6 +390,7 @@ export function DesktopControlPanel() {
               <>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <select
+                    aria-label={t("FieldName.session")}
                     className={INPUT}
                     value={testSessionId}
                     onChange={(event) => {
@@ -399,7 +406,7 @@ export function DesktopControlPanel() {
                       </option>
                     ))}
                   </select>
-                  <select className={INPUT} value={testTarget} onChange={(event) => setTestTarget(event.target.value)}>
+                  <select aria-label={t("FieldName.application")} className={INPUT} value={testTarget} onChange={(event) => setTestTarget(event.target.value)}>
                     {(activeSessions.find((session) => session.sessionId === testSessionId)?.allowedApplications ?? []).map(
                       (application) => (
                         <option key={application} value={application}>
@@ -409,7 +416,7 @@ export function DesktopControlPanel() {
                     )}
                   </select>
                 </div>
-                <select className={`${INPUT} mt-2`} value={testKind} onChange={(event) => setTestKind(event.target.value as ActionKind)}>
+                <select aria-label={t("FieldName.action")} className={`${INPUT} mt-2`} value={testKind} onChange={(event) => setTestKind(event.target.value as ActionKind)}>
                   <option value="mouse_move">{t("DesktopControlPanel.actionKindMouseMove")}</option>
                   <option value="mouse_click">{t("DesktopControlPanel.actionKindMouseClick")}</option>
                   <option value="key_press">{t("DesktopControlPanel.actionKindKeyPress")}</option>
@@ -422,6 +429,7 @@ export function DesktopControlPanel() {
                 )}
                 {testKind === "mouse_click" && (
                   <select
+                    aria-label={t("FieldName.mouseButton")}
                     className={`${INPUT} mt-2`}
                     value={testButton}
                     onChange={(event) => setTestButton(event.target.value as MouseButtonKind)}

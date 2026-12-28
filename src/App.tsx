@@ -1,7 +1,8 @@
 import { Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Activity, Columns2, FileDiff, FolderTree, GitPullRequest, Globe2, ListTodo, Maximize2, Minimize2, PanelRight, Plus, SquareTerminal, X } from "lucide-react";
+import { Activity, Columns2, Ellipsis, FileDiff, FolderTree, GitPullRequest, Globe2, ListTodo, Maximize2, Minimize2, PanelRight, Plus, Smartphone, SquareTerminal, X } from "lucide-react";
 
 import ChatSessionList from "./components/Chat/ChatSessionList";
 import ExternalConversationView from "./components/Chat/ExternalConversationView";
@@ -9,11 +10,12 @@ import { useExternalConversationStore } from "./store/externalConversationStore"
 import { StudioNav, type StudioMode } from "./components/Studio/StudioNav";
 import ChatWindow from "./components/Chat/ChatWindow";
 import { PrivacyFirewallGate } from "./components/Chat/PrivacyFirewallGate";
+import { UndoToast } from "./components/Chat/UndoToast";
 import { SkillActivationApprovalModal } from "./components/Chat/SkillActivationApprovalModal";
 import { AppMenu } from "./components/AppMenu";
 import { UpdateCard } from "./components/Update";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { useBrowserPaneStore } from "./store/browserPaneStore";
+import { useBrowserPaneStore, type BrowserTabEvent, type SiteQuestion } from "./store/browserPaneStore";
 import { useApprovalChainStore } from "./store/approvalChainStore";
 import { useTerminalStore } from "./store/terminalStore";
 import type { SettingsTab } from "./components/Settings/SettingsModal";
@@ -26,6 +28,7 @@ import {
 import { selectRunningShellTaskCount, useBackgroundShellStore } from "./store/backgroundShellStore";
 import { useUserHooksStore } from "./store/userHooksStore";
 import { fireObservedHooks } from "./lib/userHooks";
+import { useHasShownFolder, useRemoteFolder, useShownFolder } from "./lib/chatFolder";
 import { useSubagentStore, selectRunningSubagentCount } from "./store/subagentStore";
 import { SessionGrantBanner } from "./components/Workspace/SessionGrantBanner";
 import { IconButton, Button } from "./components/ui";
@@ -34,7 +37,7 @@ import { primaryRoot, useWorkspaceStore } from "./store/workspaceStore";
 import { useModelStore } from "./store/modelStore";
 import { useMcpStore } from "./store/mcpStore";
 import { useArtifactStore } from "./store/artifactStore";
-import { usePermissionStore } from "./store/permissionStore";
+import { selectPermissionPrompting, usePermissionStore } from "./store/permissionStore";
 import { useShortcutStore } from "./store/shortcutStore";
 import { useRecipeStore, subscribeToRecipeChanges } from "./store/recipeStore";
 import { subscribeToLocalAppsChanges, subscribeToLocalAppRunRequests } from "./store/localAppsStore";
@@ -46,7 +49,8 @@ import { startBackupScheduler } from "./lib/backupScheduler";
 import { startUpdateWatcher } from "./lib/appUpdater";
 import { useUpdateStore } from "./store/updateStore";
 import { startSyntheticMonitoringScheduler } from "./store/syntheticMonitoringStore";
-import { useT } from "./lib/i18n";
+import { TRANSCRIPT_VIEWS, useSettingsStore } from "./store/settingsStore";
+import { useT, shownError } from "./lib/i18n";
 import {
   detectShortcutPlatform,
   shortcutDisplayLabel,
@@ -63,7 +67,15 @@ import {
   sweepPendingProcessSignals,
 } from "./lib/processSignalDelivery";
 import { paletteClient } from "./lib/paletteClient";
+import { iosSimulator } from "./lib/iosSimulator";
+import { useQuickEntry } from "./lib/quickEntry";
+import { useBrowserPanels } from "./lib/browserPanel";
+import { useTray } from "./lib/tray";
 import { featurePanelReducer, type FeaturePanelId } from "./lib/appShellPanels";
+import { closePanel, isShowing, movePanel, NO_PANELS, openPanel, placePanel, stripTabs, type DropTarget, type PanelLayout } from "./lib/panelLayout";
+import { PanelMenu } from "./components/Panels/PanelMenu";
+import { firstPanelStyle, PanelDivider, SecondPanelHeading, secondPanelStyle } from "./components/Panels/PanelSplit";
+import { usePanelDrag } from "./components/Panels/usePanelDrag";
 import { studioClient } from "./lib/studioClient";
 import { SegmentedControl } from "./components/ui/SegmentedControl";
 import {
@@ -92,6 +104,7 @@ import {
   EvalHarnessPanel,
   EvidenceBoardPanel,
   FileTree,
+  ArtifactLibrary,
   GlobalSearch,
   GoldenDatasetBuilderPanel,
   IncidentCommanderPanel,
@@ -103,6 +116,7 @@ import {
   PermissionModal,
   PmCopilotPanel,
   ProcessesPanel,
+  SimulatorPanel,
   ProductionDebuggingPanel,
   RedTeamLabPanel,
   ReviewPanel,
@@ -153,6 +167,7 @@ type RightTabKind =
   | "backgroundTasks"
   | "processes"
   | "browser"
+  | "simulator"
   | "sideTasks";
 
 const RIGHT_TAB_KINDS: readonly RightTabKind[] = [
@@ -160,6 +175,7 @@ const RIGHT_TAB_KINDS: readonly RightTabKind[] = [
   "diff",
   "terminal",
   "browser",
+  "simulator",
   "sideTasks",
   "files",
   "backgroundTasks",
@@ -171,6 +187,7 @@ const RIGHT_TAB_LABEL_KEYS: Record<RightTabKind, string> = {
   diff: "App.diffPanelTitle",
   terminal: "App.rightPanelTerminal",
   browser: "App.rightPanelBrowser",
+  simulator: "App.rightPanelSimulator",
   sideTasks: "App.sideTaskPaneTitle",
   files: "App.rightPanelWorkspace",
   backgroundTasks: "App.rightPanelBackgroundTasks",
@@ -195,11 +212,16 @@ const RIGHT_TAB_SHORTCUT_IDS: Record<
   diff: "openDiffPanel",
   terminal: "openTerminal",
   browser: "openBrowserTab",
+  simulator: null,
   sideTasks: "openSideTaskPane",
   files: "openFiles",
   backgroundTasks: "openBackgroundTasksPanel",
   processes: "openProcessesPanel",
 };
+
+/** Their content belongs to the window they were opened in: a running shell,
+ * and pages the system draws over this window. */
+const WINDOW_BOUND_TABS: ReadonlySet<RightTabKind> = new Set(["terminal", "browser"]);
 
 function RightTabIcon({ kind, size }: { kind: RightTabKind; size: number }) {
   const className = "shrink-0 text-faint";
@@ -212,6 +234,8 @@ function RightTabIcon({ kind, size }: { kind: RightTabKind; size: number }) {
       return <SquareTerminal size={size} className={className} />;
     case "browser":
       return <Globe2 size={size} className={className} />;
+    case "simulator":
+      return <Smartphone size={size} className={className} />;
     case "sideTasks":
       return <Columns2 size={size} className={className} />;
     case "files":
@@ -249,6 +273,10 @@ function rightMenuMinWidth(dockReserve: number): number {
   return dockReserve > 0 ? dockReserve + 140 : 220;
 }
 
+/** What the tab strip needs beside the dock cluster: two tabs and its buttons.
+ * With less than this it gets a row of its own. */
+const MIN_STRIP_BESIDE_DOCK = 300;
+
 function App() {
   const { t } = useT();
   const activeSessionId = useSessionStore((s) => s.activeSessionId);
@@ -284,7 +312,10 @@ function App() {
   const refreshMcp = useMcpStore((s) => s.refresh);
   const connectMcp = useMcpStore((s) => s.connect);
   const activeArtifact = useArtifactStore((s) => s.active);
-  const permissionPending = usePermissionStore((s) => s.pending !== null);
+  // `Pending` is a prompt covering the window right now; `Waiting` also counts
+  // one the user put aside.
+  const permissionPending = usePermissionStore(selectPermissionPrompting);
+  const permissionWaiting = usePermissionStore((s) => s.pending !== null);
   const hasCompletedOnboarding = useOnboardingStore((s) => s.hasCompletedOnboarding);
   const restartOnboarding = useOnboardingStore((s) => s.restartOnboarding);
 
@@ -331,6 +362,7 @@ function App() {
   const connectorBuilderOpen = activeFeaturePanel === "connector-builder";
   const migrationAgentOpen = activeFeaturePanel === "migration-agent";
   const globalSearchOpen = activeFeaturePanel === "global-search";
+  const artifactLibraryOpen = activeFeaturePanel === "artifact-library";
   const agentInboxOpen = activeFeaturePanel === "agent-inbox";
   const redTeamLabOpen = activeFeaturePanel === "red-team-lab";
   const knowledgeGraphOpen = activeFeaturePanel === "knowledge-graph";
@@ -377,6 +409,11 @@ function App() {
   const approvalChainPending = useApprovalChainStore((s) => s.pending !== null);
   /** Changed-file count behind the top-bar Diff badge; polled, best-effort. */
   const [changedFileCount, setChangedFileCount] = useState(0);
+  const remoteFolder = useRemoteFolder();
+  const shownFolder = useShownFolder();
+  const hasShownFolder = useHasShownFolder();
+  const canOpenTab = (kind: RightTabKind) =>
+    hasShownFolder || (kind !== "terminal" && kind !== "review" && kind !== "diff");
   const runningSideTaskCount = useSideTaskStore(selectRunningSideTaskCount);
   const runningSubagentCount = useSubagentStore(selectRunningSubagentCount);
   const runningShellCount = useBackgroundShellStore(selectRunningShellTaskCount);
@@ -390,7 +427,7 @@ function App() {
    * always sits above the app's DOM — so it must be told to hide whenever
    * something would cover it (settings, palette, permission prompts). */
   const browserPaneObscured =
-    settingsOpen || commandPaletteOpen || permissionPending || approvalChainPending;
+    settingsOpen || commandPaletteOpen || permissionWaiting || approvalChainPending;
 
   // The fixed dock-toggle cluster (top-right, below) floats ABOVE whatever
   // column happens to be rightmost, so that column's h-11 tab strip must not
@@ -431,11 +468,27 @@ function App() {
    * active, the rest kept mounted-but-hidden so their state (a running
    * terminal, review scroll position, a browser page) survives switching —
    * choosing one never closes another. */
-  const [rightTabs, setRightTabs] = useState<RightTabKind[]>([]);
-  const [activeRightTab, setActiveRightTab] = useState<RightTabKind | null>(null);
+  const [rightLayout, setRightLayout] = useState<PanelLayout<RightTabKind>>(NO_PANELS);
+  const { tabs: rightTabs, active: activeRightTab, second: secondRightTab } = rightLayout;
+  /** How much of the region the first of two panels takes. */
+  const [rightShare, setRightShare] = useState(0.5);
+  /** The panel whose layout menu is open. */
+  const [rightMenuFor, setRightMenuFor] = useState<RightTabKind | null>(null);
+  const rightRegionRef = useRef<HTMLElement>(null);
+  const dropRightTab = useCallback((kind: RightTabKind, target: DropTarget<RightTabKind>) => {
+    setRightLayout((layout) =>
+      "side" in target ? placePanel(layout, kind, target.side) : movePanel(layout, kind, target.before));
+  }, []);
+  const { drag: rightDrag, start: startRightDrag } = usePanelDrag(rightRegionRef, dropRightTab);
   /** Whether the region is visible at all; with no tabs open it shows the
    * centered picker menu. */
   const [rightOpen, setRightOpen] = useState(false);
+  // Only a Mac with Xcode has one.
+  const [hasSimulator, setHasSimulator] = useState(false);
+  useEffect(() => {
+    if (isTauri()) void iosSimulator.available().then(setHasSimulator, () => undefined);
+  }, []);
+  const offeredTabs = RIGHT_TAB_KINDS.filter((kind) => kind !== "simulator" || hasSimulator);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   /** Right-region fullscreen — covers the whole region (tab strip + active
    * tab). Reset when the region closes so it can't linger stale. */
@@ -451,6 +504,8 @@ function App() {
     if (!isTauri()) return;
     let cancelled = false;
     const refresh = async () => {
+      // Asking another computer every few seconds would be too much for a number.
+      if (remoteFolder) return setChangedFileCount(0);
       if (!primaryRoot(useWorkspaceStore.getState().roots)) return;
       try {
         const files = await invoke<unknown[]>("git_changed_files");
@@ -465,7 +520,7 @@ function App() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeRightTab]);
+  }, [activeRightTab, remoteFolder]);
 
   // Tabs whose visibility ALSO lives in a store, because feature code far
   // from this shell asks for them (a browser automation step, a message's
@@ -475,8 +530,7 @@ function App() {
   const openRightTab = useCallback((kind: RightTabKind) => {
     setRightOpen(true);
     setPlusMenuOpen(false);
-    setRightTabs((tabs) => (tabs.includes(kind) ? tabs : [...tabs, kind]));
-    setActiveRightTab(kind);
+    setRightLayout((layout) => openPanel(layout, kind));
     if (kind === "terminal") {
       useTerminalStore.getState().setDock("right");
       setTerminalOpen(true);
@@ -486,11 +540,7 @@ function App() {
   }, []);
 
   const closeRightTab = useCallback((kind: RightTabKind) => {
-    setRightTabs((tabs) => {
-      const next = tabs.filter((tab) => tab !== kind);
-      setActiveRightTab((active) => (active === kind ? next[next.length - 1] ?? null : active));
-      return next;
-    });
+    setRightLayout((layout) => closePanel(layout, kind));
     if (kind === "terminal" && useTerminalStore.getState().dock === "right") {
       setTerminalOpen(false);
     }
@@ -530,20 +580,35 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [activeRightTab, rightTabs]);
 
-  /** True when `kind` is the tab currently on screen — what the dock toggles
-   * use to decide between "bring this forward" and "close it". */
+  /** True when `kind` is currently on screen — what the dock toggles use to
+   * decide between "bring this forward" and "close it". */
   const rightTabShowing = useCallback(
-    (kind: RightTabKind) => rightOpen && activeRightTab === kind,
-    [rightOpen, activeRightTab],
+    (kind: RightTabKind) => rightOpen && isShowing(rightLayout, kind),
+    [rightOpen, rightLayout],
   );
 
   const toggleRightTab = useCallback(
     (kind: RightTabKind) => {
-      if (rightOpen && activeRightTab === kind) closeRightTab(kind);
+      if (rightTabShowing(kind)) closeRightTab(kind);
       else openRightTab(kind);
     },
-    [rightOpen, activeRightTab, closeRightTab, openRightTab],
+    [rightTabShowing, closeRightTab, openRightTab],
   );
+
+  // A window opened for one panel starts with nothing but that panel. Leaving
+  // fullscreen shows the chat it belongs to.
+  useEffect(() => {
+    const kind = RIGHT_TAB_KINDS.find((tab) => tab === new URLSearchParams(window.location.search).get("panel"));
+    if (!kind) return;
+    openRightTab(kind);
+    setRightFullscreen(true);
+  }, [openRightTab]);
+
+  const openRightTabInWindow = useCallback((kind: RightTabKind) => {
+    void invoke("open_session_window", { sessionId: activeSessionId, panel: kind })
+      .then(() => closeRightTab(kind))
+      .catch((error) => console.error("The panel could not be opened in a window:", error));
+  }, [activeSessionId, closeRightTab]);
 
   // Source-aware side-task actions can originate anywhere in the app (a
   // message action, a terminal selection, browser evidence). Their store
@@ -562,12 +627,7 @@ function App() {
   // render at all.
   useEffect(() => {
     if (terminalDock === "bottom") {
-      setRightTabs((tabs) => {
-        if (!tabs.includes("terminal")) return tabs;
-        const next = tabs.filter((tab) => tab !== "terminal");
-        setActiveRightTab((active) => (active === "terminal" ? next[next.length - 1] ?? null : active));
-        return next;
-      });
+      setRightLayout((layout) => closePanel(layout, "terminal"));
     } else if (terminalOpen) {
       openRightTab("terminal");
     }
@@ -581,6 +641,40 @@ function App() {
   useEffect(() => {
     if (browserPaneOpen && !rightTabs.includes("browser")) openRightTab("browser");
   }, [browserPaneOpen, rightTabs, openRightTab]);
+
+  // A page the user asked to see (`showPage`) also comes to the front when the
+  // browser's tab is there already, behind another one.
+  const pagesShown = useBrowserPaneStore((state) => state.shown);
+  useEffect(() => {
+    if (pagesShown > 0) openRightTab("browser");
+  }, [pagesShown, openRightTab]);
+
+  // Here and not in the pane, because its pages go on while it is closed.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const stops = [
+      listen<BrowserTabEvent>("browser-pane://tab", ({ payload }) =>
+        useBrowserPaneStore.getState().applyTabEvent(payload),
+      ),
+    ];
+    // The agent opens a page, or needs the user's yes for a site first
+    // (`agent_browser.rs`). The pages belong to the main window, and other
+    // windows hear this too.
+    if (getCurrentWindow().label === "main") {
+      stops.push(
+        listen<string>("browser-pane://show", ({ payload }) =>
+          useBrowserPaneStore.getState().showPage(payload),
+        ),
+        listen<SiteQuestion>("browser-pane://ask", ({ payload }) =>
+          useBrowserPaneStore.getState().askForSite(payload),
+        ),
+        listen<string>("browser-pane://asked", ({ payload }) =>
+          useBrowserPaneStore.getState().dropSiteQuestion(payload),
+        ),
+      );
+    }
+    return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+  }, []);
 
   // User-resizable width for the right sidebar region, shared by every tab
   // and persisted across restarts — mirrors the terminal's own drag-to-resize
@@ -626,6 +720,7 @@ function App() {
     target.addEventListener("pointerup", up);
     target.addEventListener("pointercancel", up);
   }, [rightMenuWidth, setRightMenuWidth, dockReserve]);
+  const stripBelowDock = !rightFullscreen && rightMenuWidth - dockReserve < MIN_STRIP_BESIDE_DOCK;
 
   // A persisted width from before the dock cluster was measured (or from a
   // wider window) can be narrower than the strip's reserve + viewport
@@ -770,6 +865,10 @@ function App() {
         openFiles: () => openRightTab("files"),
         openBackgroundTasksPanel: () => openRightTab("backgroundTasks"),
         openSideTaskPane: () => toggleRightTab("sideTasks"),
+        cycleTranscriptView: () => {
+          const { transcriptView, setTranscriptView } = useSettingsStore.getState();
+          setTranscriptView(TRANSCRIPT_VIEWS[(TRANSCRIPT_VIEWS.indexOf(transcriptView) + 1) % TRANSCRIPT_VIEWS.length]);
+        },
         sessionTogglePin: () => activeSession && session.togglePin(activeSession.id),
         sessionToggleUnread: () => activeSession && session.toggleUnread(activeSession.id),
         sessionRename: () => activeSession && session.requestRename(activeSession.id),
@@ -798,7 +897,25 @@ function App() {
     // that stop bubbling for their own local Enter/Escape handling.
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [newSession, openCommandPalette, openFeaturePanel, openSettingsTab, permissionPending, resetFeaturePanels]);
+  }, [
+    newSession,
+    openCommandPalette,
+    openFeaturePanel,
+    openRightTab,
+    openSettingsTab,
+    permissionPending,
+    resetFeaturePanels,
+    // Changes with the panel's state; without it a second press sees the panel
+    // as still closed and opens it again.
+    toggleRightTab,
+  ]);
+
+  const showChatArea = useCallback(() => {
+    resetFeaturePanels();
+    setSection("chat");
+  }, [resetFeaturePanels]);
+  useQuickEntry(showChatArea);
+  useBrowserPanels(showChatArea);
 
   // The OS-level global shortcut (works even when Little Monkey isn't the
   // focused app) is registered in Rust and, on press, shows/focuses this
@@ -815,6 +932,8 @@ function App() {
       unlisten?.();
     };
   }, [openCommandPalette]);
+
+  useTray();
 
   // Boot: reattach the folders that were open at last quit rather than just
   // reading the (empty at process start) in-memory root list, so a session
@@ -937,6 +1056,21 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let dispose: (() => void) | undefined;
+    void import("./lib/pullRequestWatch")
+      .then(({ watchPullRequests }) => {
+        if (!disposed) dispose = watchPullRequests(getCurrentWindow().label === "main");
+      })
+      .catch((error) => console.warn("The pull request watcher failed to load:", error));
+    return () => {
+      disposed = true;
+      dispose?.();
+    };
+  }, []);
+
   // Local App Builder (ROADMAP.md, Phase 3): a published app's static page
   // triggers a run over HTTP, but only the desktop app's own frontend loop
   // can actually execute a recipe (`recipeRunner.ts`'s `runRecipeNow`) — see
@@ -972,14 +1106,16 @@ function App() {
   }, [rootsVersion]);
 
   // Clicking "Preview" on a code fence should actually reveal the pane, even
-  // if the user had collapsed it — otherwise `artifactStore.open()` would
-  // silently do nothing visible.
+  // if its tab is closed or the user had collapsed it — otherwise
+  // `artifactStore.open()` would silently do nothing visible.
   useEffect(() => {
-    if (activeArtifact) setWorkspacePanelOpen(true);
-  }, [activeArtifact]);
+    if (!activeArtifact) return;
+    openRightTab("files");
+    setWorkspacePanelOpen(true);
+  }, [activeArtifact, openRightTab]);
 
-  const handleSelectFile = useCallback((path: string, content: string) => {
-    setSelectedFile({ path, original: content, current: content });
+  const handleSelectFile = useCallback((path: string, content: string, changed = false) => {
+    setSelectedFile((prev) => ({ path, original: changed && prev?.path === path ? prev.original : content, current: content }));
   }, []);
 
   const handleRefreshDiff = useCallback(async () => {
@@ -1087,6 +1223,7 @@ function App() {
           onOpenSettings={() => openFeaturePanel("settings")}
           onOpenRunCenter={() => openFeaturePanel("run-center")}
           onOpenGlobalSearch={() => openFeaturePanel("global-search")}
+          onOpenArtifacts={() => openFeaturePanel("artifact-library")}
           onOpenBrowserWorkbench={() => openFeaturePanel("browser-workbench")}
           onOpenCommandPalette={openCommandPalette}
           onOpenIssueToPr={() => openFeaturePanel("issue-to-pr")}
@@ -1185,6 +1322,8 @@ function App() {
                   void useRunStore.getState().selectRun(runId);
                 }}
               />
+            ) : artifactLibraryOpen ? (
+              <ArtifactLibrary onClose={() => closeFeaturePanel("artifact-library")} />
             ) : agentInboxOpen ? (
               <AgentInbox
                 onClose={() => closeFeaturePanel("agent-inbox")}
@@ -1387,11 +1526,12 @@ function App() {
           region. Nothing here takes over its own column beside the chat. */}
       <Suspense fallback={null}>
         <aside
-          className={`relative flex h-full flex-col overflow-hidden border-border bg-surface ${
+          ref={rightRegionRef}
+          className={`relative flex h-full flex-col overflow-hidden border-border bg-surface ${rightDrag ? "select-none" : ""} ${
             rightOpen
               ? rightFullscreen
                 ? "fixed inset-x-0 bottom-0 top-11 z-40 w-full border"
-                : "shrink-0 border-l transition-[width] duration-200 ease-out"
+                : "app-right-region shrink-0 border-l transition-[width] duration-200 ease-out"
               : "w-0 shrink-0 border-l-0 transition-[width] duration-200 ease-out"
           }`}
           style={rightOpen && !rightFullscreen ? { width: rightMenuWidth } : undefined}
@@ -1408,14 +1548,11 @@ function App() {
           {rightTabs.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 p-3">
               <div className="flex w-full max-w-[272px] flex-col gap-1">
-                {RIGHT_TAB_KINDS.map((kind) => (
+                {offeredTabs.map((kind) => (
                   <button
                     key={kind}
                     type="button"
-                    disabled={
-                      (kind === "terminal" || kind === "review" || kind === "diff") &&
-                      !primaryRoot(useWorkspaceStore.getState().roots)
-                    }
+                    disabled={!canOpenTab(kind)}
                     onClick={() => openRightTab(kind)}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm text-foreground hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
                   >
@@ -1433,70 +1570,110 @@ function App() {
           ) : (
             <>
               {/* Tab strip: one chip per open tab, "+" opens the rest. The
-                  chips row scrolls horizontally in its own inner container —
-                  the "+" dropdown must live OUTSIDE that scroll container,
-                  because `overflow-x-auto` also clips absolutely-positioned
-                  children to the 44px strip. The scroll viewport also stops
+                  chips scroll horizontally in a container of their own. The
+                  buttons stay beside it, so that they are always in sight,
+                  and the menus must live outside of it, because
+                  `overflow-x-auto` also clips absolutely-positioned children
+                  to the 44px strip. The strip also stops
                   short of the fixed dock-toggle cluster (margin, not padding
                   — padding would still let mid-scroll chips slide under the
-                  transparent icons), except in fullscreen where the panel
-                  sits below the cluster and the full width is usable. */}
-              <div className="relative shrink-0 border-b border-border">
+                  transparent icons). It has the full width where it sits
+                  below the cluster: in fullscreen, and when the panel is too
+                  narrow for both in one row. */}
+              {stripBelowDock && <div data-tauri-drag-region className="h-11 shrink-0" />}
+              <div data-panel-strip className="relative shrink-0 border-b border-border">
                 <div
-                  ref={rightTabStripRef}
                   data-tauri-drag-region
-                  className="flex h-11 items-center gap-1 overflow-x-auto px-3 [scrollbar-width:thin]"
-                  style={rightFullscreen ? undefined : { marginRight: dockReserve }}
+                  className={`flex items-center gap-1 pr-2 ${stripBelowDock ? "h-10" : "h-11"}`}
+                  style={rightFullscreen || stripBelowDock ? undefined : { marginRight: dockReserve }}
                 >
-                  {rightTabs.map((kind) => (
-                    <div
-                      key={kind}
-                      data-right-tab={kind}
-                      className={`group inline-flex max-w-44 shrink-0 items-center rounded-lg text-sm transition-colors ${
-                        kind === activeRightTab ? "bg-surface-2 text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setActiveRightTab(kind)}
-                        className="inline-flex min-w-0 items-center gap-1.5 py-1.5 pl-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                  <div
+                    ref={rightTabStripRef}
+                    data-tauri-drag-region
+                    className="flex h-full min-w-0 items-center gap-1 overflow-x-auto pl-3 [scrollbar-width:thin]"
+                  >
+                    {stripTabs(rightLayout).map((kind) => (
+                      <div
+                        key={kind}
+                        data-right-tab={kind}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setRightMenuFor(kind);
+                        }}
+                        className={`group relative inline-flex max-w-44 shrink-0 items-center rounded-lg text-sm transition-colors ${
+                          rightDrag?.kind === kind ? "opacity-50" : ""
+                        } ${
+                          kind === activeRightTab ? "bg-surface-2 text-foreground" : "text-muted hover:bg-surface-2 hover:text-foreground"
+                        }`}
                       >
-                        <RightTabIcon kind={kind} size={15} />
-                        <span className="truncate">{t(RIGHT_TAB_LABEL_KEYS[kind])}</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t("App.closeRightTab")}
-                        onClick={() => closeRightTab(kind)}
-                        className="ml-0.5 mr-1 rounded-sm p-0.5 text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover:opacity-100"
-                      >
-                        <X size={11} />
-                      </button>
-                    </div>
-                  ))}
-                  {RIGHT_TAB_KINDS.some((kind) => !rightTabs.includes(kind)) && (
+                        {rightDrag?.target && "before" in rightDrag.target && rightDrag.target.before === kind && (
+                          <span aria-hidden="true" className="absolute inset-y-0.5 -left-1 w-0.5 rounded-full bg-accent" />
+                        )}
+                        <button
+                          type="button"
+                          onPointerDown={(event) => startRightDrag(event, kind)}
+                          onClick={() => setRightLayout((layout) => openPanel(layout, kind))}
+                          className="inline-flex min-w-0 touch-none items-center gap-1.5 py-1.5 pl-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+                        >
+                          <RightTabIcon kind={kind} size={15} />
+                          <span className="truncate">{t(RIGHT_TAB_LABEL_KEYS[kind])}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t("App.closeRightTab")}
+                          onClick={() => closeRightTab(kind)}
+                          className="ml-0.5 mr-1 rounded-sm p-0.5 text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent group-hover:opacity-100"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  {offeredTabs.some((kind) => !rightTabs.includes(kind)) && (
                     <IconButton
                       size="sm"
                       variant="ghost"
+                      className="shrink-0"
                       onClick={() => setPlusMenuOpen((open) => !open)}
                       aria-label={t("App.openRightSidebar")}
                     >
                       <Plus size={15} />
                     </IconButton>
                   )}
+                  {activeRightTab && (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      className="shrink-0"
+                      onClick={() => setRightMenuFor(activeRightTab)}
+                      aria-haspopup="menu"
+                      aria-label={t("PanelLayout.menu")}
+                      title={t("PanelLayout.menu")}
+                    >
+                      <Ellipsis size={15} />
+                    </IconButton>
+                  )}
                 </div>
+                {rightMenuFor && rightTabs.includes(rightMenuFor) && (
+                  <PanelMenu
+                    kind={rightMenuFor}
+                    layout={rightLayout}
+                    onLayout={setRightLayout}
+                    onNewWindow={isTauri() && !WINDOW_BOUND_TABS.has(rightMenuFor)
+                      ? () => openRightTabInWindow(rightMenuFor)
+                      : undefined}
+                    onClose={() => setRightMenuFor(null)}
+                  />
+                )}
                 {plusMenuOpen && (
                   <>
                     <div className="fixed inset-0 z-30" onClick={() => setPlusMenuOpen(false)} />
                     <div className="absolute left-3 top-full z-40 mt-1 w-64 rounded-xl border border-border bg-background p-1.5 shadow-xl">
-                      {RIGHT_TAB_KINDS.filter((kind) => !rightTabs.includes(kind)).map((kind) => (
+                      {offeredTabs.filter((kind) => !rightTabs.includes(kind)).map((kind) => (
                         <button
                           key={kind}
                           type="button"
-                          disabled={
-                            (kind === "terminal" || kind === "review" || kind === "diff") &&
-                            !primaryRoot(useWorkspaceStore.getState().roots)
-                          }
+                          disabled={!canOpenTab(kind)}
                           onClick={() => openRightTab(kind)}
                           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-foreground hover:bg-surface-2 disabled:opacity-50"
                         >
@@ -1514,109 +1691,154 @@ function App() {
                 )}
               </div>
 
-              <div className="relative min-h-0 flex-1">
+              <div data-panel-body className="relative min-h-0 flex-1">
+                {secondRightTab && (
+                  <PanelDivider side={secondRightTab.side} share={rightShare} onShare={setRightShare} />
+                )}
+                {rightDrag?.target && "side" in rightDrag.target && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-20 rounded-lg border-2 border-accent bg-accent/15"
+                    style={secondPanelStyle(rightDrag.target.side, 0.5)}
+                  />
+                )}
                 {rightTabs.map((kind) => (
-                  <div key={kind} className={`absolute inset-0 ${kind === activeRightTab ? "flex flex-col" : "hidden"}`}>
-                    {kind === "review" ? (
-                      <ReviewPanel onClose={() => closeRightTab("review")} view="continuous" />
-                    ) : kind === "diff" ? (
-                      // Same component: the standalone Diff panel folded into
-                      // ReviewPanel, whose "working" base and "single" view are
-                      // exactly what it did. Both tabs and both shortcuts stay.
-                      <ReviewPanel onClose={() => closeRightTab("diff")} view="single" />
-                    ) : kind === "sideTasks" ? (
-                      // Side tasks are CONVERSATIONS, so this tab hosts the
-                      // whole pane — its own task tab strip and its composer —
-                      // rather than a status list. The pane never needs a
-                      // trailing inset here: the sidebar's own strip already
-                      // reserves the dock cluster's footprint above it.
-                      <SideTaskPane sessionId={activeSessionId} onClose={() => closeRightTab("sideTasks")} />
-                    ) : kind === "terminal" ? (
-                      <TerminalPanel
-                        chatSessionId={activeSessionId}
-                        onClose={() => closeRightTab("terminal")}
-                        embedded
-                        hideFullscreenButton
+                  <div
+                    key={kind}
+                    className={`absolute inset-0 ${isShowing(rightLayout, kind) ? "flex flex-col" : "hidden"} ${
+                      kind !== secondRightTab?.kind ? "" : secondRightTab.side === "below" ? "border-t border-border" : "border-l border-border"
+                    }`}
+                    style={!secondRightTab
+                      ? undefined
+                      : kind === secondRightTab.kind
+                        ? secondPanelStyle(secondRightTab.side, rightShare)
+                        : firstPanelStyle(secondRightTab.side, rightShare)}
+                  >
+                    {kind === secondRightTab?.kind && (
+                      <SecondPanelHeading
+                        icon={<RightTabIcon kind={kind} size={15} />}
+                        title={t(RIGHT_TAB_LABEL_KEYS[kind])}
+                        onPointerDown={(event) => startRightDrag(event, kind)}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setRightMenuFor(kind);
+                        }}
+                        onBack={() => dropRightTab(kind, { before: null })}
+                        onClose={() => closeRightTab(kind)}
                       />
-                    ) : kind === "browser" ? (
-                      // The real in-app browser — same pane the dock's globe
-                      // toggle opens, sharing one tab list via the store. The
-                      // native webview must stay hidden while this tab is not
-                      // the active one, or it would paint over its neighbors.
-                      <BrowserPane
-                        embedded
-                        obscured={
-                          browserPaneObscured ||
-                          !rightOpen ||
-                          activeRightTab !== "browser"
-                        }
-                        onClose={() => closeRightTab("browser")}
-                      />
-                    ) : kind === "backgroundTasks" ? (
-                      <BackgroundTasksPanel sessionId={activeSessionId} onClose={() => closeRightTab("backgroundTasks")} />
-                    ) : kind === "processes" ? (
-                      <ProcessesPanel onClose={() => closeRightTab("processes")} />
-                    ) : (
-                      <div className={`flex h-full flex-col ${workspacePanelOpen ? "w-full" : "w-12"}`}>
-                        <div className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-border px-3">
-                          {workspacePanelOpen && (
-                            <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-                              {t("App.workspacePanelTitle")}
-                            </span>
-                          )}
-                          <IconButton
-                            size="sm"
-                            onClick={() => closeRightTab("files")}
-                            aria-label={t("App.closeRightTab")}
-                            title={t("App.closeRightTab")}
-                            className="ml-auto"
-                          >
-                            <X size={16} />
-                          </IconButton>
-                        </div>
-
-                        {workspacePanelOpen && (activeArtifact ? (
-                          <ArtifactPane />
-                        ) : (
-                          <div className="flex min-h-0 flex-1 flex-col">
-                            <div className="min-h-0 flex-[3] border-b border-border">
-                              <FileTree key={rootsVersion} onSelectFile={handleSelectFile} />
-                            </div>
-                            <div className="flex min-h-0 flex-[2] flex-col">
-                              <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
-                                <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-                                  {t("App.diffPanelTitle")}
-                                </span>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => void handleRefreshDiff()}
-                                  disabled={!selectedFile || diffLoading}
-                                >
-                                  {diffLoading ? t("App.diffRefreshing") : t("App.diffRefresh")}
-                                </Button>
-                              </div>
-                              {diffError && <p className="px-3 pt-1.5 text-xs text-danger">{diffError}</p>}
-                              <div className="min-h-0 flex-1 overflow-auto p-2 [overscroll-behavior:contain]">
-                                {selectedFile ? (
-                                  <DiffViewer
-                                    fileName={selectedFile.path}
-                                    oldValue={selectedFile.original}
-                                    newValue={selectedFile.current}
-                                    oldTitle={t("App.diffOldTitleOpened")}
-                                    newTitle={t("App.diffNewTitleCurrent")}
-                                  />
-                                ) : (
-                                  <p className="p-3 text-sm text-faint">
-                                    {t("App.diffEmptyStateHint")}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
                     )}
+                    <div className="flex min-h-0 flex-1 flex-col">
+                      {kind === "review" ? (
+                        <ReviewPanel key={shownFolder} onClose={() => closeRightTab("review")} view="continuous" />
+                      ) : kind === "diff" ? (
+                        // Same component: the standalone Diff panel folded into
+                        // ReviewPanel, whose "working" base and "single" view are
+                        // exactly what it did. Both tabs and both shortcuts stay.
+                        <ReviewPanel key={shownFolder} onClose={() => closeRightTab("diff")} view="single" />
+                      ) : kind === "sideTasks" ? (
+                        // Side tasks are CONVERSATIONS, so this tab hosts the
+                        // whole pane — its own task tab strip and its composer —
+                        // rather than a status list. The pane never needs a
+                        // trailing inset here: the sidebar's own strip already
+                        // reserves the dock cluster's footprint above it.
+                        <SideTaskPane sessionId={activeSessionId} onClose={() => closeRightTab("sideTasks")} />
+                      ) : kind === "terminal" ? (
+                        <TerminalPanel
+                          chatSessionId={activeSessionId}
+                          onClose={() => closeRightTab("terminal")}
+                          embedded
+                          hideFullscreenButton
+                        />
+                      ) : kind === "browser" ? (
+                        // The real in-app browser — same pane the dock's globe
+                        // toggle opens, sharing one tab list via the store. The
+                        // native webview must stay hidden while this tab is not
+                        // on screen, or it would paint over its neighbors.
+                        <BrowserPane
+                          embedded
+                          obscured={
+                            browserPaneObscured ||
+                            !rightTabShowing("browser") ||
+                            // Nor over a menu of the strip, or the place a tab
+                            // is about to be dropped.
+                            plusMenuOpen ||
+                            rightMenuFor !== null ||
+                            rightDrag !== null
+                          }
+                          onClose={() => closeRightTab("browser")}
+                        />
+                      ) : kind === "backgroundTasks" ? (
+                        <BackgroundTasksPanel sessionId={activeSessionId} onClose={() => closeRightTab("backgroundTasks")} />
+                      ) : kind === "simulator" ? (
+                        <SimulatorPanel sessionId={activeSessionId} onClose={() => closeRightTab("simulator")} />
+                      ) : kind === "processes" ? (
+                        <ProcessesPanel onClose={() => closeRightTab("processes")} />
+                      ) : (
+                        <div className={`flex h-full flex-col ${workspacePanelOpen ? "w-full" : "w-12"}`}>
+                          <div className="flex h-9 shrink-0 items-center justify-between gap-1 border-b border-border px-3">
+                            {workspacePanelOpen && (
+                              <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
+                                {t("App.workspacePanelTitle")}
+                              </span>
+                            )}
+                            <IconButton
+                              size="sm"
+                              onClick={() => closeRightTab("files")}
+                              aria-label={t("App.closeRightTab")}
+                              title={t("App.closeRightTab")}
+                              className="ml-auto"
+                            >
+                              <X size={16} />
+                            </IconButton>
+                          </div>
+
+                          {workspacePanelOpen && (activeArtifact ? (
+                            <ArtifactPane />
+                          ) : (
+                            <div className="flex min-h-0 flex-1 flex-col">
+                              <div className={`min-h-0 flex-[3] ${remoteFolder ? "" : "border-b border-border"}`}>
+                                <FileTree
+                                  key={remoteFolder ? shownFolder : rootsVersion}
+                                  onSelectFile={remoteFolder ? undefined : handleSelectFile}
+                                />
+                              </div>
+                              {/* Compares with the file as it was opened, which is only kept for files here. */}
+                              <div className={remoteFolder ? "hidden" : "flex min-h-0 flex-[2] flex-col"}>
+                                <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3">
+                                  <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
+                                    {t("App.diffPanelTitle")}
+                                  </span>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => void handleRefreshDiff()}
+                                    disabled={!selectedFile || diffLoading}
+                                  >
+                                    {diffLoading ? t("App.diffRefreshing") : t("App.diffRefresh")}
+                                  </Button>
+                                </div>
+                                {diffError && <p className="px-3 pt-1.5 text-xs text-danger">{shownError(diffError)}</p>}
+                                <div className="min-h-0 flex-1 overflow-auto p-2 [overscroll-behavior:contain]">
+                                  {selectedFile ? (
+                                    <DiffViewer
+                                      fileName={selectedFile.path}
+                                      oldValue={selectedFile.original}
+                                      newValue={selectedFile.current}
+                                      oldTitle={t("App.diffOldTitleOpened")}
+                                      newTitle={t("App.diffNewTitleCurrent")}
+                                    />
+                                  ) : (
+                                    <p className="p-3 text-sm text-faint">
+                                      {t("App.diffEmptyStateHint")}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1640,7 +1862,7 @@ function App() {
           variant={rightTabShowing("diff") ? "active" : "ghost"}
           className="relative"
           onClick={() => toggleRightTab("diff")}
-          disabled={!primaryRoot(useWorkspaceStore.getState().roots)}
+          disabled={!hasShownFolder}
           aria-label={rightTabShowing("diff") ? t("App.closeDiff") : t("App.openDiff")}
           title={rightTabShowing("diff") ? t("App.closeDiff") : t("App.openDiff")}
         >
@@ -1658,7 +1880,7 @@ function App() {
           // terminal to the right on the way. The bottom dock is still
           // reachable from the terminal panel's own dock button.
           onClick={() => toggleRightTab("terminal")}
-          disabled={!primaryRoot(useWorkspaceStore.getState().roots)}
+          disabled={!hasShownFolder}
           aria-label={rightTabShowing("terminal") ? t("App.closeTerminal") : t("App.openTerminal")}
           title={rightTabShowing("terminal") ? t("App.closeTerminal") : t("App.openTerminal")}
         >
@@ -1750,7 +1972,7 @@ function App() {
           />
         </Suspense>
       )}
-      {permissionPending && (
+      {permissionWaiting && (
         <Suspense fallback={null}>
           <PermissionModal />
         </Suspense>
@@ -1761,6 +1983,7 @@ function App() {
         </Suspense>
       )}
       <PrivacyFirewallGate />
+      <UndoToast />
       {!permissionPending && <SkillActivationApprovalModal />}
       {(settingsOpen || settingsMounted) && (
         <Suspense fallback={null}>

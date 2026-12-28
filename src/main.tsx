@@ -13,8 +13,9 @@ import { useSettingsStore } from "./store/settingsStore";
 import { primaryRoot, useWorkspaceStore } from "./store/workspaceStore";
 import { hydrateSessions, useSessionStore } from "./store/sessionStore";
 import { hydratePrompts } from "./store/promptStore";
-import { CompanionOverlay } from "./components/Companion";
 import { loadLocaleTranslations } from "./lib/i18n";
+import { installModalFocus } from "./lib/modalFocus";
+import { installStatusAnnouncer } from "./lib/statusAnnouncer";
 import { useLocaleStore } from "./store/localeStore";
 import { useSkillActivationPolicyStore } from "./store/skillActivationPolicyStore";
 
@@ -64,13 +65,18 @@ if (!import.meta.env.DEV) {
   document.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
-const isCompanionOverlay = new URLSearchParams(window.location.search).get("overlay") === "1";
+installModalFocus();
+installStatusAnnouncer();
+
+const page = new URLSearchParams(window.location.search);
+const isDictation = page.get("dictate") === "1";
+const isSmallWindow = page.get("overlay") === "1" || isDictation;
 const localeReady = loadLocaleTranslations(useLocaleStore.getState().locale);
-const isFullProductE2e = !isCompanionOverlay && import.meta.env.VITE_COMPUTER_USE_FULL_PRODUCT_E2E === "1";
+const isFullProductE2e = !isSmallWindow && import.meta.env.VITE_COMPUTER_USE_FULL_PRODUCT_E2E === "1";
 // The realtime-voice acceptance run needs a hydrated session store and a live
 // microphone, so unlike the product golden above it starts after hydration —
 // see the `isRealtimeAcceptance` block further down.
-const isRealtimeAcceptance = !isCompanionOverlay && import.meta.env.VITE_LITTLE_MONKEY_REALTIME_ACCEPTANCE === "1";
+const isRealtimeAcceptance = !isSmallWindow && import.meta.env.VITE_LITTLE_MONKEY_REALTIME_ACCEPTANCE === "1";
 
 // The product golden is itself the boot-time health check. Start it as soon as
 // the webview module loads rather than making it wait behind optional store
@@ -94,12 +100,16 @@ if (isFullProductE2e) {
     .catch(reportBootstrapFailure);
 }
 
-if (isCompanionOverlay) {
-  void localeReady.finally(() => {
+if (isSmallWindow) {
+  // Loaded only in its own window, so the main one does not start with it.
+  const loaded = isDictation
+    ? import("./components/Dictation/DictationWindow").then((module) => module.DictationWindow)
+    : import("./components/Companion/CompanionOverlay").then((module) => module.CompanionOverlay);
+  void Promise.all([loaded, localeReady]).then(([SmallWindow]) => {
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
         <ErrorBoundary>
-          <CompanionOverlay />
+          <SmallWindow />
         </ErrorBoundary>
       </React.StrictMode>,
     );
@@ -118,6 +128,10 @@ if (isCompanionOverlay) {
       .then(({ reportRealtimeAcceptanceFromEnvironment }) => reportRealtimeAcceptanceFromEnvironment());
   }
 
+  // Not needed for the first paint. Every window reports its own chats.
+  void import("./lib/turnNotifications")
+    .then(({ startTurnNotifications }) => startTurnNotifications())
+    .catch((error: unknown) => console.error("Chat notifications could not start", error));
   // Marketplace update policy belongs to the application lifecycle, not to
   // whether Settings happens to be open. Only the primary window owns the
   // coordinator; secondary session windows load this entry point too.

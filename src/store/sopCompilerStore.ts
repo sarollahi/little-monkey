@@ -25,6 +25,8 @@ import {
 } from "../lib/sopCompiler";
 import { useSkillProposalStore, type SkillProposal } from "./skillProposalStore";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
+import "../lib/i18n/settingsTexts";
 
 const STORAGE_KEY = "little-monkey-sop-compiler-drafts-v1";
 /** Fixed pseudo-session id for the compiler's one-shot model call — this run
@@ -133,11 +135,11 @@ export const useSopCompilerStore = create<SopCompilerStore>((set, get) => ({
     set({ importing: true, error: null });
     try {
       const selected = await open({
-        title: "Import SOP, runbook, checklist, or training document",
+        title: translate("FileDialog.sop"),
         multiple: false,
         directory: false,
         filters: [
-          { name: "Text documents", extensions: ["txt", "md", "markdown"] },
+          { name: translate("FileDialog.textFiles"), extensions: ["txt", "md", "markdown"] },
         ],
       });
       if (typeof selected !== "string") {

@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { artifactDataUrl, readDurableArtifact } from "../../lib/durableArtifacts";
 import type {
   MonitorAssertionType,
@@ -22,6 +22,7 @@ import type {
 import { useSyntheticMonitoringStore, type CreateMonitorInput } from "../../store/syntheticMonitoringStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 interface SyntheticMonitoringPanelProps {
   onClose: () => void;
@@ -200,7 +201,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
 
       {storeError && (
         <div role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {storeError}
+          {shownError(storeError)}
         </div>
       )}
 
@@ -272,6 +273,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               <label className="block text-xs text-muted">
                 &nbsp;
                 <input
+                  aria-label={t("FieldName.waitForValue")}
                   disabled={form.waitForKind === "none"}
                   className="mt-1 w-full rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground outline-none focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-40"
                   placeholder={t("SyntheticMonitoring.waitForValuePlaceholder")}
@@ -319,6 +321,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               <label className="block text-xs text-muted">
                 &nbsp;
                 <input
+                  aria-label={t("FieldName.checkedValue")}
                   className="mt-1 w-full rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground outline-none focus:border-accent focus:ring-1 focus:ring-accent"
                   placeholder={t("SyntheticMonitoring.assertionValuePlaceholder")}
                   value={form.assertionValue}
@@ -327,7 +330,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               </label>
             </div>
 
-            {formError && <p className="text-xs text-danger">{formError}</p>}
+            {formError && <p className="text-xs text-danger">{shownError(formError)}</p>}
 
             <div className="flex justify-end gap-2 pt-1">
               {editingId && (
@@ -402,7 +405,7 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-foreground">{t("SyntheticMonitoring.runHistoryHeading")}</h3>
-                  <IconButton size="sm" aria-label="Refresh" onClick={() => void runMonitorNow(selectedMonitor.id)}>
+                  <IconButton size="sm" aria-label={t("SyntheticMonitoringPanel.refresh")} onClick={() => void runMonitorNow(selectedMonitor.id)}>
                     <RefreshCw size={13} />
                   </IconButton>
                 </div>
@@ -484,9 +487,9 @@ export function SyntheticMonitoringPanel({ onClose }: SyntheticMonitoringPanelPr
 
 function statusSuffix(status: MonitorRun["status"]): string {
   switch (status) {
-    case "pass": return "Pass";
-    case "fail": return "Fail";
-    case "error": return "Error";
+    case "pass": return translate("SyntheticMonitoringPanel.pass");
+    case "fail": return translate("SyntheticMonitoringPanel.fail");
+    case "error": return translate("SyntheticMonitoringPanel.error");
   }
 }
 

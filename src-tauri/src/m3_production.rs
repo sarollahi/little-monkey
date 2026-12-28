@@ -179,9 +179,14 @@ impl crate::m3_runtime_hub::M3HardwareProbe for SystemM3HardwareProbe {
                 total_memory_bytes: Some(total_ram_bytes),
                 available_memory_bytes: Some(available_ram_bytes),
             }],
+            chosen_shares: Vec::new(),
         }];
-        if let Some(cuda) = detect_nvidia_accelerator() {
-            accelerators.push(cuda);
+        // Cards someone chose replace what `nvidia-smi` lists: models run on
+        // those and no others, and they are numbered the way the engine does.
+        if let Some(chosen) =
+            crate::graphics_cards::chosen_capability().or_else(detect_nvidia_accelerator)
+        {
+            accelerators.push(chosen);
         }
         let snapshot = HardwareSnapshot {
             captured_at_ms: now_ms()?,
@@ -955,8 +960,9 @@ fn parse_nvidia_smi(output: &str) -> Option<crate::runtime_adapter::AcceleratorC
         // Kept per device as well as summed (roadmap K15). The sum alone is what
         // made two 24 GB cards read as one 48 GB pool — the exact figure that
         // makes a 40 GB model look like it fits when no single device can hold
-        // it. `nvidia-smi` lists devices in ordinal order, which is the same
-        // order `--main-gpu` and `--tensor-split` index by.
+        // it. The numbers are this list's own: `nvidia-smi` counts by bus
+        // address, a runtime may count otherwise, so they never become an
+        // argument (`graphics_cards.rs` asks the engine for those).
         devices.push(crate::runtime_adapter::AcceleratorDevice {
             index: u32::try_from(devices.len()).unwrap_or(u32::MAX),
             name: name.to_string(),
@@ -977,6 +983,7 @@ fn parse_nvidia_smi(output: &str) -> Option<crate::runtime_adapter::AcceleratorC
         total_memory_bytes: Some(total_memory_bytes),
         available_memory_bytes: Some(available_memory_bytes),
         devices,
+        chosen_shares: Vec::new(),
     })
 }
 
@@ -1756,14 +1763,8 @@ impl OpenAiCompatibleM3InferenceEngine {
         parse_openai_sse(response, request, sink, cancellation, context).await
     }
 
-    /// Real `POST {endpoint}/v1/embeddings` call. This is the genuine gap
-    /// closer: Ollama's local daemon serves an OpenAI-compatible embeddings
-    /// endpoint alongside chat on the same base URL, so this engine
-    /// (constructed with `OLLAMA_ENDPOINT`) produces real vectors. The same
-    /// engine constructed with `LLAMA_ENDPOINT` (the managed llama.cpp chat
-    /// instance, started without `--embeddings`) will reach a real HTTP
-    /// endpoint that itself returns an honest error — never a fabricated
-    /// vector.
+    /// Calls the selected local runtime's real OpenAI-compatible embedding
+    /// endpoint. Managed embedding models are launched with --embeddings.
     async fn embed_inner(
         &self,
         request: &CanonicalEmbeddingRequest,
@@ -1961,6 +1962,14 @@ impl CapabilityCheckedInferenceEngine {
                 "model {} does not advertise embeddings",
                 request.model
             )));
+        }
+        if self.adapter.descriptor().kind == RuntimeKind::LlamaCpp {
+            let running = self.adapter.running_models(&runtime_context).await.map_err(runtime_error)?;
+            if !running.iter().any(|loaded| loaded.model_id == request.model) {
+                return Err(M3HubError::Unsupported(format!(
+                    "Load embedding model {} in Runtime Hub before requesting embeddings", request.model
+                )));
+            }
         }
         Ok(())
     }
@@ -2259,6 +2268,8 @@ fn parse_openai_embeddings_response(
         )));
     }
     let mut items = Vec::with_capacity(data.len());
+    let mut dimensions = None;
+    let mut indices = BTreeSet::new();
     for (expected_index, datum) in data.iter().enumerate() {
         let index = datum
             .get("index")
@@ -2277,8 +2288,17 @@ fn parse_openai_embeddings_response(
                 })
             })
             .collect::<M3HubResult<Vec<f32>>>()?;
+        if index >= request.input.len() || !indices.insert(index) {
+            return Err(M3HubError::Runtime("embedding indices are duplicated or out of range".into()));
+        }
+        if embedding.is_empty() || embedding.iter().any(|value| !value.is_finite())
+            || dimensions.is_some_and(|size| size != embedding.len()) {
+            return Err(M3HubError::Runtime("embedding vectors must be finite, nonempty and consistently sized".into()));
+        }
+        dimensions = Some(embedding.len());
         items.push(CanonicalEmbeddingDatum { index, embedding });
     }
+    items.sort_by_key(|item| item.index);
     let model = value
         .get("model")
         .and_then(Value::as_str)
@@ -2819,6 +2839,30 @@ impl SystemManagedProcessController {
         .is_ok_and(|result| result.is_ok())
     }
 
+    /// Whether the engine on `port` has read its model and takes requests.
+    ///
+    /// An open port does not say so: llama.cpp opens it first and answers
+    /// `/health` with 503 until the model is in memory, and the Mac service for
+    /// Lily accepts connections without answering them. The plain MLX service
+    /// has no `/health` and opens its port last, so its "not implemented" counts
+    /// as an answer like any other.
+    async fn engine_answers(port: u16) -> bool {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let status = tokio::time::timeout(Duration::from_secs(2), async {
+            let mut stream =
+                tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+            stream
+                .write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                .await?;
+            // "HTTP/1.1 200": all that is needed, however the rest arrives.
+            let mut start = [0_u8; 12];
+            stream.read_exact(&mut start).await?;
+            Ok::<_, std::io::Error>(start)
+        })
+        .await;
+        matches!(status, Ok(Ok(start)) if start.starts_with(b"HTTP/1.") && &start[9..] != b"503")
+    }
+
     fn create_log_file(&self, process_id: &str) -> Result<(PathBuf, File), RuntimeAdapterError> {
         let path = self.log_root.join(format!("{process_id}.log"));
         let mut options = OpenOptions::new();
@@ -2927,6 +2971,114 @@ impl SystemManagedProcessController {
     }
 }
 
+/// An engine that has opened its port and still reads its model.
+///
+/// Dropping it ends the engine, so a load that fails, is cancelled or runs out of
+/// time leaves nothing behind. [`LoadingEngine::keep`] is the only way out.
+struct LoadingEngine<'a> {
+    controller: &'a SystemManagedProcessController,
+    process_id: Option<String>,
+}
+
+impl LoadingEngine<'_> {
+    /// How the engine ended, or `None` while it runs.
+    fn exit_status(&self) -> Result<Option<std::process::ExitStatus>, RuntimeAdapterError> {
+        let mut children = self.controller.runtime_lock()?;
+        let record = self
+            .process_id
+            .as_ref()
+            .and_then(|process_id| children.get_mut(process_id))
+            // Stopped from elsewhere, for example because the app quits.
+            .ok_or_else(|| RuntimeAdapterError::Cancelled {
+                operation: "wait for managed llama.cpp readiness".to_string(),
+            })?;
+        record
+            .child
+            .try_wait()
+            .map_err(|error| RuntimeAdapterError::Controller {
+                operation: "inspect launched llama.cpp".to_string(),
+                message: error.to_string(),
+            })
+    }
+
+    fn take(&mut self) -> Option<ManagedChildRecord> {
+        let process_id = self.process_id.take()?;
+        self.controller.children.lock().ok()?.remove(&process_id)
+    }
+
+    /// Ends the engine and waits until it is gone, so that its port is free.
+    async fn end(mut self) {
+        if let Some(mut record) = self.take() {
+            let _ = record.child.kill().await;
+        }
+    }
+
+    fn keep(mut self) {
+        self.process_id = None;
+    }
+}
+
+impl Drop for LoadingEngine<'_> {
+    fn drop(&mut self) {
+        // The child was started with `kill_on_drop`.
+        drop(self.take());
+    }
+}
+
+impl SystemManagedProcessController {
+    /// Waits until the engine has read its model. A large model on a slow disk
+    /// may take all the time the operation has, not only the minute in which the
+    /// port has to open.
+    async fn wait_until_loaded(
+        &self,
+        loading: LoadingEngine<'_>,
+        log_path: &Path,
+        started: tokio::time::Instant,
+        port: u16,
+        context: &RuntimeOperationContext,
+    ) -> Result<(), RuntimeAdapterError> {
+        const OPERATION: &str = "wait for managed llama.cpp readiness";
+        let timeout_ms = context.limits.timeout_ms;
+        // A little earlier than the caller gives up, whose own error could not
+        // say what the engine wrote last.
+        let deadline = started + Duration::from_millis(timeout_ms - (timeout_ms / 10).min(1_000));
+        loop {
+            let ready = tokio::select! {
+                _ = context.cancellation.cancelled() => {
+                    loading.end().await;
+                    return Err(RuntimeAdapterError::Cancelled { operation: OPERATION.to_string() });
+                }
+                ready = Self::engine_answers(port) => ready,
+            };
+            // Asked after the answer: something else could hold the port by now.
+            if let Some(status) = loading.exit_status()? {
+                return Err(RuntimeAdapterError::Controller {
+                    operation: OPERATION.to_string(),
+                    message: format!(
+                        "process exited before readiness: {status}{}",
+                        readiness_log_suffix(log_path)
+                    ),
+                });
+            }
+            if ready {
+                loading.keep();
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                loading.end().await;
+                return Err(RuntimeAdapterError::Timeout {
+                    operation: format!("{OPERATION}{}", readiness_log_suffix(log_path)),
+                    timeout_ms,
+                });
+            }
+            tokio::select! {
+                _ = context.cancellation.cancelled() => {}
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+            }
+        }
+    }
+}
+
 impl M3OwnedProcessShutdown for SystemManagedProcessController {
     fn shutdown_all_blocking(&self, timeout: Duration) -> Result<usize, String> {
         SystemManagedProcessController::shutdown_all_blocking(self, timeout)
@@ -2972,7 +3124,7 @@ impl ManagedProcessController for SystemManagedProcessController {
             context.preflight("launch managed llama.cpp")?;
             spec.validate(context.limits.max_config_bytes)?;
             verify_executable(&spec.program)?;
-            let _mutation = self.mutation.lock().await;
+            let mutation = self.mutation.lock().await;
             if let Some(owner) = self.port_owner(spec.port, context).await? {
                 return Err(RuntimeAdapterError::PortCollision {
                     port: spec.port,
@@ -3019,8 +3171,8 @@ impl ManagedProcessController for SystemManagedProcessController {
                     message: error.to_string(),
                 })?,
             };
-            let deadline = tokio::time::Instant::now()
-                + Duration::from_millis(context.limits.timeout_ms.min(60_000));
+            let started = tokio::time::Instant::now();
+            let deadline = started + Duration::from_millis(context.limits.timeout_ms.min(60_000));
             loop {
                 context.preflight("wait for managed llama.cpp readiness")?;
                 match child
@@ -3064,14 +3216,23 @@ impl ManagedProcessController for SystemManagedProcessController {
                     }
                 }
             }
+            // Registered before the model is read, which can take minutes: the app
+            // has to find this process when it quits in the meantime.
             self.runtime_lock()?.insert(
-                process_id,
+                process_id.clone(),
                 ManagedChildRecord {
                     handle: handle.clone(),
                     child,
-                    log_path,
+                    log_path: log_path.clone(),
                 },
             );
+            let loading = LoadingEngine {
+                controller: self,
+                process_id: Some(process_id),
+            };
+            drop(mutation);
+            self.wait_until_loaded(loading, &log_path, started, spec.port, context)
+                .await?;
             Ok(handle)
         })
     }
@@ -3828,7 +3989,8 @@ impl ProductionRuntimeFactory {
                     models,
                     platform,
                 )
-                .map_err(runtime_error)?,
+                .map_err(runtime_error)?
+                .on_chosen_cards(),
             );
             let inference: Arc<dyn M3InferenceEngine> =
                 Arc::new(CapabilityCheckedInferenceEngine {
@@ -3850,7 +4012,12 @@ impl ProductionRuntimeFactory {
                     mlx.controller,
                     models,
                 )
-                .map_err(|error| M3HubError::Runtime(error.to_string()))?,
+                .map_err(|error| M3HubError::Runtime(error.to_string()))?
+                // The profile's folder is one above the models, as it is for
+                // `external_mlx_rows`.
+                .with_adapters(crate::lora_training::store_in(
+                    self.models_dir.parent().unwrap_or(&self.models_dir),
+                )),
             );
             drivers.push(
                 Arc::new(MlxM3Driver::new("mlx", adapter, self.clock.clone())?)
@@ -4329,6 +4496,20 @@ pub struct MlxInstalledPackageView {
     pub manifest_sha256: String,
 }
 
+/// The same for the MFLUX runtime, and whether it starts on this Mac.
+///
+/// An intact package that does not start is not an install error: the bytes are
+/// the ones that were published, and installing them again changes nothing. The
+/// caller has to know the difference to look for another version.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MfluxInstalledPackageView {
+    pub package_version: String,
+    pub manifest_sha256: String,
+    pub starts: bool,
+}
+
 /// Installs a built MLX package directory and makes it the active one.
 ///
 /// `package_directory` is a tree the user points at — the output of
@@ -4422,7 +4603,7 @@ fn install_mlx_from_artifact_with_verifier(
 pub fn install_mflux_from_artifact(
     app_data_dir: &Path,
     artifact_path: &Path,
-) -> M3HubResult<MlxInstalledPackageView> {
+) -> M3HubResult<MfluxInstalledPackageView> {
     install_mflux_from_artifact_with_verifier(
         app_data_dir,
         artifact_path,
@@ -4435,7 +4616,7 @@ fn install_mflux_from_artifact_with_verifier(
     app_data_dir: &Path,
     artifact_path: &Path,
     verifier: Arc<dyn MlxSignatureVerifier>,
-) -> M3HubResult<MlxInstalledPackageView> {
+) -> M3HubResult<MfluxInstalledPackageView> {
     let limits = MlxInstallLimits::for_mflux();
     let staging = std::env::temp_dir().join(format!("mflux-unpack-{}", uuid::Uuid::new_v4()));
     let unpacked = (|| {
@@ -4463,7 +4644,8 @@ fn install_mflux_from_artifact_with_verifier(
         .map_err(|error| M3HubError::Runtime(error.to_string()));
     let _ = fs::remove_dir_all(&staging);
     let installed = installed?;
-    Ok(MlxInstalledPackageView {
+    Ok(MfluxInstalledPackageView {
+        starts: crate::generation_commands::mflux_install_starts(&installed),
         package_version: installed.package_version,
         manifest_sha256: installed.manifest_sha256,
     })
@@ -4682,6 +4864,27 @@ mod tests {
 
     /// Startup reads this file. A row it cannot decode — a newer publisher's
     /// field, or a hand edit — must cost that row, not the process.
+    #[test]
+    fn embedding_parser_preserves_order_and_rejects_bad_vectors() {
+        let request = CanonicalEmbeddingRequest {
+            schema_version: 1, request_id: "test".into(), model: "local".into(),
+            input: vec!["a".into(), "b".into()], metadata: json!({}),
+        };
+        let valid = json!({"data":[
+            {"index":1,"embedding":[3.0,4.0]}, {"index":0,"embedding":[1.0,2.0]}
+        ]});
+        let response = parse_openai_embeddings_response(&valid, &request).unwrap();
+        assert_eq!(response.data[0].embedding, vec![1.0,2.0]);
+        for invalid in [
+            json!({"data":[{"index":0,"embedding":[1.0]},{"index":0,"embedding":[2.0]}]}),
+            json!({"data":[{"index":0,"embedding":[]},{"index":1,"embedding":[]}]}),
+            json!({"data":[{"index":0,"embedding":[1.0]},{"index":1,"embedding":[2.0,3.0]}]}),
+            json!({"data":[{"index":0,"embedding":[1e100]},{"index":1,"embedding":[2.0]}]}),
+        ] {
+            assert!(parse_openai_embeddings_response(&invalid, &request).is_err());
+        }
+    }
+
     #[test]
     fn a_registry_row_this_build_cannot_read_is_skipped_not_fatal() {
         let root = TestRoot::new("registry-unreadable-row");
@@ -5240,6 +5443,191 @@ mod tests {
         assert_eq!(owner.ownership, ResidencyOwnership::PreExisting);
     }
 
+    const FAKE_ENGINE: &str = "m3_production::tests::fake_engine_process";
+
+    /// Not a test of its own: the tests below start this test program again as an
+    /// engine, which works on every system without another program. What it should
+    /// do comes in a `--skip` that names no test, because a launch passes only
+    /// arguments.
+    #[test]
+    #[ignore = "started by the tests of the engine launch"]
+    fn fake_engine_process() {
+        let Some(orders) = std::env::args()
+            .find_map(|argument| argument.strip_prefix("fake-engine:").map(str::to_string))
+        else {
+            return;
+        };
+        let (port, behaviour) = orders.split_once(':').expect("port and behaviour");
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap()))
+            .expect("the engine's port");
+        let started = std::time::Instant::now();
+        let reading = Duration::from_millis(700);
+        if behaviour == "out-of-memory" {
+            std::thread::spawn(move || {
+                std::thread::sleep(reading);
+                eprintln!("ggml_backend_alloc_ctx_tensors: failed to allocate buffer");
+                std::process::exit(1);
+            });
+        }
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = [0_u8; 512];
+            let _ = stream.read(&mut request);
+            let status = match behaviour {
+                "no-health-route" => "501 Not Implemented",
+                "slow" if started.elapsed() >= reading => "200 OK",
+                _ => "503 Service Unavailable",
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+        }
+    }
+
+    /// Starts the fake engine through the real controller.
+    async fn launch_fake_engine(
+        controller: &SystemManagedProcessController,
+        port: u16,
+        behaviour: &str,
+        context: &RuntimeOperationContext,
+    ) -> Result<ManagedProcessHandle, RuntimeAdapterError> {
+        let spec = ManagedProcessSpec {
+            runtime_id: "llama_cpp".to_string(),
+            program: std::env::current_exe().expect("this test program"),
+            args: [
+                "--ignored",
+                "--exact",
+                FAKE_ENGINE,
+                "--nocapture",
+                "--skip",
+                &format!("fake-engine:{port}:{behaviour}"),
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            port,
+        };
+        controller.launch(spec, context).await
+    }
+
+    async fn free_port() -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        listener.local_addr().unwrap().port()
+    }
+
+    fn context_with(timeout_ms: u64) -> RuntimeOperationContext {
+        RuntimeOperationContext::new(
+            RuntimeOperationLimits::with_timeout_ms(timeout_ms),
+            CancellationToken::new(),
+        )
+    }
+
+    async fn assert_nothing_is_left(controller: &SystemManagedProcessController, port: u16) {
+        assert!(controller.runtime_lock().unwrap().is_empty());
+        assert!(!SystemManagedProcessController::loopback_port_reachable(port).await);
+    }
+
+    #[tokio::test]
+    async fn an_engine_counts_as_started_only_once_it_has_read_its_model() {
+        let root = TestRoot::new("engine-slow");
+        let controller = SystemManagedProcessController::new(root.0.join("logs")).unwrap();
+        let context = context_with(30_000);
+        let port = free_port().await;
+        let handle = launch_fake_engine(&controller, port, "slow", &context)
+            .await
+            .expect("the engine starts");
+        assert!(
+            SystemManagedProcessController::engine_answers(port).await,
+            "the launch returned while the engine was still reading its model"
+        );
+        controller.terminate(&handle, &context).await.unwrap();
+        assert_nothing_is_left(&controller, port).await;
+
+        // The MLX service knows no `/health` and must not wait for one.
+        let port = free_port().await;
+        let handle = launch_fake_engine(&controller, port, "no-health-route", &context)
+            .await
+            .expect("an engine without a health route starts");
+        controller.terminate(&handle, &context).await.unwrap();
+    }
+
+    /// The retry with less memory recognises the failure by this very text. While
+    /// an open port counted as loaded, it never got to see it.
+    #[tokio::test]
+    async fn memory_that_runs_out_while_the_model_is_read_fails_the_start() {
+        let root = TestRoot::new("engine-memory");
+        let controller = SystemManagedProcessController::new(root.0.join("logs")).unwrap();
+        let port = free_port().await;
+        let error = launch_fake_engine(&controller, port, "out-of-memory", &context_with(30_000))
+            .await
+            .expect_err("the engine ended while it read the model");
+        assert!(
+            crate::oom_recovery::classify_managed_llama_oom(&error.to_string()),
+            "not recognised as lack of memory: {error}"
+        );
+        assert_nothing_is_left(&controller, port).await;
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_never_finishes_is_ended_when_the_time_is_up() {
+        let root = TestRoot::new("engine-stuck");
+        let controller = SystemManagedProcessController::new(root.0.join("logs")).unwrap();
+        let port = free_port().await;
+        let error = launch_fake_engine(&controller, port, "stuck", &context_with(4_000))
+            .await
+            .expect_err("the engine never finished");
+        assert!(
+            matches!(
+                error,
+                RuntimeAdapterError::Timeout {
+                    timeout_ms: 4_000,
+                    ..
+                }
+            ),
+            "{error}"
+        );
+        assert_nothing_is_left(&controller, port).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cancelling_or_quitting_while_a_model_is_read_ends_the_engine() {
+        let root = TestRoot::new("engine-cancel");
+        let controller =
+            Arc::new(SystemManagedProcessController::new(root.0.join("logs")).unwrap());
+        for quit in [false, true] {
+            let port = free_port().await;
+            let context = context_with(30_000);
+            let launch = tokio::spawn({
+                let (controller, context) = (controller.clone(), context.clone());
+                async move { launch_fake_engine(&controller, port, "stuck", &context).await }
+            });
+            for _ in 0..200 {
+                if controller.owned_port(port).unwrap().is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert!(
+                controller.owned_port(port).unwrap().is_some(),
+                "an engine that still reads its model is unknown to the app"
+            );
+            if quit {
+                assert_eq!(
+                    controller.shutdown_all_blocking(Duration::from_secs(5)),
+                    Ok(1)
+                );
+            } else {
+                context.cancellation.cancel();
+            }
+            let error = launch.await.unwrap().expect_err("the start was ended");
+            assert!(
+                matches!(error, RuntimeAdapterError::Cancelled { .. }),
+                "{error}"
+            );
+            assert_nothing_is_left(&controller, port).await;
+        }
+    }
+
     #[test]
     fn hardware_and_keychain_hmac_primitives_fail_closed() {
         let snapshot = SystemM3HardwareProbe.snapshot().expect("hardware snapshot");
@@ -5723,6 +6111,7 @@ GPU1:
                             total_memory_bytes: None,
                             available_memory_bytes: None,
                             devices: Vec::new(),
+                            chosen_shares: Vec::new(),
                         }],
                     ),
                 })

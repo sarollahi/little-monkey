@@ -10,7 +10,13 @@ export interface UsageInfo {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  /** What those tokens were, for turns that report it, and the size of the
+   * window they were in, or `null` if neither the model nor the settings say. */
+  context?: Record<ContextPart, number> & { limit: number | null };
 }
+
+export const CONTEXT_PARTS = ["instructions", "tools", "connectedTools", "messages", "toolResults"] as const;
+export type ContextPart = (typeof CONTEXT_PARTS)[number];
 
 export interface UsageStore {
   /**

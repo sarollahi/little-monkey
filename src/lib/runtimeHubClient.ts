@@ -43,7 +43,20 @@ export interface AcceleratorCapability {
   device_names: string[];
   total_memory_bytes: number | null;
   available_memory_bytes: number | null;
+  /** One entry per card; missing from snapshots of older versions. */
+  devices?: Array<{
+    index: number;
+    name: string;
+    total_memory_bytes: number | null;
+    available_memory_bytes: number | null;
+  }>;
+  /** One number per card when someone chose them, empty otherwise. */
+  chosen_shares?: number[];
 }
+
+export type DeviceSplit =
+  | { mode: "singleDevice"; index: number }
+  | { mode: "across"; main: number; weights: number[] };
 
 export interface PlatformCapabilities {
   os: string;
@@ -451,6 +464,8 @@ export interface OffloadPlan {
   parallel_sequences: number;
   available_ram_bytes: number;
   available_vram_bytes: number;
+  /** Which cards the weights go on; missing from plans of older versions. */
+  device_split?: DeviceSplit;
   rationale: OffloadRationale[];
   improvement_suggestions: string[];
 }
@@ -865,6 +880,11 @@ export type MlxRuntimeStatus =
 export interface MlxInstalledPackage {
   packageVersion: string;
   manifestSha256: string;
+}
+
+export interface MfluxInstalledPackage extends MlxInstalledPackage {
+  /** False for a package that is intact but cannot start on this Mac. */
+  starts: boolean;
 }
 
 export interface MlxProcessMetrics {
@@ -1468,7 +1488,7 @@ export const runtimeHubClient = {
   mlxInstallComponent: (componentId: string) =>
     invoke<MlxInstalledPackage>("m3_mlx_install_component", { componentId }),
   mfluxInstallComponent: (componentId: string) =>
-    invoke<MlxInstalledPackage>("m3_mflux_install_component", { componentId }),
+    invoke<MfluxInstalledPackage>("m3_mflux_install_component", { componentId }),
   runtimePrWatcherState: () => invoke<RuntimePrWatcherState>("runtime_pr_watcher_state"),
   runtimePrWatcherCheckNow: () =>
     invoke<RuntimePrWatcherCheckResult>("runtime_pr_watcher_check_now"),

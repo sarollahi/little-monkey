@@ -1,52 +1,50 @@
 /**
- * The i18n key-set gate (roadmap K22): every locale carries exactly the base's
- * keys, with exactly the base's placeholders.
+ * Every language says everything the app can say (roadmap K22).
  *
- * # What this adds over `keyLint.test.ts`
+ * `keyLint.test.ts` checks that a key used in the code exists in English. This
+ * file checks the other ten languages against English, and it FAILS the build:
  *
- * That one FAILS when a key is *used* but missing from `en`, and only WARNS
- * when a locale has not caught up — which was the right call while the locales
- * were over a thousand keys behind and a batch translation pass was the plan.
- * It is not enforceable, and it was never enforced: the gap grew from ~650 to
- * 1,468 keys per locale while the warning printed every run.
- *
- * The gap is now closed by construction — each locale spreads `en` as its base
- * — so the property can be held rather than reported. **This test fails the
- * build.** The three things it holds:
- *
- * 1. **Key sets are identical.** A key renamed in `en` used to leave ten
- *    locales pointing at one that no longer existed, silently.
+ * 1. **Key sets are identical.** A key renamed in English used to leave ten
+ *    languages pointing at one that no longer existed, silently.
  * 2. **Placeholders match, per key.** A translation that drops a brace from
- *    `{{count}}` renders the literal text `{count}` in the UI — invisible to
+ *    `{{count}}` renders the literal text `{count}` in the UI: invisible to
  *    everyone who does not read that language, and the single most likely
  *    translation defect.
- * 3. **No value is empty.** An empty string is not a translation; it is a
- *    blank label, and it renders as one.
+ * 3. **No value is empty.** An empty string is a blank label.
+ * 4. **Every key has a text of the language's own.** For a long time a new
+ *    feature could arrive with its English texts alone, and half of the app
+ *    ended up English in every language. Now its texts come in all languages,
+ *    or the check says which are missing. A text that is rightly the same
+ *    everywhere, such as a product name, is still written down in each one.
  *
- * # What it deliberately does not check
- *
- * That a translation is *correct*, or that it is a translation at all. Most
- * entries are still English, and `translatedCount` below reports exactly how
- * many are not — the honest number, taken from each locale's own dictionary
- * rather than inferred from "the string happens to differ from English", since
- * plenty of real translations legitimately do not ("OK", "Studio", a product
- * name).
+ * What it cannot check is that a translation is *good*. It does catch the
+ * shortcut of copying the English sentence into every language.
  */
 import { describe, expect, it } from "vitest";
 
-import { en } from "./locales/en";
+import { en } from "./locales/enAll";
 import { ALL_TRANSLATIONS } from "./allTranslations";
 import { LOCALES, DEFAULT_LOCALE, type LocaleCode } from "./locales";
 import { deTranslatedKeys } from "./locales/de";
+import { deSettings } from "./locales/deSettings";
 import { es419TranslatedKeys } from "./locales/es419";
+import { es419Settings } from "./locales/es419Settings";
 import { esESTranslatedKeys } from "./locales/esES";
+import { esESSettings } from "./locales/esESSettings";
 import { frTranslatedKeys } from "./locales/fr";
+import { frSettings } from "./locales/frSettings";
 import { hiTranslatedKeys } from "./locales/hi";
+import { hiSettings } from "./locales/hiSettings";
 import { idTranslatedKeys } from "./locales/id";
+import { idSettings } from "./locales/idSettings";
 import { itTranslatedKeys } from "./locales/it";
+import { itSettings } from "./locales/itSettings";
 import { jaTranslatedKeys } from "./locales/ja";
+import { jaSettings } from "./locales/jaSettings";
 import { koTranslatedKeys } from "./locales/ko";
+import { koSettings } from "./locales/koSettings";
 import { ptTranslatedKeys } from "./locales/pt";
+import { ptSettings } from "./locales/ptSettings";
 
 /** Every `{{placeholder}}` a string carries, as a set. */
 function placeholdersOf(value: string): Set<string> {
@@ -54,16 +52,16 @@ function placeholdersOf(value: string): Set<string> {
 }
 
 const TRANSLATED_KEYS: Partial<Record<LocaleCode, readonly string[]>> = {
-  "de-DE": deTranslatedKeys,
-  "es-419": es419TranslatedKeys,
-  "es-ES": esESTranslatedKeys,
-  "fr-FR": frTranslatedKeys,
-  "hi-IN": hiTranslatedKeys,
-  "id-ID": idTranslatedKeys,
-  "it-IT": itTranslatedKeys,
-  "ja-JP": jaTranslatedKeys,
-  "ko-KR": koTranslatedKeys,
-  "pt-BR": ptTranslatedKeys,
+  "de-DE": [...deTranslatedKeys, ...Object.keys(deSettings)],
+  "es-419": [...es419TranslatedKeys, ...Object.keys(es419Settings)],
+  "es-ES": [...esESTranslatedKeys, ...Object.keys(esESSettings)],
+  "fr-FR": [...frTranslatedKeys, ...Object.keys(frSettings)],
+  "hi-IN": [...hiTranslatedKeys, ...Object.keys(hiSettings)],
+  "id-ID": [...idTranslatedKeys, ...Object.keys(idSettings)],
+  "it-IT": [...itTranslatedKeys, ...Object.keys(itSettings)],
+  "ja-JP": [...jaTranslatedKeys, ...Object.keys(jaSettings)],
+  "ko-KR": [...koTranslatedKeys, ...Object.keys(koSettings)],
+  "pt-BR": [...ptTranslatedKeys, ...Object.keys(ptSettings)],
 };
 
 const baseKeys = Object.keys(en);
@@ -130,22 +128,48 @@ describe("every locale carries the base's key set", () => {
   }
 });
 
-describe("the translation gap stays countable", () => {
-  it("reports how much of each locale is actually translated", () => {
-    // Not an assertion about the number — it is expected to be low and to rise
-    // over time. It is here so that completing the key sets did not make the
-    // real gap invisible, which is the failure mode this whole change risked.
-    const lines = others.map((code) => {
-      const translated = TRANSLATED_KEYS[code as LocaleCode]?.length ?? 0;
-      const percent = ((translated / baseKeys.length) * 100).toFixed(1);
-      return `  ${code}: ${translated}/${baseKeys.length} translated (${percent}%)`;
-    });
-    console.log(`[i18n] translation coverage against ${baseKeys.length} base keys:\n${lines.join("\n")}`);
+/** Longer texts that are rightly the same in every language: code and commands. */
+const SAME_EVERYWHERE = new Set([
+  "ModelfileStudio.textareaPlaceholder",
+  "ProductionDebug.verificationPlaceholder",
+]);
 
-    // Every locale must name its own translated set, or the count above is a
-    // silent zero and the gap becomes unmeasurable again.
-    for (const code of others) {
-      expect(TRANSLATED_KEYS[code as LocaleCode], `${code} exports no translated-key list`).toBeDefined();
-    }
+describe("every language has its own texts", () => {
+  for (const code of others) {
+    it(`${code} translates every key`, () => {
+      const own = new Set(TRANSLATED_KEYS[code as LocaleCode] ?? []);
+      const missing = baseKeys.filter((key) => !own.has(key));
+      expect(
+        missing.slice(0, 20),
+        `${code} shows English for ${missing.length} text(s); add them to its files in locales/`,
+      ).toEqual([]);
+    });
+  }
+
+  it("does not repeat an English sentence in all of them", () => {
+    const copied = baseKeys.filter((key) => {
+      const words = en[key].replace(/\{\{?\w+\}?\}/g, " ").match(/(?<!\S)[A-Za-z][a-z']+(?=[\s.,:;!?…]|$)/g);
+      return (
+        (words?.length ?? 0) >= 3 &&
+        !SAME_EVERYWHERE.has(key) &&
+        others.every((code) => ALL_TRANSLATIONS[code as LocaleCode][key] === en[key])
+      );
+    });
+    expect(copied, "these read the same as English in every language").toEqual([]);
+  });
+});
+
+describe("the way a person is addressed", () => {
+  /** What a click sends to the model, which is spoken to as a chat partner. */
+  const TO_THE_MODEL = /^(?:ChatWindow\.continuePrompt|NewPullRequest\.askAgentMessage|PullRequestBar\.\w+Message)$/;
+  /** A path in an example. */
+  const PATH = /\/du\//;
+
+  it("is the formal one in German everywhere", () => {
+    const german = ALL_TRANSLATIONS["de-DE"];
+    const informal = Object.keys(german).filter(
+      (key) => !TO_THE_MODEL.test(key) && !PATH.test(german[key]) && /(?<![-\w])(?:du|dich|dir|dein(?:e[nmrs]?)?)(?!\w)/i.test(german[key]),
+    );
+    expect(informal, "these say “du” where the rest of the app says “Sie”").toEqual([]);
   });
 });

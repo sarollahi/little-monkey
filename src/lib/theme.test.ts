@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { applyAppearance, THEME_STORAGE_KEY } from "./theme";
@@ -65,5 +66,15 @@ describe("applyAppearance", () => {
 
     applyAppearance({ themePreference: "dark" }, { persistThemePreference: false });
     expect(setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe("reduced motion", () => {
+  // Anything above 0s gives every element a transition, and a size measured
+  // right after a style change, as Mermaid does, is then the old one.
+  it("turns transitions off for the setting and for the system preference", () => {
+    const css = readFileSync("src/index.css", "utf8");
+    const durations = [...css.matchAll(/transition-duration:\s*([^;]+);/g)].map((match) => match[1]);
+    expect(durations).toEqual(["0s !important", "0s !important"]);
   });
 });

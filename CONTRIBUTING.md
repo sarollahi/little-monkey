@@ -69,8 +69,8 @@ A good report has:
 
 For this app in particular, also include:
 
-- **App version and commit SHA**, plus your OS and architecture (macOS/Windows/
-  Linux, Intel/Apple Silicon/ARM).
+- **App version and commit SHA**, plus your OS and architecture (macOS on Apple
+  Silicon, or Windows/Linux on x64/ARM64).
 - **Which runtime** was active: managed `llama.cpp`, Ollama, MLX, or a
   configured OpenAI-compatible provider — and the model.
 - **Which permission mode** was in effect (`manual`, `plan`, `acceptEdits`,
@@ -187,7 +187,19 @@ request:
   on each, so `#[cfg(target_os = ...)]` arms actually get compiled rather than
   stripped before the compiler sees them.
 
-A separate workflow verifies artifact/IPC isolation. If you add a surface that
+The Rust tests and the other heavy checks run in a helper repository when they
+can. The job **heavy checks** in `CI` only starts them. Their result is the status
+**heavy checks**, which links to every check. `CI` can pass before they do, so
+look at both. See [docs/ci-helper.md](docs/ci-helper.md).
+
+A pull request that changes only `src/` or `docs/` runs `rust-tests` and
+`computer-use-e2e` on Linux alone and skips the checks of execution targets and
+of the extension SDK, unless Rust reads one of the changed files. Those jobs
+would test the same Rust code as the base branch. `scripts/ci-checks.mjs`
+decides, and the log of **heavy checks** says why. Pushes to `develop` and
+`main` always run every platform.
+
+The check `artifact-isolation` verifies artifact/IPC isolation. If you add a surface that
 renders remote content, expect to extend it.
 
 ### Writing tests
@@ -208,6 +220,9 @@ renders remote content, expect to extend it.
   permissions, workspace, run ledger, knowledge, packages/workflows, browser,
   Git delivery, daemon bridge, Security Doctor.
 - `src-tauri/src/bin/monkey-cli/` — the `monkey` CLI.
+- `src-tauri/src/bin/`, everything else — programs for tests and development. A
+  new one needs an entry in `src-tauri/Cargo.toml` like theirs, or Tauri may put
+  it into the packages.
 - `extensions/` — VS Code and JetBrains clients.
 - `.github/actions/little-monkey-review/` — reusable PR-review action.
 - `scripts/` — runtime staging, codesigning, bundle budget, smoke tooling.

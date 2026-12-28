@@ -26,10 +26,12 @@ import {
   useExternalConversationMetaStore,
   type ExternalConversationMeta,
 } from "../../store/externalConversationMetaStore";
-import { useT } from "../../lib/i18n";
+import { confirmAction } from "../../lib/confirmAction";
+import { useT, shownError } from "../../lib/i18n";
 import { exportPortableSession } from "../../lib/portability";
 import { errorMessage } from "../../lib/errors";
 import type { SessionRow } from "./sessionListView";
+import "../../lib/i18n/settingsTexts";
 
 interface ExternalConversationMenuProps {
   row: Extract<SessionRow, { kind: "external" }>;
@@ -175,7 +177,7 @@ export function ExternalConversationMenu({
         defaultPath: `${safeTitle}.${extension}`,
         filters: [
           {
-            name: format === "docx" ? "Word document" : format === "json" ? "JSON" : "Markdown",
+            name: format === "docx" ? t("ExternalConversationMenu.wordDocument") : format === "json" ? "JSON" : t("ExternalConversationMenu.markdown"),
             extensions: [extension],
           },
         ],
@@ -197,8 +199,8 @@ export function ExternalConversationMenu({
     onClose();
   };
 
-  const handleDelete = () => {
-    if (!window.confirm(t("ExternalConversation.deleteConfirm", { title: row.title }))) return;
+  const handleDelete = async () => {
+    if (!(await confirmAction(t("ExternalConversation.deleteConfirm", { title: row.title })))) return;
     void remove(selection).then(() => forgetMeta(key));
     onClose();
   };
@@ -380,7 +382,7 @@ export function ExternalConversationMenu({
       </button>
       {error && (
         <p className="px-3 py-1.5 text-xs text-danger" role="alert">
-          {error}
+          {shownError(error)}
         </p>
       )}
     </div>,

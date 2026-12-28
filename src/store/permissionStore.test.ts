@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args), isTauri: () => true }));
 
-import { usePermissionStore } from "./permissionStore";
+import { selectPermissionPrompting, usePermissionStore, type PermissionRequest } from "./permissionStore";
 
 describe("permissionStore.lastActMode", () => {
   beforeEach(() => {
@@ -83,5 +83,65 @@ describe("permissionStore.lastActMode", () => {
     vi.resetModules();
     const fresh = await import("./permissionStore");
     expect(fresh.usePermissionStore.getState().lastActMode).toBe("acceptEdits");
+  });
+});
+
+describe("permissionStore.respond", () => {
+  const first: PermissionRequest = { id: "req-1", tool: "write_file", detail: "write a.md" };
+  const second: PermissionRequest = { id: "req-2", tool: "edit_file", detail: "edit b.md" };
+  // Verbatim from src-tauri/src/team_mode.rs::require_approver. Tauri rejects
+  // with the command's bare `Err(String)`, not with an `Error`.
+  const ROLE_REFUSAL =
+    "Your active team member role cannot respond to permission requests — switch to an Approver or Owner profile, or ask one to respond.";
+
+  beforeEach(() => {
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(undefined);
+    usePermissionStore.setState({ pending: first, queue: [first, second], sessionGrants: [], setAsideId: null });
+  });
+
+  it("moves on to the next queued request once an answer is accepted", async () => {
+    await usePermissionStore.getState().respond(true, true);
+
+    expect(invokeMock).toHaveBeenCalledWith("permission_respond", { id: "req-1", allow: true, remember: true });
+    expect(usePermissionStore.getState()).toMatchObject({
+      pending: second,
+      queue: [second],
+      sessionGrants: ["write_file"],
+    });
+  });
+
+  it("keeps a refused request answerable, and passes the backend's message on", async () => {
+    invokeMock.mockRejectedValueOnce(ROLE_REFUSAL);
+    await expect(usePermissionStore.getState().respond(true, true)).rejects.toBe(ROLE_REFUSAL);
+
+    // Still at the head of the queue, so the modal, the inbox (which only
+    // offers buttons for `queue[0]`) and `respond` all mean the same request.
+    expect(usePermissionStore.getState()).toMatchObject({ pending: first, queue: [first, second] });
+    // A refused "allow for session" must not be displayed as a grant.
+    expect(usePermissionStore.getState().sessionGrants).toEqual([]);
+
+    await usePermissionStore.getState().respond(false, false);
+    expect(invokeMock).toHaveBeenLastCalledWith("permission_respond", { id: "req-1", allow: false, remember: false });
+    expect(usePermissionStore.getState()).toMatchObject({ pending: second, queue: [second] });
+  });
+
+  it("drops a request the backend no longer has, without recording a grant", async () => {
+    const gone = "No pending permission request with id req-1";
+    invokeMock.mockRejectedValueOnce(gone);
+    await expect(usePermissionStore.getState().respond(true, true)).rejects.toBe(gone);
+
+    expect(usePermissionStore.getState()).toMatchObject({ pending: second, queue: [second], sessionGrants: [] });
+  });
+
+  it("answers the request that was set aside, then prompts for the one behind it", async () => {
+    usePermissionStore.getState().setAside(true);
+    expect(selectPermissionPrompting(usePermissionStore.getState())).toBe(false);
+    expect(usePermissionStore.getState()).toMatchObject({ pending: first, queue: [first, second] });
+
+    await usePermissionStore.getState().respond(true, false);
+    expect(invokeMock).toHaveBeenCalledWith("permission_respond", { id: "req-1", allow: true, remember: false });
+    expect(usePermissionStore.getState().pending).toEqual(second);
+    expect(selectPermissionPrompting(usePermissionStore.getState())).toBe(true);
   });
 });

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { errorMessage } from "../lib/errors";
 
 /**
  * Mirrors the Rust `PermissionRequestPayload` struct
@@ -76,6 +77,11 @@ const LAST_ACT_MODE_STORAGE_KEY = "little-monkey-last-act-mode";
 export const VALID_PERMISSION_MODES: PermissionMode[] = ["manual", "acceptEdits", "smart", "plan", "auto", "bypass"];
 const ACT_PERMISSION_MODES: ActPermissionMode[] = ["manual", "acceptEdits", "smart", "auto"];
 
+/** How `permission_respond` (src-tauri/src/permissions.rs) starts its error
+ * for a request it no longer holds, e.g. one that timed out. Every other
+ * rejection leaves the request waiting there. */
+const REQUEST_GONE_PREFIX = "No pending permission request with id";
+
 /**
  * Reads the persisted "last act mode" from localStorage for the store's
  * initial value — defaults to `"acceptEdits"` (the design doc's chosen
@@ -141,6 +147,13 @@ export interface PermissionStore {
    */
   queue: PermissionRequest[];
   /**
+   * Id of the request the user put aside after the backend refused their
+   * answer, so they can reach the rest of the window (e.g. Settings > Team)
+   * before answering again. Presentation only: the request stays `pending` at
+   * the head of `queue`, so the inbox and `respond` still mean the same one.
+   */
+  setAsideId: string | null;
+  /**
    * Tool names currently granted "allow for session" status, purely for
    * display (e.g. a persistent banner warning the user unattended grants
    * are active). This mirrors backend state on a best-effort basis — it is
@@ -174,8 +187,14 @@ export interface PermissionStore {
    * in-flight tool call; `remember` (only meaningful when `allow` is true)
    * tells the backend to auto-allow this tool for the rest of the session.
    * No-ops if there is no pending request.
+   *
+   * Rejects with the backend's error when the answer was not accepted. The
+   * request then stays pending, because the backend is still waiting for an
+   * answer — unless the error says it no longer has the request.
    */
   respond: (allow: boolean, remember: boolean) => Promise<void>;
+  /** Put the pending request aside, or bring it back on screen. */
+  setAside: (aside: boolean) => void;
   /** Reset the displayed set of session grants, e.g. when the workspace changes. */
   clearSessionGrants: () => void;
   /**
@@ -199,9 +218,16 @@ export interface PermissionStore {
   setLastActMode: (mode: PermissionMode) => void;
 }
 
+/** Whether a permission prompt is covering the window right now, as opposed to
+ * waiting while put aside. */
+export function selectPermissionPrompting(state: PermissionStore): boolean {
+  return state.pending !== null && state.pending.id !== state.setAsideId;
+}
+
 export const usePermissionStore = create<PermissionStore>((set, get) => ({
   pending: null,
   queue: [],
+  setAsideId: null,
   sessionGrants: [],
   mode: readInitialMode(),
   lastActMode: readInitialLastActMode(),
@@ -211,6 +237,13 @@ export const usePermissionStore = create<PermissionStore>((set, get) => ({
     if (!pending) {
       return;
     }
+    // Show the next queued request (another turn's prompt that arrived while
+    // this one was on screen), if any.
+    const showNext = () =>
+      set((state) => {
+        const queue = state.queue.filter((r) => r.id !== pending.id);
+        return { queue, pending: queue[0] ?? null };
+      });
     try {
       // NOTE: `tool` is intentionally not sent here — the backend looks it
       // up from the pending request by `id` so a caller can't claim a
@@ -221,22 +254,21 @@ export const usePermissionStore = create<PermissionStore>((set, get) => ({
         allow,
         remember,
       });
-      if (allow && remember) {
-        set((state) =>
-          state.sessionGrants.includes(pending.tool)
-            ? state
-            : { sessionGrants: [...state.sessionGrants, pending.tool] },
-        );
-      }
-    } finally {
-      // Show the next queued request (another turn's prompt that arrived
-      // while this one was on screen), if any.
-      set((state) => {
-        const queue = state.queue.filter((r) => r.id !== pending.id);
-        return { queue, pending: queue[0] ?? null };
-      });
+    } catch (error) {
+      if (errorMessage(error).startsWith(REQUEST_GONE_PREFIX)) showNext();
+      throw error;
     }
+    if (allow && remember) {
+      set((state) =>
+        state.sessionGrants.includes(pending.tool)
+          ? state
+          : { sessionGrants: [...state.sessionGrants, pending.tool] },
+      );
+    }
+    showNext();
   },
+
+  setAside: (aside) => set((state) => ({ setAsideId: aside ? (state.pending?.id ?? null) : null })),
 
   clearSessionGrants: () => set({ sessionGrants: [] }),
 

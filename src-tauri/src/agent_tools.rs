@@ -17,11 +17,13 @@ pub fn tool_definitions() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "read_file",
-                "description": "Read the full text contents of a file in the workspace. Path is resolved relative to the workspace root and must not escape it.",
+                "description": "Read a text file in the workspace. Every line comes back as its line number, a tab, then the text; long files are returned in parts, ending with a note that names the next start_line. Pass start_line and end_line to read only the lines you need, for example around a grep match. Word, Excel and PowerPoint files come as Markdown. Path is resolved relative to the workspace root and must not escape it.",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "Path to the file, relative to the workspace root." }
+                        "path": { "type": "string", "description": "Path to the file, relative to the workspace root." },
+                        "start_line": { "type": "integer", "description": "First line to read, counting from 1. Defaults to the start of the file." },
+                        "end_line": { "type": "integer", "description": "Last line to read, inclusive. Defaults to the end of the file." }
                     },
                     "required": ["path"],
                     "additionalProperties": false
@@ -32,7 +34,7 @@ pub fn tool_definitions() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "write_file",
-                "description": "Create or overwrite a file in the workspace with the given content, creating parent directories as needed. Requires user permission.",
+                "description": "Create or overwrite a file in the workspace with the given content, creating parent directories as needed. A path ending in .docx, .pdf, .pptx or .xlsx makes a real document out of Markdown content. In a .pptx a line of --- starts the next slide. In an .xlsx each # heading starts a sheet that holds a Markdown table or CSV, and cells may hold formulas like =SUM(B2:B9). Requires user permission.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -48,13 +50,28 @@ pub fn tool_definitions() -> serde_json::Value {
             "type": "function",
             "function": {
                 "name": "edit_file",
-                "description": "Replace a single unique occurrence of old_string with new_string in an existing file. Fails if old_string is not found or is not unique. Requires user permission.",
+                "description": "Replace old_string with new_string in an existing file. old_string must match one place in the file, so include enough surrounding lines, or set replace_all to change every occurrence. Copy the text without the line numbers read_file adds. Use additional_edits to make more replacements in the same file in one call; if any replacement cannot be placed, nothing is changed. Requires user permission.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "path": { "type": "string", "description": "Path to the file, relative to the workspace root." },
-                        "old_string": { "type": "string", "description": "The exact, unique text to find in the file." },
-                        "new_string": { "type": "string", "description": "The text to replace old_string with." }
+                        "old_string": { "type": "string", "description": "The text to find in the file, copied from it." },
+                        "new_string": { "type": "string", "description": "The text to replace old_string with." },
+                        "replace_all": { "type": "boolean", "description": "Replace every occurrence of old_string instead of requiring exactly one. Defaults to false." },
+                        "additional_edits": {
+                            "type": "array",
+                            "description": "Further replacements in the same file, applied in order after the first.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "old_string": { "type": "string", "description": "The text to find in the file, copied from it." },
+                                    "new_string": { "type": "string", "description": "The text to replace old_string with." },
+                                    "replace_all": { "type": "boolean", "description": "Replace every occurrence of old_string instead of requiring exactly one. Defaults to false." }
+                                },
+                                "required": ["old_string", "new_string"],
+                                "additionalProperties": false
+                            }
+                        }
                     },
                     "required": ["path", "old_string", "new_string"],
                     "additionalProperties": false
@@ -358,6 +375,118 @@ pub fn search_docs_tool_def(stack_names: &[String]) -> serde_json::Value {
                     "max_results": { "type": "integer", "description": "Maximum number of results to return (default 6)." }
                 },
                 "required": ["query"],
+                "additionalProperties": false
+            }
+        }
+    })
+}
+
+/// The `search_chats` and `read_chat` tools, which look into the user's older
+/// chats (see [`crate::chat_search`]). Offered only when the user has turned
+/// that on, so they are not part of [`tool_definitions`]'s base array, and not
+/// published in the contract: no third party can count on having them.
+pub fn chat_search_tool_defs() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "search_chats",
+                "description": "Search the user's older chats, for when they refer to something said or decided before that is not in this conversation. Returns the best matching chats, each with its id, title, date and the matching passages. Covers chats of the open folder and chats without a folder.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "A few distinctive words that were probably used, not a question. Leave empty to list the latest chats." },
+                        "max_results": { "type": "integer", "description": "Maximum number of chats to return, 1-10 (default 5)." }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "read_chat",
+                "description": "Read part of an older chat that search_chats found, when its passages are not enough. Returns up to 30 messages and, if there is more, the number to go on from.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "chat_id": { "type": "string", "description": "The chat_id from search_chats." },
+                        "from_message": { "type": "integer", "description": "The message number to start at (default 0, the beginning)." }
+                    },
+                    "required": ["chat_id"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+    ]
+}
+
+/// The `search_accounts` and `read_account_item` tools, which look into the
+/// services the user has connected (see [`crate::connector_reader`]). Offered
+/// only when there is an account to read, and naming the ones there are; not
+/// published in the contract, for the reason [`chat_search_tool_defs`] is not.
+pub fn account_tool_defs(accounts: &[String]) -> Vec<serde_json::Value> {
+    let accounts = accounts.join(", ");
+    vec![
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "search_accounts",
+                "description": format!("Search what the user keeps in the services they connected: files, pages, issues, tasks, tickets, records. Connected: {accounts}. Returns results with an account, id, title, kind, url and date; read one with read_account_item. In Slack it finds channels and in Airtable tables, by name, because neither can be searched. Requires user permission."),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "A few words that are likely in the title or text. Leave empty for what changed last." },
+                        "account": { "type": "string", "description": "Only this account, by the name the user gave it, or a service such as Notion. Default: all of them." },
+                        "max_results": { "type": "integer", "description": "Results per account (default 8, maximum 25)." }
+                    },
+                    "required": ["query"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "read_account_item",
+                "description": "Read one result of search_accounts: the text of a document, page or file, an issue or ticket with its comments, the latest messages of a Slack channel, or an Airtable table as CSV. Paginate long ones with start_index/max_chars when the result says truncated. Requires user permission.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "account": { "type": "string", "description": "The account of the result, exactly as search_accounts gave it." },
+                        "id": { "type": "string", "description": "The id of the result, exactly as search_accounts gave it." },
+                        "start_index": { "type": "integer", "description": "Character offset to start at (default 0)." },
+                        "max_chars": { "type": "integer", "description": "Maximum characters to return (default 20000, maximum 100000)." }
+                    },
+                    "required": ["account", "id"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+    ]
+}
+
+/// The `read_calendar` tool, for the stretch of time that a search for words
+/// cannot name. Offered only while a calendar is connected, naming the ones there
+/// are.
+pub fn calendar_tool_def(calendars: &[String]) -> serde_json::Value {
+    let calendars = calendars.join(", ");
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "read_calendar",
+            "description": format!("Read what is in the user's calendars between two days: the events with their day, time, place, link to join, people and answers. Connected: {calendars}. The answer also says what day and time it is now; call it without from and to for the next seven days. It only reads: it cannot create, change or answer an event. Read the full text of an event with read_account_item. Requires user permission."),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "from": { "type": "string", "description": "The first day, such as 2026-12-28, or a time, such as 2026-12-28T14:00. Default: now." },
+                    "to": { "type": "string", "description": "The last day, which counts in full, or a time. Default: six days after from." },
+                    "query": { "type": "string", "description": "Only events with these words in the title, place, text or people." },
+                    "account": { "type": "string", "description": "Only this account, by the name the user gave it. Default: every calendar account." },
+                    "max_events": { "type": "integer", "description": "Default 50, maximum 200." }
+                },
+                "required": [],
                 "additionalProperties": false
             }
         }

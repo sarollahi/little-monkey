@@ -1,6 +1,9 @@
 import type { ToolCall } from "../../lib/llamaClient";
+import type { TurnStep } from "../../lib/turnSteps";
 import { unwrapUntrustedContent } from "../../lib/untrustedContent";
 import { parseProgrammaticExecutionResult } from "../../lib/programmaticExecution";
+import { translate } from "../../lib/i18n";
+import { useLocaleStore } from "../../store/localeStore";
 
 /** A concrete, transcript-backed tool invocation rendered in an activity row. */
 export interface ActivityCall {
@@ -8,6 +11,19 @@ export interface ActivityCall {
   name: string;
   args: string;
   result?: string;
+  /** Known from the runner's record, which leaves out commands and output. */
+  recorded?: true;
+}
+
+/** The calls of a turn that ran in the resident runner. */
+export function recordedCalls(steps: readonly TurnStep[]): ActivityCall[] {
+  return steps.map(({ id, name, args, outcome }) => ({
+    id,
+    name,
+    args,
+    result: outcome === undefined || outcome === "succeeded" ? outcome : JSON.stringify({ error: outcome }),
+    recorded: true,
+  }));
 }
 
 /** At most two entries are produced for one assistant round: the round's
@@ -80,6 +96,10 @@ type SummaryKind =
   | "search-web"
   | "read-web"
   | "search-docs"
+  | "search-chats"
+  | "search-accounts"
+  | "read-account"
+  | "read-calendar"
   | "save-memory"
   | "load-skill"
   | "read-skill-file"
@@ -111,6 +131,15 @@ function summaryKind(call: ActivityCall): SummaryKind {
       return "read-web";
     case "search_docs":
       return "search-docs";
+    case "search_chats":
+    case "read_chat":
+      return "search-chats";
+    case "search_accounts":
+      return "search-accounts";
+    case "read_account_item":
+      return "read-account";
+    case "read_calendar":
+      return "read-calendar";
     case "remember":
       return "save-memory";
     case "skill":
@@ -140,51 +169,63 @@ function humanizeToolName(name: string): string {
 function formatSummaryRun(kind: SummaryKind, count: number): string {
   switch (kind) {
     case "read-file":
-      return count === 1 ? "Read a file" : `Read ${count} files`;
+      return count === 1 ? translate("ActivityTimeline.readFile") : translate("ActivityTimeline.readFiles", { count });
     case "edit-file":
-      return count === 1 ? "Edited a file" : `Edited ${count} files`;
+      return count === 1 ? translate("ActivityTimeline.editedFile") : translate("ActivityTimeline.editedFiles", { count });
     case "attempted-file-edit":
-      return count === 1 ? "Attempted a file edit" : `Attempted ${count} file edits`;
+      return count === 1 ? translate("ActivityTimeline.attemptedFileEdit") : translate("ActivityTimeline.attemptedFileEdits", { count });
     case "proposed-file-edit":
-      return count === 1 ? "Proposed a file edit" : `Proposed ${count} file edits`;
+      return count === 1 ? translate("ActivityTimeline.proposedFileEdit") : translate("ActivityTimeline.proposedFileEdits", { count });
     case "run-command":
-      return count === 1 ? "Ran a command" : `Ran ${count} commands`;
+      return count === 1 ? translate("ActivityTimeline.ranCommand") : translate("ActivityTimeline.ranCommands", { count });
     case "list-folder":
-      return count === 1 ? "Listed a folder" : `Listed ${count} folders`;
+      return count === 1 ? translate("ActivityTimeline.listedFolder") : translate("ActivityTimeline.listedFolders", { count });
     case "search-files":
-      return count === 1 ? "Searched files" : `Searched files ${count} times`;
+      return count === 1 ? translate("ActivityTimeline.searchedFiles") : translate("ActivityTimeline.searchedFilesTimes", { count });
     case "search-web":
-      return count === 1 ? "Searched the web" : `Searched the web ${count} times`;
+      return count === 1 ? translate("ActivityTimeline.searchedWeb") : translate("ActivityTimeline.searchedWebTimes", { count });
     case "read-web":
-      return count === 1 ? "Read a web page" : `Read ${count} web pages`;
+      return count === 1 ? translate("ActivityTimeline.readWebPage") : translate("ActivityTimeline.readWebPages", { count });
     case "search-docs":
-      return count === 1 ? "Searched project docs" : `Searched project docs ${count} times`;
+      return count === 1 ? translate("ActivityTimeline.searchedProjectDocs") : translate("ActivityTimeline.searchedProjectDocsTimes", { count });
+    case "search-chats":
+      return translate("ActivityTimeline.lookedIntoOlderChats");
+    case "search-accounts":
+      return translate("ActivityTimeline.searchedConnectedAccounts");
+    case "read-calendar":
+      return count === 1 ? translate("ActivityTimeline.readCalendar") : translate("ActivityTimeline.readCalendarTimes", { count });
+    case "read-account":
+      return count === 1 ? translate("ActivityTimeline.readAccount") : translate("ActivityTimeline.readThingsAccounts", { count });
     case "save-memory":
-      return count === 1 ? "Saved a memory" : `Saved ${count} memories`;
+      return count === 1 ? translate("ActivityTimeline.savedMemory") : translate("ActivityTimeline.savedMemories", { count });
     case "load-skill":
-      return count === 1 ? "Loaded a skill" : `Loaded ${count} skills`;
+      return count === 1 ? translate("ActivityTimeline.loadedSkill") : translate("ActivityTimeline.loadedSkills", { count });
     case "read-skill-file":
-      return count === 1 ? "Read a skill file" : `Read ${count} skill files`;
+      return count === 1 ? translate("ActivityTimeline.readSkillFile") : translate("ActivityTimeline.readSkillFiles", { count });
     case "generate-image":
-      return count === 1 ? "Generated an image" : `Generated ${count} images`;
+      return count === 1 ? translate("ActivityTimeline.generatedImage") : translate("ActivityTimeline.generatedImages", { count });
     case "prepare-plan":
-      return count === 1 ? "Prepared a plan" : `Prepared ${count} plans`;
+      return count === 1 ? translate("ActivityTimeline.preparedPlan") : translate("ActivityTimeline.preparedPlans", { count });
     case "run-program":
-      return count === 1 ? "Ran a program" : `Ran ${count} programs`;
+      return count === 1 ? translate("ActivityTimeline.ranProgram") : translate("ActivityTimeline.ranPrograms", { count });
     default: {
       const name = humanizeToolName(kind.slice("tool:".length));
-      return count === 1 ? `Used ${name}` : `Used ${name} ${count} times`;
+      return count === 1 ? translate("ActivityTimeline.used", { name }) : translate("ActivityTimeline.usedTimes", { name, count });
     }
   }
 }
 
 /** Verbs for the actions that name their file instead of counting files. */
-const FILE_VERBS: Partial<Record<SummaryKind, string>> = {
-  "read-file": "read",
-  "edit-file": "edited",
-  "attempted-file-edit": "tried to edit",
-  "proposed-file-edit": "proposed edits to",
+const FILE_VERB_KEYS: Partial<Record<SummaryKind, string>> = {
+  "read-file": "ActivityTimeline.verbRead",
+  "edit-file": "ActivityTimeline.verbEdited",
+  "attempted-file-edit": "ActivityTimeline.verbTriedToEdit",
+  "proposed-file-edit": "ActivityTimeline.verbProposedEdits",
 };
+
+/** Languages whose phrases may start with a noun or a file name, so the first
+ * letter stays as it is written. The others start with a verb. */
+const KEEPS_FIRST_LETTER = /^(?:de|hi|ja|ko)/;
 
 /** How many named files a summary will list before it falls back to counts —
  * past this the line is longer than the row can show anyway. */
@@ -197,7 +238,7 @@ function fileName(call: ActivityCall): string {
 
 function joinVerbs(verbs: string[]): string {
   if (verbs.length < 2) return verbs[0] ?? "";
-  return `${verbs.slice(0, -1).join(", ")} and ${verbs[verbs.length - 1]}`;
+  return translate("ActivityTimeline.and", { verbs: verbs.slice(0, -1).join(", "), verbs2: verbs[verbs.length - 1] });
 }
 
 type SummaryRun =
@@ -205,6 +246,7 @@ type SummaryRun =
   | { key: string; kind: SummaryKind; count: number };
 
 function sentence(phrases: string[]): string {
+  if (KEEPS_FIRST_LETTER.test(useLocaleStore.getState().locale)) return phrases.join(", ");
   return phrases
     .map((phrase, index) => (index === 0
       ? `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}`
@@ -217,7 +259,7 @@ function sentence(phrases: string[]): string {
  * they were, other actions collapse into counts, and groups appear in order
  * of first occurrence. */
 export function summarizeActivity(calls: ActivityCall[]): string {
-  if (calls.length === 0) return "Worked on the task";
+  if (calls.length === 0) return translate("ActivityTimeline.workedTask");
 
   const runs: SummaryRun[] = [];
   const runByKey = new Map<string, SummaryRun>();
@@ -225,7 +267,8 @@ export function summarizeActivity(calls: ActivityCall[]): string {
 
   for (const call of calls) {
     const kind = summaryKind(call);
-    const verb = FILE_VERBS[kind];
+    const verbKey = FILE_VERB_KEYS[kind];
+    const verb = verbKey ? translate(verbKey) : "";
     const file = verb ? fileName(call) : "";
     const named = verb && file ? { verb, file } : null;
     const key = named ? `file:${named.file}` : `kind:${kind}`;
@@ -248,7 +291,9 @@ export function summarizeActivity(calls: ActivityCall[]): string {
   if (namedFiles.size > MAX_NAMED_FILES) return summarizeByCount(calls);
 
   return sentence(runs.map((run) => (
-    "file" in run ? `${joinVerbs(run.verbs)} ${run.file}` : formatSummaryRun(run.kind, run.count)
+    "file" in run
+      ? translate("ActivityTimeline.verbsFile", { verbs: joinVerbs(run.verbs), file: run.file })
+      : formatSummaryRun(run.kind, run.count)
   )));
 }
 
@@ -289,7 +334,7 @@ export function activityProgress(calls: ActivityCall[]): ActivityProgress {
   if (pendingCount > 0) {
     return {
       status: "running",
-      label: failedCount > 0 ? `Running · ${failedCount} failed` : "Running",
+      label: failedCount > 0 ? translate("ActivityTimeline.runningFailed", { failedCount }) : translate("ActivityTimeline.running"),
       pendingCount,
       failedCount,
       completedCount,
@@ -298,7 +343,7 @@ export function activityProgress(calls: ActivityCall[]): ActivityProgress {
   if (failedCount > 0) {
     return {
       status: "failed",
-      label: failedCount === 1 ? "Failed" : `${failedCount} failed`,
+      label: failedCount === 1 ? translate("ActivityTimeline.failed") : translate("ActivityTimeline.failed2", { failedCount }),
       pendingCount,
       failedCount,
       completedCount,
@@ -306,7 +351,7 @@ export function activityProgress(calls: ActivityCall[]): ActivityProgress {
   }
   return {
     status: "completed",
-    label: "Completed",
+    label: translate("ActivityTimeline.completed"),
     pendingCount,
     failedCount,
     completedCount,
@@ -347,7 +392,7 @@ export function capActivityText(
     text = text.slice(0, maxChars);
     truncated = true;
   }
-  if (truncated) text = `${text.replace(/\s+$/u, "")}\n… truncated`;
+  if (truncated) text = translate("ActivityTimeline.truncated", { text: text.replace(/\s+$/u, "") });
   return { text, truncated };
 }
 
@@ -365,50 +410,68 @@ export function activityCallSubject(call: ActivityCall): string {
     case "read_file":
     case "write_file":
     case "edit_file":
-      return compactSubject(path || "Path unavailable");
+      return compactSubject(path || translate("ActivityTimeline.pathUnavailable"));
     case "list_dir":
-      return compactSubject(path || "Workspace root");
+      return compactSubject(path || translate("ActivityTimeline.workspaceRoot"));
     case "glob": {
       const pattern = stringArg(args, "pattern");
-      return compactSubject(`${pattern || "Files"} in ${path || "workspace"}`);
+      return compactSubject(translate("ActivityTimeline.in", { pattern: pattern || translate("ActivityTimeline.files"), path: path || translate("ActivityTimeline.workspace") }));
     }
     case "grep": {
       const pattern = stringArg(args, "pattern");
-      return compactSubject(`${pattern || "Text"} in ${path || "workspace"}`);
+      return compactSubject(translate("ActivityTimeline.in", { pattern: pattern || translate("ActivityTimeline.text"), path: path || translate("ActivityTimeline.workspace") }));
     }
     case "run_shell": {
       const command = stringArg(args, "command");
       const cwd = stringArg(args, "cwd");
-      return compactSubject(cwd ? `${command || "Command"}\nWorking directory: ${cwd}` : command || "Command unavailable");
+      return compactSubject(cwd ? translate("ActivityTimeline.workingDirectory", { command: command || translate("ActivityTimeline.command"), cwd }) : command || translate("ActivityTimeline.commandUnavailable"));
     }
     case "web_fetch":
-      return compactSubject(stringArg(args, "url") || "URL unavailable");
+      return compactSubject(stringArg(args, "url") || translate("ActivityTimeline.urlUnavailable"));
+    case "browser_panel":
+    case "chrome_browser":
+    case "ios_simulator":
+      return compactSubject([stringArg(args, "action"), stringArg(args, "url") || args.element].filter(Boolean).join(" "));
     case "web_search":
     case "search_docs":
-      return compactSubject(stringArg(args, "query") || "Query unavailable");
+      return compactSubject(stringArg(args, "query") || translate("ActivityTimeline.queryUnavailable"));
+    case "search_chats":
+      return compactSubject(stringArg(args, "query") || translate("ActivityTimeline.latestChats"));
+    case "search_accounts":
+      return compactSubject(stringArg(args, "query") || translate("ActivityTimeline.latestChanges"));
+    case "read_account_item":
+      return compactSubject(stringArg(args, "account") || translate("ActivityTimeline.connectedAccount"));
+    case "read_calendar": {
+      const days = [stringArg(args, "from"), stringArg(args, "to")].filter(Boolean).join(" to ");
+      return compactSubject(stringArg(args, "query") || days || translate("ActivityTimeline.nextSevenDays"));
+    }
+    case "read_chat": {
+      const from = Number(args.from_message) || 0;
+      return from ? translate("ActivityTimeline.message", { from }) : translate("ActivityTimeline.beginning");
+    }
     case "remember":
-      return compactSubject(stringArg(args, "text") || "Memory text unavailable");
+      return compactSubject(stringArg(args, "text") || translate("ActivityTimeline.memoryTextUnavailable"));
     case "skill":
       return compactSubject(`/${stringArg(args, "command") || "skill"}`);
     case "read_skill_resource": {
       const command = stringArg(args, "command");
-      return compactSubject([command ? `/${command}` : "", path].filter(Boolean).join(" · ") || "Skill file unavailable");
+      return compactSubject([command ? `/${command}` : "", path].filter(Boolean).join(" · ") || translate("ActivityTimeline.skillFileUnavailable"));
     }
     case "generate_image":
       return compactSubject(
         stringArg(args, "filename")
           || path
           || stringArg(args, "prompt")
-          || "Image output",
+          || translate("ActivityTimeline.imageOutput"),
       );
     case "run_program":
-      return "Bounded tool program";
+      return translate("ActivityTimeline.boundedToolProgram");
     default: {
       for (const key of ["command", "path", "file", "filename", "url", "query", "model", "repo", "title"]) {
         const value = stringArg(args, key);
         if (value) return compactSubject(value);
       }
-      return "No path or command provided";
+      return translate("ActivityTimeline.noPathCommandProvided");
     }
   }
 }
@@ -416,39 +479,55 @@ export function activityCallSubject(call: ActivityCall): string {
 export function activityCallLabel(name: string): string {
   switch (name) {
     case "read_file":
-      return "Read file";
+      return translate("ActivityTimeline.readFile2");
     case "write_file":
-      return "Write file";
+      return translate("ActivityTimeline.writeFile");
     case "edit_file":
-      return "Edit file";
+      return translate("ActivityTimeline.editFile");
     case "list_dir":
-      return "List folder";
+      return translate("ActivityTimeline.listFolder");
     case "glob":
-      return "Find files";
+      return translate("ActivityTimeline.findFiles");
     case "grep":
-      return "Search files";
+      return translate("ActivityTimeline.searchFiles");
     case "run_shell":
-      return "Run command";
+      return translate("ActivityTimeline.runCommand");
     case "remember":
-      return "Save memory";
+      return translate("ActivityTimeline.saveMemory");
     case "web_fetch":
-      return "Read web page";
+      return translate("ActivityTimeline.readWebPage2");
+    case "browser_panel":
+      return translate("ActivityTimeline.useBrowserPanel");
+    case "chrome_browser":
+      return translate("ActivityTimeline.useChrome");
+    case "ios_simulator":
+      return translate("ActivityTimeline.useIosSimulator");
     case "web_search":
-      return "Search web";
+      return translate("ActivityTimeline.searchWeb");
     case "search_docs":
-      return "Search project docs";
+      return translate("ActivityTimeline.searchProjectDocs");
+    case "search_chats":
+      return translate("ActivityTimeline.searchOlderChats");
+    case "read_chat":
+      return translate("ActivityTimeline.readOlderChat");
+    case "search_accounts":
+      return translate("ActivityTimeline.searchConnectedAccounts");
+    case "read_account_item":
+      return translate("ActivityTimeline.readAccount2");
+    case "read_calendar":
+      return translate("ActivityTimeline.readCalendar2");
     case "skill":
-      return "Load skill";
+      return translate("ActivityTimeline.loadSkill");
     case "read_skill_resource":
-      return "Read skill file";
+      return translate("ActivityTimeline.readSkillFile2");
     case "generate_image":
-      return "Generate image";
+      return translate("ActivityTimeline.generateImage");
     case "present_plan":
-      return "Prepare plan";
+      return translate("ActivityTimeline.preparePlan");
     case "run_program":
-      return "Run program";
+      return translate("ActivityTimeline.runProgram");
     default:
-      return `Use ${humanizeToolName(name)}`;
+      return translate("ActivityTimeline.use", { name: humanizeToolName(name) });
   }
 }
 
@@ -456,6 +535,7 @@ export function activityCallLabel(name: string): string {
  * call reads as the command itself (`$ …`), anything else as its human label
  * plus subject. */
 export function activityCallCommandLine(call: ActivityCall): string {
+  if (call.recorded && (call.name === "run_shell" || call.args === "{}")) return activityCallLabel(call.name);
   const subject = activityCallSubject(call);
   return call.name === "run_shell" ? `$ ${subject}` : `${activityCallLabel(call.name)} ${subject}`;
 }
@@ -499,15 +579,31 @@ export function activityCallDiff(call: ActivityCall): ActivityDiff | null {
     };
   }
 
-  const oldString = args.old_string;
-  const newString = args.new_string;
-  if (typeof oldString !== "string" || typeof newString !== "string") return null;
+  const replacements = editReplacements(args);
+  if (replacements.length === 0) return null;
   return {
     kind: "edit",
     state,
-    before: capActivityText(oldString, DIFF_MAX_CHARS, DIFF_MAX_LINES),
-    after: capActivityText(newString, DIFF_MAX_CHARS, DIFF_MAX_LINES),
+    before: capActivityText(replacements.map((entry) => entry.before).join(REPLACEMENT_SEPARATOR), DIFF_MAX_CHARS, DIFF_MAX_LINES),
+    after: capActivityText(replacements.map((entry) => entry.after).join(REPLACEMENT_SEPARATOR), DIFF_MAX_CHARS, DIFF_MAX_LINES),
   };
+}
+
+/** Marks the gap between one call's separate replacements in its preview. */
+const REPLACEMENT_SEPARATOR = "\n⋯\n";
+
+/** Every replacement an `edit_file` call asked for: its own, then each of its
+ * `additional_edits`. Empty when the call has no usable first replacement. */
+export function editReplacements(args: Record<string, unknown>): { before: string; after: string }[] {
+  const further = Array.isArray(args.additional_edits) ? args.additional_edits : [];
+  const replacements: { before: string; after: string }[] = [];
+  for (const entry of [args, ...further]) {
+    if (!entry || typeof entry !== "object") continue;
+    const { old_string: before, new_string: after } = entry as Record<string, unknown>;
+    if (typeof before === "string" && typeof after === "string") replacements.push({ before, after });
+    else if (entry === args) return [];
+  }
+  return replacements;
 }
 
 export interface ActivityDiffStat {
@@ -532,8 +628,10 @@ export function activityDiffStat(calls: ActivityCall[]): ActivityDiffStat {
     if (call.name === "write_file") {
       added += countLines(stringArg(args, "content"));
     } else if (call.name === "edit_file") {
-      added += countLines(stringArg(args, "new_string"));
-      removed += countLines(stringArg(args, "old_string"));
+      for (const { before, after } of editReplacements(args)) {
+        added += countLines(after);
+        removed += countLines(before);
+      }
     }
   }
   return { added, removed };
@@ -555,28 +653,38 @@ export function liveActivityLabel(name: string): string {
   switch (name) {
     case "read_file":
     case "list_dir":
-      return "Reading files";
+      return translate("ActivityTimeline.readingFiles");
     case "glob":
     case "grep":
-      return "Searching files";
+      return translate("ActivityTimeline.searchingFiles");
     case "write_file":
     case "edit_file":
-      return "Editing files";
+      return translate("ActivityTimeline.editingFiles");
     case "run_shell":
-      return "Running a command";
+      return translate("ActivityTimeline.runningCommand");
     case "web_fetch":
-      return "Reading a web page";
+      return translate("ActivityTimeline.readingWebPage");
     case "web_search":
-      return "Searching the web";
+      return translate("ActivityTimeline.searchingWeb");
     case "search_docs":
-      return "Searching project docs";
+      return translate("ActivityTimeline.searchingProjectDocs");
+    case "search_chats":
+      return translate("ActivityTimeline.searchingOlderChats");
+    case "read_chat":
+      return translate("ActivityTimeline.readingOlderChat");
+    case "search_accounts":
+      return translate("ActivityTimeline.searchingConnectedAccounts");
+    case "read_account_item":
+      return translate("ActivityTimeline.readingAccount");
+    case "read_calendar":
+      return translate("ActivityTimeline.readingCalendar");
     case "task":
-      return "Running a subagent";
+      return translate("ActivityTimeline.runningSubagent");
     case "generate_image":
-      return "Generating an image";
+      return translate("ActivityTimeline.generatingImage");
     case "run_program":
-      return "Running a bounded program";
+      return translate("ActivityTimeline.runningBoundedProgram");
     default:
-      return `Using ${humanizeToolName(name)}`;
+      return translate("ActivityTimeline.using", { name: humanizeToolName(name) });
   }
 }

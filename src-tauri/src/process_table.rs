@@ -2562,7 +2562,7 @@ impl<'a> ProcessTable<'a> {
             .ok()??;
         let envelope: RunEventEnvelope = serde_json::from_slice(&bytes).ok()?;
         match envelope.event {
-            RunEvent::UsageRecorded { usage } | RunEvent::Completed { usage, .. } => Some(usage),
+            RunEvent::UsageRecorded { usage, .. } | RunEvent::Completed { usage, .. } => Some(usage),
             _ => None,
         }
     }
@@ -4493,6 +4493,7 @@ mod tests {
                     tool_calls: 0,
                     cost_micros: None,
                 },
+                context: None,
             },
         };
         ledger

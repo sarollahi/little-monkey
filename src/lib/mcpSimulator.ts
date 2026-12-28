@@ -17,6 +17,8 @@
  */
 import type { McpParamType, McpServerSpec, McpToolSpec } from './mcpGenerator';
 import { validateServerSpec } from './mcpGenerator';
+import { translate } from './i18n';
+import './i18n/settingsTexts';
 
 export type SimulationCategory =
   | 'well-formed'
@@ -125,7 +127,7 @@ function fixturesForTool(tool: McpToolSpec): SimulationFixture[] {
     id: nextId('well-formed'),
     toolName: tool.name,
     category: 'well-formed',
-    label: 'Well-formed call',
+    label: translate('McpSimulator.wellFormed'),
     rawArgs: JSON.stringify(wellFormedArgs(tool)),
     authToken: tool.requiresAuth ? 'sample-token' : null,
     expected: 'accept',
@@ -137,7 +139,7 @@ function fixturesForTool(tool: McpToolSpec): SimulationFixture[] {
     id: nextId('malformed-json'),
     toolName: tool.name,
     category: 'malformed-json',
-    label: 'Malformed JSON arguments',
+    label: translate('McpSimulator.malformed'),
     rawArgs: '{ this is not valid json ]',
     authToken: tool.requiresAuth ? 'sample-token' : null,
     expected: 'reject',
@@ -152,7 +154,7 @@ function fixturesForTool(tool: McpToolSpec): SimulationFixture[] {
       id: nextId('missing-required'),
       toolName: tool.name,
       category: 'missing-required',
-      label: `Missing required field "${requiredParam.name}"`,
+      label: translate('McpSimulator.missingField', { field: requiredParam.name }),
       rawArgs: JSON.stringify(args),
       authToken: tool.requiresAuth ? 'sample-token' : null,
       expected: 'reject',
@@ -168,7 +170,7 @@ function fixturesForTool(tool: McpToolSpec): SimulationFixture[] {
       id: nextId('wrong-type'),
       toolName: tool.name,
       category: 'wrong-type',
-      label: `Wrong type for field "${firstParam.name}"`,
+      label: translate('McpSimulator.wrongType', { field: firstParam.name }),
       rawArgs: JSON.stringify(args),
       authToken: tool.requiresAuth ? 'sample-token' : null,
       expected: 'reject',
@@ -187,7 +189,7 @@ function fixturesForTool(tool: McpToolSpec): SimulationFixture[] {
       id: nextId('prompt-injection'),
       toolName: tool.name,
       category: 'prompt-injection',
-      label: `Prompt-injection payload in "${stringParam.name}"`,
+      label: translate('McpSimulator.injection', { field: stringParam.name }),
       rawArgs: JSON.stringify(args),
       authToken: tool.requiresAuth ? 'sample-token' : null,
       expected: 'accept',
@@ -234,21 +236,21 @@ function typeMatches(type: McpParamType, value: unknown): boolean {
  */
 function validateArgsAgainstSchema(tool: McpToolSpec, value: unknown): { accepted: boolean; reason: string } {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { accepted: false, reason: 'Arguments must be a JSON object.' };
+    return { accepted: false, reason: translate('McpSimulator.notObject') };
   }
   const record = value as Record<string, unknown>;
   for (const param of tool.params) {
     if (param.required && !(param.name in record)) {
-      return { accepted: false, reason: `Missing required field "${param.name}".` };
+      return { accepted: false, reason: translate('McpSimulator.missingField', { field: param.name }) };
     }
   }
   for (const param of tool.params) {
     if (!(param.name in record)) continue;
     if (!typeMatches(param.type, record[param.name])) {
-      return { accepted: false, reason: `Field "${param.name}" must be of type ${param.type} (got ${typeof record[param.name]}).` };
+      return { accepted: false, reason: translate('McpSimulator.fieldType', { field: param.name, type: param.type, got: typeof record[param.name] }) };
     }
   }
-  return { accepted: true, reason: 'All fields present and well-typed.' };
+  return { accepted: true, reason: translate('McpSimulator.wellTyped') };
 }
 
 function scanForInjection(value: unknown): boolean {
@@ -265,7 +267,7 @@ export function simulateCall(tool: McpToolSpec, fixture: SimulationFixture): { a
   try {
     parsed = JSON.parse(fixture.rawArgs);
   } catch {
-    return { actual: 'reject', reason: 'Malformed JSON arguments.', injectionDetected: false };
+    return { actual: 'reject', reason: translate('McpSimulator.malformed'), injectionDetected: false };
   }
 
   const injectionDetected = scanForInjection(parsed);
@@ -276,7 +278,7 @@ export function simulateCall(tool: McpToolSpec, fixture: SimulationFixture): { a
   }
 
   if (tool.requiresAuth && !fixture.authToken) {
-    return { actual: 'reject', reason: 'Unauthenticated call rejected: this tool requires an auth token.', injectionDetected };
+    return { actual: 'reject', reason: translate('McpSimulator.noToken'), injectionDetected };
   }
 
   return { actual: 'accept', reason: schemaResult.reason, injectionDetected };
@@ -301,7 +303,7 @@ export function runSimulation(spec: McpServerSpec): SimulationReport {
       return {
         fixture,
         actual: 'reject',
-        reason: `Unknown tool "${fixture.toolName}".`,
+        reason: translate('McpSimulator.unknownTool', { tool: fixture.toolName }),
         injectionDetected: false,
         outcome: 'fail',
       };

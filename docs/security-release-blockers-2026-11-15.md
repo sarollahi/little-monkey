@@ -44,6 +44,9 @@ differs from upstream. This keeps a **single** SQLite in the binary. Drop the
 patch when upstream accepts a fixed `rusqlite`; see
 `vendor/matrix-sdk-sqlite/LITTLE_MONKEY_PATCH.md`.
 
+*Update, 2026-12-23:* `matrix-sdk-sqlite` 0.20.1 requires `rusqlite ^0.41.1`,
+so the patch and its vendored copy have been removed.
+
 ### Remaining audit output
 
 `cargo audit` still prints informational warnings (unmaintained crates such

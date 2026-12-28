@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { reapplyCheckpoint, revertCheckpoint } from "../../lib/checkpointCompensation";
 import { Ban, Eye, FilePenLine, GitCompareArrows, History, MessageSquareX, RefreshCw, TerminalSquare, Undo2 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   checkpointAnchorValid,
   checkpointChainBlockReason,
@@ -12,8 +12,7 @@ import {
 } from "../../lib/agentLoop";
 import { selectTurnRunning, sessionMessages, useSessionStore } from "../../store/sessionStore";
 import { useCheckpointStore, type CheckpointInfo } from "../../store/checkpointStore";
-import { CheckpointCompareModal } from "./CheckpointCompareModal";
-import { CheckpointPreviewModal } from "./CheckpointPreviewModal";
+import { CheckpointCompareModal, CheckpointPreviewModal } from "../../app/lazyComponents";
 import { errorMessage } from "../../lib/errors";
 
 /** The three restore scopes offered per row — same semantics as
@@ -181,7 +180,7 @@ function TimelineRow({
           <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-muted">{t("MessageList.checkpointRevertedLabel")}</span>
         )}
       </div>
-      {error && <div className="text-xs text-danger">{error}</div>}
+      {error && <div className="text-xs text-danger">{shownError(error)}</div>}
       <div className="mt-1 flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -315,7 +314,7 @@ function RestoreToHereButton({
         {disabledReason && <Ban size={11} />}
         {busy ? t("CheckpointTimeline.restoringToHere") : t("CheckpointTimeline.restoreToHereButton")}
       </button>
-      {error && <span className="mt-0.5 text-xs text-danger">{error}</span>}
+      {error && <span className="mt-0.5 text-xs text-danger">{shownError(error)}</span>}
     </span>
   );
 }
@@ -383,7 +382,7 @@ export function CheckpointTimeline({ sessionId }: { sessionId: string }) {
           {loading ? (
             <p className="px-3 py-4 text-center text-xs text-faint">{t("CheckpointTimeline.loading")}</p>
           ) : listError ? (
-            <p className="px-3 py-4 text-center text-xs text-danger">{listError}</p>
+            <p className="px-3 py-4 text-center text-xs text-danger">{shownError(listError)}</p>
           ) : checkpoints.length === 0 ? (
             <p className="px-3 py-4 text-center text-xs text-faint">{t("CheckpointTimeline.emptyState")}</p>
           ) : (
@@ -411,15 +410,19 @@ export function CheckpointTimeline({ sessionId }: { sessionId: string }) {
       )}
 
       {previewing && (
-        <CheckpointPreviewModal
-          sessionId={sessionId}
-          checkpoint={previewing}
-          onClose={() => setPreviewing(null)}
-          onChanged={() => void refresh(sessionId)}
-        />
+        <Suspense fallback={null}>
+          <CheckpointPreviewModal
+            sessionId={sessionId}
+            checkpoint={previewing}
+            onClose={() => setPreviewing(null)}
+            onChanged={() => void refresh(sessionId)}
+          />
+        </Suspense>
       )}
       {comparing && checkpoints.length >= 2 && (
-        <CheckpointCompareModal checkpoints={checkpoints} onClose={() => setComparing(false)} />
+        <Suspense fallback={null}>
+          <CheckpointCompareModal checkpoints={checkpoints} onClose={() => setComparing(false)} />
+        </Suspense>
       )}
     </div>
   );

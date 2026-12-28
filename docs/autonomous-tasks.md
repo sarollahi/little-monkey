@@ -99,9 +99,10 @@ run through the existing verification command runner, with an inspected
 worktree fingerprint before and after verification. **No test scripts is
 not a pass**. The coordinator requires independent, non-mutating diff review
 with complete file coverage before the app enables Git delivery. For
-surviving changed files, coverage requires an actual successful `read_file`
-result from the read-only reviewer, not just the model's own
-`filesReviewed` claim. Deleted files remain reviewable from the diff.
+surviving changed files, coverage requires actual successful `read_file`
+results from the read-only reviewer that together return every line of the
+file, not just the model's own `filesReviewed` claim: `read_file` returns long
+files in parts, and reading one part is not reading the file. Deleted files remain reviewable from the diff.
 Missing tool evidence, truncated or oversized diffs, and changed revisions
 fail closed. The native revision digest also enumerates non-ignored **untracked
 files recursively through Git** and hashes their bytes and permissions under

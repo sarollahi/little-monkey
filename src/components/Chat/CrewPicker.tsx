@@ -14,7 +14,7 @@ import {
   findActiveModelTarget,
   type ModelTargetSnapshot,
 } from "../../lib/modelTargets";
-import { useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { useModelStore } from "../../store/modelStore";
 import { usePromptStore } from "../../store/promptStore";
 import { useSessionStore } from "../../store/sessionStore";
@@ -50,7 +50,7 @@ function actorDraft(
 ): CrewActorDefinition {
   return {
     id: crypto.randomUUID(),
-    name: kind === "coordinator" ? "Coordinator" : `Member ${index + 1}`,
+    name: kind === "coordinator" ? translate("CrewPicker.coordinator") : translate("CrewPicker.member", { index: index + 1 }),
     role: kind === "coordinator"
       ? "Combine the strongest evidence into one clear answer."
       : "Develop an independent perspective and report only your strongest findings.",
@@ -421,7 +421,7 @@ export function CrewPicker({ value, onChange, disabled = false, placement = "up"
                 ))}
               </div>
             )}
-            {error && <p role="alert" className="mt-2 rounded-md border border-danger/40 bg-danger-soft px-2.5 py-2 text-xs text-danger">{error}</p>}
+            {error && <p role="alert" className="mt-2 rounded-md border border-danger/40 bg-danger-soft px-2.5 py-2 text-xs text-danger">{shownError(error)}</p>}
           </div>
 
           <footer className="flex items-center justify-between gap-2 border-t border-border bg-surface/30 px-3.5 py-3">

@@ -30,6 +30,7 @@ import { buildTerminalEvidence, useTerminalStore } from '../../store/terminalSto
 import { Button, IconButton, StatusPill, type PillTone } from '../ui';
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface ProductionDebuggingPanelProps {
   onClose: () => void;
@@ -163,7 +164,7 @@ export function ProductionDebuggingPanel({ onClose, onOpenRunCapsule }: Producti
       id: browser.id,
       kind: 'browser',
       origin: 'browser',
-      label: 'Browser workbench evidence',
+      label: t("ProductionDebuggingPanel.browserWorkbenchEvidence"),
       sourceUri: browser.screenshot?.path ?? `browser://${browser.id}`,
       content: browser.summary,
     }));

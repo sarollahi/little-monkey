@@ -4,12 +4,15 @@ import { CheckCircle2, ChevronRight, Clock, FolderOpen, Pencil, Play, Plus, Tras
 
 import { Button, IconButton, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { useRecipeStore, type DiscoveredRecipe, type Recipe } from "../../store/recipeStore";
 import { useAutomationsStore } from "../../store/automationsStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { runRecipeNow } from "../../lib/recipeRunner";
 import { errorMessage } from "../../lib/errors";
+import { KeepAwakeCard } from "./KeepAwakeCard";
+import { wordFor } from "../../lib/i18n/words";
 
 const SOURCE_TONE: Record<string, PillTone> = {
   workspace: "success",
@@ -52,7 +55,7 @@ function RecipeRow({
         <XCircle size={14} className="mt-0.5 shrink-0 text-danger" />
         <div className="min-w-0">
           <p className="truncate font-medium text-foreground">{entry.path}</p>
-          <p className="text-danger">{entry.error}</p>
+          <p className="text-danger">{shownError(entry.error)}</p>
         </div>
       </div>
     );
@@ -66,7 +69,7 @@ function RecipeRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-medium text-foreground">{recipe.name}</span>
-            <StatusPill tone={SOURCE_TONE[entry.source] ?? "neutral"}>{entry.source}</StatusPill>
+            <StatusPill tone={SOURCE_TONE[entry.source] ?? "neutral"}>{wordFor(entry.source)}</StatusPill>
             <StatusPill tone="neutral">{recipe.permission_mode}</StatusPill>
           </div>
           <p className="truncate text-xs text-faint">{recipe.description ?? entry.path}</p>
@@ -166,11 +169,11 @@ function ScheduleControls({ recipeName }: { recipeName: string }) {
           className="w-32 rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-accent"
         />
         {entry?.lastStatus && (
-          <StatusPill tone={RUN_STATUS_TONE[entry.lastStatus] ?? "neutral"}>{entry.lastStatus}</StatusPill>
+          <StatusPill tone={RUN_STATUS_TONE[entry.lastStatus] ?? "neutral"}>{wordFor(entry.lastStatus)}</StatusPill>
         )}
         {entry?.enabled && (
           <StatusPill tone={scheduler.authority === "daemon" ? (scheduler.daemonRunning ? "success" : "warning") : scheduler.authority === "in_app" ? "neutral" : "warning"}>
-            {scheduler.authority === "daemon" ? "daemon" : scheduler.authority === "in_app" ? "in-app" : "paused"}
+            {scheduler.authority === "daemon" ? t("ScheduledTasksPanel.daemon") : scheduler.authority === "in_app" ? t("ScheduledTasksPanel.app") : t("ScheduledTasksPanel.paused")}
           </StatusPill>
         )}
         {entry?.lastRunAt && (
@@ -309,8 +312,8 @@ export function ScheduledTasksPanel() {
         </Button>
       </div>
 
-      {listError && <p className="text-xs text-danger">{listError}</p>}
-      {actionError && <p className="text-xs text-danger">{actionError}</p>}
+      {listError && <p className="text-xs text-danger">{shownError(listError)}</p>}
+      {actionError && <p className="text-xs text-danger">{shownError(actionError)}</p>}
 
       <div className={`rounded-lg border px-3 py-2 text-xs leading-5 ${scheduler.authority === "daemon" ? scheduler.daemonRunning ? "border-success/40 bg-success/5 text-success" : "border-warning/40 bg-warning/5 text-warning" : scheduler.authority === "in_app" ? "border-border bg-surface text-muted" : "border-warning/40 bg-warning/5 text-warning"}`}>
         {scheduler.authority === "daemon"
@@ -320,8 +323,10 @@ export function ScheduledTasksPanel() {
           : scheduler.authority === "in_app"
             ? t("ScheduledTasksPanel.schedulerInApp")
             : t("ScheduledTasksPanel.schedulerUnknown")}
-        {scheduler.syncError && <p className="mt-1 text-danger">{scheduler.syncError}</p>}
+        {scheduler.syncError && <p className="mt-1 text-danger">{shownError(scheduler.syncError)}</p>}
       </div>
+
+      <KeepAwakeCard />
 
       {editing && (
         <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2 p-3">
@@ -330,6 +335,7 @@ export function ScheduledTasksPanel() {
             {editing.isNew ? t("ScheduledTasksPanel.newRecipeTitle") : t("ScheduledTasksPanel.editRecipeTitle", { name: editing.name })}
           </div>
           <textarea
+            aria-label={t("FieldName.recipe")}
             value={editing.content}
             onChange={(e) => setEditing({ ...editing, content: e.target.value })}
             spellCheck={false}

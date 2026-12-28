@@ -14,7 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { daemonStatus, type DaemonStatus } from "../../lib/daemonClient";
 import {
   createEncryptedSnapshot,
@@ -35,8 +35,9 @@ import {
   type WebDavBackupStatus,
 } from "../../lib/portability";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
-const BUNDLE_FILTER = [{ name: "Little Monkey bundle", extensions: ["lmbundle"] }];
+const bundleFilter = () => [{ name: translate("PortabilityPanel.littleMonkeyBundle"), extensions: ["lmbundle"] }];
 
 interface PendingImport {
   label: string;
@@ -113,14 +114,14 @@ export function PortabilityPanel() {
   };
 
   const exportAll = () => run("export", async () => {
-    const path = await save({ defaultPath: "little-monkey-profile.lmbundle", filters: BUNDLE_FILTER });
+    const path = await save({ defaultPath: "little-monkey-profile.lmbundle", filters: bundleFilter() });
     if (!path) return;
     await exportPortableBundle(path);
     setSuccess(t("Portability.exportComplete"));
   });
 
   const inspectBundle = () => run("import", async () => {
-    const path = await open({ multiple: false, directory: false, filters: BUNDLE_FILTER });
+    const path = await open({ multiple: false, directory: false, filters: bundleFilter() });
     if (!path) return;
     setPending({ label: path, outcome: await readPortableBundle(path) });
   });
@@ -173,9 +174,9 @@ export function PortabilityPanel() {
     if (outcome.status === "conflict_copy") {
       setSuccess(t("Portability.webdavConflict"));
     } else if (outcome.status === "busy") {
-      setSuccess(`The daemon or another app window is already uploading (${outcome.owner}).`);
+      setSuccess(t("PortabilityPanel.daemonAnotherAppWindowAlready", { owner: outcome.owner }));
     } else if (outcome.status === "missing_staged_source" || outcome.status === "disabled") {
-      throw new Error("Scheduled WebDAV backup is not ready.");
+      throw new Error(t("PortabilityPanel.scheduledWebdavBackupNotReady"));
     } else {
       setSuccess(t("Portability.webdavUploaded"));
     }
@@ -255,7 +256,7 @@ export function PortabilityPanel() {
             <Save size={16} /> {t("Portability.localSnapshots")}
           </h4>
           <div className="flex gap-1">
-            <button type="button" className={actionClass} disabled={busy !== null} onClick={() => void refresh()} aria-label="Refresh snapshots">
+            <button type="button" className={actionClass} disabled={busy !== null} onClick={() => void refresh()} aria-label={t("PortabilityPanel.refreshSnapshots")}>
               <RefreshCw size={14} />
             </button>
             <button type="button" className={primaryClass} disabled={busy !== null} onClick={() => void createSnapshot()}>
@@ -269,7 +270,7 @@ export function PortabilityPanel() {
             <div key={snapshot.path} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2 px-3 py-2">
               <div className="min-w-0">
                 <p className="truncate text-sm text-foreground">{new Date(snapshot.createdAtMs).toLocaleString()}</p>
-                <p className="truncate text-xs text-faint">{(snapshot.byteSize / 1024 / 1024).toFixed(2)} MB · {snapshot.sha256.slice(0, 12)}</p>
+                <p className="truncate text-xs text-faint">{t("PortabilityPanel.mb", { byteSize: (snapshot.byteSize / 1024 / 1024).toFixed(2) })} · {snapshot.sha256.slice(0, 12)}</p>
               </div>
               <button type="button" className={actionClass} disabled={busy !== null} onClick={() => void inspectSnapshot(snapshot)}>
                 <ArchiveRestore size={14} /> {t("Portability.restore")}

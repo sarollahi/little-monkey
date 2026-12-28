@@ -92,6 +92,18 @@ export async function listAllMemories(): Promise<MemoryEntry[]> {
   return invoke("memory_list_all");
 }
 
+/** Put one project's memories (`null`: the global ones) back to a state from the
+ * history. Returns how many memories it holds now. */
+export async function restoreMemories(projectRoot: string | null, snapshot: string): Promise<number> {
+  return invoke("memory_history_restore", { projectRoot, snapshot });
+}
+
+/** Delete one project's history. The memories it holds now stay; forgotten ones
+ * are gone for good. */
+export async function clearMemoryHistory(projectRoot: string | null): Promise<void> {
+  return invoke("memory_history_clear", { projectRoot });
+}
+
 /** Edit a memory's text regardless of which project (if any) is currently
  * open — pass the `project_root` from the `MemoryEntry` being edited
  * (`null` for a global memory). */

@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 
+import { confirmAction } from "../../lib/confirmAction";
 import { useT } from "../../lib/i18n";
 import {
   decideRunPermission,
@@ -66,6 +67,8 @@ import { Button, IconButton, StatusPill, Tabs, type PillTone } from "../ui";
 import { SideTaskDetail } from "../SideTasks";
 import { errorMessage } from "../../lib/errors";
 import { formatTimestamp } from "../../lib/format";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 interface AgentInboxProps {
   onClose: () => void;
@@ -101,6 +104,9 @@ const RISK_TONE: Record<RiskLevel, PillTone> = {
   medium: "warning",
   high: "danger",
 };
+
+/** How often the open inbox reads what the background service did. */
+const LOOK_AGAIN_MS = 5_000;
 
 const COST_BUCKETS: CostBucket[] = ["unknown", "free", "under_0_50", "under_2", "2_plus"];
 
@@ -171,14 +177,14 @@ function ToolCallRow({
           <p className="truncate font-mono text-foreground">{call.toolName}</p>
           <p className="mt-0.5 text-[11px] text-faint">
             {call.connectorId ? `${call.connectorId} · ` : ""}
-            {call.mutation ? "mutates" : "read-only"}
-            {call.durationMs != null ? ` · ${call.durationMs}ms` : ""}
+            {call.mutation ? t("AgentInbox.mutates") : t("AgentInbox.readOnly")}
+            {call.durationMs != null ? t("AgentInbox.ms", { durationMs: call.durationMs }) : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {onStartSideTask && (
-            <Button size="sm" variant="ghost" onClick={onStartSideTask} title="Review this MCP result in a side task">
-              <ListTodo size={12} /> Side task
+            <Button size="sm" variant="ghost" onClick={onStartSideTask} title={t("AgentInbox.reviewMcpResultSideTask")}>
+              <ListTodo size={12} /> {t("AgentInbox.sideTask")}
             </Button>
           )}
           <StatusPill tone={tone}>{call.outcome ? t(`AgentInbox.detail.outcome.${call.outcome}`) : t("AgentInbox.detail.pending")}</StatusPill>
@@ -299,13 +305,13 @@ function DetailPane(props: DetailPaneProps) {
   if (item.sourceKind === "side_task") {
     const task = props.sideTasks.find((candidate) => candidate.id === item.sideTaskId) ?? null;
     if (!task) {
-      return <p className="p-6 text-sm text-faint">This side task is no longer available.</p>;
+      return <p className="p-6 text-sm text-faint">{t("AgentInbox.sideTaskNoLongerAvailable")}</p>;
     }
     return (
       <div className="mx-auto max-w-4xl p-5">
         <div className="mb-2 flex justify-end">
           <Button size="sm" variant="primary" onClick={props.onRevealSideTask}>
-            <ExternalLink size={12} /> Open in Side Tasks
+            <ExternalLink size={12} /> {t("AgentInbox.openSideTasks")}
           </Button>
         </div>
         <SideTaskDetail task={task} />
@@ -493,7 +499,7 @@ function DetailPane(props: DetailPaneProps) {
             <ul className="mt-2 space-y-1.5">
               {enrichment.mutations.map((mutation) => (
                 <li key={mutation.mutationId} className="rounded-md border border-border bg-surface px-3 py-2 text-xs">
-                  <p className="font-medium text-foreground">{mutation.kind}</p>
+                  <p className="font-medium text-foreground">{wordFor(mutation.kind)}</p>
                   <p className="mt-0.5 text-[11px] text-muted">{mutation.summary}</p>
                   <p className="mt-1 text-[11px] text-faint">
                     {mutation.confirmedAtMs != null ? t("AgentInbox.detail.mutationConfirmed") : t("AgentInbox.detail.mutationPending")}
@@ -503,7 +509,7 @@ function DetailPane(props: DetailPaneProps) {
               {enrichment.artifacts.map((artifact) => (
                 <li key={artifact.artifactId} className="rounded-md border border-border bg-surface px-3 py-2 text-xs">
                   <p className="truncate font-medium text-foreground">{artifact.name}</p>
-                  <p className="mt-0.5 text-[11px] text-faint">{artifact.kind} · {artifact.mediaType} · {artifact.sizeBytes.toLocaleString()} bytes</p>
+                  <p className="mt-0.5 text-[11px] text-faint">{wordFor(artifact.kind)} · {artifact.mediaType} · {t("AgentInbox.bytes", { sizeBytes: artifact.sizeBytes.toLocaleString() })}</p>
                 </li>
               ))}
             </ul>
@@ -544,6 +550,7 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
   const runsShowArchived = useRunStore((state) => state.showArchived);
   const setRunsShowArchived = useRunStore((state) => state.setShowArchived);
   const refreshRuns = useRunStore((state) => state.refresh);
+  const lookAgain = useRunStore((state) => state.lookAgain);
   const archiveRunAction = useRunStore((state) => state.archiveRun);
   const unarchiveRunAction = useRunStore((state) => state.unarchiveRun);
 
@@ -597,11 +604,15 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
     void daemonStatus().then(setDaemon).catch(() => setDaemon(null));
   }, []);
 
+  // Both together, or the header would count a waiting run the list lacks.
   useEffect(() => {
     refreshDaemon();
-    const interval = window.setInterval(refreshDaemon, 15_000);
+    const interval = window.setInterval(() => {
+      refreshDaemon();
+      void lookAgain();
+    }, LOOK_AGAIN_MS);
     return () => window.clearInterval(interval);
-  }, [refreshDaemon]);
+  }, [refreshDaemon, lookAgain]);
 
   const requestEnrichment = useCallback((runId: string, updatedAtMs: number) => {
     const cached = enrichmentCache.current.get(runId);
@@ -760,12 +771,12 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
     });
   }, [selectedRun, daemon, runAction, t]);
 
-  const handleDaemonControl = useCallback((action: "pause" | "resume" | "retry") => {
+  const handleDaemonControl = useCallback(async (action: "pause" | "resume" | "retry") => {
     if (!selectedRun) return;
     const runId = selectedRun.spec.run_id;
     if (action === "retry") {
       const hasMutationBoundary = selectedItem?.status === "failed" || (selectedEnrichment?.mutations.some((m) => m.confirmedAtMs == null) ?? false);
-      if (hasMutationBoundary && !window.confirm(t("AgentInbox.retryMutationWarning"))) return;
+      if (hasMutationBoundary && !(await confirmAction(t("AgentInbox.retryMutationWarning")))) return;
       void runAction("retry", async () => {
         await daemonRetry(runId, hasMutationBoundary);
         await refreshRuns();
@@ -794,7 +805,7 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
     if (!entry) return;
     const recipe = recipes.find((candidate) => candidate.recipe?.name === entry.recipeName)?.recipe;
     if (!recipe) {
-      setActionError(`Recipe '${entry.recipeName}' is no longer available.`);
+      setActionError(t("AgentInbox.recipeNoLongerAvailable", { recipeName: entry.recipeName }));
       return;
     }
     void runAction("run-now", () => runRecipeNow(recipe).then(() => undefined));

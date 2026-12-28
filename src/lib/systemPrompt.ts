@@ -9,6 +9,9 @@
  * it can be unit-tested; `currentSystemPrompt` is the thin store-reading
  * wrapper the agent loop actually calls.
  */
+import { answerStyleSection, type AnswerStyle } from './answerStyles';
+import { groupInstructionsSection, type GroupInstructions } from './groupProject';
+import { QUESTION_GUIDANCE } from './questions';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { useRulesStore, type MemoryFact, type RuleFile } from '../store/rulesStore';
 import { useMcpStore } from '../store/mcpStore';
@@ -84,10 +87,22 @@ export interface ActivePersona {
  * sectioned-append convention `buildSystemPrompt` already uses for the
  * MONKEY.md rules/facts/MCP sections below, just applied on top of its
  * output instead of inside it.
+ *
+ * The chat's answer style goes in between: it refines the base prompt's
+ * default wording advice, and a persona the user wrote refines both. The
+ * instructions of the chat's group come before the two, which are chosen for
+ * the chat itself.
  */
-export function composeSystemPrompt(base: string, persona: ActivePersona | null): string {
-  if (!persona) return base;
-  return [base, '', `## Active persona: ${persona.name}`, persona.content].join('\n');
+export function composeSystemPrompt(
+  base: string,
+  persona: ActivePersona | null,
+  answerStyle: AnswerStyle | null = null,
+  group: GroupInstructions | null = null,
+): string {
+  const grouped = group ? `${base}\n\n${groupInstructionsSection(group)}` : base;
+  const styled = answerStyle ? `${grouped}\n\n${answerStyleSection(answerStyle)}` : grouped;
+  if (!persona) return styled;
+  return [styled, '', `## Active persona: ${persona.name}`, persona.content].join('\n');
 }
 
 /**
@@ -189,6 +204,12 @@ export interface BuildSystemPromptOptions {
   /** Task-selected, already bounded standards text. Selection happens outside
    * this pure builder so tests can continue providing plain inputs. */
   applicableStandardsSection?: string;
+  /** Whether somebody is there to answer a question card (see `questions.ts`).
+   * Off for turns nobody is watching, which would just end with a question. */
+  questionsAvailable?: boolean;
+  /** The chat works on another computer. The runner says where, and which tools
+   * act there; what is open on this one would only mislead. */
+  remote?: boolean;
 }
 
 export function buildSystemPrompt(
@@ -208,6 +229,8 @@ export function buildSystemPrompt(
     docChatMode = false,
     subagentGuidanceAvailable = false,
     applicableStandardsSection = '',
+    questionsAvailable = false,
+    remote = false,
   } = options;
 
   const primary = roots.find((r) => r.is_primary) ?? null;
@@ -224,7 +247,7 @@ export function buildSystemPrompt(
             ]
           : []),
       ]
-    : ['No workspace folder is open yet. File and shell tools will fail until the user opens one — say so instead of retrying.'];
+    : remote ? [] : ['No workspace folder is open yet. File and shell tools will fail until the user opens one — say so instead of retrying.'];
 
   // MONKEY.md files are plain markdown the user (or the repo) owns —
   // treated as instructions from the user, exactly like the workspace lines
@@ -288,6 +311,7 @@ export function buildSystemPrompt(
     ? [
         '',
         'When producing a complete HTML page, SVG image, or Mermaid diagram, put it in a single fenced code block tagged html/svg/mermaid so it can be previewed.',
+        'An interactive component can be previewed too: one block tagged jsx or tsx with a default export, importing only from react, lucide-react or d3, styled with Tailwind classes. So can a table of data, in a block tagged csv.',
       ]
     : [];
 
@@ -334,8 +358,8 @@ export function buildSystemPrompt(
     ...workspaceLines,
     '',
     'You have tools to read, search, and modify files in the workspace and to run shell commands. Guidance:',
-    '- Gather context before acting: use glob to find files by name, grep to search content, read_file before editing.',
-    '- Prefer edit_file (exact unique old_string -> new_string) for changes to existing files; use write_file only for new files or full rewrites.',
+    '- Gather context before acting: use glob to find files by name, grep to search content, read_file before editing. In a large file, read just the lines you need with start_line and end_line.',
+    '- Prefer edit_file (old_string copied from the file, matching one place -> new_string) for changes to existing files, with additional_edits for several changes to the same file; use write_file only for new files or full rewrites.',
     '- Outside Plan Mode, when the user explicitly asks you to create or change workspace files, make the change with edit_file or write_file. A code block in chat is not a substitute for editing the real file, and you must not claim files changed unless a mutating tool succeeded.',
     '- Mutating tools (write_file, edit_file, run_shell, remember) may prompt the user for permission and can be denied — if denied, stop and ask rather than retrying.',
     '- Paths must stay inside the workspace; commands run with a 120-second timeout.',
@@ -351,6 +375,7 @@ export function buildSystemPrompt(
     ...stacksLines,
     ...docChatLines,
     ...subagentGuidanceLines,
+    ...(questionsAvailable ? ['', QUESTION_GUIDANCE] : []),
     ...planModeLines,
     '',
     'Keep answers concise. Reference files by their workspace-relative path. When a task is complete, summarize what changed and stop calling tools.',
@@ -367,10 +392,17 @@ export function currentSystemPrompt(
   docChatMode: boolean = false,
   applicableStandardsSection: string = '',
   standardsVerificationAvailable: boolean = false,
+  questionsAvailable: boolean = false,
+  answerStyle: AnswerStyle | null = null,
+  group: GroupInstructions | null = null,
+  remote: boolean = false,
 ): string {
-  const roots = useWorkspaceStore.getState().roots;
+  const roots = remote ? [] : useWorkspaceStore.getState().roots;
   const osLabel = detectOsLabel(typeof navigator !== 'undefined' ? navigator.platform : '');
-  const { rules, facts } = useRulesStore.getState();
+  const loaded = useRulesStore.getState();
+  // Both belong to the folder open here, apart from the global rules.
+  const rules = remote ? loaded.rules.filter((rule) => rule.scope === 'global') : loaded.rules;
+  const facts = remote ? [] : loaded.facts;
   // `facts` is exactly what `memory_list`/`list_impl` decided may reach a
   // prompt, already ordered (pinned first) — this is the one place all four
   // desktop prompt callers (agentLoop, crewRunner, compareRunner,
@@ -387,10 +419,10 @@ export function currentSystemPrompt(
     .servers.filter((server) => server.status === 'connected' && !!server.instructions?.trim())
     .map((server) => ({ label: server.label, instructions: server.instructions as string }));
   const webToolsAvailable = useSettingsStore.getState().webToolsEnabled;
-  const verifyGuidanceAvailable = standardsVerificationAvailable || (
+  const verifyGuidanceAvailable = !remote && (standardsVerificationAvailable || (
     useSettingsStore.getState().verifyEnabled
     && useVerifyStore.getState().config.commands.some((c) => c.enabled)
-  );
+  ));
   const mode = usePermissionStore.getState().mode;
   const subagentGuidanceAvailable = useSettingsStore.getState().subagentsEnabled;
   const base = buildSystemPrompt(roots, osLabel, {
@@ -405,9 +437,11 @@ export function currentSystemPrompt(
     docChatMode,
     subagentGuidanceAvailable,
     applicableStandardsSection,
+    questionsAvailable,
+    remote,
   });
   const persona = resolvePersona(usePromptStore.getState().entries, personaId);
-  return composeSystemPrompt(base, persona);
+  return composeSystemPrompt(base, persona, answerStyle, group);
 }
 
 /**

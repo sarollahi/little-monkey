@@ -37,6 +37,8 @@
 import { attemptStream, type ResolvedTarget } from './turnEngine';
 import { resolveTarget } from './agentLoop';
 import type { McpParamType, McpServerSpec, McpToolParamSpec, McpToolSpec } from './mcpGenerator';
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -274,7 +276,7 @@ export function parseOpenApiDocument(text: string, fileName?: string): Record<st
     if (fallback) return fallback;
   }
   throw new Error(
-    `Could not parse this file as ${format === 'json' ? 'JSON' : 'YAML'}. Make sure it's a valid OpenAPI ${format === 'json' ? 'JSON' : 'YAML'} document.`,
+    translate(format === 'json' ? "ConnectorBuilder.couldNotParseFileJson" : "ConnectorBuilder.couldNotParseFileYaml"),
   );
 }
 
@@ -306,9 +308,9 @@ function riskForMethod(method: string): ConnectorToolRisk {
 
 function riskReasonForMethod(method: string): string {
   const m = method.toLowerCase();
-  if (m === 'get' || m === 'head' || m === 'options') return 'Read-only operation — safe to call without confirmation in most policies.';
-  if (m === 'delete') return 'Destructive operation — deletes or removes a resource; treat as high-risk.';
-  return 'Mutating operation — creates or modifies a resource.';
+  if (m === 'get' || m === 'head' || m === 'options') return translate("ConnectorBuilder.readOnlyOperationSafeCall");
+  if (m === 'delete') return translate("ConnectorBuilder.destructiveOperationDeletesRemovesResour");
+  return translate("ConnectorBuilder.mutatingOperationCreatesModifiesResource");
 }
 
 /** Lowercases, transliterates, and hyphenates into `mcpGenerator.ts`'s
@@ -365,8 +367,8 @@ function extractAuthSetup(doc: Record<string, unknown>, requiresAuthGlobally: bo
 
   if (schemeNames.length === 0) {
     return requiresAuthGlobally
-      ? { type: 'httpBearer', instructions: 'This API requires authentication but declares no recognized security scheme — consult its documentation for the exact credential to supply, then send it as a bearer token or custom header.' }
-      : { type: 'none', instructions: 'This API does not declare a security scheme; no credentials are required.' };
+      ? { type: 'httpBearer', instructions: translate("ConnectorBuilder.apiRequiresAuthenticationButDeclares") }
+      : { type: 'none', instructions: translate("ConnectorBuilder.apiDoesNotDeclareSecurity") };
   }
 
   const scheme = schemesObj[schemeNames[0]];
@@ -379,27 +381,27 @@ function extractAuthSetup(doc: Record<string, unknown>, requiresAuthGlobally: bo
       type: 'apiKey',
       paramName,
       in: location,
-      instructions: `Send the API key in the "${paramName}" ${location}.`,
+      instructions: translate("ConnectorBuilder.sendApiKey", { paramName, location }),
     };
   }
   if (type === 'http') {
     const httpScheme = String(scheme.scheme ?? '').toLowerCase();
     if (httpScheme === 'basic') {
-      return { type: 'httpBasic', instructions: 'Send credentials as an HTTP Basic "Authorization" header.' };
+      return { type: 'httpBasic', instructions: translate("ConnectorBuilder.sendCredentialsHttpBasicAuthorization") };
     }
-    return { type: 'httpBearer', instructions: 'Send a bearer token: "Authorization: Bearer <token>".' };
+    return { type: 'httpBearer', instructions: translate("ConnectorBuilder.sendBearerTokenAuthorizationBearer") };
   }
   if (type === 'oauth2') {
     return {
       type: 'oauth2',
-      instructions: "This API uses OAuth2 — complete the provider's authorization flow and supply the resulting access token as a bearer token.",
+      instructions: translate("ConnectorBuilder.apiUsesOauth2CompleteProviders"),
     };
   }
   return {
     type: requiresAuthGlobally ? 'httpBearer' : 'none',
     instructions: requiresAuthGlobally
-      ? 'This API requires authentication; consult its documentation for the exact credential to supply.'
-      : 'This API does not declare a recognized security scheme.',
+      ? translate("ConnectorBuilder.apiRequiresAuthenticationConsultDocument")
+      : translate("ConnectorBuilder.apiDoesNotDeclareRecognized"),
   };
 }
 
@@ -411,17 +413,17 @@ function extractRateLimitHint(doc: Record<string, unknown>): ConnectorRateLimitH
     const raw = record.requestsPerMinute ?? record['requests-per-minute'] ?? record.rpm;
     const n = Number(raw);
     if (Number.isFinite(n) && n > 0) {
-      return { declared: true, requestsPerMinute: n, note: 'Declared by the spec via an "x-ratelimit" extension.' };
+      return { declared: true, requestsPerMinute: n, note: translate("ConnectorBuilder.declaredSpecViaXRatelimit") };
     }
   }
   const flat = Number(doc['x-ratelimit-requests']);
   if (Number.isFinite(flat) && flat > 0) {
-    return { declared: true, requestsPerMinute: flat, note: 'Declared by the spec via an "x-ratelimit-requests" extension.' };
+    return { declared: true, requestsPerMinute: flat, note: translate("ConnectorBuilder.declaredSpecViaXRatelimit2") };
   }
   return {
     declared: false,
     requestsPerMinute: 60,
-    note: "No rate limit declared in the spec; defaulting to a conservative 60 requests/minute — adjust to match the provider's documented limits before production use.",
+    note: translate("ConnectorBuilder.noRateLimitDeclaredSpec"),
   };
 }
 
@@ -543,7 +545,7 @@ export interface ParsedOpenApiSpec {
 export function parseOpenApiSpec(text: string, fileName?: string): ParsedOpenApiSpec {
   const doc = parseOpenApiDocument(text, fileName);
   if (!doc.paths || typeof doc.paths !== 'object' || Object.keys(doc.paths as object).length === 0) {
-    throw new Error('The spec has no "paths" object with any operations — nothing to generate tools from.');
+    throw new Error(translate("ConnectorBuilder.specHasNoPathsObject"));
   }
 
   const info = doc.info as Record<string, unknown> | undefined;
@@ -556,7 +558,7 @@ export function parseOpenApiSpec(text: string, fileName?: string): ParsedOpenApi
 
   const operations = extractOperations(doc, requiresAuthGlobally);
   if (operations.length === 0) {
-    throw new Error('No HTTP operations (get/post/put/patch/delete/...) were found under "paths".');
+    throw new Error(translate("ConnectorBuilder.noHttpOperationsGetPost"));
   }
 
   return {
@@ -685,8 +687,8 @@ export async function draftConnectorSummary(
     false,
   );
   if (result.streamError) throw new Error(result.streamError);
-  if (result.toolCalls.length > 0) throw new Error('The selected model returned a tool call instead of a summary.');
+  if (result.toolCalls.length > 0) throw new Error(translate("ConnectorBuilder.selectedModelReturnedToolCall"));
   const text = result.content.trim();
-  if (!text) throw new Error('The model returned an empty summary.');
+  if (!text) throw new Error(translate("ConnectorBuilder.modelReturnedEmptySummary"));
   return text.length > MAX_SUMMARY_CHARS ? text.slice(0, MAX_SUMMARY_CHARS) : text;
 }

@@ -100,6 +100,41 @@ pub enum RunnerCmd {
         #[arg(long)]
         stdio: bool,
     },
+    /// Work in a folder here for a chat on another computer, over stdin and stdout.
+    Tools,
+    /// List the computers a chat can work on.
+    Computers,
+    /// Check that a chat can work in a folder on another computer.
+    CheckFolder {
+        computer: String,
+        path: String,
+    },
+    /// Take back an earlier turn of a chat on another computer, or look at it.
+    #[command(hide = true)]
+    Turn {
+        /// revert, reapply, preview, simulate or compare
+        action: String,
+        computer: String,
+        path: String,
+        #[arg(required = true)]
+        checkpoints: Vec<String>,
+    },
+    /// Shows files and changes of a folder on another computer. The app calls this.
+    #[command(hide = true)]
+    Look {
+        /// folder, file, review, changed or diff
+        view: String,
+        computer: String,
+        path: String,
+        #[arg(default_value = "")]
+        of: String,
+    },
+    /// Open the person's shell in a folder here, for a terminal on another computer.
+    #[command(hide = true)]
+    Shell {
+        /// In the spelling of `remote_connection::shell_connection`
+        folder: String,
+    },
     #[command(hide = true)]
     Child {
         #[arg(long)]
@@ -339,6 +374,29 @@ pub fn runner(command: RunnerCmd) -> Result<(), String> {
             }
             runner_serve_stdio().map_err(|error| error.to_string())
         }
+        RunnerCmd::Tools => Err("runner tools is started by main".to_string()),
+        RunnerCmd::Computers => print_json(&crate::remote_tools::computers()?),
+        RunnerCmd::CheckFolder { computer, path } => {
+            print_json(&crate::remote_tools::check(&computer, &path)?)
+        }
+        RunnerCmd::Turn {
+            action,
+            computer,
+            path,
+            checkpoints,
+        } => print_json(&crate::remote_tools::earlier_turn(
+            &action,
+            &computer,
+            &path,
+            &checkpoints,
+        )?),
+        RunnerCmd::Look {
+            view,
+            computer,
+            path,
+            of,
+        } => print_json(&crate::remote_tools::look(&view, &computer, &path, &of)?),
+        RunnerCmd::Shell { folder } => crate::remote_tools::shell(&folder),
         RunnerCmd::Child {
             outcome,
             environment,

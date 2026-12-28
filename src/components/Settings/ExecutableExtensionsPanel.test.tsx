@@ -6,6 +6,7 @@ const invoke = vi.fn();
 const open = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: (...args: unknown[]) => open(...args) }));
+vi.mock("../../lib/confirmAction", () => ({ confirmAction: () => Promise.resolve(true) }));
 
 import { ExecutableExtensionsPanel } from "./ExecutableExtensionsPanel";
 import type {
@@ -458,7 +459,6 @@ describe("ExecutableExtensionsPanel", () => {
     };
     listed = [running];
     let installed = true;
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     invoke.mockImplementation((command: string, args?: { running?: boolean }) => {
       if (command === "extensions_list") return Promise.resolve(listed);
       if (command === "extensions_logs") {

@@ -45,9 +45,9 @@ There is not yet a checked-in recording of a real desktop run. The [recording pr
 
 | What you need | How Little Monkey approaches it |
 | :-- | :-- |
-| **Local or BYOK models** | Use the managed `llama.cpp` runtime, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
+| **Local or BYOK models** | Use the managed `llama.cpp` runtime on the processor or spread over the graphics cards you choose, Ollama, MLX on supported Apple Silicon, or a configured provider. Model quality and tool support depend on the actual model. |
 | **Inspectable execution** | File edits, commands and tool calls are subject to explicit permissions and workspace boundaries; see [Security](docs/security.md). |
-| **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. An ordinary desktop chat turn is **not** a crash-resumable live agent loop; see [Limitations](docs/limitations.md). |
+| **Work that survives closing a window** | Daemon-backed tasks can preserve state and resume under the documented recovery rules. A chat turn that a crash cut off goes on by itself when no step can be half done, and otherwise names the step and asks you; see [Durable session recovery](docs/durable-session-recovery.md). |
 | **Review rather than blind trust** | See file changes, tool activity and verification evidence. Tests should be independently rerun before relying on a result. |
 
 Little Monkey is also an extensible local agent platform with voice, Studio, knowledge, workflows, swarms and IDE clients. Those are documented in the [full feature inventory](docs/features.md); this introduction focuses on the coding workflow instead of treating every feature as the main product.
@@ -99,11 +99,15 @@ Take the installer for your platform from the [**latest release**](https://githu
 
 | macOS | Windows | Linux |
 | :-- | :-- | :-- |
-| `.dmg` — Apple Silicon, Intel | `.exe`, `.msi` — x64, arm64 | `.AppImage`, `.deb`, `.rpm` — x86_64, aarch64 |
+| `.dmg` — Apple Silicon | `.exe`, `.msi` — x64, arm64 | `.AppImage`, `.deb`, `.rpm` — x86_64, aarch64 |
 
 Release bundles are designed to ship a pinned, checksum-verified `llama.cpp` runtime and install the `monkey` command on first launch without elevation. v1.12.0 publishes updater signatures, Linux detached signatures, a public key and a CycloneDX SBOM. The signing/trust policy differs by platform; **a digest or generated signature asset alone does not prove OS-level code-signing or a successful physical installation**. Validate the exact downloaded asset using its release metadata and the instructions in [Setup](docs/setup.md). Optional runtimes are listed in **[Setup](docs/setup.md)**.
 
+On a Mac, Little Monkey needs Apple Silicon. Intel Macs are no longer supported; 1.13.0 is the last version that runs on them.
+
 Release assets also include the versioned IDE clients: `little-monkey-vscode-1.0.0.vsix` for VS Code and `little-monkey-jetbrains-1.0.0.zip` for JetBrains IDEs. Install them from the release page; marketplace publishing is not automatic.
+
+The browser extension is there too, as `little-monkey-chrome-<version>.zip`, for Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which keeps only the one from [Mozilla's store](https://addons.mozilla.org/firefox/addon/browser@little-monkey/). Safari has its extension from the Mac app. The app brings the same files along, so **Settings → Chrome** is the shorter way; see [Setup](docs/setup.md#browser-extension-releases).
 
 Building from source instead: [Development](#development).
 
@@ -136,7 +140,7 @@ Pick a model straight from the composer's searchable picker — it also adds new
 monkey api-serve --port 8080
 ```
 
-Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-Ollama `GET /api/tags` and `POST /api/chat` under one authentication, pairing, rate-limit and CORS policy. Loopback is the default; anything else demands an exact interface, TLS identity and allowlist.
+Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-Ollama `GET /api/tags` and `POST /api/chat` under one authentication, pairing, rate-limit and CORS policy. Loopback is the default; anything else demands an exact interface, TLS identity and allowlist. Web pages always need a token, even with **Require a bearer token** switched off ([why, and which names count as this computer](docs/security.md#who-may-ask-the-servers-for-anything)).
 
 </details>
 
@@ -147,17 +151,23 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 
 | | |
 | :-- | :-- |
-| **Chat &amp; collaboration** | Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, set up models from the searchable picker itself, and paste big blobs as editable Markdown cards |
-| **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary |
-| **Workspace** | Code review over real git porcelain, acceptance-criteria mapping whose citations are checked against the diff, a real PTY terminal, a tabbed browser pane |
-| **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools — every one behind the permission gate, with checkpoints you can rewind |
-| **Knowledge 2.0** | Ingest files, sites, chats and WebDAV; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
-| **Runtime hub** | Offload planning from a live hardware snapshot, versioned runtime components, a Driver Doctor that says what *executes*, MLX chat with safetensors repositories installed straight from a Hugging Face URL, and image reading on models whose own files prove a vision tower |
+| **Chat &amp; collaboration** | Queue the next message while the agent works, answer its questions with a click, start a chat in its own Git worktree, and use a group of chats as a project with its own instructions, folder and knowledge. `/init` has the agent write the instructions of the project you work in. Compare one frozen prompt across up to four targets, run Crew chats with a coordinator and parallel members, fork sessions, split-pane, search everything, step through a review's findings one by one, pick an answer style, set up models from the searchable picker itself, and work in a folder on another computer over SSH or in WSL |
+| **Long tasks** | Up to 500 rounds of tool calls in a turn, summaries that keep a long turn inside the context window, a breakdown of what fills that window, and chat turns that go on after a crash when no step can be half done |
+| **Artifacts** | Pages, React components, documents, tables, diagrams and long code open beside the chat, in a frame without network; one library lists everything your chats made |
+| **Voice** | Two Talk engines: a private classic pipeline with bundled local Whisper, local wake word and arbitrary local/cloud models, plus native WebRTC Realtime voice. Route microphone and speaker independently between the desktop and paired devices, with barge-in, the same conversation, tools and permission boundary. Dictate into any other app with one key, if you turn it on |
+| **Workspace** | Code review over real git porcelain, with your comments on diff lines and a model's findings next to them; acceptance-criteria mapping whose citations are checked against the diff; a file editor with previews of PDF and Office files; a real PTY terminal; a tabbed browser pane; dev servers that you name once and that keep running after the answer, with a check of the page when an answer changed files; panels you can rearrange and open in windows of their own; and an iOS Simulator panel on a Mac with Xcode |
+| **Pull requests** | Create one from the chat, see its checks, review and comments above the message box, hand failed checks, conflicts or comments to the agent, and merge it, or let GitHub merge it when it is ready |
+| **Agent tools** | File, shell, memory, web, knowledge, MCP, subagent, plan and verification tools; real Word, Excel, PowerPoint and PDF files; your connected work accounts; the page it is building, and other websites you allow, in the browser pane; your own Chrome, through an extension, with a chat beside the page, file upload, and pictures, mouse and keyboard if you turn them on; and your older chats, if you allow it — every one behind the permission gate, with checkpoints you can rewind |
+| **Knowledge 2.0** | Ingest files, sites, chats, WebDAV and connected accounts; hybrid lexical and vector retrieval with reranking; inspect the whole pipeline end to end |
+| **Memory &amp; history** | See, edit, merge and forget what the app learned about each project, and go back to an earlier state; one page lists every change to rules, memories, prompts, workflows and MCP servers |
+| **Runtime hub** | Offload planning from a live hardware snapshot, versioned runtime components, a Driver Doctor that says what *executes*, MLX chat with safetensors repositories installed straight from a Hugging Face URL, image reading on models whose own files prove a vision tower, and LoRA training of an installed model from your files and the chats you pick, on Apple Silicon, Windows and Linux |
 | **Studio** | Native MFLUX image generation on Apple Silicon, managed `sd-server` image/video, MLX video, gallery export and local speech, from weights on your own disk |
 | **Skills &amp; workflows** | Digest-approved skills, signed packages, MCP Apps, and typed workflow DAGs with triggers, replay and human-approval nodes |
 | **Standards** | Evidence-backed Standards Studio: deterministic discovery of the repository's own conventions, explicit approval, per-turn selection frozen into the run, executable checker gates, and drift tracking |
-| **Extensions** | Sandboxed WASM extensions with a full `monkey extensions` developer loop, a signed static-registry marketplace with fail-closed updates, and one unified Ecosystem catalog |
+| **Extensions** | Sandboxed WASM extensions with a full `monkey extensions` developer loop, a signed static-registry marketplace with fail-closed updates, MCP servers from a single `.mcpb` file, and one unified Ecosystem catalog |
 | **Runs &amp; limits** | Ten tracked process kinds, durable stop/suspend/resume from anywhere, and budgets that record *which* limit fired |
+| **On your desktop** | A tray or menu bar icon, a shortcut that starts a chat from anywhere, notifications when a chat is done or needs you, a computer that stays awake while an agent works, a page that shows what the app keeps on disk, and a browser panel whose cookies, storage and history you can clear |
+| **Languages** | English, German, French, Italian, Spanish (Spain and Latin America), Brazilian Portuguese, Indonesian, Japanese, Korean and Hindi; when something fails, the cause is named in your language and the original English text follows |
 
 Every one of these has its boundary written down: **[full feature list](docs/features.md)** · **[what each stops short of](docs/limitations.md)**
 
@@ -191,7 +201,7 @@ Classic Pipeline can stay completely local: local wake word → bundled Whisper 
 
 ## Security
 
-Workspace paths are canonicalized and traversal and symlink escapes refused. Agent shells run kernel-confined — macOS Seatbelt, Linux Landlock + seccomp, Windows AppContainer + job object — writable only inside the selected workspace, with a scrubbed environment. Loopback is the default for every served surface, keys live in the OS keychain, and no remote server, model output, web page, package or archive can approve its own operation.
+Workspace paths are canonicalized and traversal and symlink escapes refused. Agent shells run kernel-confined — macOS Seatbelt, Linux Landlock + seccomp, Windows AppContainer + job object — writable only inside the selected workspace, with a scrubbed environment. The one exception is a saved dev server on Windows, which runs in another confinement, if you set it up in a Windows account of its own, and can use the network; the app asks before every start. Loopback is the default for every served surface, keys live in the OS keychain, and no remote server, model output, web page, package or archive can approve its own operation.
 
 The audit trail is queryable, and each command exits non-zero on the condition that is the bug:
 
@@ -202,6 +212,8 @@ monkey security subsystem-events    # the hash-chained cross-subsystem stream
 monkey security egress-evidence     # allowed destinations beside refused ones
 monkey security admission-trail     # the run behind each scheduling decision
 ```
+
+Before a release is published, the program from its installers is [attacked from outside](docs/security.md#attacks-before-every-release) on Linux, Windows and macOS, and an attack that gets through stops the release. That is no replacement for a penetration test by people from outside, which is still missing.
 
 Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go through a [private advisory](https://github.com/sarollahi/little-monkey/security/advisories/new), never a public issue — see [SECURITY.md](SECURITY.md).
 
@@ -216,6 +228,7 @@ Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go
 | Build, test, or find the code | [Setup and development](docs/setup.md) |
 | Understand the trust model | [Workspace and trust boundaries](docs/security.md) |
 | Know where a claim stops | [Limitations](docs/limitations.md) |
+| Use it with a screen reader or the keyboard | [Accessibility](docs/accessibility.md) |
 | Adopt your repository's own conventions | [Standards Studio](docs/standards-studio.md) |
 | Install executable extensions from a signed registry | [Extension marketplace](docs/extension-marketplace.md) |
 | Build and publish an extension | [Extension development](docs/extension-development.md) |
@@ -223,7 +236,7 @@ Boundaries in full: **[docs/security.md](docs/security.md)**. Vulnerabilities go
 | Arm a wake word that keeps passive audio on this machine | [Local wake-word detection](docs/local-wake-word.md) |
 | Hold a low-latency spoken conversation over WebRTC | [Realtime voice](docs/realtime-voice.md) |
 | Route a Talk microphone or speaker to another device | [Voice Everywhere](docs/voice-everywhere.md) |
-| Connect remote MCP servers and work accounts over OAuth | [BYO OAuth clients](docs/byo-oauth-clients.md) |
+| Connect remote MCP servers, work accounts and calendars over OAuth | [BYO OAuth clients](docs/byo-oauth-clients.md) |
 | Use a paired phone's camera, mic or location | [Paired devices](docs/paired-devices.md) |
 | Reach an agent by message, phone, device or peer | [Messaging, devices and phones](docs/messaging-devices-and-phones.md) |
 | Check the conformance suite | [Conformance suite](docs/conformance-suite.md) |

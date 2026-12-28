@@ -1,3 +1,4 @@
+import { errorMessage } from "./errors";
 import type { ToolOutcome } from "./runProtocol";
 
 /**
@@ -12,14 +13,15 @@ import type { ToolOutcome } from "./runProtocol";
  * `executeToolCall` never throws — it returns a JSON `{ error }` payload — so
  * the failure signal is in the string rather than in an exception, and a
  * permission refusal is told apart from an ordinary failure by that error's
- * own wording.
+ * own wording. That error is a string from our own tools, but an MCP server can
+ * send an object (`{ error: { code, message } }`), hence `errorMessage`.
  */
 export function toolResultOutcome(result: string, cancelled: boolean): ToolOutcome {
   if (cancelled) return "cancelled";
   try {
     const parsed = JSON.parse(result) as { error?: unknown };
     if (parsed && typeof parsed === "object" && parsed.error) {
-      return String(parsed.error).toLowerCase().includes("permission") ? "denied" : "failed";
+      return errorMessage(parsed.error).toLowerCase().includes("permission") ? "denied" : "failed";
     }
   } catch {
     // Successful plain-text tool results are expected.

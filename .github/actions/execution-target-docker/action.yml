@@ -1,0 +1,39 @@
+name: Execution target in Docker
+description: >
+  Builds the runner image and runs tasks in it through Docker. Needs this
+  repository checked out at the workspace root.
+
+runs:
+  using: composite
+  steps:
+    - name: Install Linux system dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev librsvg2-dev patchelf build-essential
+
+    - name: Stage the CLI sidecar placeholder
+      shell: bash
+      run: node scripts/ensure-cli-sidecar-placeholder.mjs
+
+    - name: Build the real runner binary
+      shell: bash
+      run: cargo build --manifest-path src-tauri/Cargo.toml --bin monkey-cli
+
+    - name: Build the app-owned runner image
+      shell: bash
+      run: docker build --tag little-monkey-execution-runner --file docker/execution-runner/Dockerfile .
+
+    - name: Probe the runner through its stdio transport
+      shell: bash
+      run: |
+        response="$(printf '%s\n' '{"type":"probe"}' | docker run --rm -i little-monkey-execution-runner)"
+        test "$(printf '%s' "$response" | jq -r '.identity.kind')" = "ssh_runner"
+        test "$(printf '%s' "$response" | jq -r '.identity.protocolVersion')" = "1"
+
+    - name: Execute success and nonzero runner tasks through Docker
+      env:
+        LITTLE_MONKEY_REQUIRE_RUNNER_DOCKER_E2E: "1"
+        LITTLE_MONKEY_RUNNER_DOCKER_E2E_IMAGE: little-monkey-execution-runner
+      shell: bash
+      run: cargo test --manifest-path src-tauri/Cargo.toml execution_target::tests --lib

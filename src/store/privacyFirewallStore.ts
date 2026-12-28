@@ -136,7 +136,9 @@ interface PrivacyFirewallStore {
    * `resolveDecision` is called — i.e. once `PrivacyFirewallGate.tsx`
    * renders and the user actually clicks something.
    */
-  gateOutbound: (content: string, destination: OutboundDestination, workspaceId: string) => Promise<PrivacyGateOutcome>;
+  /** `unattended` is for a call nobody is waiting for: it is refused where the
+   * user would otherwise be asked. */
+  gateOutbound: (content: string, destination: OutboundDestination, workspaceId: string, unattended?: boolean) => Promise<PrivacyGateOutcome>;
   /** Called by `PrivacyFirewallGate.tsx`. No-ops if nothing is pending. */
   resolveDecision: (decision: PrivacyGateDecision) => Promise<void>;
 }
@@ -196,7 +198,7 @@ export const usePrivacyFirewallStore = create<PrivacyFirewallStore>((set, get) =
   previewOutbound: (content, destination, workspaceId) =>
     invoke<PrivacyPreviewReport>("privacy_firewall_preview", { content, destination, workspaceId }),
 
-  gateOutbound: async (content, destination, workspaceId) => {
+  gateOutbound: async (content, destination, workspaceId, unattended = false) => {
     const report = await get().previewOutbound(content, destination, workspaceId);
 
     if (report.verdict === "allow") {
@@ -205,6 +207,8 @@ export const usePrivacyFirewallStore = create<PrivacyFirewallStore>((set, get) =
     if (report.verdict === "redact") {
       return { action: "send", content: report.redactedPreview, report };
     }
+
+    if (unattended) return { action: "cancelled", report };
 
     // `block` or `require_approval`: never send without an explicit decision.
     const confirmation = await invoke<PrivacySendConfirmation>("privacy_firewall_prepare_send", {

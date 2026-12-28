@@ -79,13 +79,20 @@ fn save_to(path: &Path, payload: &str) -> Result<(), String> {
 
 /// The persisted sessions blob as a raw JSON string, or `None` if nothing
 /// has been saved yet.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sessions_load(app: tauri::AppHandle) -> Result<Option<String>, String> {
     load_from(&sessions_file_path(&app)?)
 }
 
-/// Persist the sessions blob (opaque JSON string owned by the frontend).
-#[tauri::command]
+/// Waits for a save that is being written. Saves run off the main thread, so
+/// quitting would otherwise cut the last one short.
+pub fn finish_pending_save() {
+    drop(SESSION_SAVE_LOCK.lock());
+}
+
+/// Persist the sessions blob (opaque JSON string owned by the frontend). The
+/// frontend waits for each save before it sends the next, so they stay in order.
+#[tauri::command(async)]
 pub fn sessions_save(
     app: tauri::AppHandle,
     window: tauri::Window,

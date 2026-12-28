@@ -492,40 +492,73 @@ pub fn reclaim_orphaned_native_trees(
 
     let mut uncertain = Vec::new();
     for record in live {
-        // Read before the reclaim and never after it: the reclaim is what erases
-        // the processes these identities name, so a read that came second would
-        // be reading its own work. A read that fails is `Unreadable` rather than
-        // an empty set, which is what keeps "nothing was recorded" and "the
-        // recording could not be read" from collapsing into one verdict.
-        let ownership = match table.owned_members(&record.process_id) {
-            Ok(members) => RecordedOwnership::Recorded(members),
-            Err(error) => RecordedOwnership::Unreadable {
-                reason: error.to_string(),
-            },
-        };
-        let verdict = reclaim(&record, &ownership);
-        let uncertain_row = matches!(verdict, Reclaim::ContainmentLost { .. });
-        let exit = verdict.into_exit(reason);
-        match table.transition(
-            &record.process_id,
-            crate::process_table::ProcessState::Exited,
-            Some(exit),
-            now_ms,
-        ) {
-            Ok(closed) => {
-                if uncertain_row {
-                    uncertain.push(closed);
-                }
-            }
-            Err(error) => {
-                eprintln!(
-                    "process table: could not close {} after its startup reclaim: {error}",
-                    record.process_id
-                );
-            }
+        // Not left behind: the resident runner's own supervisor holds it.
+        if record.kind == ProcessKind::BackgroundShell
+            && crate::runner_shell::is_supervised(&record.external_id)
+        {
+            continue;
+        }
+        if let Some(closed) = settle(table, &record, reason, now_ms) {
+            uncertain.push(closed);
         }
     }
     Ok(uncertain)
+}
+
+/// [`reclaim_orphaned_native_trees`] for one row, if it is still live.
+pub fn reclaim_one(
+    table: &ProcessTable<'_>,
+    kind: ProcessKind,
+    external_id: &str,
+    reason: &str,
+    now_ms: i64,
+) -> Result<(), String> {
+    let record = table
+        .find_by_external_id(kind, external_id)
+        .map_err(|error| error.to_string())?;
+    if let Some(record) = record.filter(ProcessRecord::is_live) {
+        settle(table, &record, reason, now_ms);
+    }
+    Ok(())
+}
+
+/// Reclaims what one row owns and closes it with the verdict. Returns the closed
+/// row if the verdict is that something may still be running.
+fn settle(
+    table: &ProcessTable<'_>,
+    record: &ProcessRecord,
+    reason: &str,
+    now_ms: i64,
+) -> Option<ProcessRecord> {
+    // Read before the reclaim and never after it: the reclaim is what erases
+    // the processes these identities name, so a read that came second would
+    // be reading its own work. A read that fails is `Unreadable` rather than
+    // an empty set, which is what keeps "nothing was recorded" and "the
+    // recording could not be read" from collapsing into one verdict.
+    let ownership = match table.owned_members(&record.process_id) {
+        Ok(members) => RecordedOwnership::Recorded(members),
+        Err(error) => RecordedOwnership::Unreadable {
+            reason: error.to_string(),
+        },
+    };
+    let verdict = reclaim(record, &ownership);
+    let uncertain_row = matches!(verdict, Reclaim::ContainmentLost { .. });
+    let exit = verdict.into_exit(reason);
+    match table.transition(
+        &record.process_id,
+        crate::process_table::ProcessState::Exited,
+        Some(exit),
+        now_ms,
+    ) {
+        Ok(closed) => uncertain_row.then_some(closed),
+        Err(error) => {
+            eprintln!(
+                "process table: could not close {} after its reclaim: {error}",
+                record.process_id
+            );
+            None
+        }
+    }
 }
 
 #[cfg(test)]

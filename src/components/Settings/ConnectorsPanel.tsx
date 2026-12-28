@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Archive,
   Box as BoxIcon,
+  CalendarDays,
   Check,
   ChevronDown,
   CircleDot,
@@ -17,6 +19,7 @@ import {
   LifeBuoy,
   LineChart,
   ListChecks,
+  LogIn,
   Mail,
   MessageCircle,
   MessageSquare,
@@ -36,7 +39,6 @@ import {
 } from "lucide-react";
 import { Button, StatusPill, type PillTone } from "../ui";
 import {
-  CONNECTOR_OAUTH_TERMINAL,
   useConnectorsStore,
   type ConnectorAccount,
   type ConnectorAuditEntry,
@@ -45,7 +47,10 @@ import {
   type ConnectorProvider,
 } from "../../store/connectorsStore";
 import { useMcpStore, type McpOAuthPhase } from "../../store/mcpStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { CONNECTOR_OAUTH_DONE, CONNECTOR_OAUTH_PHASE_TONE } from "./connectorOAuthPhase";
+import { OAuthAppFields, OAuthReconnect, TokenReconnect, useRegisteredApp } from "./ReconnectAccount";
 import { McpPanel, shouldShowManualOAuthClientFields } from "./McpPanel";
 import { errorMessage } from "../../lib/errors";
 
@@ -58,6 +63,8 @@ const PROVIDER_ICONS: Record<ConnectorProvider, LucideIcon> = {
   extension: Puzzle,
   google_drive: HardDrive,
   microsoft_graph: Cloud,
+  google_calendar: CalendarDays,
+  outlook_calendar: CalendarDays,
   linear: ListChecks,
   asana: CircleDot,
   dropbox: FolderOpen,
@@ -78,6 +85,8 @@ const PROVIDER_LABEL_KEYS: Record<ConnectorProvider, string> = {
   extension: "ConnectorsPanel.providerExtension",
   google_drive: "ConnectorsPanel.providerGoogleDrive",
   microsoft_graph: "ConnectorsPanel.providerMicrosoftGraph",
+  google_calendar: "ConnectorsPanel.providerGoogleCalendar",
+  outlook_calendar: "ConnectorsPanel.providerOutlookCalendar",
   linear: "ConnectorsPanel.providerLinear",
   asana: "ConnectorsPanel.providerAsana",
   dropbox: "ConnectorsPanel.providerDropbox",
@@ -135,21 +144,36 @@ interface OAuthProviderInfo {
    * `ApiHost { default: None }`), so a blank one is refused by the backend.
    * Catching it here keeps the failure in the form instead of a red pill. */
   hostRequired?: boolean;
+  /** Where the provider lets people register an app, if that is the same page
+   * for everyone. */
+  appPage?: string;
 }
 
+const GOOGLE_APPS = "https://console.cloud.google.com/apis/credentials";
+const MICROSOFT_APPS = "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade";
+
 export const OAUTH_PROVIDERS: OAuthProviderInfo[] = [
-  { provider: "google_drive", copyKey: "ConnectorsPanel.googleDriveCopy", secret: "required" },
+  { provider: "google_drive", copyKey: "ConnectorsPanel.googleDriveCopy", secret: "required", appPage: GOOGLE_APPS },
   {
     provider: "microsoft_graph",
     copyKey: "ConnectorsPanel.microsoftGraphCopy",
     secret: "never",
+    appPage: MICROSOFT_APPS,
     hostPlaceholderKey: "ConnectorsPanel.oauthHostPlaceholderMicrosoft",
   },
-  { provider: "linear", copyKey: "ConnectorsPanel.linearCopy", secret: "required" },
-  { provider: "asana", copyKey: "ConnectorsPanel.asanaCopy", secret: "required" },
-  { provider: "dropbox", copyKey: "ConnectorsPanel.dropboxCopy", secret: "optional" },
-  { provider: "box", copyKey: "ConnectorsPanel.boxCopy", secret: "required" },
-  { provider: "airtable", copyKey: "ConnectorsPanel.airtableCopy", secret: "never" },
+  { provider: "google_calendar", copyKey: "ConnectorsPanel.googleCalendarCopy", secret: "required", appPage: GOOGLE_APPS },
+  {
+    provider: "outlook_calendar",
+    copyKey: "ConnectorsPanel.outlookCalendarCopy",
+    secret: "never",
+    appPage: MICROSOFT_APPS,
+    hostPlaceholderKey: "ConnectorsPanel.oauthHostPlaceholderMicrosoft",
+  },
+  { provider: "linear", copyKey: "ConnectorsPanel.linearCopy", secret: "required", appPage: "https://linear.app/settings/api/applications" },
+  { provider: "asana", copyKey: "ConnectorsPanel.asanaCopy", secret: "required", appPage: "https://app.asana.com/0/my-apps" },
+  { provider: "dropbox", copyKey: "ConnectorsPanel.dropboxCopy", secret: "optional", appPage: "https://www.dropbox.com/developers/apps" },
+  { provider: "box", copyKey: "ConnectorsPanel.boxCopy", secret: "required", appPage: "https://app.box.com/developers/console" },
+  { provider: "airtable", copyKey: "ConnectorsPanel.airtableCopy", secret: "never", appPage: "https://airtable.com/create/oauth" },
   {
     provider: "zendesk",
     copyKey: "ConnectorsPanel.zendeskCopy",
@@ -157,12 +181,13 @@ export const OAUTH_PROVIDERS: OAuthProviderInfo[] = [
     hostPlaceholderKey: "ConnectorsPanel.oauthHostPlaceholderZendesk",
     hostRequired: true,
   },
-  { provider: "hubspot", copyKey: "ConnectorsPanel.hubspotCopy", secret: "required" },
-  { provider: "discord", copyKey: "ConnectorsPanel.discordCopy", secret: "required" },
+  { provider: "hubspot", copyKey: "ConnectorsPanel.hubspotCopy", secret: "required", appPage: "https://developers.hubspot.com/" },
+  { provider: "discord", copyKey: "ConnectorsPanel.discordCopy", secret: "required", appPage: "https://discord.com/developers/applications" },
   {
     provider: "gitlab",
     copyKey: "ConnectorsPanel.gitlabCopy",
     secret: "optional",
+    appPage: "https://gitlab.com/-/user_settings/applications",
     hostPlaceholderKey: "ConnectorsPanel.oauthHostPlaceholderGitlab",
   },
 ];
@@ -254,24 +279,6 @@ const APP_OAUTH_PHASE_TONE: Partial<Record<McpOAuthPhase, PillTone>> = {
   error: "danger",
   cancelled: "neutral",
 };
-
-/** Separate from `APP_OAUTH_PHASE_TONE` because `verifying` is not an
- * `McpOAuthPhase` — the catalog flow proves the account with a live identity
- * call the MCP flow has no equivalent of. */
-const CONNECTOR_OAUTH_PHASE_TONE: Partial<Record<ConnectorOAuthPhase, PillTone>> = {
-  needs_client_id: "warning",
-  opening_browser: "warning",
-  waiting_for_browser: "warning",
-  exchanging_token: "warning",
-  verifying: "warning",
-  connected: "success",
-  error: "danger",
-  cancelled: "neutral",
-};
-
-/** Terminal phases: the Connect button is usable again and Cancel is not.
- * `idle` plus the store's own terminal set, so the two cannot drift. */
-export const CONNECTOR_OAUTH_DONE: ConnectorOAuthPhase[] = ["idle", ...CONNECTOR_OAUTH_TERMINAL];
 
 function lastAppErrorLine(message: string): string {
   const lines = message.trim().split("\n").filter((line) => line.trim().length > 0);
@@ -434,7 +441,7 @@ function AppConnectorCard({ template }: { template: AppConnectorTemplate }) {
             </div>
           )}
           {usesOAuth && phase === "error" && phaseInfo?.error && <p className="text-xs text-danger">{lastAppErrorLine(phaseInfo.error)}</p>}
-          {error && <p className="text-xs text-danger">{error}</p>}
+          {error && <p className="text-xs text-danger">{shownError(error)}</p>}
         </div>
       ) : (
         <div className="mt-3 flex flex-col gap-1.5">
@@ -518,6 +525,7 @@ function AppConnectorCard({ template }: { template: AppConnectorTemplate }) {
                 <div className="flex items-center gap-1.5">
                   <span className="shrink-0 text-[11px] text-faint">{t("ConnectorsPanel.appRedirectUriLabel")}</span>
                   <input
+                    aria-label={t("ConnectorsPanel.appRedirectUriLabel")}
                     type="text"
                     value={redirectUri}
                     readOnly
@@ -530,7 +538,7 @@ function AppConnectorCard({ template }: { template: AppConnectorTemplate }) {
             </div>
           )}
           {usesOAuth && phase === "error" && phaseInfo?.error && <p className="text-xs text-danger">{lastAppErrorLine(phaseInfo.error)}</p>}
-          {error && <p className="text-xs text-danger">{error}</p>}
+          {error && <p className="text-xs text-danger">{shownError(error)}</p>}
         </div>
       )}
     </article>
@@ -581,7 +589,7 @@ function GithubConnectCard() {
           {connected && (
             <p className="text-success">{t("ConnectorsPanel.githubConnectedAs", { login: connected.identity ?? "" })}</p>
           )}
-          {error && <p className="text-danger">{error}</p>}
+          {error && <p className="text-danger">{shownError(error)}</p>}
         </div>
         <Button size="sm" onClick={() => void handleConnect()} disabled={connecting} className="shrink-0">
           {connecting ? t("ConnectorsPanel.connectingButton") : t("ConnectorsPanel.githubConnectButton")}
@@ -671,7 +679,7 @@ function TokenConnectForm({ info, onDone }: { info: TokenProviderInfo; onDone: (
           className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
         />
       </div>
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDone} disabled={submitting}>
           {t("ConnectorsPanel.cancelButton")}
@@ -702,6 +710,7 @@ export function OAuthConnectForm({ info, onDone }: { info: OAuthProviderInfo; on
   const [clientSecret, setClientSecret] = useState("");
   const [redirectUri, setRedirectUri] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [changesApp, setChangesApp] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -712,7 +721,8 @@ export function OAuthConnectForm({ info, onDone }: { info: OAuthProviderInfo; on
   // pill over an untouched form. Only this mount's own attempt is rendered.
   const phase: ConnectorOAuthPhase = status?.phase ?? "idle";
   const inFlight = connecting && !CONNECTOR_OAUTH_DONE.includes(phase);
-  const showSecretField = info.secret !== "never";
+  const registered = useRegisteredApp(info.provider);
+  const needsApp = registered === false || changesApp;
   // The client ID is deliberately not required: left blank, the backend reuses
   // the registration already saved in the keychain for this provider, which is
   // what makes a second account of the same provider one click. Blank with
@@ -751,7 +761,7 @@ export function OAuthConnectForm({ info, onDone }: { info: OAuthProviderInfo; on
   return (
     <div className="rounded-lg border border-border bg-background p-3">
       <p className="rounded-md bg-surface-2 px-2.5 py-2 text-xs leading-5 text-muted">{t(info.copyKey)}</p>
-      {redirectUri && (
+      {needsApp && redirectUri && (
         <div className="mt-3 rounded-md border border-border bg-surface-2 px-2.5 py-2">
           <p className="text-[11px] font-semibold uppercase text-faint">{t("ConnectorsPanel.oauthRedirectUriLabel")}</p>
           <div className="mt-1 flex items-center gap-2">
@@ -770,6 +780,15 @@ export function OAuthConnectForm({ info, onDone }: { info: OAuthProviderInfo; on
             </Button>
           </div>
           <p className="mt-1 text-[11px] leading-4 text-muted">{t("ConnectorsPanel.oauthRedirectUriHint")}</p>
+          {info.appPage && (
+            <button
+              type="button"
+              onClick={() => void openUrl(info.appPage!)}
+              className="mt-1 cursor-pointer text-[11px] text-accent hover:underline"
+            >
+              {t("ConnectorsPanel.oauthOpenAppPage", { service: t(PROVIDER_LABEL_KEYS[info.provider]) })}
+            </button>
+          )}
         </div>
       )}
       <div className="mt-3 flex flex-col gap-2">
@@ -791,29 +810,23 @@ export function OAuthConnectForm({ info, onDone }: { info: OAuthProviderInfo; on
             className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
           />
         )}
-        <input
-          type="text"
-          value={clientId}
-          onChange={(event) => setClientId(event.target.value)}
-          placeholder={t("ConnectorsPanel.oauthClientIdPlaceholder")}
-          aria-label={t("ConnectorsPanel.oauthClientIdPlaceholder")}
-          autoComplete="off"
-          className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
-        />
-        {showSecretField && (
-          <input
-            type="password"
-            value={clientSecret}
-            onChange={(event) => setClientSecret(event.target.value)}
-            placeholder={t("ConnectorsPanel.oauthClientSecretPlaceholder")}
-            aria-label={t("ConnectorsPanel.oauthClientSecretPlaceholder")}
-            autoComplete="off"
-            className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
+        {registered && !changesApp && (
+          <p className="flex items-center justify-between gap-2 text-[11px] leading-4 text-muted">
+            {t("ConnectorsPanel.oauthRegisteredHint")}
+            <Button variant="ghost" size="sm" onClick={() => setChangesApp(true)}>
+              {t("ConnectorsPanel.oauthChangeAppButton")}
+            </Button>
+          </p>
+        )}
+        {needsApp && (
+          <OAuthAppFields
+            secret={info.secret}
+            clientId={clientId}
+            clientSecret={clientSecret}
+            onClientId={setClientId}
+            onClientSecret={setClientSecret}
           />
         )}
-        <p className="text-[11px] leading-4 text-muted">
-          {t(`ConnectorsPanel.oauthSecretHint_${info.secret}`)}
-        </p>
       </div>
       {attempted && phase !== "idle" && (
         <div className="mt-2">
@@ -932,7 +945,7 @@ function S3ConnectForm({ onDone }: { onDone: () => void }) {
           className="h-8 rounded-md border border-border bg-surface px-2.5 font-mono text-sm text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
         />
       </div>
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-2 text-xs text-danger">{shownError(error)}</p>}
       <div className="mt-3 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDone} disabled={submitting}>
           {t("ConnectorsPanel.cancelButton")}
@@ -951,16 +964,32 @@ const HEALTH_TONE: Record<"ok" | "error" | "unverified", PillTone> = {
   unverified: "neutral",
 };
 
-function AccountRow({ account }: { account: ConnectorAccount }) {
+/** What `connector_oauth::reconnect_error` says, and what it said before accounts
+ * could be reconnected. */
+const SIGN_IN_ENDED = /(Reconnect|connect it again) in Settings → Connectors/;
+
+export function AccountRow({ account }: { account: ConnectorAccount }) {
   const { t } = useT();
   const remove = useConnectorsStore((s) => s.remove);
   const reverify = useConnectorsStore((s) => s.reverify);
+  const readable = useConnectorsStore((s) => s.readable[account.id]);
   const Icon = PROVIDER_ICONS[account.provider];
 
   const [reverifying, setReverifying] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const oauth = OAUTH_PROVIDERS.find((info) => info.provider === account.provider);
+  const tokenPlaceholderKey =
+    account.provider === "s3"
+      ? "ConnectorsPanel.s3SecretKeyPlaceholder"
+      : TOKEN_PROVIDERS.find((info) => info.provider === account.provider)?.tokenPlaceholderKey;
+  // GitHub signs in with its own program, and an extension by itself.
+  const canReconnect = oauth !== undefined || tokenPlaceholderKey !== undefined;
+  // A service that is down for a while is no reason to sign in again.
+  const needsReconnect = readable === "reconnect" || SIGN_IN_ENDED.test(account.last_error ?? "");
 
   const health: "ok" | "error" | "unverified" = account.last_error
     ? "error"
@@ -1002,6 +1031,12 @@ function AccountRow({ account }: { account: ConnectorAccount }) {
             <RefreshCw size={12} className={reverifying ? "animate-spin" : ""} />
             {t("ConnectorsPanel.reverifyButton")}
           </Button>
+          {canReconnect && !reconnecting && (
+            <Button variant={needsReconnect ? "primary" : "ghost"} size="sm" onClick={() => setReconnecting(true)}>
+              <LogIn size={12} />
+              {t("ConnectorsPanel.reconnectButton")}
+            </Button>
+          )}
           {confirmingRemove ? (
             <span className="flex items-center gap-1">
               <Button variant="ghost" size="sm" onClick={() => setConfirmingRemove(false)} disabled={removing}>
@@ -1028,8 +1063,20 @@ function AccountRow({ account }: { account: ConnectorAccount }) {
           {t("ConnectorsPanel.lastVerifiedLabel", { date: formatDate(account.last_verified_at) })}
         </p>
       )}
-      {account.last_error && <p className="mt-1.5 text-xs text-danger">{account.last_error}</p>}
-      {actionError && <p className="mt-1.5 text-xs text-danger">{actionError}</p>}
+      {readable === "yes" && <p className="mt-1 text-xs text-faint">{t("ConnectorsPanel.readableHint")}</p>}
+      {readable === "reconnect" && <p className="mt-1.5 text-xs text-warning">{t("ConnectorsPanel.reconnectToReadHint")}</p>}
+      {account.last_error && <p className="mt-1.5 text-xs text-danger">{shownError(account.last_error)}</p>}
+      {actionError && <p className="mt-1.5 text-xs text-danger">{shownError(actionError)}</p>}
+      {reconnecting && oauth && (
+        <OAuthReconnect account={account} secret={oauth.secret} onDone={() => setReconnecting(false)} />
+      )}
+      {reconnecting && !oauth && tokenPlaceholderKey && (
+        <TokenReconnect
+          account={account}
+          tokenPlaceholderKey={tokenPlaceholderKey}
+          onDone={() => setReconnecting(false)}
+        />
+      )}
     </div>
   );
 }
@@ -1060,7 +1107,7 @@ function AuditExport() {
           {loading ? t("ConnectorsPanel.exportingButton") : t("ConnectorsPanel.exportAuditButton")}
         </Button>
       </div>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       {audit && (
         <pre className="max-h-64 overflow-auto rounded-md border border-border bg-surface-2 p-2 text-[11px] leading-4 text-muted">
           {JSON.stringify(audit, null, 2)}
@@ -1076,7 +1123,7 @@ function AuditExport() {
  *
  * - **Accounts** ("Connect a new account"): the `connectorsStore` catalog —
  *   GitHub via the `gh` CLI, Slack/Notion/Jira with a pasted token, S3/R2
- *   with access keys, and eleven providers over authorization-code OAuth
+ *   with access keys, and thirteen providers over authorization-code OAuth
  *   against an OAuth app the user registers themselves (`connector_oauth.rs`
  *   — no client credentials ship in this binary). Each one is proven with a
  *   live read-only identity call before it is saved and stored in the OS
@@ -1148,7 +1195,7 @@ export function ConnectorsPanel() {
     <div className="flex flex-col gap-3 py-2">
       <p className="text-xs text-muted">{t("ConnectorsPanel.description")}</p>
       <p className="rounded-md bg-surface-2 px-2 py-1.5 text-xs text-muted">{t("ConnectorsPanel.nonGoalNotice")}</p>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       <section className="rounded-lg border border-border bg-surface p-3">
         <h3 className="text-sm font-semibold text-foreground">{t("ConnectorsPanel.appConnectorsHeading")}</h3>

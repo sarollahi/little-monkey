@@ -5,6 +5,8 @@
 // each hardcoding the same identifier string independently — see the module
 // doc for the drift risk this replaces.
 pub mod agent_worktrees;
+// The same for a whole chat, made and removed only by the user.
+mod chat_worktrees;
 pub mod app_paths;
 // `pub` so a future `monkey-cli` parity command (matching `checkpoints`/`rules`/
 // `memory`/`web`/`verify` above) could reuse `publish_impl`/`remove_impl`
@@ -27,6 +29,15 @@ pub mod benchmark;
 // Native in-app browser pane: real tabbed child webviews (Claude-Desktop-
 // style) overlaid on the main webview via the `unstable` multiwebview API.
 pub mod browser_pane;
+// A chat turn in the resident runner reads and uses the page in that pane.
+pub mod agent_browser;
+mod page_picture;
+// The same in the user's own Chrome, through our extension.
+pub mod chrome_bridge;
+// How those turns reach the process that carries a step out.
+mod helper_requests;
+// An app of the user's in the iOS Simulator, on a Mac with Xcode.
+pub mod ios_simulator;
 // Disposable Chromium/CDP verification worker with request interception,
 // explicit origin grants, DNS re-checks, quotas, and durable evidence.
 pub mod browser_worker;
@@ -57,6 +68,7 @@ pub(crate) mod studio_vdn;
 pub(crate) mod studio_vdn_jobs;
 pub mod studio_parity;
 pub mod character_trainer;
+pub mod lora_training;
 pub mod studio_tools;
 // The two generation backends the app talks to but never ships: a ComfyUI the
 // user installed, and hosted OpenAI-compatible image APIs. HTTP only.
@@ -66,8 +78,13 @@ pub mod managed_runtime;
 // the one-step rollback the in-app updater takes before it replaces the install.
 pub mod self_integrity;
 // Shared bounded lexical declaration hints for coding-agent grep.
+pub mod file_tools;
+// Turns the text of a `write_file` call into a Word, Excel, PowerPoint or PDF file.
+pub mod document_writer;
 pub mod structural_grep;
 pub mod update_rollback;
+// Settings → Storage: what the app keeps on disk.
+mod storage_usage;
 // The stack registry and the embedding path, shared by v1 Knowledge Stacks
 // (`stacks`) and Knowledge 2.0 (`knowledge_service`/`knowledge_pipeline`).
 // Extracted out of `stacks` so that nothing shared lives in the module the v1→v2
@@ -152,6 +169,9 @@ pub mod runtime_telemetry;
 // endpoints. The module owns its media jobs so normal app shutdown can revoke
 // every grant and cancel every child/network task before Tauri exits.
 pub mod dictation;
+// Dictation into whatever app is in front, from a key for the whole computer.
+pub mod dictate_anywhere;
+mod linux_microphone;
 pub mod local_wake_word;
 pub mod local_whisper;
 pub mod m7_companion;
@@ -162,6 +182,10 @@ pub mod realtime_voice;
 // every command through the exact same Tauri commands chat/recipes/
 // knowledge/permissions already expose — see the module doc for why.
 pub mod command_palette;
+// "This chat is done" and "this chat needs you", shown by the operating system
+// while the app is out of sight.
+mod desktop_notice;
+mod turn_notifications;
 // Safe Desktop Control — a design-validation research spike (ROADMAP.md
 // Phase 5, "Safe Desktop Control", Status: Research). Off by default,
 // never reachable from bypass mode, every action gated behind an explicit
@@ -186,6 +210,7 @@ pub mod mlx_runtime;
 // authenticated LAN policy shared by the API server and user-owned runners.
 mod artifact_commands;
 pub mod channels;
+pub mod chat_search;
 pub mod chat_template_lab;
 pub mod checkpoints;
 pub mod compatibility_hub;
@@ -195,7 +220,8 @@ pub mod conformance;
 // directly, though none exists yet — the CLI installing itself onto its own
 // `PATH` isn't a meaningful operation).
 pub mod cli_install;
-mod git;
+pub mod git;
+mod global_keys;
 // `pub` so `monkey-cli`'s `embed_cli` module (RAG design doc slice 4 CLI parity)
 // can reuse `find_llama_server_binary`/`embed_server_args`/`EMBED_PORT`/
 // `LlamaState::for_embeddings` directly instead of re-implementing the
@@ -203,8 +229,17 @@ mod git;
 // same AppHandle-free-core reasoning as `stacks`/`checkpoints`/`rules` below,
 // just exposing a few specific items rather than a `*_impl` set (the rest of
 // this module's Tauri-command surface stays desktop-app-only).
+pub mod graphics_cards;
 pub mod llama;
 pub mod mcp;
+// Installs MCP servers that come as one `.mcpb` file.
+mod mcp_bundles;
+mod safe_zip;
+// Shows PDFs, pictures and Office files of the workspace.
+mod document_preview;
+// Saves a text file edited in the Files tab.
+mod file_save;
+mod navigation_guard;
 // Small, dependency-free stdio MCP servers embedded in the binary via
 // `include_str!` and materialized on demand under the app data dir — backs
 // `McpPanel.tsx`'s "quick add" templates that need a real local file (e.g.
@@ -231,6 +266,7 @@ pub mod hosted_oauth;
 // AppHandle-free core (bar the `AppState` config lock), same *_impl split as
 // `mcp`/`providers` above.
 pub mod connector_oauth;
+pub mod connector_reader;
 pub mod connectors;
 // Inbox Triage Agents (ROADMAP.md, Phase 3): read-only ranking/summarization
 // of GitHub/Slack/Jira work queues built on the Connector Catalog above, plus
@@ -265,6 +301,7 @@ pub mod stacks;
 // `pub` so `monkey-cli` (slice 4) can reuse `load_impl`/`PromptEntry` directly,
 // the same reasoning as `rules`/`checkpoints` above.
 pub mod prompts;
+mod pull_request;
 // Local revision history (diff/restore/branch/compare) for everything the user
 // authors — personas, snippets, skills, workflow definitions (roadmap K24 /
 // ROADMAP #3). `pub` for the same reason as `prompts`: `WorkflowService` and
@@ -284,9 +321,13 @@ mod skill_learning_commands;
 mod system;
 mod terminal;
 mod tools;
+mod tray;
 // Long-running agent shell commands that outlive the turn that started them
 // (`run_shell` with `run_in_background: true`) — see `background_shell.rs`.
 pub mod background_shell;
+// The same for a turn in the resident runner, which ends with its answer: each
+// command gets a supervisor process of its own.
+pub mod runner_shell;
 // The process-table lifecycle every bounded agent-controlled execution shares:
 // the verify runner, the hook runner and the sandbox run, which were bounded by
 // a resource controller long before any of them had a row.
@@ -347,6 +388,8 @@ pub mod web;
 // call `server::handle_request` directly for headless use, the same
 // AppHandle-free-core reasoning as `web`/`rules`/`memory` above.
 pub mod server;
+// The dev servers a user saved for a project, for the runner to start by name.
+pub mod dev_servers;
 // `pub` so `monkey-cli` (a later slice) can call `verify::run_command_impl`
 // directly, the same AppHandle-free-core reasoning as `web`/`rules`/`memory`
 // above.
@@ -356,6 +399,8 @@ pub mod verify;
 // directly, the same AppHandle-free-core reasoning as every other module
 // above.
 pub mod recipes;
+pub mod remote_checkpoints;
+pub mod remote_connection;
 // Platform-neutral execution contracts shared by every current and future
 // client. Keep this module free of Tauri types so the desktop app, CLI, ACP
 // bridge, daemon, workflows, and user-owned remote runners serialize the same
@@ -383,6 +428,10 @@ pub mod subsystem_audit;
 // neither should grow a second copy of the state machine.
 mod process_commands;
 pub mod process_table;
+// The "Keep this computer awake" setting, which follows the table above, and the
+// operating system request it holds while something runs.
+mod keep_awake;
+mod sleep_blocker;
 // The measuring half of the process table's resource ledger: what one OS pid
 // actually cost, plus an explicit reason for every field this platform will not
 // report. Separate from `process_table` because it is all platform syscalls and
@@ -406,6 +455,9 @@ pub mod resource_control_job;
 // today report a bare "address already in use" naming neither the winner nor
 // the reason. Where the shared pieces accumulate as D1 collapses them into one.
 pub mod http_policy;
+// How long, how many and from where: what a listener decides about a connection
+// before a request exists. Shared by every HTTP server of the app and the CLI.
+pub mod http_listener;
 // Pure, AppHandle-free allowlist and dispatch matrix shared by the legacy and
 // M3 HTTP implementations while D1 collapses them into one listener.
 pub mod http_route_registry;
@@ -472,6 +524,17 @@ pub mod sandbox_linux;
 // CreateProcess path needed to apply both at spawn.
 #[cfg(target_os = "windows")]
 pub mod sandbox_windows;
+// The Windows confinement of a saved dev server, which cannot work in an
+// AppContainer: it may use the network, and of the user's folder only the project.
+#[cfg(target_os = "windows")]
+pub mod windows_server_limit;
+// A Windows account for these servers, which the person can let the app make. With
+// it, tools like Next.js work in that confinement too.
+#[cfg(target_os = "windows")]
+pub mod windows_server_account;
+// What Node, npm and Git need to run in the AppContainer of the agent's commands.
+#[cfg(target_os = "windows")]
+pub mod windows_commands;
 // Local, single-machine "Team, Family, and Organization Mode" (ROADMAP.md
 // Phase 6): a named local profile switcher, capability-checked roles, and a
 // redacted audit export layered over `run_ledger`/`permissions`. See the
@@ -501,6 +564,8 @@ pub mod local_apps;
 // through, so no two of them share an app-data directory (or a run ledger).
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod updater_attack_tests;
 
 #[cfg(test)]
 mod extension_capability_tests;
@@ -754,9 +819,9 @@ pub struct AppState {
     /// clobbers the earlier one's change.
     pub api_server_config_lock: std::sync::Mutex<()>,
     /// Published tier-2 (interactive HTML) artifacts, keyed by a
-    /// server-generated uuid — served by the `artifact://` custom protocol
-    /// registered below. See `artifacts.rs`'s module doc for the full
-    /// security model; content lives only here in memory, never on disk.
+    /// server-generated uuid — served to the preview's frame from a local address
+    /// of their own. See `artifacts.rs`'s module doc for the full security model;
+    /// content lives only here in memory, never on disk.
     pub artifacts:
         std::sync::Mutex<std::collections::HashMap<String, artifacts::PublishedArtifact>>,
     /// Lazily opened app-private content-addressed store. The handle itself is
@@ -971,28 +1036,16 @@ pub fn run() {
         .expect("failed to initialize the desktop companion");
     let realtime_voice_state = realtime_voice::RealtimeVoiceState::production(&app_data_dir)
         .expect("failed to initialize realtime voice metrics");
-    let configured_companion_shortcut = m7_state
-        .overlay_shortcut()
-        .expect("failed to load the configured companion shortcut");
+    let dictate_anywhere_state =
+        dictate_anywhere::DictateAnywhereState::production(&app_data_dir);
     let palette_state = command_palette::CommandPaletteState::production(&app_data_dir)
         .expect("failed to initialize the command palette");
-    let configured_palette_shortcut = palette_state
-        .shortcut()
-        .expect("failed to load the configured command palette shortcut");
     // Machine-wide lock at <app_data>/desktop_control.lock so the local app
     // and the resident daemon (which constructs its own DesktopControlState)
     // can never drive real OS input simultaneously.
     let desktop_control_state = desktop_control::DesktopControlState::production_with_lock(
         app_data_dir.join("desktop_control.lock"),
     );
-    // Fixed (not user-configurable, unlike the companion overlay shortcut
-    // above) global emergency-stop hotkey — see ROADMAP.md's Safe Desktop
-    // Control acceptance criteria ("Emergency stop hotkey") and the design
-    // doc's kill-switch requirement. Registered on the same shortcut manager
-    // as the companion overlay shortcut (one `tauri_plugin_global_shortcut`
-    // plugin instance per app), disambiguated in the shared handler below by
-    // comparing the fired `Shortcut` against this parsed constant.
-    const DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT: &str = "CommandOrControl+Shift+Escape";
     // The full-product acceptance process may run beside another Tauri app on
     // the hosted desktop. It still exercises the emergency-stop implementation
     // through the normal desktop-control state, but must not claim the user's
@@ -1001,38 +1054,54 @@ pub fn run() {
         tauri_plugin_global_shortcut::Builder::new().build()
     } else {
         let desktop_control_emergency_stop_shortcut: tauri_plugin_global_shortcut::Shortcut =
-            DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT
+            global_keys::EMERGENCY_STOP
                 .parse()
                 .expect("the desktop control emergency-stop hotkey must be valid");
-        // All three global OS-level shortcuts share one plugin registration and
-        // one dispatching handler that tells them apart by comparing the fired
-        // Shortcut against each feature's configured value.
-        let companion_shortcut_parsed = configured_companion_shortcut
-            .parse::<tauri_plugin_global_shortcut::Shortcut>()
-            .expect("the configured companion shortcut must be valid");
-        let palette_shortcut_parsed = configured_palette_shortcut
-            .parse::<tauri_plugin_global_shortcut::Shortcut>()
-            .expect("the configured command palette shortcut must be valid");
+        // All global OS-level shortcuts share one plugin registration and one
+        // dispatching handler that tells them apart by comparing the fired
+        // Shortcut against each feature's value. That is read each time, because
+        // Settings can change it while the app runs. None is named here: the
+        // plugin ends the app when the system refuses one, see `global_keys`.
         tauri_plugin_global_shortcut::Builder::new()
-            .with_shortcut(configured_companion_shortcut.as_str())
-            .expect("the configured companion shortcut must be valid")
-            .with_shortcut(configured_palette_shortcut.as_str())
-            .expect("the configured command palette shortcut must be valid")
-            .with_shortcut(DESKTOP_CONTROL_EMERGENCY_STOP_SHORTCUT)
-            .expect("the desktop control emergency-stop hotkey must be valid")
             .with_handler(move |app, shortcut, event| {
-                if event.state != tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
+                if app
+                    .state::<dictate_anywhere::DictateAnywhereState>()
+                    .is_shortcut(shortcut)
+                {
+                    if pressed {
+                        dictate_anywhere::pressed(app);
+                    } else {
+                        dictate_anywhere::released(app);
+                    }
                     return;
                 }
+                if !pressed {
+                    return;
+                }
+                let is = |configured: Result<String, String>| {
+                    configured
+                        .ok()
+                        .and_then(|keys| {
+                            keys.parse::<tauri_plugin_global_shortcut::Shortcut>().ok()
+                        })
+                        .is_some_and(|keys| keys == *shortcut)
+                };
                 if *shortcut == desktop_control_emergency_stop_shortcut {
                     let state = app.state::<desktop_control::DesktopControlState>();
                     let _ = state.emergency_stop();
                     if let Some(overlay) = app.get_webview_window("companion-overlay") {
                         let _ = overlay.hide();
                     }
-                } else if *shortcut == companion_shortcut_parsed {
-                    let _ = m7_companion::show_overlay(app);
-                } else if *shortcut == palette_shortcut_parsed {
+                } else if is(app
+                    .state::<m7_companion::M7CompanionState>()
+                    .overlay_shortcut())
+                {
+                    let _ = m7_companion::toggle_overlay(app);
+                } else if is(app
+                    .state::<command_palette::CommandPaletteState>()
+                    .shortcut())
+                {
                     let _ = command_palette::show_palette(app);
                 }
             })
@@ -1050,18 +1119,37 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(url) = hosted_oauth::extract_deep_link_from_argv(&argv) {
                 hosted_oauth::handle_deep_link_urls(app, vec![url]);
+            } else if m7_companion::asked_for_companion(&argv) {
+                // On Windows this runs in a window procedure, where creating a
+                // webview would block.
+                let app = app.clone();
+                std::thread::spawn(move || m7_companion::toggle_overlay(&app));
+            } else if dictate_anywhere::asked_for_dictation(&argv) {
+                let app = app.clone();
+                std::thread::spawn(move || dictate_anywhere::toggle(&app));
+            } else {
+                // Started again: the window may be hidden, see `tray.rs`.
+                tray::open_main_window(app);
             }
         }))
+        .plugin(navigation_guard::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .on_webview_event(system::allow_reading_dropped_files)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                // It gives a new window the focus, which dictation must not take.
+                .with_denylist(&[dictate_anywhere::WINDOW])
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(global_shortcuts)
         .manage(AppState::default())
+        .manage(tray::TrayState::default())
         .manage(m3_state)
         .manage(quantization_state)
         .manage(unified_http_server::UnifiedHttpServerState::default())
@@ -1074,18 +1162,13 @@ pub fn run() {
         .manage(m7_state)
         .manage(realtime_voice_state)
         .manage(dictation::DictationRuntime::default())
+        .manage(turn_notifications::TurnNotificationState::default())
         .manage(palette_state)
+        .manage(global_keys::RefusedShortcuts::default())
+        .manage(dictate_anywhere_state)
         .manage(desktop_control_state)
-        // Tier-2 interactive-artifact protocol — serves a previously
-        // `artifact_publish`-ed document by id with a strict per-document
-        // CSP (`connect-src 'none'`, no capability granted to this scheme —
-        // see `artifacts.rs`'s module doc for the full security argument).
-        // The frontend's consuming iframe uses `sandbox="allow-scripts"`
-        // WITHOUT `allow-same-origin`, so this protocol is never reachable
-        // with IPC/cookies/storage regardless of what it serves.
-        .register_uri_scheme_protocol("artifact", |ctx, request| {
-            artifacts::handle_request(ctx.app_handle().state::<AppState>().inner(), &request)
-        })
+        .manage(keep_awake::KeepAwakeState::default())
+        .manage(std::sync::Arc::new(lora_training::LoraTrainingState::default()))
         .setup(move |app| {
             if full_product_e2e {
                 app.add_capability(FULL_PRODUCT_E2E_CAPABILITY)
@@ -1133,11 +1216,17 @@ pub fn run() {
             // start still fails closed if a present bundle is invalid.
             if let Ok(runtime_app_data) = app.profile_data_dir() {
                 let resource_dir = app.path().resource_dir().ok();
-                for spec in [
+                let mut specs = vec![
                     &managed_runtime::LLAMA,
                     &managed_runtime::LLAMA_TTS,
                     &managed_runtime::STABLE_DIFFUSION,
-                ] {
+                ];
+                // Only for those who chose graphics cards; an app update brings
+                // a new version that `monkey` and the daemon could not find.
+                if graphics_cards::engine_wanted() {
+                    specs.push(&managed_runtime::LLAMA_GPU);
+                }
+                for spec in specs {
                     if let Err(error) = managed_runtime::materialize_bundled_runtime_for(
                         spec,
                         resource_dir.as_deref(),
@@ -1279,6 +1368,20 @@ pub fn run() {
                 process_commands::reap_desktop_processes_at_startup(&reap_app, reap_state.inner());
             }
 
+            // After the reap above, so that a turn which died with the previous
+            // session is not mistaken for work.
+            keep_awake::start(app.handle().clone());
+            background_shell::follow_runner_shells(app.handle().clone());
+            agent_browser::serve(app.handle().clone());
+            if !full_product_e2e {
+                global_keys::reserve_at_startup(app.handle());
+            }
+            dictate_anywhere::register(app.handle());
+            if let Some(main) = app.get_webview("main") {
+                linux_microphone::allow(&main);
+            }
+            chrome_bridge::start(app.handle());
+
             // Move destinations for egress that belongs to no run onto the
             // ledger. Attributed destinations ride their run's own drain, which
             // an app making only unattributed requests never reaches — so
@@ -1363,15 +1466,31 @@ pub fn run() {
             browser_pane::browser_pane_set_bounds,
             browser_pane::browser_pane_set_visible,
             browser_pane::browser_pane_navigate,
+            browser_pane::browser_pane_clear_data,
             browser_pane::browser_pane_go_back,
             browser_pane::browser_pane_go_forward,
             browser_pane::browser_pane_reload,
             browser_pane::browser_pane_favicon,
+            agent_browser::browser_pane_answer_site,
+            ios_simulator::ios_simulator_available,
+            ios_simulator::ios_simulator_view,
+            ios_simulator::ios_simulator_run,
+            ios_simulator::ios_simulator_install,
+            ios_simulator::ios_simulator_picture,
+            ios_simulator::ios_simulator_touch,
+            chrome_bridge::chrome_extension_view,
+            chrome_bridge::chrome_extension_set_up,
+            chrome_bridge::chrome_extension_set_control,
+            chrome_bridge::chrome_extension_show_in_safari,
+            chrome_bridge::chrome_panels_show,
+            chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,
             cli_install::cli_install_set_enabled,
             llama::llama_start,
             llama::llama_stop,
             llama::llama_status,
+            graphics_cards::graphics_cards_status,
+            graphics_cards::graphics_cards_choose,
             llama::embed_server_start,
             llama::embed_server_stop,
             llama::embed_server_status,
@@ -1403,13 +1522,21 @@ pub fn run() {
             connectors::connectors_add_github,
             connectors::connectors_add_token,
             connectors::connectors_add_s3,
+            connectors::connectors_replace_token,
             connectors::connectors_add_extension,
             connectors::connectors_list_extension_options,
             connectors::connectors_remove,
             connectors::connectors_reverify,
             connectors::connectors_export_audit,
+            connector_reader::connectors_readable,
+            connector_reader::account_tools,
+            connector_reader::tool_search_accounts,
+            connector_reader::tool_read_account_item,
+            connector_reader::tool_read_calendar,
             connector_oauth::connectors_oauth_redirect_uri,
+            connector_oauth::connectors_oauth_registered,
             connector_oauth::connectors_oauth_connect,
+            connector_oauth::connectors_oauth_reconnect,
             connector_oauth::connectors_oauth_cancel,
             triage::triage_refresh,
             triage::triage_list,
@@ -1476,6 +1603,9 @@ pub fn run() {
             terminal::terminal_close,
             terminal::terminal_history,
             tools::tool_read_file,
+            document_preview::document_preview,
+            document_preview::file_view_bytes,
+            file_save::file_save,
             tools::tool_list_dir,
             tools::tool_grep,
             tools::tool_glob,
@@ -1519,6 +1649,8 @@ pub fn run() {
             memory::memory_studio_set_enabled,
             memory::memory_studio_delete,
             memory::memory_import,
+            memory::memory_history_restore,
+            memory::memory_history_clear,
             memory::memory_studio_set_pinned,
             memory::memory_studio_set_expiry,
             memory::memory_studio_merge,
@@ -1573,6 +1705,7 @@ pub fn run() {
             config_revisions::config_revisions_changes,
             checkpoints::checkpoint_begin,
             checkpoints::checkpoint_end,
+            checkpoints::checkpoint_finished,
             checkpoints::checkpoint_revert,
             checkpoints::checkpoint_reapply,
             m3_commands::m3_context_policies,
@@ -1588,6 +1721,7 @@ pub fn run() {
             checkpoints::checkpoint_simulate_restore,
             artifacts::artifact_publish,
             artifacts::artifact_remove,
+            document_writer::document_from_text,
             artifact_commands::artifact_blob_read_base64,
             workspace::set_primary_workspace_root,
             workspace::add_secondary_workspace_root,
@@ -1596,10 +1730,19 @@ pub fn run() {
             workspace::restore_workspace_roots,
             workspace::get_recent_workspaces,
             git::git_status,
+            chat_worktrees::chat_worktree_create,
+            chat_worktrees::chat_worktree_info,
+            chat_worktrees::chat_worktree_remove,
             git::git_commit,
             git::git_review,
             git::git_changed_files,
             git::git_file_diff,
+            pull_request::pull_request_status,
+            pull_request::pull_request_state,
+            pull_request::pull_request_merge,
+            pull_request::pull_request_merge_when_ready,
+            pull_request::pull_request_draft,
+            pull_request::pull_request_create,
             agent_worktrees::worktree_create,
             agent_worktrees::worktree_status,
             agent_worktrees::worktree_remove,
@@ -1615,6 +1758,8 @@ pub fn run() {
             mcp::mcp_restore_config,
             mcp::mcp_update_server,
             mcp::mcp_remove_server,
+            mcp_bundles::mcp_bundle_open,
+            mcp_bundles::mcp_bundle_install,
             mcp::mcp_set_enabled,
             mcp::mcp_connect,
             mcp::mcp_disconnect,
@@ -1634,6 +1779,12 @@ pub fn run() {
             system::open_in_editor,
             system::open_session_window,
             system::system_memory_info,
+            dev_servers::dev_servers_get,
+            dev_servers::dev_servers_save,
+            workspace_shell::command_folders_get,
+            workspace_shell::command_folders_set,
+            dev_servers::dev_server_account_get,
+            dev_servers::dev_server_account_set,
             verify::verify_get_config,
             verify::verify_set_config,
             verify::verify_run,
@@ -1843,6 +1994,9 @@ pub fn run() {
             update_rollback::update_snapshot_create,
             update_rollback::update_rollback_status,
             update_rollback::update_rollback_discard,
+            storage_usage::storage_report,
+            storage_usage::storage_clear_undo_history,
+            storage_usage::storage_clear_worktrees,
             update_rollback::update_rollback_apply,
             diagnostics::diagnostics_run,
             diagnostics::diagnostics_apply_fix,
@@ -2049,6 +2203,9 @@ pub fn run() {
             daemon_commands::autonomous_task_place_node,
             daemon_commands::autonomous_task_recover_node,
             daemon_commands::autonomous_task_control_node,
+            daemon_commands::remote_computers,
+            daemon_commands::remote_folder_check,
+            daemon_commands::remote_folder_look,
             daemon_commands::execution_targets_list,
             daemon_commands::execution_target_probe,
             daemon_commands::execution_target_add,
@@ -2096,8 +2253,16 @@ pub fn run() {
             local_apps::local_apps_list,
             local_apps::local_apps_unpublish,
             local_apps::local_apps_open,
+            tray::tray_configure,
             m7_companion::m7_overlay_show,
             m7_companion::m7_overlay_hide,
+            dictate_anywhere::dictate_anywhere_view,
+            dictate_anywhere::dictate_anywhere_finish,
+            dictate_anywhere::dictate_anywhere_close,
+            dictate_anywhere::dictate_anywhere_show,
+            dictate_anywhere::dictate_anywhere_write,
+            dictate_anywhere::dictate_anywhere_settings,
+            dictate_anywhere::dictate_anywhere_save,
             m7_companion::m7_overlay_submit,
             m7_companion::m7_config_get,
             m7_companion::m7_config_save,
@@ -2158,6 +2323,8 @@ pub fn run() {
             generation_commands::generation_remove_backend,
             generation_commands::generation_run,
             studio_video_jobs::generation_video_submit,
+            studio_video_jobs::generation_image_submit,
+            studio_video_jobs::generation_image_jobs,
             studio_video_jobs::generation_video_jobs,
             studio_video_jobs::generation_video_resume,
             studio_video_jobs::generation_video_cancel,
@@ -2187,6 +2354,20 @@ pub fn run() {
             character_trainer::character_portable_training_start,
             character_trainer::character_training_status,
             character_trainer::character_training_cancel,
+            lora_training::lora_training_overview,
+            lora_training::lora_training_inspect_dataset,
+            lora_training::lora_training_preflight,
+            lora_training::lora_training_start,
+            lora_training::lora_training_repeat,
+            lora_training::lora_training_status,
+            lora_training::lora_training_cancel,
+            lora_training::lora_training_delete_run,
+            lora_training::lora_adapter_delete,
+            lora_training::lora_adapter_set_active,
+            lora_training::lora_training_set_up,
+            lora_training::lora_training_set_up_status,
+            lora_training::lora_training_cancel_set_up,
+            lora_training::lora_training_remove_trainer,
             studio_parity::studio_workflow_run,
             generation_commands::studio_tools_running,
             generation_commands::studio_tool_import_catalog,
@@ -2213,6 +2394,8 @@ pub fn run() {
             command_palette::palette_show,
             command_palette::palette_config_get,
             command_palette::palette_config_save,
+            global_keys::refused_shortcuts,
+            turn_notifications::turn_notification_show,
             privacy_firewall::privacy_firewall_get_policy,
             privacy_firewall::privacy_firewall_save_policy,
             privacy_firewall::privacy_firewall_preview,
@@ -2243,26 +2426,43 @@ pub fn run() {
             desktop_control::tool_computer_set_value,
             runtime_pr_watcher::runtime_pr_watcher_state,
             runtime_pr_watcher::runtime_pr_watcher_check_now,
+            keep_awake::keep_awake_status,
+            keep_awake::keep_awake_set_mode,
         ])
-        .build(tauri::generate_context!())
+        .build(tauri::tauri_build_context!())
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
-        // Closing the last window a user can see must quit the app. Windows
-        // the app hides rather than closes — `companion-overlay` is hidden on
-        // dismiss (see `m7_companion::hide_overlay`) and built with
-        // `skip_taskbar(true)` — still count as live windows to the runtime,
-        // so without this the process survives its own UI: menu bar owned, no
-        // window on screen, and a dock click that opens nothing because
-        // `RunEvent::Reopen` goes unhandled.
-        if let tauri::RunEvent::WindowEvent {
-            event: tauri::WindowEvent::Destroyed,
-            ..
-        } = &event
-        {
-            if !any_window_visible(app_handle) {
+        // Closing the last window a user can see must quit the app, unless it
+        // was asked to keep running in the tray. Windows the app hides rather
+        // than closes — `companion-overlay` is hidden on dismiss (see
+        // `m7_companion::hide_overlay`) and built with `skip_taskbar(true)` —
+        // still count as live windows to the runtime, so without this the
+        // process survives its own UI: menu bar owned, and no window on screen.
+        match &event {
+            tauri::RunEvent::WindowEvent {
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } if !tray::keeps_running(app_handle) && !any_window_visible(app_handle) => {
                 app_handle.exit(0);
             }
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" && tray::keeps_running(app_handle) => {
+                api.prevent_close();
+                if let Some(window) = app_handle.get_webview_window(label) {
+                    let _ = window.hide();
+                }
+            }
+            // A click on the icon in the Dock.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => tray::open_main_window(app_handle),
+            _ => {}
         }
 
         // `App::run` never returns — once the event loop is done, the
@@ -2282,9 +2482,14 @@ pub fn run() {
         // either process needs) — is the only chance those child processes
         // get to actually be killed before the process itself exits.
         if let tauri::RunEvent::Exit = event {
+            sessions::finish_pending_save();
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();
+
+            app_handle
+                .state::<std::sync::Arc<lora_training::LoraTrainingState>>()
+                .interrupt_and_wait(std::time::Duration::from_secs(5));
 
             let m3 = app_handle.state::<m3_commands::M3CommandState>();
             let _ = m3.cancel_all_and_shutdown_owned(std::time::Duration::from_secs(5));

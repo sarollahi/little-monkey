@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import type { RecipeSchedulerAuthority } from "../lib/recipeScheduleClient";
 import { errorMessage } from "../lib/errors";
+import { translate } from "../lib/i18n";
 
 /** Emitted by the backend after a successful `automations_save` (see
  * src-tauri/src/automations.rs), with the saving window's label as payload —
@@ -167,7 +168,7 @@ async function rehydrateFromFile(): Promise<void> {
     if (raw !== null && !fromFile) {
       useAutomationsStore.setState({
         hydrated: false,
-        persistError: "Saved automations are invalid; daemon schedules were left unchanged.",
+        persistError: translate("AutomationsStore.savedAutomationsInvalidDaemonSchedules"),
       });
       return;
     }
@@ -197,7 +198,7 @@ export async function hydrateAutomations(): Promise<void> {
       if (pendingPayload !== null) return;
       void rehydrateFromFile();
     }).catch((err: unknown) => {
-      console.error("Failed to subscribe to cross-window automations sync", err);
+      console.error(translate("AutomationsStore.failedSubscribeCrossWindowAutomations"), err);
     });
   }
 
@@ -207,7 +208,7 @@ export async function hydrateAutomations(): Promise<void> {
     if (raw !== null && !fromFile) {
       useAutomationsStore.setState({
         hydrated: false,
-        persistError: "Saved automations are invalid; daemon schedules were left unchanged.",
+        persistError: translate("AutomationsStore.savedAutomationsInvalidDaemonSchedules"),
       });
       return;
     }

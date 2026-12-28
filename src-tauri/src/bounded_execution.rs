@@ -250,10 +250,23 @@ impl BoundedExecution {
         workspace: Option<String>,
         limits: ProcessLimits,
     ) -> Result<Self, AdmissionFailure> {
+        let external_id = format!("{}-{}", kind.tag(), uuid::Uuid::new_v4());
+        Self::admit_as(projector, kind, external_id, workspace, limits)
+    }
+
+    /// [`Self::admit`] for an execution that already has an id of its own, which
+    /// must never have been used before.
+    pub fn admit_as(
+        projector: Arc<dyn ProcessProjector>,
+        kind: ProcessKind,
+        external_id: String,
+        workspace: Option<String>,
+        limits: ProcessLimits,
+    ) -> Result<Self, AdmissionFailure> {
         let mut execution = BoundedExecution {
             projector,
             kind,
-            external_id: format!("{}-{}", kind.tag(), uuid::Uuid::new_v4()),
+            external_id,
             parent: None,
             workspace,
             limits,

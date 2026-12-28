@@ -33,6 +33,8 @@ Useful chat flags:
 - `--persona <slash-command>`, repeatable `--stack <name>` — attach saved context.
 - `--verify` / `--no-verify`, `--subagents`, `--no-rules`, `--no-mcp` — opt into verification or subagents, or suppress configured context.
 - `--temperature`, `--top-p`, `--seed`, `--stop`, `--num-predict`, `--system`, `--format`, `--verbose`, `--attach-images` — generation controls.
+- `--max-rounds <n>` — how many rounds of tool calls one turn may take before it stops and leaves a progress report; 100 by default. A recipe's own `max_iterations` wins over it, and a recipe that sets none keeps 25.
+- `--no-compaction` — never shorten earlier messages when a conversation is about to outgrow the model's context window. By default the oldest exchanges are summarized at 85% of the window.
 - `--num-ctx` — managed-runtime or Ollama context size; `--keepalive`, `--think`, `--hidethinking` remain Ollama-native.
 
 Ollama-daemon compatibility commands still require a user-installed Ollama runtime:
@@ -231,6 +233,9 @@ monkey workspace push <path> [--workspace-id <id>] [--output transfer.json]
 monkey workspace result <result.json> --workspace <path> --base-digest <digest>
 monkey runner probe
 monkey runner serve --stdio
+monkey runner tools
+monkey runner computers
+monkey runner check-folder ssh:devbox /home/me/project
 ```
 
 `workspace result` refuses a changed base and checks Git patches before

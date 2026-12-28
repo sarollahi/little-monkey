@@ -65,6 +65,13 @@
 //!   queued daemon turn replaying a frozen prompt never re-reads memory and
 //!   so never updates it.
 //!
+//! Every one of these changes, except the `last_used_at` stamp, also goes into
+//! the revision history the other user-authored stores use
+//! (`config_revisions.rs`, kind [`MEMORY_REVISION_KIND`], one log per scope).
+//! A scope can be put back to any state in it ([`restore_scope_impl`]), so a
+//! forgotten fact stays in the history until that is cleared
+//! ([`clear_history_impl`]); it reaches no prompt from there.
+//!
 //! Provenance in Memory Studio is answered from the stored record alone —
 //! `source` (`"agent"` vs `"user"`), `source_turn_id` (set when
 //! `tool_remember` ran inside a specific chat turn), `merged_from`, and
@@ -95,6 +102,7 @@
 //! validation — there is no frontend equivalent for "add a fact to an
 //! arbitrary project scope" to build that from.
 
+use crate::config_revisions::{self, RecordRequest};
 use crate::process_lock::CrossProcessFileLock;
 use std::collections::HashMap;
 use std::io::ErrorKind;
@@ -380,6 +388,141 @@ pub fn save_impl(path: &Path, memories: &MemoriesFile) -> Result<(), String> {
     Ok(())
 }
 
+/// Revision kind for learned memory, one log per scope: a merge or an import
+/// changes several facts at once, and only the scope as a whole can be put back
+/// without leaving a merged fact beside the originals it replaced.
+pub const MEMORY_REVISION_KIND: &str = "memory";
+
+/// What a history entry says happened. The history list shows the action in the
+/// reader's language, so a new one belongs in `src/lib/revisionLabels.ts` too.
+fn label_for(action: &str, text: &str) -> String {
+    format!("{action}: {}", text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// A scope as its history keeps it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ScopeSnapshot {
+    facts: Vec<Fact>,
+}
+
+/// `None` for a scope without facts. When a prompt last used a fact is left out:
+/// it moves with every conversation and is nothing anyone changed.
+fn snapshot_of(memories: &MemoriesFile, scope: &str) -> Option<String> {
+    let mut facts = memories.projects.get(scope)?.facts.clone();
+    if facts.is_empty() {
+        return None;
+    }
+    for fact in &mut facts {
+        fact.last_used_at = None;
+    }
+    serde_json::to_string_pretty(&ScopeSnapshot { facts }).ok()
+}
+
+fn revision_root_for(path: &Path) -> PathBuf {
+    config_revisions::revision_root(path.parent().unwrap_or(Path::new(".")))
+}
+
+/// [`save_impl`] for a change someone made, as opposed to a `last_used_at`
+/// stamp: also adds it to the history. The caller holds [`write_lock`], so the
+/// file on disk is still the state before the change.
+fn save_change(path: &Path, memories: &MemoriesFile, label: &str) -> Result<(), String> {
+    let before = load_impl(path)?;
+    save_impl(path, memories)?;
+    record_change(path, &before, memories, label);
+    Ok(())
+}
+
+/// Adds every scope that differs to its history. A history that cannot be
+/// written never fails the change itself, which is already saved.
+///
+/// The first change to a scope also records what was there before it. Without
+/// that, facts older than the history could not be brought back.
+fn record_change(path: &Path, before: &MemoriesFile, after: &MemoriesFile, label: &str) {
+    let root = revision_root_for(path);
+    let change_id = config_revisions::new_change_id();
+    let scopes: std::collections::BTreeSet<&String> =
+        before.projects.keys().chain(after.projects.keys()).collect();
+    for scope in scopes {
+        let (old, new) = (snapshot_of(before, scope), snapshot_of(after, scope));
+        if old == new {
+            continue;
+        }
+        let record = |label: &str, content: String, change_id: String| {
+            let _ = config_revisions::record(
+                &root,
+                MEMORY_REVISION_KIND,
+                scope,
+                RecordRequest {
+                    branch: None,
+                    base_revision_id: None,
+                    label: label.to_string(),
+                    content,
+                    change_id: Some(change_id),
+                },
+            );
+        };
+        let started = config_revisions::head(&root, MEMORY_REVISION_KIND, scope, None);
+        if let (Ok(None), Some(old)) = (started, old) {
+            record("Before the first change", old, config_revisions::new_change_id());
+        }
+        let empty = || serde_json::to_string_pretty(&ScopeSnapshot { facts: Vec::new() });
+        if let Some(new) = new.or_else(|| empty().ok()) {
+            record(label, new, change_id.clone());
+        }
+    }
+}
+
+/// Puts one scope back to a state from its history, as a change of its own. The
+/// snapshot is checked first: the history is a plain file that anyone can edit,
+/// and what it says would reach every prompt.
+pub fn restore_scope_impl(path: &Path, root: &str, snapshot: &str) -> Result<usize, String> {
+    let ScopeSnapshot { mut facts } = serde_json::from_str(snapshot)
+        .map_err(|e| format!("This state of the memory cannot be read: {e}"))?;
+    let mut ids = std::collections::HashSet::new();
+    for fact in &facts {
+        let length = fact.text.chars().count();
+        if fact.text.trim().is_empty() || length > MAX_FACT_CHARS {
+            return Err(format!(
+                "This state of the memory holds a fact of {length} characters; 1 to {MAX_FACT_CHARS} are allowed."
+            ));
+        }
+        if fact.id.is_empty() || !ids.insert(fact.id.clone()) {
+            return Err("This state of the memory holds the same fact twice.".to_string());
+        }
+    }
+    let _lock = write_lock(path)?;
+    let mut memories = load_impl(path)?;
+    let used: HashMap<String, Option<String>> = memories
+        .projects
+        .get(root)
+        .map(|project| &project.facts)
+        .into_iter()
+        .flatten()
+        .map(|fact| (fact.id.clone(), fact.last_used_at.clone()))
+        .collect();
+    for fact in &mut facts {
+        fact.last_used_at = used.get(&fact.id).cloned().flatten();
+    }
+    let count = facts.len();
+    if facts.is_empty() {
+        memories.projects.remove(root);
+    } else {
+        memories
+            .projects
+            .insert(root.to_string(), ProjectMemory { facts });
+    }
+    save_change(path, &memories, "Restored")?;
+    Ok(count)
+}
+
+/// Deletes one scope's history, which is what makes a forgotten fact gone for
+/// good. The facts it holds now stay.
+pub fn clear_history_impl(path: &Path, root: &str) -> Result<(), String> {
+    let _lock = write_lock(path)?;
+    config_revisions::forget(&revision_root_for(path), MEMORY_REVISION_KIND, root)
+        .map_err(|e| e.to_string())
+}
+
 /// Path of the cross-process lock guarding this store's read-modify-write.
 fn lock_file_path(path: &Path) -> PathBuf {
     path.with_extension("json.lock")
@@ -486,6 +629,20 @@ pub fn add_fact_impl(
     source: &str,
     source_turn_id: Option<&str>,
 ) -> Result<Fact, String> {
+    store_fact(path, root, text, source, source_turn_id, true)
+}
+
+/// [`add_fact_impl`], with its history entry optional for [`import_impl`]:
+/// hundreds of imported facts are one change, and one entry each would push
+/// everything else out of the history.
+fn store_fact(
+    path: &Path,
+    root: &str,
+    text: &str,
+    source: &str,
+    source_turn_id: Option<&str>,
+    recorded: bool,
+) -> Result<Fact, String> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return Err("Fact text must not be empty".to_string());
@@ -541,7 +698,11 @@ pub fn add_fact_impl(
         retired_at: None,
     };
     project.facts.push(fact.clone());
-    save_impl(path, &memories)?;
+    if recorded {
+        save_change(path, &memories, &label_for("Remembered", &fact.text))?;
+    } else {
+        save_impl(path, &memories)?;
+    }
     Ok(fact)
 }
 
@@ -579,7 +740,7 @@ pub fn update_fact_impl(path: &Path, root: &str, id: &str, text: &str) -> Result
         fact.text = trimmed.to_string();
         fact.clone()
     };
-    save_impl(path, &memories)?;
+    save_change(path, &memories, &label_for("Edited", &updated.text))?;
     Ok(updated)
 }
 
@@ -605,7 +766,8 @@ pub fn set_enabled_impl(path: &Path, root: &str, id: &str, enabled: bool) -> Res
         fact.enabled = enabled;
         fact.clone()
     };
-    save_impl(path, &memories)?;
+    let action = if enabled { "Turned on" } else { "Turned off" };
+    save_change(path, &memories, &label_for(action, &updated.text))?;
     Ok(updated)
 }
 
@@ -646,7 +808,8 @@ pub fn set_pinned_impl(path: &Path, root: &str, id: &str, pinned: bool) -> Resul
         fact.pinned = pinned;
         fact.clone()
     };
-    save_impl(path, &memories)?;
+    let action = if pinned { "Pinned" } else { "Unpinned" };
+    save_change(path, &memories, &label_for(action, &updated.text))?;
     Ok(updated)
 }
 
@@ -759,7 +922,7 @@ pub fn set_expiry_impl(
         fact.expires_at = normalized;
         fact.clone()
     };
-    save_impl(path, &memories)?;
+    save_change(path, &memories, &label_for("Expiry changed", &updated.text))?;
     Ok(updated)
 }
 
@@ -797,7 +960,7 @@ pub fn purge_expired_impl(path: &Path) -> Result<usize, String> {
         project.facts.retain(|f| !doomed.iter().any(|d| d == &f.id));
     }
     if removed > 0 {
-        save_impl(path, &memories)?;
+        save_change(path, &memories, "Expired facts deleted")?;
     }
     Ok(removed)
 }
@@ -846,7 +1009,7 @@ pub fn garden_exact_agent_duplicates_impl(path: &Path, root: &str) -> Result<usi
         });
         merged += 1;
     }
-    if merged > 0 {save_impl(path, &data)?;}
+    if merged > 0 {save_change(path, &data, "Duplicates merged")?;}
     Ok(merged)
 }
 
@@ -957,7 +1120,7 @@ pub fn garden_conservative_semantic_review_impl(
         });
         count+=1;
     }
-    if count>0 {save_impl(path,&data)?;}
+    if count>0 {save_change(path,&data,"Duplicates merged")?;}
     Ok(GardenSemanticReview{merged_groups:count,
         unresolved_contradictions:unresolved})
 }
@@ -1364,7 +1527,7 @@ pub fn merge_guarded_impl(
         }
     }
     project.facts.push(merged.clone());
-    save_impl(path, &memories)?;
+    save_change(path, &memories, &label_for("Merged", &merged.text))?;
     Ok(merged)
 }
 
@@ -1381,8 +1544,7 @@ pub fn merge_guarded_impl(
 /// not re-check [`MAX_PINNED_PER_PROJECT`] either: putting back exactly what
 /// a merge retired is the undo's whole contract, so a scope that was pinned
 /// up to the ceiling in the meantime lands one over it rather than silently
-/// dropping a pin. There is no revision history in
-/// this module (unlike `rules.rs`), and the soft-retire is the whole undo.
+/// dropping a pin. The merged text itself stays in the scope's history.
 pub fn unmerge_impl(path: &Path, root: &str, id: &str) -> Result<usize, String> {
     let _lock = write_lock(path)?;
     let mut memories = load_impl(path)?;
@@ -1416,7 +1578,7 @@ pub fn unmerge_impl(path: &Path, root: &str, id: &str) -> Result<usize, String> 
         }
     }
     project.facts.retain(|f| f.id != id);
-    save_impl(path, &memories)?;
+    save_change(path, &memories, &label_for("Merge undone", &merged.text))?;
     Ok(restored)
 }
 
@@ -1512,7 +1674,7 @@ pub fn clear_impl(path: &Path, root: &str) -> Result<(), String> {
     let _lock = write_lock(path)?;
     let mut memories = load_impl(path)?;
     if memories.projects.remove(root).is_some() {
-        save_impl(path, &memories)?;
+        save_change(path, &memories, "All facts forgotten")?;
     }
     Ok(())
 }
@@ -1537,9 +1699,11 @@ pub fn delete_fact_impl(path: &Path, root: &str, id: &str) -> Result<(), String>
     if let Some(project) = memories.projects.get_mut(root) {
         let before = project.facts.len();
         let doomed = merge_closure(&project.facts, vec![id.to_string()]);
+        let text = project.facts.iter().find(|f| f.id == id);
+        let label = label_for("Forgotten", text.map_or("", |f| &f.text));
         project.facts.retain(|f| !doomed.iter().any(|d| d == &f.id));
         if project.facts.len() != before {
-            save_impl(path, &memories)?;
+            save_change(path, &memories, &label)?;
         }
     }
     Ok(())
@@ -1699,6 +1863,7 @@ pub fn list_all_impl(path: &Path) -> Result<Vec<MemoryEntry>, String> {
 /// An entry with an unknown/missing scope, or one that fails validation, is
 /// recorded in `errors` and does not abort the rest of the import.
 pub fn import_impl(path: &Path, entries: &[MemoryExportEntry]) -> MemoryImportSummary {
+    let before = load_impl(path).unwrap_or_default();
     let mut added = 0usize;
     let mut skipped_duplicate = 0usize;
     let mut errors = Vec::new();
@@ -1743,12 +1908,13 @@ pub fn import_impl(path: &Path, entries: &[MemoryExportEntry]) -> MemoryImportSu
             continue;
         }
 
-        match add_fact_impl(
+        match store_fact(
             path,
             &root,
             &entry.text,
             &entry.source,
             entry.source_turn_id.as_deref(),
+            false,
         ) {
             Ok(fact) => {
                 added += 1;
@@ -1761,6 +1927,9 @@ pub fn import_impl(path: &Path, entries: &[MemoryExportEntry]) -> MemoryImportSu
     if !restored.is_empty() {
         if let Err(e) = apply_imported_lifecycle(path, &restored, &duplicates, &mut errors) {
             errors.push(e);
+        }
+        if let (Ok(_lock), Ok(after)) = (write_lock(path), load_impl(path)) {
+            record_change(path, &before, &after, "Imported");
         }
     }
 
@@ -2344,6 +2513,37 @@ pub fn memory_studio_delete(
     delete_fact_impl(&path, &studio_scope(project_root), &id)
 }
 
+/// Put one scope back to a state from its history — see [`restore_scope_impl`].
+#[tauri::command]
+pub fn memory_history_restore(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    project_root: Option<String>,
+    snapshot: String,
+) -> Result<usize, String> {
+    let path = memories_file_path(&app)?;
+    let _lock = state
+        .memory_lock
+        .lock()
+        .map_err(|_| "Memory lock poisoned".to_string())?;
+    restore_scope_impl(&path, &studio_scope(project_root), &snapshot)
+}
+
+/// Delete one scope's history — see [`clear_history_impl`].
+#[tauri::command]
+pub fn memory_history_clear(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    project_root: Option<String>,
+) -> Result<(), String> {
+    let path = memories_file_path(&app)?;
+    let _lock = state
+        .memory_lock
+        .lock()
+        .map_err(|_| "Memory lock poisoned".to_string())?;
+    clear_history_impl(&path, &studio_scope(project_root))
+}
+
 /// Import memories from a file previously written by `memoryStudio.ts`'s
 /// `exportMemories`. See [`import_impl`].
 #[tauri::command]
@@ -2367,21 +2567,12 @@ pub fn memory_import(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
+    /// In a folder of its own, because the history lies beside the file.
     fn temp_path() -> PathBuf {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!(
-            "little_monkey_memory_test_{}_{}_{}.json",
-            std::process::id(),
-            n,
-            nanos
-        ))
+        let dir = crate::test_support::unique_app_data_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(MEMORIES_FILE)
     }
 
     /// Shared with `rulesStore.test.ts`'s canonical-fixture test (which reads
@@ -3854,5 +4045,141 @@ mod tests {
         assert_eq!(last_used, vec![Some("2026-02-03T04:05:06.000Z")]);
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    fn history_labels(path: &Path, scope: &str) -> Vec<String> {
+        config_revisions::history(&revision_root_for(path), MEMORY_REVISION_KIND, scope, None)
+            .unwrap()
+            .into_iter()
+            .map(|revision| revision.label)
+            .collect()
+    }
+
+    fn state_before_last(path: &Path, scope: &str) -> String {
+        let root = revision_root_for(path);
+        let all = config_revisions::history(&root, MEMORY_REVISION_KIND, scope, None).unwrap();
+        config_revisions::get(&root, MEMORY_REVISION_KIND, scope, &all[1].revision_id)
+            .unwrap()
+            .content
+    }
+
+    #[test]
+    fn every_change_to_a_fact_is_in_the_history_and_using_it_is_not() {
+        let path = temp_path();
+        let fact = add_fact_impl(&path, "/p", "likes tea", "user", None).unwrap();
+        let other = add_fact_impl(&path, "/p", "likes cake", "user", None).unwrap();
+        update_fact_impl(&path, "/p", &fact.id, "likes green tea").unwrap();
+        set_enabled_impl(&path, "/p", &fact.id, false).unwrap();
+        set_enabled_impl(&path, "/p", &fact.id, false).unwrap();
+        set_enabled_impl(&path, "/p", &fact.id, true).unwrap();
+        set_pinned_impl(&path, "/p", &fact.id, true).unwrap();
+        set_expiry_impl(&path, "/p", &fact.id, Some("2099-01-01")).unwrap();
+        let ids = [fact.id.clone(), other.id.clone()];
+        let merged = merge_impl(&path, "/p", &ids, Some("likes tea and cake")).unwrap();
+        unmerge_impl(&path, "/p", &merged.id).unwrap();
+        assert_eq!(mark_used_impl(&path, &ids).unwrap(), 2);
+        delete_fact_impl(&path, "/p", &fact.id).unwrap();
+        clear_impl(&path, "/p").unwrap();
+
+        let mut labels = history_labels(&path, "/p");
+        labels.reverse();
+        assert_eq!(
+            labels,
+            [
+                "Remembered: likes tea",
+                "Remembered: likes cake",
+                "Edited: likes green tea",
+                "Turned off: likes green tea",
+                "Turned on: likes green tea",
+                "Pinned: likes green tea",
+                "Expiry changed: likes green tea",
+                "Merged: likes tea and cake",
+                "Merge undone: likes tea and cake",
+                "Forgotten: likes green tea",
+                "All facts forgotten",
+            ]
+        );
+        assert!(!state_before_last(&path, "/p").contains("last_used_at\": \"2"));
+    }
+
+    #[test]
+    fn a_forgotten_fact_can_be_brought_back_until_the_history_is_cleared() {
+        let path = temp_path();
+        let kept = add_fact_impl(&path, "/p", "likes tea", "user", None).unwrap();
+        let gone = add_fact_impl(&path, "/p", "likes cake", "agent", Some("turn")).unwrap();
+        add_fact_impl(&path, GLOBAL_SCOPE_KEY, "speaks Swedish", "user", None).unwrap();
+        mark_used_impl(&path, std::slice::from_ref(&kept.id)).unwrap();
+        delete_fact_impl(&path, "/p", &gone.id).unwrap();
+
+        let earlier = state_before_last(&path, "/p");
+        assert_eq!(restore_scope_impl(&path, "/p", &earlier).unwrap(), 2);
+        let facts = load_impl(&path).unwrap().projects["/p"].facts.clone();
+        assert_eq!(facts[1], gone);
+        assert!(facts[0].last_used_at.is_some(), "still knows when it was used");
+        assert_eq!(history_labels(&path, "/p")[0], "Restored");
+        assert_eq!(history_labels(&path, GLOBAL_SCOPE_KEY).len(), 1, "no other scope");
+
+        clear_history_impl(&path, "/p").unwrap();
+        assert!(history_labels(&path, "/p").is_empty());
+        assert_eq!(history_labels(&path, GLOBAL_SCOPE_KEY).len(), 1);
+        assert_eq!(list_impl(&path, Some("/p")).unwrap().len(), 3, "the facts stay");
+        clear_history_impl(&path, "/never").unwrap();
+    }
+
+    #[test]
+    fn the_first_change_also_keeps_what_was_there_before_the_history() {
+        let path = temp_path();
+        std::fs::write(
+            &path,
+            r#"{"version":1,"projects":{"/p":{"facts":[{"id":"a","text":"old","source":"user","created_at":"2026-01-01T00:00:00.000Z"}]}}}"#,
+        )
+        .unwrap();
+        delete_fact_impl(&path, "/p", "a").unwrap();
+        assert_eq!(
+            history_labels(&path, "/p"),
+            ["Forgotten: old", "Before the first change"]
+        );
+        restore_scope_impl(&path, "/p", &state_before_last(&path, "/p")).unwrap();
+        assert_eq!(list_impl(&path, Some("/p")).unwrap()[0].text, "old");
+    }
+
+    #[test]
+    fn an_import_is_one_change() {
+        let path = temp_path();
+        for text in ["one", "two", "three"] {
+            add_fact_impl(&path, "/p", text, "user", None).unwrap();
+        }
+        let entries: Vec<MemoryExportEntry> = list_all_impl(&path)
+            .unwrap()
+            .into_iter()
+            .map(|entry| MemoryExportEntry {
+                entry,
+                redacted: false,
+            })
+            .collect();
+        let other = temp_path();
+        assert_eq!(import_impl(&other, &entries).added, 3);
+        assert_eq!(history_labels(&other, "/p"), ["Imported"]);
+    }
+
+    #[test]
+    fn a_state_that_was_tampered_with_is_refused() {
+        let path = temp_path();
+        let fact = add_fact_impl(&path, "/p", "likes tea", "user", None).unwrap();
+        let state = |facts: Vec<Fact>| serde_json::to_string(&ScopeSnapshot { facts }).unwrap();
+        let mut long = fact.clone();
+        long.text = "x".repeat(MAX_FACT_CHARS + 1);
+        let mut empty = fact.clone();
+        empty.text = " ".to_string();
+        for bad in [
+            "{".to_string(),
+            state(vec![long]),
+            state(vec![empty]),
+            state(vec![fact.clone(), fact.clone()]),
+        ] {
+            assert!(restore_scope_impl(&path, "/p", &bad).is_err());
+        }
+        assert_eq!(load_impl(&path).unwrap().projects["/p"].facts, [fact]);
+        assert_eq!(history_labels(&path, "/p").len(), 1);
     }
 }

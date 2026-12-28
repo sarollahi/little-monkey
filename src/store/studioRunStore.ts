@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import { errorMessage } from "../lib/errors";
-import { isVideoTask, studioClient, type GenerationRequest } from "../lib/studioClient";
+import { isVideoTask, studioClient, type GenerationRequest, type VideoJob } from "../lib/studioClient";
 
 /**
  * Studio's in-flight generations, held outside the panel that starts them.
@@ -62,6 +62,7 @@ interface StudioRunStore {
 
 /** Runs the user stopped: their rejection is expected, not an error to show. */
 const stopped = new Set<string>();
+const imageSubmissions = new Map<string, Promise<VideoJob>>();
 
 let unlisten: Promise<() => void> | null = null;
 
@@ -103,16 +104,17 @@ async function drain(): Promise<void> {
       progress: { jobId: null, phase: "submitted", queuePosition: 0, percent: null, step: null, totalSteps: null },
     }));
     try {
-      if (isVideoTask(next.request.task)) {
+      if (isVideoTask(next.request.task) || imageSubmissions.has(next.id)) {
         // Persist *before* sampling. The backend owns the render even if this
         // webview is destroyed; reopening Studio recovers the durable ledger.
-        const job = await studioClient.videoSubmit(next.request, next.id);
+        const image = imageSubmissions.get(next.id);
+        const job = await (image ?? studioClient.videoSubmit(next.request, next.id));
         useStudioRunStore.setState({ active: { ...next, videoJobId: job.id } });
         if (stopped.has(next.id)) {
           await studioClient.videoCancel(job.id);
         }
         for (;;) {
-          const latest = (await studioClient.videoJobs()).find((record) => record.id === job.id);
+          const latest = (await (image ? studioClient.imageJobs() : studioClient.videoJobs())).find((record) => record.id === job.id);
           if (!latest) throw new Error("Durable video job disappeared");
           if (latest.status === "completed") break;
           if (latest.status === "failed" || latest.status === "interrupted" || latest.status === "cancelled") {
@@ -131,10 +133,11 @@ async function drain(): Promise<void> {
         // Whatever refused this run — a missing weight, a bad size — refuses
         // the ones behind it too, so the queue is dropped rather than
         // replaying the same failure N times.
-        useStudioRunStore.setState({ error: errorMessage(reason), queue: [] });
+        useStudioRunStore.setState((state) => ({ error: errorMessage(reason), queue: imageSubmissions.has(next.id) ? state.queue : [] }));
       }
     } finally {
       stopped.delete(next.id);
+      imageSubmissions.delete(next.id);
     }
   }
 }
@@ -150,6 +153,13 @@ export const useStudioRunStore = create<StudioRunStore>((set, get) => ({
     const state = get();
     if (state.queue.length + (state.active ? 1 : 0) >= MAX_STUDIO_QUEUE) return null;
     const id = `studio-run-${crypto.randomUUID()}`;
+    if ((request.task === 'text_to_image' || request.task === 'image_to_image') && !request.modelId.startsWith('remote:')) {
+      const submission = studioClient.imageSubmit(request, id);
+      // Every image is journaled immediately, including those waiting behind
+      // another run. drain observes the same promise and idempotent job.
+      void submission.catch(() => {});
+      imageSubmissions.set(id, submission);
+    }
     listenForProgress();
     set({ queue: [...state.queue, { id, label, request }], error: null });
     if (!state.active) void drain();
@@ -159,7 +169,13 @@ export const useStudioRunStore = create<StudioRunStore>((set, get) => ({
   cancel: async (id) => {
     const state = get();
     if (state.active?.id !== id) {
-      set({ queue: state.queue.filter((item) => item.id !== id) });
+      const submission = imageSubmissions.get(id);
+      if (submission) {
+        const job = await submission;
+        await studioClient.videoCancel(job.id);
+        imageSubmissions.delete(id);
+      }
+      set({ queue: get().queue.filter((item) => item.id !== id) });
       return;
     }
     stopped.add(id);
@@ -170,7 +186,7 @@ export const useStudioRunStore = create<StudioRunStore>((set, get) => ({
       // a running generation means stopping the engine running it. That also
       // releases its weights, which is what the user wanted from a stop.
       const current = get().active;
-      if (current && isVideoTask(current.request.task)) {
+      if (current && (isVideoTask(current.request.task) || imageSubmissions.has(id))) {
         if (current.videoJobId) {
           await studioClient.videoCancel(current.videoJobId);
         }

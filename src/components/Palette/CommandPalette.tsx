@@ -26,7 +26,7 @@ import {
 
 import { useShallow } from "zustand/react/shallow";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { isImagePath, readImageAsDataUrl } from "../../lib/imageAttachment";
 import { companionClient } from "../../lib/companionClient";
 import {
@@ -667,7 +667,7 @@ export function CommandPalette({ onClose, onOpenSettingsTab }: CommandPalettePro
 
         {error && (
           <p role="alert" className="mx-4 mt-2 shrink-0 rounded-md border border-danger/40 bg-danger-soft p-2 text-xs text-danger">
-            {error}
+            {shownError(error)}
           </p>
         )}
 

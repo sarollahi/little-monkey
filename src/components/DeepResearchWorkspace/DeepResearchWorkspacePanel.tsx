@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Database, FileText, Globe, Plug, Search, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { cancelDeepResearch, startDeepResearch } from "../../lib/deepResearch";
 import type { EvidenceSnippet, ResearchSourceKind, StepOutcome } from "../../lib/deepResearch";
 import { selectDeepResearchRuns, useDeepResearchStore, type DeepResearchRun, type DeepResearchStatus } from "../../store/deepResearchStore";
@@ -130,7 +131,7 @@ function StepRow({ stepId, run, t }: { stepId: string; run: DeepResearchRun; t: 
 
 export function DeepResearchWorkspacePanel({ onClose }: DeepResearchWorkspacePanelProps) {
   const { t } = useT();
-  const runs = useDeepResearchStore(selectDeepResearchRuns);
+  const runs = useDeepResearchStore(useShallow(selectDeepResearchRuns));
   const selectedRunId = useDeepResearchStore((s) => s.selectedRunId);
   const selectRun = useDeepResearchStore((s) => s.selectRun);
   const selectedRun = useDeepResearchStore((s) => (s.selectedRunId ? s.runs[s.selectedRunId] : null));
@@ -235,7 +236,7 @@ export function DeepResearchWorkspacePanel({ onClose }: DeepResearchWorkspacePan
 
               {selectedRun.error && (
                 <div role="alert" className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
-                  {selectedRun.error}
+                  {shownError(selectedRun.error)}
                 </div>
               )}
 

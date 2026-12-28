@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Columns3, RefreshCw, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useTrustScorecardsStore } from "../../store/trustScorecardsStore";
 import { useModelStore } from "../../store/modelStore";
 import { useConnectorsStore } from "../../store/connectorsStore";
@@ -197,7 +197,7 @@ export function TrustScorecardsPanel({ onClose }: TrustScorecardsPanelProps) {
 
       {error && (
         <div role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {error}
+          {shownError(error)}
         </div>
       )}
 

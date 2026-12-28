@@ -3,11 +3,12 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { AlertTriangle, CheckCircle2, Download, FileJson, RefreshCw, Sparkles, Upload, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { isReleaseReady, type ApiChange } from "../../lib/apiContractDiff";
 import { useApiContractDiffStore, type DiffSlot } from "../../store/apiContractDiffStore";
 import { Button, IconButton, StatusPill } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * API Contract Diff and Mock Lab (ROADMAP.md Phase 7, item 23): a
@@ -143,7 +144,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
           <FileSlotCard slot="new" />
         </div>
 
-        {loadError && <p className="text-xs text-danger">{loadError}</p>}
+        {loadError && <p className="text-xs text-danger">{shownError(loadError)}</p>}
 
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="primary" onClick={runDiff} disabled={!oldSpec || !newSpec}>
@@ -160,7 +161,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
 
       {diffError && (
         <div role="alert" className="border-b border-danger/30 bg-danger-soft px-4 py-2 text-xs text-danger">
-          {diffError}
+          {shownError(diffError)}
         </div>
       )}
 
@@ -183,15 +184,14 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
                 ? t("ApiContractDiffLab.verdictReady")
                 : breaking.length > 0
                   ? t("ApiContractDiffLab.verdictNotReady", { count: breaking.length })
-                  : "Not release ready: generated contract tests did not produce a clean executable report."}
+                  : t("ApiContractDiffLabPanel.notReleaseReadyGeneratedContract")}
             </div>
 
             {contractTests && (
               <section className="rounded-md border border-border bg-surface px-3 py-2.5">
-                <h2 className="text-sm font-semibold text-foreground">Executable contract report</h2>
+                <h2 className="text-sm font-semibold text-foreground">{t("ApiContractDiffLabPanel.executableContractReport")}</h2>
                 <p className={`mt-1 text-xs ${contractTests.clean ? "text-success" : "text-danger"}`}>
-                  {contractTests.passCount}/{contractTests.results.length} generated request/response cases passed.
-                  {contractTests.results.length === 0 ? " No schema-backed cases were generated, so this is not release evidence." : ""}
+                  {t(contractTests.results.length === 0 ? "ApiContractDiffLabPanel.generatedRequestResponseCasesPassed" : "ApiContractDiffLabPanel.generatedRequestResponseCasesPassed2", { passCount: contractTests.passCount, count: contractTests.results.length })}
                 </p>
                 {contractTests.failCount > 0 && (
                   <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-danger">
@@ -214,7 +214,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
                     {drafting ? t("ApiContractDiffLab.drafting") : t("ApiContractDiffLab.draftImpactNotes")}
                   </Button>
                 </div>
-                {draftError && <p className="mb-2 text-xs text-danger">{draftError}</p>}
+                {draftError && <p className="mb-2 text-xs text-danger">{shownError(draftError)}</p>}
                 <ul className="space-y-2">
                   {breaking.map((change) => (
                     <ChangeRow key={change.id} change={change} />
@@ -267,7 +267,7 @@ export function ApiContractDiffLabPanel({ onClose }: ApiContractDiffLabPanelProp
                     {t("ApiContractDiffLab.saveTestStub")}
                   </Button>
                 </div>
-                {saveError && <p className="mb-2 text-xs text-danger">{saveError}</p>}
+                {saveError && <p className="mb-2 text-xs text-danger">{shownError(saveError)}</p>}
                 <pre className="max-h-72 overflow-auto rounded-md border border-border bg-surface p-3 text-xs text-muted">
                   {testStub}
                 </pre>

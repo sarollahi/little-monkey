@@ -1,8 +1,7 @@
 /**
- * Deep Research Workspace (ROADMAP.md Phase 7) — English source-of-truth
- * strings, spread into `en.ts` and imported (then overridden with real
- * translations) by every other locale, same convention as
- * `dailyBrief.ts`/`inbox.ts`.
+ * Deep Research Workspace (ROADMAP.md Phase 7): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const deepResearchLocale: Record<string, string> = {
   "AppMenu.deepResearch": "Deep Research",

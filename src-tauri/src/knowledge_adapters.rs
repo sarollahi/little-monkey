@@ -7,15 +7,15 @@
 //! macros/formulas/scripts are never executed, and external relationships are
 //! reported but never fetched.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
-use std::io::{Cursor, Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use flate2::read::DeflateDecoder;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 use scraper::{Html, Selector};
@@ -28,10 +28,11 @@ use crate::knowledge_pipeline::{
     OcrProvider, PipelineError, PipelineLimits, PipelineResult, SourceObject, SourceObjectMetadata,
     EXTRACTOR_CONTRACT_VERSION,
 };
+use crate::safe_zip::{SafeZip, ZipError, ZipLimits};
 
 const MAX_ZIP_ENTRIES: usize = 20_000;
-const MAX_ZIP_MEMBER_BYTES: usize = 64 * 1024 * 1024;
-const MAX_ZIP_TOTAL_BYTES: usize = 256 * 1024 * 1024;
+const MAX_ZIP_MEMBER_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_COMPRESSION_RATIO: u64 = 250;
 
 fn sha256(bytes: &[u8]) -> String {
@@ -103,245 +104,58 @@ pub fn source_object_from_bytes(
     }
 }
 
-#[derive(Debug, Clone)]
-struct ZipMember {
-    name: String,
-    flags: u16,
-    method: u16,
-    crc32: u32,
-    compressed_size: u32,
-    uncompressed_size: u32,
-    local_offset: u32,
-}
-
-#[derive(Debug)]
-struct SafeZip<'a> {
-    bytes: &'a [u8],
-    members: BTreeMap<String, ZipMember>,
-}
-
-impl<'a> SafeZip<'a> {
-    fn open(bytes: &'a [u8], limits: &PipelineLimits) -> PipelineResult<Self> {
-        let minimum = 22;
-        if bytes.len() < minimum {
-            return Err(PipelineError::InvalidExtraction(
-                "Office container is not a valid ZIP archive".to_string(),
-            ));
+impl From<ZipError> for PipelineError {
+    fn from(error: ZipError) -> Self {
+        let message = format!("Office file: {error}");
+        match error {
+            ZipError::Invalid(_) => Self::InvalidExtraction(message),
+            ZipError::Unsafe(_) => Self::UnsafeDocument(message),
+            ZipError::TooLarge(_) => Self::LimitExceeded(message),
         }
-        let search_start = bytes.len().saturating_sub(65_557);
-        let eocd = (search_start..=bytes.len() - minimum)
-            .rev()
-            .find(|offset| bytes.get(*offset..*offset + 4) == Some(&[0x50, 0x4b, 0x05, 0x06]))
-            .ok_or_else(|| {
-                PipelineError::InvalidExtraction("Office ZIP directory is missing".to_string())
-            })?;
-        let disk = u16_at(bytes, eocd + 4)?;
-        let directory_disk = u16_at(bytes, eocd + 6)?;
-        let disk_entries = u16_at(bytes, eocd + 8)? as usize;
-        let entries = u16_at(bytes, eocd + 10)? as usize;
-        let directory_size = u32_at(bytes, eocd + 12)? as usize;
-        let directory_offset = u32_at(bytes, eocd + 16)? as usize;
-        let comment_len = u16_at(bytes, eocd + 20)? as usize;
-        if disk != 0
-            || directory_disk != 0
-            || disk_entries != entries
-            || entries > MAX_ZIP_ENTRIES
-            || eocd + minimum + comment_len > bytes.len()
-            || directory_offset
-                .checked_add(directory_size)
-                .is_none_or(|end| end > eocd)
+    }
+}
+
+fn open_office_file<'a>(bytes: &'a [u8], limits: &PipelineLimits) -> PipelineResult<SafeZip<'a>> {
+    Ok(SafeZip::open(
+        bytes,
+        &ZipLimits {
+            entries: MAX_ZIP_ENTRIES,
+            member_bytes: MAX_ZIP_MEMBER_BYTES,
+            total_bytes: MAX_ZIP_TOTAL_BYTES.min(limits.max_total_bytes),
+            compression_ratio: MAX_COMPRESSION_RATIO,
+        },
+    )?)
+}
+
+/// The text that an event stands for. The reader reports `&amp;` and `&#228;` as
+/// events of their own, between the pieces of text around them, so whoever only
+/// takes the text events loses these characters. The pieces belong together with
+/// their spaces, which is why the reader must not trim them.
+/// An entity that the file defines itself is left out.
+pub(crate) fn xml_text<'a>(event: &Event<'a>) -> Result<Option<Cow<'a, str>>, String> {
+    let failed = |error: &dyn std::fmt::Display| error.to_string();
+    Ok(Some(match event {
+        Event::Text(text) => text.decode().map_err(|error| failed(&error))?,
+        Event::CData(text) => text.decode().map_err(|error| failed(&error))?,
+        Event::GeneralRef(reference) => match reference
+            .resolve_char_ref()
+            .map_err(|error| failed(&error))?
         {
-            return Err(PipelineError::UnsafeDocument(
-                "multi-disk, ZIP64, oversized, or malformed Office ZIP is rejected".to_string(),
-            ));
-        }
-        let mut cursor = directory_offset;
-        let mut members = BTreeMap::new();
-        let mut total_uncompressed = 0_u64;
-        for _ in 0..entries {
-            if bytes.get(cursor..cursor + 4) != Some(&[0x50, 0x4b, 0x01, 0x02]) {
-                return Err(PipelineError::InvalidExtraction(
-                    "malformed Office ZIP central directory".to_string(),
-                ));
-            }
-            let flags = u16_at(bytes, cursor + 8)?;
-            let method = u16_at(bytes, cursor + 10)?;
-            let crc32 = u32_at(bytes, cursor + 16)?;
-            let compressed_size = u32_at(bytes, cursor + 20)?;
-            let uncompressed_size = u32_at(bytes, cursor + 24)?;
-            let name_len = u16_at(bytes, cursor + 28)? as usize;
-            let extra_len = u16_at(bytes, cursor + 30)? as usize;
-            let comment_len = u16_at(bytes, cursor + 32)? as usize;
-            let local_offset = u32_at(bytes, cursor + 42)?;
-            let header_end = cursor.checked_add(46).ok_or_else(zip_overflow)?;
-            let name_end = header_end.checked_add(name_len).ok_or_else(zip_overflow)?;
-            let entry_end = name_end
-                .checked_add(extra_len)
-                .and_then(|value| value.checked_add(comment_len))
-                .ok_or_else(zip_overflow)?;
-            if entry_end > bytes.len() || entry_end > directory_offset + directory_size {
-                return Err(PipelineError::InvalidExtraction(
-                    "Office ZIP central entry is truncated".to_string(),
-                ));
-            }
-            if flags & 0x0001 != 0 || !matches!(method, 0 | 8) {
-                return Err(PipelineError::UnsafeDocument(
-                    "encrypted or unsupported Office ZIP members are rejected".to_string(),
-                ));
-            }
-            let name = std::str::from_utf8(&bytes[header_end..name_end])
-                .map_err(|_| {
-                    PipelineError::InvalidExtraction(
-                        "Office ZIP member name is not UTF-8".to_string(),
-                    )
-                })?
-                .to_string();
-            validate_member_name(&name)?;
-            if uncompressed_size as usize > MAX_ZIP_MEMBER_BYTES
-                || uncompressed_size as u64 > limits.max_file_bytes.max(MAX_ZIP_MEMBER_BYTES as u64)
-                || (compressed_size == 0 && uncompressed_size != 0)
-                || (compressed_size != 0
-                    && u64::from(uncompressed_size)
-                        > u64::from(compressed_size).saturating_mul(MAX_COMPRESSION_RATIO))
-            {
-                return Err(PipelineError::LimitExceeded(
-                    "Office ZIP member exceeds size or compression-ratio limits".to_string(),
-                ));
-            }
-            total_uncompressed = total_uncompressed
-                .checked_add(u64::from(uncompressed_size))
-                .ok_or_else(zip_overflow)?;
-            if total_uncompressed > MAX_ZIP_TOTAL_BYTES as u64
-                || total_uncompressed > limits.max_total_bytes
-            {
-                return Err(PipelineError::LimitExceeded(
-                    "Office ZIP expanded size exceeds the configured limit".to_string(),
-                ));
-            }
-            if members
-                .insert(
-                    name.clone(),
-                    ZipMember {
-                        name,
-                        flags,
-                        method,
-                        crc32,
-                        compressed_size,
-                        uncompressed_size,
-                        local_offset,
-                    },
+            Some(character) => Cow::Owned(character.to_string()),
+            None => {
+                let name = reference.decode().map_err(|error| failed(&error))?;
+                Cow::Borrowed(
+                    quick_xml::escape::resolve_predefined_entity(&name).unwrap_or_default(),
                 )
-                .is_some()
-            {
-                return Err(PipelineError::UnsafeDocument(
-                    "duplicate Office ZIP member names are rejected".to_string(),
-                ));
             }
-            cursor = entry_end;
-        }
-        if cursor != directory_offset + directory_size {
-            return Err(PipelineError::InvalidExtraction(
-                "Office ZIP directory length is inconsistent".to_string(),
-            ));
-        }
-        Ok(Self { bytes, members })
-    }
-
-    fn names(&self) -> impl Iterator<Item = &str> {
-        self.members.keys().map(String::as_str)
-    }
-
-    fn read(&self, name: &str) -> PipelineResult<Option<Vec<u8>>> {
-        let Some(member) = self.members.get(name) else {
-            return Ok(None);
-        };
-        let offset = member.local_offset as usize;
-        if self.bytes.get(offset..offset + 4) != Some(&[0x50, 0x4b, 0x03, 0x04]) {
-            return Err(PipelineError::InvalidExtraction(format!(
-                "Office ZIP local header is missing for {}",
-                member.name
-            )));
-        }
-        let local_flags = u16_at(self.bytes, offset + 6)?;
-        let local_method = u16_at(self.bytes, offset + 8)?;
-        let name_len = u16_at(self.bytes, offset + 26)? as usize;
-        let extra_len = u16_at(self.bytes, offset + 28)? as usize;
-        if local_flags != member.flags || local_method != member.method {
-            return Err(PipelineError::UnsafeDocument(
-                "Office ZIP central/local metadata mismatch".to_string(),
-            ));
-        }
-        let data_start = offset
-            .checked_add(30)
-            .and_then(|value| value.checked_add(name_len))
-            .and_then(|value| value.checked_add(extra_len))
-            .ok_or_else(zip_overflow)?;
-        let data_end = data_start
-            .checked_add(member.compressed_size as usize)
-            .ok_or_else(zip_overflow)?;
-        let compressed = self.bytes.get(data_start..data_end).ok_or_else(|| {
-            PipelineError::InvalidExtraction("Office ZIP member is truncated".to_string())
-        })?;
-        let mut output = Vec::with_capacity(member.uncompressed_size as usize);
-        match member.method {
-            0 => output.extend_from_slice(compressed),
-            8 => {
-                let decoder = DeflateDecoder::new(Cursor::new(compressed));
-                decoder
-                    .take(u64::from(member.uncompressed_size) + 1)
-                    .read_to_end(&mut output)?;
-            }
-            _ => unreachable!(),
-        }
-        if output.len() != member.uncompressed_size as usize
-            || crc32fast::hash(&output) != member.crc32
-        {
-            return Err(PipelineError::InvalidExtraction(format!(
-                "Office ZIP member integrity check failed: {}",
-                member.name
-            )));
-        }
-        Ok(Some(output))
-    }
-
-    fn require(&self, name: &str) -> PipelineResult<Vec<u8>> {
-        self.read(name)?.ok_or_else(|| {
-            PipelineError::InvalidExtraction(format!("required Office member is missing: {name}"))
-        })
-    }
+        },
+        _ => return Ok(None),
+    }))
 }
 
-fn zip_overflow() -> PipelineError {
-    PipelineError::InvalidExtraction("Office ZIP offset overflow".to_string())
-}
-
-fn u16_at(bytes: &[u8], offset: usize) -> PipelineResult<u16> {
-    let value = bytes
-        .get(offset..offset + 2)
-        .ok_or_else(|| PipelineError::InvalidExtraction("truncated ZIP integer".to_string()))?;
-    Ok(u16::from_le_bytes([value[0], value[1]]))
-}
-
-fn u32_at(bytes: &[u8], offset: usize) -> PipelineResult<u32> {
-    let value = bytes
-        .get(offset..offset + 4)
-        .ok_or_else(|| PipelineError::InvalidExtraction("truncated ZIP integer".to_string()))?;
-    Ok(u32::from_le_bytes([value[0], value[1], value[2], value[3]]))
-}
-
-fn validate_member_name(name: &str) -> PipelineResult<()> {
-    if name.is_empty()
-        || name.len() > 1_024
-        || name.starts_with('/')
-        || name.starts_with('\\')
-        || name.contains('\\')
-        || name.contains('\0')
-        || name.split('/').any(|part| matches!(part, "" | "." | ".."))
-        || name.as_bytes().get(1) == Some(&b':')
-    {
-        return Err(PipelineError::UnsafeDocument(
-            "unsafe Office ZIP member path".to_string(),
-        ));
+fn push_xml_text(target: &mut String, event: &Event<'_>) -> PipelineResult<()> {
+    if let Some(text) = xml_text(event).map_err(PipelineError::InvalidExtraction)? {
+        target.push_str(&text);
     }
     Ok(())
 }
@@ -411,7 +225,7 @@ impl DocumentExtractor for OfficeOpenXmlExtractor {
 
     fn extract(&self, input: ExtractionInput<'_>) -> PipelineResult<ExtractedDocument> {
         cancelled(input.cancel)?;
-        let zip = SafeZip::open(&input.object.bytes, input.limits)?;
+        let zip = open_office_file(&input.object.bytes, input.limits)?;
         let document_security = security(&zip)?;
         let blocks = match input.format {
             DocumentFormat::Docx => extract_docx(&zip, input.object, input.cancel)?,
@@ -427,7 +241,7 @@ impl DocumentExtractor for OfficeOpenXmlExtractor {
         let document = ExtractedDocument {
             contract_version: EXTRACTOR_CONTRACT_VERSION,
             extractor_id: self.extractor_id().to_string(),
-            extractor_version: "1.0.0".to_string(),
+            extractor_version: "1.1.0".to_string(),
             source: input.object.metadata.clone(),
             format: input.format,
             security: document_security,
@@ -446,7 +260,6 @@ fn extract_docx(
 ) -> PipelineResult<Vec<ExtractedBlock>> {
     let xml = zip.require("word/document.xml")?;
     let mut reader = Reader::from_reader(xml.as_slice());
-    reader.config_mut().trim_text(true);
     let mut blocks = Vec::new();
     let mut text = String::new();
     let mut heading_path = Vec::<String>::new();
@@ -490,12 +303,8 @@ fn extract_docx(
                 b"br" if in_paragraph => text.push('\n'),
                 _ => {}
             },
-            Ok(Event::Text(value)) if in_text => {
-                text.push_str(
-                    &value
-                        .decode()
-                        .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-                );
+            Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if in_text => {
+                push_xml_text(&mut text, &event)?;
             }
             Ok(Event::End(end)) => match local_name(end.name().as_ref()) {
                 b"t" => in_text = false,
@@ -562,7 +371,6 @@ fn extract_shared_strings(zip: &SafeZip<'_>) -> PipelineResult<Vec<String>> {
         return Ok(Vec::new());
     };
     let mut reader = Reader::from_reader(xml.as_slice());
-    reader.config_mut().trim_text(true);
     let mut strings = Vec::new();
     let mut current = String::new();
     let mut in_item = false;
@@ -577,11 +385,9 @@ fn extract_shared_strings(zip: &SafeZip<'_>) -> PipelineResult<Vec<String>> {
                 b"t" if in_item => in_text = true,
                 _ => {}
             },
-            Ok(Event::Text(value)) if in_text => current.push_str(
-                &value
-                    .decode()
-                    .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-            ),
+            Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if in_text => {
+                push_xml_text(&mut current, &event)?;
+            }
             Ok(Event::End(end)) => match local_name(end.name().as_ref()) {
                 b"t" => in_text = false,
                 b"si" => {
@@ -652,7 +458,6 @@ fn extract_xlsx(
             .cloned()
             .unwrap_or_else(|| format!("Sheet{}", sheet_index + 1));
         let mut reader = Reader::from_reader(xml.as_slice());
-        reader.config_mut().trim_text(true);
         let mut cell = None::<String>;
         let mut cell_type = None::<String>;
         let mut value = String::new();
@@ -671,12 +476,10 @@ fn extract_xlsx(
                     b"t" if cell_type.as_deref() == Some("inlineStr") => in_inline = true,
                     _ => {}
                 },
-                Ok(Event::Text(text)) if in_value || in_inline => {
-                    value.push_str(
-                        &text
-                            .decode()
-                            .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-                    );
+                Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_)))
+                    if in_value || in_inline =>
+                {
+                    push_xml_text(&mut value, &event)?;
                 }
                 Ok(Event::End(end)) => match local_name(end.name().as_ref()) {
                     b"v" => in_value = false,
@@ -805,7 +608,6 @@ fn extract_pptx(
 
 fn collect_xml_text(xml: &[u8], element: &[u8]) -> PipelineResult<Vec<String>> {
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut values = Vec::new();
     let mut current = String::new();
     let mut inside = false;
@@ -815,11 +617,9 @@ fn collect_xml_text(xml: &[u8], element: &[u8]) -> PipelineResult<Vec<String>> {
                 inside = true;
                 current.clear();
             }
-            Ok(Event::Text(text)) if inside => current.push_str(
-                &text
-                    .decode()
-                    .map_err(|error| PipelineError::InvalidExtraction(error.to_string()))?,
-            ),
+            Ok(event @ (Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))) if inside => {
+                push_xml_text(&mut current, &event)?;
+            }
             Ok(Event::End(end)) if local_name(end.name().as_ref()) == element => {
                 inside = false;
                 values.push(current.trim().to_string());
@@ -1335,56 +1135,11 @@ mod tests {
     }
 
     fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        let mut central = Vec::new();
-        for (name, body) in entries {
-            let offset = bytes.len() as u32;
-            let crc = crc32fast::hash(body);
-            bytes.extend_from_slice(&0x04034b50_u32.to_le_bytes());
-            bytes.extend_from_slice(&20_u16.to_le_bytes());
-            bytes.extend_from_slice(&0_u16.to_le_bytes());
-            bytes.extend_from_slice(&0_u16.to_le_bytes());
-            bytes.extend_from_slice(&0_u16.to_le_bytes());
-            bytes.extend_from_slice(&0_u16.to_le_bytes());
-            bytes.extend_from_slice(&crc.to_le_bytes());
-            bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
-            bytes.extend_from_slice(&0_u16.to_le_bytes());
-            bytes.extend_from_slice(name.as_bytes());
-            bytes.extend_from_slice(body);
-
-            central.extend_from_slice(&0x02014b50_u32.to_le_bytes());
-            central.extend_from_slice(&20_u16.to_le_bytes());
-            central.extend_from_slice(&20_u16.to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&crc.to_le_bytes());
-            central.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            central.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            central.extend_from_slice(&(name.len() as u16).to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&0_u16.to_le_bytes());
-            central.extend_from_slice(&0_u32.to_le_bytes());
-            central.extend_from_slice(&offset.to_le_bytes());
-            central.extend_from_slice(name.as_bytes());
-        }
-        let directory_offset = bytes.len() as u32;
-        let directory_size = central.len() as u32;
-        bytes.extend_from_slice(&central);
-        bytes.extend_from_slice(&0x06054b50_u32.to_le_bytes());
-        bytes.extend_from_slice(&0_u16.to_le_bytes());
-        bytes.extend_from_slice(&0_u16.to_le_bytes());
-        bytes.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-        bytes.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-        bytes.extend_from_slice(&directory_size.to_le_bytes());
-        bytes.extend_from_slice(&directory_offset.to_le_bytes());
-        bytes.extend_from_slice(&0_u16.to_le_bytes());
-        bytes
+        let entries: Vec<_> = entries
+            .iter()
+            .map(|(name, body)| (*name, *body, 0))
+            .collect();
+        crate::safe_zip::stored_zip(&entries)
     }
 
     fn object(media_type: &str, bytes: Vec<u8>) -> SourceObject {
@@ -1467,10 +1222,56 @@ mod tests {
         ));
     }
 
+    /// What each block of an Office file with these members says.
+    fn office_texts(format: DocumentFormat, members: &[(&str, &[u8])]) -> Vec<String> {
+        let object = object("application/zip", stored_zip(members));
+        let input = ExtractionInput {
+            object: &object,
+            format,
+            policy: &ExtractionPolicy::default(),
+            limits: &PipelineLimits::default(),
+            cancel: &CancellationToken::new(),
+        };
+        let document = OfficeOpenXmlExtractor.extract(input).unwrap();
+        document
+            .blocks
+            .into_iter()
+            .map(|block| block.text)
+            .collect()
+    }
+
+    #[test]
+    fn office_text_keeps_escaped_characters_and_the_spaces_between_pieces() {
+        let word = br#"<w:document><w:body><w:p><w:r><w:t xml:space="preserve">R&amp;D costs </w:t></w:r><w:r><w:t>&lt; 5 &#8364; &amp; more</w:t></w:r></w:p></w:body></w:document>"#;
+        assert_eq!(
+            office_texts(DocumentFormat::Docx, &[("word/document.xml", word)]),
+            ["R&D costs < 5 \u{20ac} & more"]
+        );
+
+        let sheet = br#"<worksheet><sheetData><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>x &gt; y</t></is></c><c r="C1" t="str"><v>a &amp; b</v></c></row></sheetData></worksheet>"#;
+        let strings = br#"<sst><si><r><t xml:space="preserve">Tom &amp; </t></r><r><t>Ann</t></r></si></sst>"#;
+        assert_eq!(
+            office_texts(
+                DocumentFormat::Xlsx,
+                &[
+                    ("xl/worksheets/sheet1.xml", sheet),
+                    ("xl/sharedStrings.xml", strings)
+                ],
+            ),
+            ["Tom & Ann", "x > y", "a & b"]
+        );
+
+        let slide = br#"<p:sld><a:p><a:r><a:t>Q&amp;A</a:t></a:r></a:p></p:sld>"#;
+        assert_eq!(
+            office_texts(DocumentFormat::Pptx, &[("ppt/slides/slide1.xml", slide)]),
+            ["Q&A"]
+        );
+    }
+
     #[test]
     fn rejects_zip_slip_before_extraction() {
         let bytes = stored_zip(&[("../word/document.xml", b"bad")]);
-        let error = SafeZip::open(&bytes, &PipelineLimits::default()).unwrap_err();
+        let error = open_office_file(&bytes, &PipelineLimits::default()).unwrap_err();
         assert!(matches!(error, PipelineError::UnsafeDocument(_)));
     }
 

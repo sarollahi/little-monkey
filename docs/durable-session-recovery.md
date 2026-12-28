@@ -69,7 +69,17 @@ idempotency key. Queued jobs remain in the resident queue. On supported,
 explicitly enabled Linux live handoff, a restarted supervisor can adopt the
 **attested surviving worker** under the existing fenced lease. For a dead or
 unverifiable worker, the existing daemon reconciliation mechanism **does not
-blindly rerun** tools that may already have had external effects. Such runs
+blindly rerun** tools that may already have had external effects.
+
+A cut-off **desktop chat turn** goes on by itself in a new run of the same
+accepted turn (`daemon/interrupted_turns.rs`), at most twice and within a day,
+when the ledger shows that no step can be half done: every step that changes
+something has an outcome or was still waiting for approval, and there was no
+external mutation. The new run has the frozen context of the turn and a record of
+the earlier steps and text, not their results, which run events leave out. The
+chat keeps showing everything in one message. Any other cut-off turn stays as it
+is, names the step that may be half done, and offers **Continue**. Other origins
+(messaging channels, phone, paired devices) are not continued and
 require explicit inspection and, where appropriate, a new operator-authorized
 continuation. The existing checkpoint/permission ledger retains available
 pre-mutation images, pending approvals, diffs and verification events.
@@ -177,7 +187,9 @@ use `pnpm test:durable-sessions --frontend-only` or `--rust-only`. The command
 fails on the first real error and writes structured evidence to
 `test-results/durable-session-acceptance.json` (ignored by Git). Each check
 records the exact command, exit code, elapsed time, platform, architecture and
-Git SHA. Linux also exercises adoption of a live OS worker across a daemon
+Git SHA. The Rust cases run in one `cargo test` call, and the command fails
+unless every named case is seen to pass, so a renamed test cannot drop out
+unnoticed. Linux also exercises adoption of a live OS worker across a daemon
 replacement. These tests use fixtures, not paid models or external mutations.
 
 This **does not substitute for live fault injection** on an actual installed
@@ -211,10 +223,13 @@ by job update time and prioritizes active/reconciliation work.
 The normal pull-request workflow executes `pnpm test:durable-sessions
 --frontend-only` after its broad frontend tests and runs
 `pnpm test:durable-sessions --rust-only` after the Rust tests on Linux,
-Windows and macOS. Linux runs its focused recovery cases inside the same
-delegated cgroup and DBus Secret Service as the broad suite. Each platform
-uploads its exact `test-results/durable-session-acceptance.json` evidence
-as a GitHub Actions artifact. The uploader tolerates an absent report after
+Windows and macOS. A pull request that cannot reach the Rust code runs the
+Rust half on Linux only (`scripts/ci-checks.mjs`). Linux runs its focused
+recovery cases inside the same delegated cgroup and DBus Secret Service as the
+broad suite. Each platform uploads its exact
+`test-results/durable-session-acceptance.json` evidence as a GitHub Actions
+artifact; those of the Rust half may be in the linked run of the
+[helper repository](ci-helper.md). The uploader tolerates an absent report after
 an earlier gate failure, but those earlier gates still fail the job; no
 missing evidence can turn a red build green.
 

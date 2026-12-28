@@ -861,7 +861,7 @@ fn persist_recipe(
         ),
         prompt: prompt.to_string(),
         params: HashMap::new(),
-        max_iterations: Some(25),
+        max_iterations: Some(crate::turn_limits::DEFAULT_MAX_ROUNDS),
         timeout_seconds: Some(24 * 60 * 60),
         output: RecipeOutput { json: true },
         channel_send: None,

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2, Square } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
 import { IconButton, StatusPill } from "../ui";
-import { markdownComponents, PROSE_CLASSES } from "../Chat/MessageBubble";
+import Markdown from "../Chat/Markdown";
+import { PROSE_CLASSES } from "../Chat/MessageBubble";
 import { ToolCallRow } from "../Chat/MessageList";
 import type { SideTaskRecord } from "../../store/sideTaskStore";
 import { cancelSideTask } from "../../lib/sideTaskRunner";
 import type { ChatMessage } from "../../lib/llamaClient";
 import { SideTaskDetail, sourceKindLabel, statusLabel, statusTone } from "./SideTaskDetail";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * One side task rendered as what it actually is: a conversation. The seed
@@ -65,6 +67,7 @@ export function buildSideTaskRows(messages: ChatMessage[]): Row[] {
 }
 
 export function SideTaskConversation({ task }: { task: SideTaskRecord }) {
+  const { t } = useT();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -83,7 +86,7 @@ export function SideTaskConversation({ task }: { task: SideTaskRecord }) {
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{task.title}</span>
           {active ? (
-            <IconButton size="sm" aria-label={`Stop "${task.title}"`} onClick={() => cancelSideTask(task.id)}>
+            <IconButton size="sm" aria-label={t("SideTaskConversation.stop", { title: task.title })} onClick={() => cancelSideTask(task.id)}>
               <Square size={12} />
             </IconButton>
           ) : (
@@ -95,13 +98,13 @@ export function SideTaskConversation({ task }: { task: SideTaskRecord }) {
           <span>·</span>
           <span className="truncate">{task.modelLabel}</span>
           <span>·</span>
-          <span>{task.profile === "code" ? "Can edit files" : "Read-only"}</span>
+          <span>{task.profile === "code" ? t("SideTaskConversation.canEditFiles") : t("SideTaskConversation.readOnly")}</span>
           <button
             type="button"
             onClick={() => setDetailsOpen((open) => !open)}
             className="ml-auto flex shrink-0 cursor-pointer items-center gap-0.5 text-accent hover:underline"
           >
-            Details
+            {t("SideTaskConversation.details")}
             <ChevronRight size={11} className={`transition-transform duration-150 ${detailsOpen ? "rotate-90" : ""}`} />
           </button>
         </div>
@@ -122,7 +125,7 @@ export function SideTaskConversation({ task }: { task: SideTaskRecord }) {
               </div>
             ) : row.kind === "assistant" ? (
               <div key={row.key} className={PROSE_CLASSES}>
-                <ReactMarkdown components={markdownComponents}>{row.text}</ReactMarkdown>
+                <Markdown>{row.text}</Markdown>
               </div>
             ) : (
               <ToolCallRow key={row.key} name={row.name} args={row.args} result={row.result} />
@@ -131,12 +134,12 @@ export function SideTaskConversation({ task }: { task: SideTaskRecord }) {
           {task.status === "running" && (
             <div className="flex items-center gap-1.5 text-xs text-faint">
               <Loader2 size={12} className="animate-spin text-warning" />
-              Working…
+              {t("SideTaskConversation.working")}
             </div>
           )}
-          {task.status === "paused" && <p className="text-xs text-faint">Paused — resume it from Details.</p>}
+          {task.status === "paused" && <p className="text-xs text-faint">{t("SideTaskConversation.pausedResumeDetails")}</p>}
           {task.error && (
-            <p className="whitespace-pre-wrap rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{task.error}</p>
+            <p className="whitespace-pre-wrap rounded-md border border-danger bg-danger-soft p-2 text-xs text-danger">{shownError(task.error)}</p>
           )}
         </div>
       </div>

@@ -69,7 +69,12 @@ fn chat_server_args(
     gpu_layers: i32,
     embeddings: bool,
     alias: &str,
+    cards: Option<&crate::graphics_cards::CardPlacement>,
 ) -> Vec<String> {
+    // With chosen cards the engine works out the layers itself (-1): it knows
+    // their free memory, and leaves the rest on the processor when a model does
+    // not fit. A number, even a generous one, would switch that off.
+    let gpu_layers = if cards.is_some() { -1 } else { gpu_layers };
     let mut args = vec![
         "-m".into(),
         model_path.to_string(),
@@ -90,6 +95,9 @@ fn chat_server_args(
     }
     if embeddings {
         args.push("--embeddings".into());
+    }
+    if let Some(cards) = cards {
+        args.extend(cards.args());
     }
     args
 }
@@ -434,6 +442,7 @@ async fn spawn_and_wait_healthy(
     model_path: &str,
     projector_path: Option<&str>,
     expected_alias: &str,
+    picture_card: Option<&str>,
 ) -> Result<(), String> {
     {
         let mut guard = state.lock().map_err(|e| e.to_string())?;
@@ -459,6 +468,9 @@ async fn spawn_and_wait_healthy(
 
     let mut command = Command::new(binary);
     command.args(args);
+    if let Some(card) = picture_card {
+        command.env("MTMD_BACKEND_DEVICE", card);
+    }
     let spawn_result = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -802,6 +814,12 @@ pub async fn llama_start(
     if embeddings && projector_path.is_some() {
         return Err("A multimodal projector cannot be used when the chat server is started in embedding mode".to_string());
     }
+    // On a Mac the trainer and `llama.cpp` fit next to each other.
+    if !cfg!(target_os = "macos") {
+        app.state::<crate::m3_commands::M3CommandState>()
+            .mlx_ownership
+            .refuse_during_training()?;
+    }
     let verification_path = PathBuf::from(&model_path);
     tokio::task::spawn_blocking(move || {
         crate::model_sources::verify_managed_model_for_runtime(&verification_path)
@@ -812,7 +830,12 @@ pub async fn llama_start(
         crate::models::verify_projector_for_runtime(&app, &model_path, projector_path)?;
     }
 
-    let binary = find_llama_server_binary_for_app(&app)?;
+    let cards =
+        crate::graphics_cards::placement_for_start(app.path().resource_dir().ok()).await?;
+    let binary = match cards.as_ref() {
+        Some(cards) => cards.binary.to_string_lossy().into_owned(),
+        None => find_llama_server_binary_for_app(&app)?,
+    };
 
     {
         // A server this app is still running holds the port until it is killed,
@@ -868,6 +891,13 @@ pub async fn llama_start(
     }
 
     let resolved_ctx_size = resolve_ctx_size(ctx_size, Path::new(&model_path));
+    let adapter = {
+        let data = app.profile_data_dir().map_err(|error| error.to_string())?;
+        let model = PathBuf::from(&model_path);
+        tokio::task::spawn_blocking(move || crate::lora_training::llama_arguments(&data, &model))
+            .await
+            .map_err(|error| error.to_string())??
+    };
     let startup_alias = fresh_server_alias();
 
     // At most two attempts: the only start failure another port can fix is a
@@ -876,7 +906,7 @@ pub async fn llama_start(
     let mut retried = false;
     loop {
         state.llama.lock().map_err(|e| e.to_string())?.port = port;
-        let args = chat_server_args(
+        let mut args = chat_server_args(
             &model_path,
             projector_path.as_deref(),
             port,
@@ -884,7 +914,9 @@ pub async fn llama_start(
             gpu_layers,
             embeddings,
             &startup_alias,
+            cards.as_ref(),
         );
+        args.extend_from_slice(&adapter);
 
         match spawn_and_wait_healthy(
             &app,
@@ -896,6 +928,7 @@ pub async fn llama_start(
             &model_path,
             projector_path.as_deref(),
             &startup_alias,
+            cards.as_ref().map(|cards| cards.picture_card()),
         )
         .await
         {
@@ -1015,6 +1048,7 @@ pub async fn embed_server_start(
         &model_path,
         None,
         &startup_alias,
+        None,
     )
     .await?;
 
@@ -1267,6 +1301,17 @@ mod tests {
         ));
     }
 
+    /// The fixed 999 layers of a start without a choice must not come along: a
+    /// number stops the engine from fitting the model into the cards.
+    #[test]
+    fn chosen_cards_are_named_and_the_engine_fits_the_layers() {
+        let cards = crate::graphics_cards::CardPlacement::for_test(&["Vulkan1", "Vulkan0"]);
+        let args = chat_server_args("/m.gguf", None, 8090, 4096, 999, false, "a", Some(&cards));
+        let layers = args.iter().position(|arg| arg == "-ngl").unwrap();
+        assert_eq!(args[layers + 1], "-1");
+        assert_eq!(args[args.len() - 2..], ["--device", "Vulkan1,Vulkan0"]);
+    }
+
     #[test]
     fn desktop_server_args_bind_loopback_and_set_identity_alias() {
         assert_eq!(
@@ -1278,6 +1323,7 @@ mod tests {
                 99,
                 true,
                 "little-monkey-chat-nonce",
+                None,
             ),
             [
                 "-m",
@@ -1305,6 +1351,7 @@ mod tests {
                 99,
                 false,
                 "little-monkey-chat-nonce",
+                None,
             ),
             [
                 "-m",

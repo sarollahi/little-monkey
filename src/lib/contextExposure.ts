@@ -19,7 +19,10 @@ export class ContextExposureTracker {
     const target=tool==="read_file" ? args.path : args.path ?? ".";
     const query=tool==="grep" ? args.pattern : "";
     if(typeof target!=="string" || typeof query!=="string")return response;
-    const key=JSON.stringify([scope,tool,target,query,tool==="grep" && args.structure===true]);
+    // Two ranges of one file can hold the same text (a repeated block, a run of
+    // blank lines) without being the same read, so the range is part of the key.
+    const range=tool==="read_file" ? [args.start_line ?? null,args.end_line ?? null] : null;
+    const key=JSON.stringify([scope,tool,target,query,tool==="grep" && args.structure===true,range]);
     const prior=this.seen.get(key);
     if(prior && prior.response===response) {
       this.seen.delete(key);
@@ -42,6 +45,12 @@ export class ContextExposureTracker {
   /** Call for any potentially mutating file tool, even on a failed attempt. */
   invalidate(scope:string):void {
     const prefix=JSON.stringify([scope]).slice(0,-1)+",";
+    for(const key of this.seen.keys())if(key.startsWith(prefix))this.seen.delete(key);
+  }
+  /** Call once a session's history was compacted: the model can no longer see
+   * the results it would be told it already has. Scopes start with the session. */
+  forgetSession(sessionId:string):void {
+    const prefix=JSON.stringify([`${sessionId}::`]).slice(0,-2);
     for(const key of this.seen.keys())if(key.startsWith(prefix))this.seen.delete(key);
   }
 }

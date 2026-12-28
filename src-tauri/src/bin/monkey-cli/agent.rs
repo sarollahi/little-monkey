@@ -4,34 +4,47 @@
 //! them through `tools_cli.rs` (permission-gated the same way the GUI's
 //! Tauri commands are, just via terminal prompts instead of a modal), feed
 //! the results back as `tool` messages, and repeat. Ends as soon as a turn
-//! produces a plain answer with no tool calls, or after MAX_ITERATIONS round
-//! trips as a safety cap against a runaway/looping model.
+//! produces a plain answer with no tool calls. `turn_limits.rs` holds what
+//! stops a runaway or looping model, `compaction.rs` what keeps a long turn
+//! inside the model's context window.
 
 use std::io::Write;
 use std::sync::LazyLock;
 
 use little_monkey_lib::channels::mutation::{MutationOutcome, MUTATION_VERIFICATION_NAME};
+use little_monkey_lib::chat_search;
 use little_monkey_lib::checkpoints;
+use little_monkey_lib::connector_reader::ChatRequest;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::run_protocol::{
-    CheckpointKind, OutputChannel, RunEvent, ToolOutcome, UsageSnapshot,
+    CheckpointKind, ContextSnapshot, OutputChannel, RunEvent, ToolOutcome, UsageSnapshot,
 };
 use little_monkey_lib::verify::{self, VerifyResult};
 use little_monkey_lib::web;
 use little_monkey_lib::workspace;
 use little_monkey_lib::AppState;
 
+use crate::background_shell_tool;
+use crate::browser_panel_tool;
+use crate::chrome_tool;
+use crate::simulator_tool;
+use crate::remote_tools;
 use crate::chat::{self, Target};
 use crate::checkpoints_cli;
+use crate::compaction::{self, Compacted, ContextBudget};
+use crate::dev_server_tool;
 use crate::durable_run::{
     bounded_single_line, model_delta_chunks, redacted_tool_arguments, safe_protocol_id, sha256_hex,
     zero_usage,
 };
 use crate::mcp_cli;
+use crate::page_check;
 use crate::permission::{self, PermissionMode, TerminalPermissions};
 use crate::stacks_cli;
+use crate::tool_pictures;
 use crate::tools_cli;
 use crate::tools_def::{self, McpToolRegistry};
+use crate::turn_limits::{self, RepeatGuard, Repetition};
 use crate::verify_cli;
 use crate::web_cli;
 
@@ -46,8 +59,7 @@ macro_rules! statusln {
     };
 }
 
-const MAX_ITERATIONS: usize = 25;
-const WORKSPACE_TOOL_NAMES: [&str; 11] = [
+const WORKSPACE_TOOL_NAMES: [&str; 12] = [
     "read_file",
     "write_file",
     "edit_file",
@@ -57,6 +69,7 @@ const WORKSPACE_TOOL_NAMES: [&str; 11] = [
     "run_shell",
     "shell_output",
     "shell_kill",
+    "start_dev_server",
     "task",
     "workflow",
 ];
@@ -110,9 +123,19 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "glob"
             | "grep"
             | "run_shell"
+            | "shell_output"
+            | "start_dev_server"
+            | "browser_panel"
+            | "chrome_browser"
+            | "ios_simulator"
             | "web_fetch"
             | "web_search"
             | "search_docs"
+            | "search_chats"
+            | "read_chat"
+            | "search_accounts"
+            | "read_account_item"
+            | "read_calendar"
             | "task"
     ) || tool_name.starts_with("mcp__");
     if !untrusted {
@@ -134,10 +157,19 @@ fn emit_run_event(perms: &TerminalPermissions, event: RunEvent) -> Result<(), St
 }
 
 fn record_usage(perms: &TerminalPermissions, usage: &UsageSnapshot) -> Result<(), String> {
+    record_usage_and_context(perms, usage, None)
+}
+
+fn record_usage_and_context(
+    perms: &TerminalPermissions,
+    usage: &UsageSnapshot,
+    context: Option<ContextSnapshot>,
+) -> Result<(), String> {
     emit_run_event(
         perms,
         RunEvent::UsageRecorded {
             usage: usage.clone(),
+            context,
         },
     )
 }
@@ -149,9 +181,134 @@ fn add_usage(total: &mut u64, increment: u64, field: &str) -> Result<(), String>
     Ok(())
 }
 
+fn add_model_calls(usage: &mut UsageSnapshot, calls: u32) -> Result<(), String> {
+    usage.model_calls = usage
+        .model_calls
+        .checked_add(calls)
+        .ok_or_else(|| "model call usage counter overflow".to_string())?;
+    Ok(())
+}
+
+type DeltaObserver<'a> = &'a mut dyn FnMut(&str) -> Result<(), String>;
+
+/// One request for the model's next message, with everything around it that
+/// every loop in this file needs: room in the context window first, usage
+/// counted, and one second try when the endpoint says the request was too long.
+///
+/// `history` may come back shorter than it went in; `turn_start`, the index of
+/// the message this turn answers, is kept pointing at it.
+#[allow(clippy::too_many_arguments)]
+async fn next_reply(
+    client: &reqwest::Client,
+    target: &Target,
+    options: &chat::ChatOptions,
+    perms: &TerminalPermissions,
+    history: &mut Vec<serde_json::Value>,
+    turn_start: &mut usize,
+    tools: &[serde_json::Value],
+    budget: &mut ContextBudget,
+    usage: &mut UsageSnapshot,
+    mut observer: Option<DeltaObserver<'_>>,
+) -> Result<chat::TurnResult, String> {
+    if let Some(compacted) = budget
+        .make_room(client, target, options, history, turn_start)
+        .await
+    {
+        account_for_compaction(&compacted, perms, usage)?;
+    }
+    loop {
+        add_model_calls(usage, 1)?;
+        record_usage(perms, usage)?;
+        let estimate = compaction::estimate_history(history);
+        let reply = chat::stream_turn_observed(
+            client,
+            target,
+            history.as_slice(),
+            tools,
+            options,
+            match observer {
+                Some(ref mut observer) => Some(&mut **observer),
+                None => None,
+            },
+        )
+        .await;
+        let error = match reply {
+            Ok(result) => {
+                if let Some(turn_usage) = &result.usage {
+                    budget.record_prompt_tokens(estimate, turn_usage.prompt_tokens);
+                    add_usage(
+                        &mut usage.input_tokens,
+                        turn_usage.prompt_tokens,
+                        "input token",
+                    )?;
+                    add_usage(
+                        &mut usage.output_tokens,
+                        turn_usage.completion_tokens,
+                        "output token",
+                    )?;
+                }
+                // Only the run's own conversation streams to an observer. A
+                // subagent's has a window of its own, which nobody looks at.
+                let context = observer
+                    .is_some()
+                    .then(|| budget.snapshot(history, result.usage.as_ref()));
+                record_usage_and_context(perms, usage, context)?;
+                return Ok(result);
+            }
+            Err(error) => error,
+        };
+        if !compaction::is_context_overflow(&error) {
+            if tool_pictures::remove_refused(history, &error) {
+                continue;
+            }
+            return Err(error);
+        }
+        match budget
+            .recover(client, target, options, history, turn_start)
+            .await
+        {
+            Some(compacted) => account_for_compaction(&compacted, perms, usage)?,
+            None => return Err(error),
+        }
+    }
+}
+
+fn account_for_compaction(
+    compacted: &Compacted,
+    perms: &TerminalPermissions,
+    usage: &mut UsageSnapshot,
+) -> Result<(), String> {
+    let summary = compacted.describe();
+    eprintln!("[context] {summary}");
+    // Recorded on the run, not only printed: for work nobody is watching, this
+    // is how whoever acts on the result later learns that it got thinner.
+    emit_run_event(
+        perms,
+        RunEvent::ModelDelta {
+            message_id: "context-compaction".to_string(),
+            channel: OutputChannel::Status,
+            text: format!("Context compacted: {summary}"),
+        },
+    )?;
+    add_model_calls(usage, compacted.model_calls)?;
+    add_usage(
+        &mut usage.input_tokens,
+        compacted.input_tokens,
+        "input token",
+    )?;
+    add_usage(
+        &mut usage.output_tokens,
+        compacted.output_tokens,
+        "output token",
+    )?;
+    record_usage(perms, usage)
+}
+
 fn is_mutating_tool(name: &str) -> bool {
-    matches!(name, "write_file" | "edit_file" | "run_shell" | "remember")
-        || name.starts_with("mcp__")
+    matches!(
+        name,
+        "write_file" | "edit_file" | "run_shell" | "start_dev_server" | "remember"
+    ) || name.starts_with("mcp__")
 }
 
 fn tool_outcome(content: &str) -> ToolOutcome {
@@ -174,18 +331,10 @@ fn tool_outcome(content: &str) -> ToolOutcome {
     }
 }
 
-/// Prefix of the message pushed to history (and printed) when the
-/// tool-calling loop hits its iteration cap without a final answer — the
-/// loop still returns `Ok(())` in that case (an ordinary, if incomplete,
-/// chat turn), so `task.rs`'s `task run` checks the last history entry
-/// against this prefix to tell "hit the cap" apart from "answered normally"
-/// for its own exit-code discipline (design doc slice 1: exit 3).
-pub(crate) const ITERATION_CAP_MESSAGE_PREFIX: &str = "Stopped after reaching the safety limit of";
-
 /// Cap on how many model/tool round trips a `task`-delegated subagent (see
 /// [`run_subagent_turn`]) may take before it's forced to stop and report
 /// whatever it has — a Rust port of `subagent.ts`'s `MAX_SUBAGENT_ITERATIONS`
-/// (docs/roadmap/p3-subagents.md). Smaller than [`MAX_ITERATIONS`] because a
+/// (docs/roadmap/p3-subagents.md). Smaller than a turn's own limit because a
 /// subagent's job is one scoped, disjoint task, not an open-ended session.
 const MAX_SUBAGENT_ITERATIONS: usize = 15;
 
@@ -313,8 +462,7 @@ async fn execute_subagent_tool_call(
     };
 
     let result: Result<serde_json::Value, String> = match name {
-        "read_file" => tools_cli::read_file(state, args["path"].as_str().unwrap_or_default())
-            .map(serde_json::Value::String),
+        "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
             .map(serde_json::Value::Array),
         "glob" => tools_cli::glob(
@@ -334,16 +482,9 @@ async fn execute_subagent_tool_call(
         )
         .await
         .map(serde_json::Value::String),
-        "edit_file" if profile.is_code() => tools_cli::edit_file(
-            state,
-            perms,
-            args["path"].as_str().unwrap_or_default(),
-            args["old_string"].as_str().unwrap_or_default(),
-            args["new_string"].as_str().unwrap_or_default(),
-            checkpoint_id,
-        )
-        .await
-        .map(serde_json::Value::String),
+        "edit_file" if profile.is_code() => tools_cli::edit_file(state, perms, &args, checkpoint_id)
+            .await
+            .map(serde_json::Value::String),
         "run_shell" if profile.is_code() => tools_cli::run_shell(
             state,
             perms,
@@ -413,47 +554,26 @@ async fn run_subagent_turn(
         .map(|root| root.to_string_lossy().to_string())
         .unwrap_or_else(|_| "workspace-unavailable".to_string());
 
+    let mut budget = ContextBudget::new(&options.context, &tools_vec);
+    let mut turn_start = history.len() - 1;
     for round_index in 0..MAX_SUBAGENT_ITERATIONS {
-        usage.model_calls = match usage.model_calls.checked_add(1) {
-            Some(value) => value,
-            None => {
-                return serde_json::json!({ "error": "model call usage counter overflow" })
-                    .to_string()
-            }
-        };
-        if let Err(error) = record_usage(perms, usage) {
-            return serde_json::json!({ "error": error }).to_string();
-        }
-        let result = match chat::stream_turn(
+        let result = match next_reply(
             client,
             target,
-            history.as_slice(),
-            &tools_vec,
             options,
+            perms,
+            &mut history,
+            &mut turn_start,
+            &tools_vec,
+            &mut budget,
+            usage,
+            None,
         )
         .await
         {
             Ok(r) => r,
             Err(e) => return serde_json::json!({ "error": e }).to_string(),
         };
-        if let Some(turn_usage) = &result.usage {
-            if let Err(error) = add_usage(
-                &mut usage.input_tokens,
-                turn_usage.prompt_tokens,
-                "input token",
-            )
-            .and_then(|()| {
-                add_usage(
-                    &mut usage.output_tokens,
-                    turn_usage.completion_tokens,
-                    "output token",
-                )
-            })
-            .and_then(|()| record_usage(perms, usage))
-            {
-                return serde_json::json!({ "error": error }).to_string();
-            }
-        }
         statusln!(options);
 
         let mut assistant_message =
@@ -1053,7 +1173,7 @@ async fn run_cli_workflow(
                 &prompt, profile, checkpoint_id, usage, mutated_files,
             ).await;
             let failed = report.trim().is_empty()
-                || report.starts_with(ITERATION_CAP_MESSAGE_PREFIX)
+                || turn_limits::stopped_early(&report)
                 || serde_json::from_str::<serde_json::Value>(&report).ok()
                     .and_then(|v| v.get("error").and_then(serde_json::Value::as_str).map(str::to_owned))
                     .is_some();
@@ -1445,8 +1565,11 @@ async fn execute_tool_call(
     }
 
     let result: Result<serde_json::Value, String> = match name {
-        "read_file" => tools_cli::read_file(state, args["path"].as_str().unwrap_or_default())
-            .map(serde_json::Value::String),
+        _ if options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name) => {
+            let remote = options.remote_workspace.as_ref().expect("just checked");
+            remote_tools::run(state, remote, perms, checkpoint_id, name, &args).await
+        }
+        "read_file" => tools_cli::read_file(state, &args).map(serde_json::Value::String),
         "list_dir" => tools_cli::list_dir(state, args["path"].as_str().unwrap_or_default())
             .map(serde_json::Value::Array),
         "glob" => tools_cli::glob(
@@ -1471,16 +1594,37 @@ async fn execute_tool_call(
         )
         .await
         .map(serde_json::Value::String),
-        "edit_file" => tools_cli::edit_file(
-            state,
-            perms,
-            args["path"].as_str().unwrap_or_default(),
-            args["old_string"].as_str().unwrap_or_default(),
-            args["new_string"].as_str().unwrap_or_default(),
-            checkpoint_id,
-        )
-        .await
-        .map(serde_json::Value::String),
+        "edit_file" => tools_cli::edit_file(state, perms, &args, checkpoint_id)
+            .await
+            .map(serde_json::Value::String),
+        "run_shell" if options.beside_the_app && args["run_in_background"] == true => {
+            background_shell_tool::start(
+                state,
+                perms,
+                args["command"].as_str().unwrap_or_default(),
+                args["cwd"].as_str(),
+                args["accept_connections"] == true,
+                checkpoint_id,
+            )
+            .await
+        }
+        dev_server_tool::NAME if options.beside_the_app => {
+            dev_server_tool::start(state, perms, &args, checkpoint_id).await
+        }
+        "shell_output" if options.beside_the_app => {
+            background_shell_tool::output(state, &args).await
+        }
+        "shell_kill" if options.beside_the_app => {
+            background_shell_tool::kill(state, &args).await
+        }
+        browser_panel_tool::NAME if options.beside_the_app => {
+            browser_panel_tool::run(perms, &args, &options.chat_id, options.pictures).await
+        }
+        chrome_tool::NAME if options.beside_the_app => {
+            let files = options.remote_workspace.is_none();
+            chrome_tool::run(state, perms, &args, options.pictures, files).await
+        }
+        simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {
             tools_cli::run_shell(
                 state,
@@ -1549,6 +1693,25 @@ async fn execute_tool_call(
                         .and_then(|results| {
                             serde_json::to_value(results).map_err(|e| e.to_string())
                         })
+                }
+                Err(e) => Err(e),
+            }
+        }
+        // What the user keeps in the services they connected
+        // (`connector_reader.rs`): the request is checked before the prompt,
+        // so that the prompt can say which account and which document.
+        "search_accounts" | "read_account_item" | "read_calendar" => {
+            if !perms.allow_network() {
+                return serde_json::json!({ "error": "Network tools are disabled by this run's immutable permission snapshot." }).to_string();
+            }
+            match ChatRequest::from_tool(name, &args) {
+                Ok(request) => {
+                    // The app shows what this says, and not only the tool's name.
+                    let question = request.summary();
+                    match perms.request_openly(name, name, &question, &question).await {
+                        Ok(()) => request.run().await,
+                        Err(e) => Err(e),
+                    }
                 }
                 Err(e) => Err(e),
             }
@@ -1630,6 +1793,23 @@ async fn execute_tool_call(
                 .await
                 .and_then(|results| serde_json::to_value(results).map_err(|e| e.to_string()))
         }
+        // Read-only like `search_docs`. The scope was fixed when the turn was
+        // sent, so nothing the model writes can widen it.
+        "search_chats" | "read_chat" => match &options.chat_search {
+            None => Err("Searching older chats is turned off in the settings.".to_string()),
+            Some(scope) if name == "search_chats" => chat_search::search_chats(
+                scope,
+                args["query"].as_str().unwrap_or_default(),
+                args["max_results"].as_u64().map(|count| count as usize),
+            )
+            .and_then(|chats| serde_json::to_value(chats).map_err(|e| e.to_string())),
+            Some(scope) => chat_search::read_chat(
+                scope,
+                args["chat_id"].as_str().unwrap_or_default(),
+                args["from_message"].as_i64().unwrap_or_default(),
+            )
+            .and_then(|chat| serde_json::to_value(chat).map_err(|e| e.to_string())),
+        },
         other => Err(format!("Unknown tool \"{other}\"")),
     };
 
@@ -1817,12 +1997,16 @@ fn mutation_tool_failure_reason(result_content: &str) -> Option<String> {
         .get("error")?
         .as_str()?
         .trim()
+        // A failed edit quotes the closest file text on the lines after its
+        // first. That is for the model, not for a run's recorded outcome.
+        .lines()
+        .next()?
         .to_string();
     (!error.is_empty()).then(|| error.chars().take(500).collect())
 }
 
 /// Same as [`run_turn`], but lets a caller cap the tool-calling loop below
-/// (or, in principle, above) the default [`MAX_ITERATIONS`] — `monkey-cli
+/// or above the default [`turn_limits::DEFAULT_MAX_ROUNDS`] — `monkey-cli
 /// task run` uses this to honor a recipe's own `max_iterations` field
 /// (design doc slice 1). `None` behaves exactly like plain `run_turn`.
 /// Returns the checkpoint's recorded files-changed list (empty when no
@@ -1909,14 +2093,25 @@ pub async fn run_prepared_turn_with_max_iterations(
     let anchor_index = history.len() - 1;
     let label: String = user_label.chars().take(120).collect();
     let checkpoint_id = checkpoints_cli::base_dir().and_then(|base| {
-        checkpoints::begin_impl(
-            state,
-            &base,
-            checkpoints_cli::CLI_SESSION_ID.to_string(),
-            anchor_index,
-            label.clone(),
-            None,
-        )
+        match &options.checkpoint {
+            // A chat of the app: filed under that chat, which offers to revert it.
+            Some(turn) => checkpoints::begin_impl(
+                state,
+                &base,
+                options.chat_id.clone(),
+                turn.anchor_index as usize,
+                turn.label.clone(),
+                Some(turn.max_keep as usize),
+            ),
+            None => checkpoints::begin_impl(
+                state,
+                &base,
+                checkpoints_cli::CLI_SESSION_ID.to_string(),
+                anchor_index,
+                label.clone(),
+                None,
+            ),
+        }
         .ok()
     });
 
@@ -2109,6 +2304,22 @@ async fn run_tool_loop(
     if !attached_stacks.is_empty() {
         tools_vec.push(tools_def::search_docs_tool_def(attached_stacks));
     }
+    if options.chat_search.is_some() {
+        tools_vec.extend(tools_def::chat_search_tool_defs());
+    }
+    if options.beside_the_app {
+        if options.remote_workspace.is_none() {
+            background_shell_tool::offer(&mut tools_vec, state, perms);
+            tools_vec.extend(dev_server_tool::definition(state, perms));
+        }
+        tools_vec.extend(browser_panel_tool::definition(options.pictures));
+        tools_vec.extend(chrome_tool::definition(
+            perms,
+            options.pictures,
+            options.remote_workspace.is_none(),
+        ));
+        tools_vec.extend(simulator_tool::definition());
+    }
     // `task` is offered only when `--subagents` was given — mirrors the
     // desktop app's `subagentsEnabled` toggle (default off) and the
     // `present_plan`/`search_docs` per-turn-conditional pattern just above.
@@ -2116,6 +2327,11 @@ async fn run_tool_loop(
     if options.subagents {
         tools_vec.push(tools_def::task_tool_def());
         tools_vec.push(tools_def::workflow_tool_def());
+    }
+    // Offered only when a connected account can be read, and naming the ones
+    // that can.
+    if perms.allow_network() {
+        tools_vec.extend(little_monkey_lib::connector_reader::tool_defs());
     }
     // `device_action` is offered only when this machine actually has a paired
     // device with at least one effective physical capability — the same
@@ -2131,7 +2347,10 @@ async fn run_tool_loop(
                 .get("function")
                 .and_then(|function| function.get("name"))
                 .and_then(serde_json::Value::as_str);
-            !name.is_some_and(|name| WORKSPACE_TOOL_NAMES.contains(&name))
+            !name.is_some_and(|name| {
+                WORKSPACE_TOOL_NAMES.contains(&name)
+                    && !(options.remote_workspace.is_some() && remote_tools::NAMES.contains(&name))
+            })
         });
     }
     // Dynamic tools are appended above, so apply the node contract after all
@@ -2159,11 +2378,19 @@ async fn run_tool_loop(
     let mut verify_round: u32 = 0;
     let mut verification_recheck_pending = false;
     let mut verification_index: u64 = 0;
+    let mut page_check = page_check::PageCheck::default();
     let permission_scope = workspace::primary_root_canon(state)
         .map(|root| root.to_string_lossy().to_string())
         .unwrap_or_else(|_| "workspace-unavailable".to_string());
 
-    let max_iterations = max_iterations_override.unwrap_or(MAX_ITERATIONS);
+    let max_iterations = max_iterations_override
+        .or(options.max_rounds)
+        .unwrap_or(turn_limits::DEFAULT_MAX_ROUNDS);
+    let mut stop_notice = turn_limits::round_limit_message(max_iterations);
+    let mut repeats = RepeatGuard::default();
+    let mut budget = ContextBudget::new(&options.context, &tools_vec);
+    // Callers hand over a history that ends with the message to answer.
+    let mut turn_start = history.len().saturating_sub(1);
     let mut received_local_notes=std::collections::HashSet::new();
     for round_index in 0..max_iterations {
         if let Some(peer)=local_peer.as_ref(){
@@ -2173,11 +2400,6 @@ async fn run_tool_loop(
                 eprintln!("Resident peer mailbox delivery deferred: {error}");
             }
         }
-        usage.model_calls = usage
-            .model_calls
-            .checked_add(1)
-            .ok_or_else(|| "model call usage counter overflow".to_string())?;
-        record_usage(perms, usage)?;
         let message_id = format!("assistant-round-{}", round_index + 1);
         let event_sink = perms.event_sink();
         let mut observe_delta = |delta: &str| -> Result<(), String> {
@@ -2193,28 +2415,19 @@ async fn run_tool_loop(
             }
             Ok(())
         };
-        let result = chat::stream_turn_observed(
+        let result = next_reply(
             client,
             target,
-            history.as_slice(),
-            &tools_vec,
             options,
+            perms,
+            history,
+            &mut turn_start,
+            &tools_vec,
+            &mut budget,
+            usage,
             Some(&mut observe_delta),
         )
         .await?;
-        if let Some(turn_usage) = &result.usage {
-            add_usage(
-                &mut usage.input_tokens,
-                turn_usage.prompt_tokens,
-                "input token",
-            )?;
-            add_usage(
-                &mut usage.output_tokens,
-                turn_usage.completion_tokens,
-                "output token",
-            )?;
-        }
-        record_usage(perms, usage)?;
 
         statusln!(options);
         if let (true, Some(metrics)) = (options.verbose, &result.metrics) {
@@ -2302,6 +2515,49 @@ async fn run_tool_loop(
                 }
             }
 
+            if options.page_check
+                && options.beside_the_app
+                && options.remote_workspace.is_none()
+                && page_check.take_due()
+            {
+                statusln!(options, "\n[page check] looking at the page…");
+                let started = std::time::Instant::now();
+                match page_check::run(state, perms, &options.chat_id, options.pictures).await {
+                    Ok(Some(outcome)) => {
+                        statusln!(options, "[page check] {}", outcome.summary());
+                        verification_index = verification_index
+                            .checked_add(1)
+                            .ok_or_else(|| "verification event counter overflow".to_string())?;
+                        emit_run_event(
+                            perms,
+                            RunEvent::VerificationFinished {
+                                verification_id: format!("verification-{verification_index}"),
+                                name: "Page check".to_string(),
+                                passed: outcome.problems.is_empty(),
+                                summary: bounded_single_line(&outcome.summary(), 1_024),
+                                artifact_ids: Vec::new(),
+                                duration_ms: started.elapsed().as_millis() as u64,
+                            },
+                        )?;
+                        let may_go_on = round_index + 1 < max_iterations;
+                        if let Some(note) = page_check.note(&outcome, may_go_on) {
+                            history.push(serde_json::json!({ "role": "system", "content": note }));
+                            if let Some(picture) = outcome.picture {
+                                tool_pictures::attach(history, native, picture);
+                            }
+                            // The app shows a turn's answers as one text.
+                            observe_delta("\n\n")?;
+                            // Verified above. What changes from here on is new.
+                            mutated_files.clear();
+                            continue;
+                        }
+                    }
+                    Ok(None) => {}
+                    // The answer stands, whatever kept the page from loading.
+                    Err(error) => eprintln!("The page could not be checked: {error}"),
+                }
+            }
+
             return Ok(());
         }
 
@@ -2324,6 +2580,8 @@ async fn run_tool_loop(
             })
             .collect::<Vec<_>>());
         history.push(assistant_message);
+        let mut results: Vec<String> = Vec::with_capacity(result.tool_calls.len());
+        let mut picture = None;
 
         for (call_index, call) in result.tool_calls.iter().enumerate() {
             let observed_tool_call_id = tool_call_id_for(round_index, call_index);
@@ -2442,6 +2700,15 @@ async fn run_tool_loop(
             for path in &mutated_files {
                 observed.mutated_paths.insert(path.clone());
             }
+            page_check.after(
+                &call.name,
+                mutation_tool_failure_reason(&content).is_none(),
+                match call.name.as_str() {
+                    "write_file" | "edit_file" => is_successful_mutation_result(&content),
+                    "task" | "workflow" => !mutated_files.is_empty(),
+                    _ => false,
+                },
+            );
 
             let model_content = protect_tool_result(&call.name, &content);
             history.push(if native {
@@ -2449,16 +2716,151 @@ async fn run_tool_loop(
             } else {
                 serde_json::json!({ "role": "tool", "tool_call_id": call.id, "content": model_content })
             });
+            results.push(content);
+            let taken = match call.name.as_str() {
+                browser_panel_tool::NAME => Some(browser_panel_tool::take_picture()),
+                chrome_tool::NAME => Some(chrome_tool::take_picture()),
+                _ => None,
+            };
+            if let Some(taken) = taken {
+                picture = taken.or(picture);
+                if native {
+                    if let Some(picture) = picture.take() {
+                        tool_pictures::attach(history, native, picture);
+                    }
+                }
+            }
+        }
+
+        let round: Vec<(&str, &str, &str)> = result
+            .tool_calls
+            .iter()
+            .zip(&results)
+            .map(|(call, content)| {
+                (
+                    call.name.as_str(),
+                    call.arguments.as_str(),
+                    content.as_str(),
+                )
+            })
+            .collect();
+        match repeats.observe(&round) {
+            Repetition::None => {}
+            Repetition::Warn => {
+                statusln!(
+                    options,
+                    "\n[repeating the same tool calls; telling the model]"
+                );
+                // On the last tool result rather than as a message of its own:
+                // several chat templates refuse anything but an assistant
+                // message after a tool's.
+                if let Some(last) = history.last_mut() {
+                    let content = last["content"].as_str().unwrap_or_default();
+                    last["content"] =
+                        serde_json::json!(format!("{content}\n\n{}", turn_limits::REPEAT_WARNING));
+                }
+            }
+            Repetition::Stop => {
+                stop_notice = turn_limits::repeat_message();
+                break;
+            }
+        }
+        if let Some(picture) = picture {
+            tool_pictures::attach(history, native, picture);
         }
     }
 
-    let message =
-        format!("{ITERATION_CAP_MESSAGE_PREFIX} {max_iterations} tool-calling iterations without a final answer.");
+    let message = stop_with_report(
+        client,
+        target,
+        options,
+        perms,
+        history.clone(),
+        turn_start,
+        &tools_vec,
+        &mut budget,
+        usage,
+        stop_notice,
+    )
+    .await?;
     history.push(serde_json::json!({ "role": "assistant", "content": message }));
-    statusln!(options, "\n{message}");
 
     Ok(())
 }
+
+/// Ends a turn that ran out of rounds: `notice`, then the model's own account
+/// of where things stand.
+///
+/// Without the second half there is nothing to continue from. The desktop keeps
+/// only the text of a finished turn, so whoever typed "continue" after a bare
+/// notice got a model with no memory of the work. A failure to write the report
+/// is not a failure of the turn, which is over either way.
+#[allow(clippy::too_many_arguments)]
+async fn stop_with_report(
+    client: &reqwest::Client,
+    target: &Target,
+    options: &chat::ChatOptions,
+    perms: &TerminalPermissions,
+    mut history: Vec<serde_json::Value>,
+    mut turn_start: usize,
+    tools: &[serde_json::Value],
+    budget: &mut ContextBudget,
+    usage: &mut UsageSnapshot,
+    notice: String,
+) -> Result<String, String> {
+    let sink = perms.event_sink();
+    let mut observe = |delta: &str| -> Result<(), String> {
+        let Some(sink) = sink.as_ref() else {
+            return Ok(());
+        };
+        for text in model_delta_chunks(delta) {
+            sink.emit(RunEvent::ModelDelta {
+                message_id: "assistant-stopped".to_string(),
+                channel: OutputChannel::Assistant,
+                text,
+            })?;
+        }
+        Ok(())
+    };
+    statusln!(options, "\n{notice}\n");
+    observe(&format!("\n\n{notice}\n\n"))?;
+
+    history.push(serde_json::json!({
+        "role": "user",
+        "content": turn_limits::PROGRESS_REPORT_REQUEST,
+    }));
+    let mut options = options.clone();
+    options.answer_only = true;
+    options.format = None;
+    let report = next_reply(
+        client,
+        target,
+        &options,
+        perms,
+        &mut history,
+        &mut turn_start,
+        tools,
+        budget,
+        usage,
+        Some(&mut observe),
+    )
+    .await;
+    statusln!(options);
+    match report {
+        Ok(result) if !result.content.trim().is_empty() => {
+            Ok(format!("{notice}\n\n{}", result.content.trim()))
+        }
+        Ok(_) => Ok(notice),
+        Err(error) => {
+            eprintln!("[the model could not write a progress report: {error}]");
+            Ok(notice)
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "agent_long_turn_tests.rs"]
+mod long_turn_tests;
 
 #[cfg(test)]
 mod tests {

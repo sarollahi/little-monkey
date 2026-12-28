@@ -93,7 +93,7 @@ export interface SpreadsheetCopilotCallResult {
 /** Parses CSV text into rows of raw string fields (no header handling) —
  * shared by `parseCsv` (which splits the first row off as headers) and
  * available standalone for anything that wants raw rows. */
-function parseCsvRows(text: string): string[][] {
+function parseCsvRows(text: string, separator = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -133,7 +133,7 @@ function parseCsvRows(text: string): string[][] {
       i += 1;
       continue;
     }
-    if (char === ',') {
+    if (char === separator) {
       endField();
       i += 1;
       continue;
@@ -164,9 +164,9 @@ function parseCsvRows(text: string): string[][] {
  * source produces a single-column `{ headers: ["A"], rows: [] }` table
  * rather than throwing — an empty CSV is a valid (if trivial) starting
  * point for the copilot, not an error. */
-export function parseCsv(text: string): SpreadsheetTable {
+export function parseCsv(text: string, separator = ','): SpreadsheetTable {
   if (!text.trim()) return { headers: ['A'], rows: [] };
-  const rawRows = parseCsvRows(text).filter((row) => !(row.length === 1 && row[0] === ''));
+  const rawRows = parseCsvRows(text, separator).filter((row) => !(row.length === 1 && row[0] === ''));
   if (rawRows.length === 0) return { headers: ['A'], rows: [] };
   const [headerRow, ...dataRows] = rawRows;
   const width = Math.max(1, headerRow.length);

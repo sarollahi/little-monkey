@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import {
   applyAppearance,
   subscribeToSystemTheme,

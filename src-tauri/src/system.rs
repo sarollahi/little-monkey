@@ -6,7 +6,11 @@
 use std::path::Path;
 use std::process::Command;
 
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, DragDropEvent, Manager, Runtime, Webview, WebviewEvent, WebviewUrl,
+    WebviewWindowBuilder,
+};
+use tauri_plugin_fs::FsExt;
 
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,9 +63,44 @@ pub(crate) fn available_memory_bytes() -> u64 {
     pages.saturating_mul(page_size as u64)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Physical memory the OS can hand out to a new process without swapping.
+///
+/// Deliberately not `system_memory::available()` on Linux either. That crate
+/// returns `sysinfo.freeram`, which is only the pages holding nothing at all.
+/// Linux keeps that figure near zero on purpose by filling idle memory with page
+/// cache it drops on demand, so a machine with gigabytes to give reports almost
+/// none. Admission then subtracts its reserve from that, lands on a budget of
+/// zero, and holds every local model however small. `MemAvailable` is the
+/// kernel's own estimate of what a new process can have.
+#[cfg(target_os = "linux")]
+pub(crate) fn available_memory_bytes() -> u64 {
+    std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|meminfo| parse_mem_available(&meminfo))
+        // Kernels before 3.14 have no `MemAvailable`, and a sandbox can hide
+        // `/proc`. Fall back to the crate's figure, which understates but is
+        // measured, rather than reporting zero or reconstructing an estimate.
+        .unwrap_or_else(system_memory::available)
+}
+
+/// `MemAvailable` from the text of `/proc/meminfo`, in bytes. The kernel prints
+/// the unit as `kB` but means KiB.
+#[cfg(target_os = "linux")]
+fn parse_mem_available(meminfo: &str) -> Option<u64> {
+    let value = meminfo
+        .lines()
+        .find_map(|line| line.strip_prefix("MemAvailable:"))?;
+    let kib: u64 = value.trim().strip_suffix("kB")?.trim_end().parse().ok()?;
+    kib.checked_mul(1024)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn available_memory_bytes() -> u64 {
     system_memory::available()
+}
+
+pub(crate) fn total_memory_bytes() -> u64 {
+    system_memory::total()
 }
 
 /// Returns a point-in-time physical-memory snapshot for comparison launch
@@ -193,21 +232,74 @@ fn open_in_editor_impl(path: &Path, editor: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `label` is one of the app's own windows, as opposed to a page in the
+/// browser pane. The same two patterns as `capabilities/default.json`.
+fn is_app_window(label: &str) -> bool {
+    label == "main" || label.starts_with("session-")
+}
+
+/// Lets the app read what the user drops on it, as the file picker does for
+/// what they pick there. The fs plugin does this itself only for windows with a
+/// single webview, and the browser pane needs the multi-webview kind.
+pub fn allow_reading_dropped_files<R: Runtime>(webview: &Webview<R>, event: &WebviewEvent) {
+    let WebviewEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event else {
+        return;
+    };
+    if !is_app_window(webview.label()) {
+        return;
+    }
+    let scope = webview.fs_scope();
+    for path in paths {
+        let allowed = if path.is_dir() {
+            scope.allow_directory(path, false)
+        } else {
+            scope.allow_file(path)
+        };
+        if let Err(error) = allowed {
+            eprintln!("Cannot read a dropped file: {error}");
+        }
+    }
+}
+
+/// The label and address of a session's window, or of one of its panels'.
+fn session_window(session_id: &str, panel: Option<&str>) -> Result<(String, String), String> {
+    let Some(panel) = panel else {
+        return Ok((
+            format!("session-{session_id}"),
+            format!("index.html?session={session_id}"),
+        ));
+    };
+    if panel.is_empty() || !panel.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err(format!("\"{panel}\" is not a panel."));
+    }
+    Ok((
+        format!("session-{session_id}-{panel}"),
+        format!("index.html?session={session_id}&panel={panel}"),
+    ))
+}
+
 /// Open (or focus, if already open) a second app window pre-selecting
 /// `session_id` (read via `?session=` in `src/main.tsx` on boot — see
 /// `useSessionStore.switchSession`). Backs the session menu's "Open in >
 /// New window" action ("Split view" is an in-window pane now — see
 /// `openSplit` in src/store/sessionStore.ts and App.tsx).
+///
+/// With `panel`, the window starts with that panel of the right sidebar
+/// filling it (read via `?panel=` in App.tsx), and is a window of its own next
+/// to the session's.
 #[tauri::command]
-pub fn open_session_window(app: AppHandle, session_id: String) -> Result<(), String> {
-    let label = format!("session-{session_id}");
+pub fn open_session_window(
+    app: AppHandle,
+    session_id: String,
+    panel: Option<String>,
+) -> Result<(), String> {
+    let (label, url) = session_window(&session_id, panel.as_deref())?;
 
     if let Some(existing) = app.get_webview_window(&label) {
         return existing.set_focus().map_err(|e| e.to_string());
     }
 
-    let url = WebviewUrl::App(format!("index.html?session={session_id}").into());
-    let builder = WebviewWindowBuilder::new(&app, label, url)
+    let builder = WebviewWindowBuilder::new(&app, label, WebviewUrl::App(url.into()))
         .title("Little Monkey")
         .inner_size(1280.0, 800.0);
 
@@ -219,13 +311,36 @@ pub fn open_session_window(app: AppHandle, session_id: String) -> Result<(), Str
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
-    builder.build().map_err(|e| e.to_string())?;
+    let window = builder.build().map_err(|e| e.to_string())?;
+    crate::linux_microphone::allow(window.as_ref());
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panel_gets_a_window_of_its_own_next_to_its_sessions() {
+        assert_eq!(
+            session_window("1f0c", None).unwrap(),
+            ("session-1f0c".into(), "index.html?session=1f0c".into())
+        );
+        let (label, url) = session_window("1f0c", Some("backgroundTasks")).unwrap();
+        assert_eq!(url, "index.html?session=1f0c&panel=backgroundTasks");
+        assert!(is_app_window(&label));
+        assert_ne!(label, "session-1f0c");
+        assert!(session_window("1f0c", Some("x&session=2")).is_err());
+        assert!(session_window("1f0c", Some("")).is_err());
+    }
+
+    #[test]
+    fn only_the_apps_own_windows_count_as_such() {
+        assert!(is_app_window("main"));
+        assert!(is_app_window("session-1f0c"));
+        assert!(!is_app_window("browser-pane-1"));
+        assert!(!is_app_window("companion-overlay"));
+    }
 
     #[test]
     fn memory_info_reports_sane_byte_counts_on_supported_desktop_targets() {
@@ -243,5 +358,34 @@ mod tests {
         let available = available_memory_bytes();
         assert!(available > 0, "a running machine has some memory to hand out");
         assert!(available <= system_memory::total());
+    }
+
+    /// Figures from a 16 GB machine whose daemon held a 0.5B model for want of
+    /// "1.0 GiB more system memory" with over 6 GiB available: `MemFree` was the
+    /// number being read.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_available_memory_counts_reclaimable_cache() {
+        let meminfo = "MemTotal:       16273280 kB\n\
+                       MemFree:          803552 kB\n\
+                       MemAvailable:    6577232 kB\n\
+                       Buffers:         1034592 kB\n\
+                       Cached:          6569256 kB\n";
+        assert_eq!(parse_mem_available(meminfo), Some(6_577_232 * 1024));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_meminfo_without_a_usable_mem_available_is_not_guessed() {
+        for meminfo in [
+            "",
+            "MemTotal:       16273280 kB\nMemFree:          803552 kB\n",
+            "MemAvailable:\n",
+            "MemAvailable:    lots kB\n",
+            "MemAvailable:    6577232\n",
+            "MemAvailable:    18446744073709551615 kB\n",
+        ] {
+            assert_eq!(parse_mem_available(meminfo), None, "{meminfo:?}");
+        }
     }
 }

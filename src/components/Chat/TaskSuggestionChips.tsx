@@ -8,6 +8,7 @@ import {
 } from "../../store/taskSuggestionStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { runAgentTurn } from "../../lib/agentLoop";
+import { useT } from "../../lib/i18n";
 
 /**
  * The spawned-task chips: follow-up work the model flagged mid-turn with the
@@ -21,6 +22,7 @@ import { runAgentTurn } from "../../lib/agentLoop";
  * from quietly becoming a model-started one.
  */
 export default function TaskSuggestionChips({ sessionId }: { sessionId: string }) {
+  const { t } = useT();
   const suggestions = useTaskSuggestionStore(useShallow(selectPendingSuggestions(sessionId)));
   if (suggestions.length === 0) return null;
 
@@ -55,7 +57,7 @@ export default function TaskSuggestionChips({ sessionId }: { sessionId: string }
             </button>
             <button
               type="button"
-              aria-label={`Dismiss "${suggestion.title}"`}
+              aria-label={t("TaskSuggestionChips.dismiss", { title: suggestion.title })}
               onClick={() => useTaskSuggestionStore.getState().dismiss(suggestion.id)}
               className="ml-1 mr-1.5 cursor-pointer rounded-full p-0.5 text-faint hover:text-danger"
             >

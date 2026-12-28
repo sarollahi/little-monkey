@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Command, Monitor, Pencil, Plus, RotateCcw, Save, Search, Trash2 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { DEFAULT_PALETTE_SHORTCUT, paletteClient } from "../../lib/paletteClient";
-import { usePermissionStore } from "../../store/permissionStore";
+import { useRefusedShortcut } from "../../lib/refusedShortcuts";
+import { selectPermissionPrompting, usePermissionStore } from "../../store/permissionStore";
 import {
   defaultShortcutBindings,
   detectShortcutPlatform,
@@ -26,6 +27,7 @@ import {
 } from "../../lib/shortcuts";
 import { MAX_SHORTCUT_BINDINGS, useShortcutStore } from "../../store/shortcutStore";
 import { Button } from "../ui";
+import { RefusedShortcutNotice } from "./RefusedShortcutNotice";
 import { errorMessage } from "../../lib/errors";
 
 function ShortcutKeys({ binding, platform }: { binding: ShortcutBinding; platform: ShortcutPlatform }) {
@@ -69,6 +71,7 @@ function GlobalCommandPaletteShortcutCard() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const refusal = useRefusedShortcut("commandPalette");
 
   const load = useCallback(async () => {
     const config = await paletteClient.config();
@@ -120,8 +123,9 @@ function GlobalCommandPaletteShortcutCard() {
           {t("KeyboardShortcutsPanel.paletteShortcutSaveButton")}
         </Button>
       </div>
+      <RefusedShortcutNotice className="mt-2" refusal={refusal} />
       {status && <p className="mt-1.5 text-xs text-success">{status}</p>}
-      {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
+      {error && <p className="mt-1.5 text-xs text-danger">{shownError(error)}</p>}
     </div>
   );
 }
@@ -158,7 +162,7 @@ export function KeyboardShortcutsPanel() {
         ? "KeyboardShortcutsPanel.platformWindows"
         : "KeyboardShortcutsPanel.platformLinux",
   );
-  const permissionPending = usePermissionStore((state) => state.pending !== null);
+  const permissionPending = usePermissionStore(selectPermissionPrompting);
 
   const overrides = useShortcutStore((state) => state.overrides);
   const recordingId = useShortcutStore((state) => state.recordingId);
@@ -643,7 +647,7 @@ export function KeyboardShortcutsPanel() {
                             <p id={`shortcut-recorder-help-${shortcut.id}`} className="basis-full text-xs leading-5 text-muted">
                               {t("KeyboardShortcutsPanel.listeningInstructions")}
                             </p>
-                            {editorError && <p className="basis-full text-xs text-danger" role="alert">{editorError}</p>}
+                            {editorError && <p className="basis-full text-xs text-danger" role="alert">{shownError(editorError)}</p>}
                           </div>
                         ) : draft ? (
                           <div
@@ -674,7 +678,7 @@ export function KeyboardShortcutsPanel() {
                             </Button>
                             {validationError && (
                               <p className="basis-full text-xs text-danger" role="alert">
-                                {validationError}
+                                {shownError(validationError)}
                               </p>
                             )}
                           </div>

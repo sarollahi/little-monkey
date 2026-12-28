@@ -43,6 +43,9 @@ export interface WorkspaceStore {
    * to reload — the same role App.tsx's old `fileTreeKey` played.
    */
   rootsVersion: number;
+  /** Bumped when the user saves a file here, so that the Git counts follow. */
+  filesVersion: number;
+  filesChanged: () => void;
 
   /** Re-fetch the attached-folders list from the backend. */
   refreshRoots: () => Promise<void>;
@@ -72,6 +75,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   roots: [],
   recent: [],
   rootsVersion: 0,
+  filesVersion: 0,
+  filesChanged: () => set((state) => ({ filesVersion: state.filesVersion + 1 })),
 
   refreshRoots: async () => {
     const roots = await invoke<WorkspaceRootInfo[]>("get_workspace_roots");

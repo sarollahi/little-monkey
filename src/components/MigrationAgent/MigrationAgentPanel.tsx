@@ -24,7 +24,7 @@ import {
   type OwnedWorktreeRecord,
 } from "../../lib/gitDelivery";
 import type { MigrationRiskLevel } from "../../lib/migrationAgent";
-import { useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import {
   isTerminalMigrationRunStatus,
   useMigrationAgentStore,
@@ -35,6 +35,7 @@ import { primaryRoot, useWorkspaceStore, type WorkspaceRootInfo } from "../../st
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import "../../lib/i18n/settingsTexts";
 
 interface MigrationAgentPanelProps {
   onClose: () => void;
@@ -55,13 +56,13 @@ function statusTone(status: MigrationRunStatus): PillTone {
 
 function statusLabelSuffix(status: MigrationRunStatus): string {
   switch (status) {
-    case "drafting": return "Drafting";
-    case "planned": return "Planned";
-    case "implementing": return "Implementing";
+    case "drafting": return translate("MigrationAgentPanel.drafting");
+    case "planned": return translate("MigrationAgentPanel.planned");
+    case "implementing": return translate("MigrationAgentPanel.implementing");
     case "awaiting_push": return "AwaitingPush";
-    case "completed": return "Completed";
-    case "failed": return "Failed";
-    case "cancelled": return "Cancelled";
+    case "completed": return translate("MigrationAgentPanel.completed");
+    case "failed": return translate("MigrationAgentPanel.failed");
+    case "cancelled": return translate("MigrationAgentPanel.cancelled");
   }
 }
 
@@ -214,7 +215,7 @@ function usePrConfirmFlow(run: MigrationRun | null, onOpened: (prNumber: number,
         const title = `Migration: ${run.goal}`.slice(0, 512);
         const slice = run.plan?.slices[0] ?? null;
         const body = [
-          `Slice 1${slice ? ` — ${slice.title}` : ""} of the migration plan for: ${run.goal}`,
+          (slice ? `Slice 1 — ${slice.title} of the migration plan for: ${run.goal}` : `Slice 1 of the migration plan for: ${run.goal}`),
           "",
           "## Checks",
           run.sliceOutcome?.summary ?? "No slice outcome was recorded.",
@@ -330,7 +331,7 @@ export function MigrationAgentPanel({ onClose, onOpenRunCapsule }: MigrationAgen
 
       {store.error && (
         <div role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {store.error}
+          {shownError(store.error)}
         </div>
       )}
 
@@ -454,7 +455,7 @@ export function MigrationAgentPanel({ onClose, onOpenRunCapsule }: MigrationAgen
                             onChange={(event) => worktreeFlow.setConfirmation(event.target.value)}
                           />
                         </label>
-                        {worktreeFlow.error && <p className="mt-2 text-danger">{worktreeFlow.error}</p>}
+                        {worktreeFlow.error && <p className="mt-2 text-danger">{shownError(worktreeFlow.error)}</p>}
                         <div className="mt-2 flex justify-end gap-2">
                           <Button size="sm" disabled={worktreeFlow.busy} onClick={() => worktreeFlow.reset()}>
                             {t("MigrationAgent.confirmCancel")}
@@ -470,7 +471,7 @@ export function MigrationAgentPanel({ onClose, onOpenRunCapsule }: MigrationAgen
                         </div>
                       </div>
                     )}
-                    {worktreeFlow.error && !worktreeFlow.preview && <p className="mt-2 text-xs text-danger">{worktreeFlow.error}</p>}
+                    {worktreeFlow.error && !worktreeFlow.preview && <p className="mt-2 text-xs text-danger">{shownError(worktreeFlow.error)}</p>}
                   </div>
                 )
               )}
@@ -556,7 +557,7 @@ export function MigrationAgentPanel({ onClose, onOpenRunCapsule }: MigrationAgen
               {selected.error && (
                 <div role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
                   <p className="flex items-center gap-1.5 font-medium"><AlertTriangle size={13} /> {t("MigrationAgent.errorHeading")}</p>
-                  <p className="mt-1 whitespace-pre-wrap break-words">{selected.error}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words">{shownError(selected.error)}</p>
                 </div>
               )}
 
@@ -623,7 +624,7 @@ export function MigrationAgentPanel({ onClose, onOpenRunCapsule }: MigrationAgen
                           onChange={(event) => pr.setConfirmation(event.target.value)}
                         />
                       </label>
-                      {pr.error && <p className="mt-2 text-danger">{pr.error}</p>}
+                      {pr.error && <p className="mt-2 text-danger">{shownError(pr.error)}</p>}
                       <div className="mt-2 flex justify-end gap-2">
                         <Button size="sm" disabled={pr.busy} onClick={() => pr.reset()}>
                           {t("MigrationAgent.confirmCancel")}

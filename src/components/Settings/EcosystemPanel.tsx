@@ -1,13 +1,15 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { lazy } from "../../app/lazy";
 import { AlertTriangle, RefreshCw, ShieldCheck } from "lucide-react";
 import { Button, Tabs } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { EcosystemDiscover } from "./EcosystemDiscover";
 import { EcosystemPackages } from "./EcosystemPackages";
 import { EcosystemPlugins } from "./EcosystemPlugins";
 import { EcosystemMcpApps, EcosystemOAuth } from "./EcosystemConnections";
 import { EcosystemWorkflowDesigner, EcosystemWorkflowRuns } from "./EcosystemWorkflows";
+import "../../lib/i18n/settingsTexts";
 
 const UnifiedEcosystemDiscover = lazy(async () => {
   const module = await import("./UnifiedEcosystemDiscover");
@@ -31,8 +33,8 @@ export function EcosystemPanel() {
   }, [refreshPackages, refreshWorkflows]);
 
   const tabs = [
-    { id: "discover", label: "Discover" },
-    { id: "packages", label: "Packages" },
+    { id: "discover", label: t("EcosystemPanel.discover") },
+    { id: "packages", label: t("EcosystemPanel.packages") },
     { id: "extensions", label: "WASM" },
     { id: "installed", label: t("EcosystemPanel.installed") },
     { id: "plugins", label: t("EcosystemPanel.plugins") },
@@ -68,13 +70,13 @@ export function EcosystemPanel() {
 
       {error && (
         <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-danger/30 bg-danger-soft p-3 text-xs text-danger">
-          <span className="flex min-w-0 items-start gap-2"><AlertTriangle size={15} className="mt-0.5 shrink-0" /><span className="whitespace-pre-wrap break-words">{error}</span></span>
+          <span className="flex min-w-0 items-start gap-2"><AlertTriangle size={15} className="mt-0.5 shrink-0" /><span className="whitespace-pre-wrap break-words">{shownError(error)}</span></span>
           <button type="button" className="shrink-0 font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-danger" onClick={clearError}>{t("EcosystemPanel.dismiss")}</button>
         </div>
       )}
 
       {tab === "discover" && (
-        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">Loading ecosystem catalog…</div>}>
+        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">{t("EcosystemPanel.loadingEcosystemCatalog")}</div>}>
           <UnifiedEcosystemDiscover
             onOpenPackages={() => setTab("packages")}
             onOpenExtensions={() => setTab("extensions")}
@@ -84,7 +86,7 @@ export function EcosystemPanel() {
       )}
       {tab === "packages" && <EcosystemDiscover />}
       {tab === "extensions" && (
-        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">Loading executable extensions…</div>}>
+        <Suspense fallback={<div className="rounded-lg border border-border bg-surface p-5 text-center text-xs text-muted">{t("EcosystemPanel.loadingExecutableExtensions")}</div>}>
           <ExtensionMarketplacePanel />
         </Suspense>
       )}

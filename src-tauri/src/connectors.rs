@@ -26,10 +26,10 @@
 //! `knowledge_service.rs`'s `ConnectorConfig::WebDav` already does (storing
 //! `url`/`username` alongside a `credential_ref`, never the password).
 //!
-//! The catalog holds seventeen providers across five credential schemes: one
+//! The catalog holds nineteen providers across five credential schemes: one
 //! `gh`-CLI bridge (GitHub), three pasted tokens (Slack, Notion, Jira —
 //! which covers Confluence Cloud on the same Atlassian API-token scheme),
-//! one access-key pair (S3/R2), one extension-backed account, and eleven
+//! one access-key pair (S3/R2), one extension-backed account, and thirteen
 //! authorization-code OAuth providers. The OAuth half lives entirely in
 //! [`crate::connector_oauth`]: it ships no OAuth client credentials of its
 //! own (this is a public binary — anything baked in would be extractable),
@@ -107,6 +107,12 @@ pub enum ConnectorProvider {
     /// Microsoft Graph (SharePoint/OneDrive/Teams files) over
     /// authorization-code OAuth — proves the signed-in work account.
     MicrosoftGraph,
+    /// Google Calendar over authorization-code OAuth, with the app registered
+    /// for Google Drive if there is one.
+    GoogleCalendar,
+    /// The Outlook calendar, through Microsoft Graph and with the app registered
+    /// for it.
+    OutlookCalendar,
     /// Linear over authorization-code OAuth — proves the Linear viewer.
     Linear,
     /// Asana over authorization-code OAuth — proves the Asana user.
@@ -147,6 +153,8 @@ impl ConnectorProvider {
             ConnectorProvider::S3 => "s3",
             ConnectorProvider::GoogleDrive => "google_drive",
             ConnectorProvider::MicrosoftGraph => "microsoft_graph",
+            ConnectorProvider::GoogleCalendar => "google_calendar",
+            ConnectorProvider::OutlookCalendar => "outlook_calendar",
             ConnectorProvider::Linear => "linear",
             ConnectorProvider::Asana => "asana",
             ConnectorProvider::Dropbox => "dropbox",
@@ -363,15 +371,14 @@ pub(crate) enum RequestBody<'a> {
 ///
 /// # Why the run scope is entered here
 ///
-/// Identical to [`verified_call`]'s: this is a `scoped`, so it *shadows* an
-/// outer scope. Every caller — the thirteen connector/triage ones through
+/// Nearly every caller — the thirteen connector/triage ones through
 /// [`verified_call`], plus `connector_oauth.rs`'s code exchange, refresh,
 /// revoke and identity verification — is a person clicking something in
 /// Settings (connect, reverify, remove), so
-/// [`crate::run_scope::Unattributed::UserAction`] is honest for all of them.
-/// `connectors::read_credential` refuses an OAuth account precisely so a
-/// durable run can never drive a token refresh through here and have its
-/// egress silently relabelled as a user action.
+/// [`crate::run_scope::Unattributed::UserAction`] is honest for them. The one
+/// other caller is `connector_reader.rs`, which may have to refresh a token
+/// in the middle of a run: a scope that is already there is therefore kept, so
+/// that the refresh is recorded as the run's and not as the user's.
 pub(crate) async fn verified_call_with_body(
     method: reqwest::Method,
     url: &Url,
@@ -381,27 +388,57 @@ pub(crate) async fn verified_call_with_body(
     basic_auth: Option<(&str, &str)>,
     body: RequestBody<'_>,
 ) -> Result<Vec<u8>, String> {
+    let call = verified_call_within_scope(
+        method,
+        url,
+        allowed_origin,
+        allow_loopback,
+        headers,
+        basic_auth,
+        body,
+    );
+    if crate::run_scope::current().is_some() {
+        return call.await;
+    }
     crate::run_scope::scoped(
         crate::run_scope::RunScope::Unattributed(crate::run_scope::Unattributed::UserAction),
-        verified_call_within_scope(
-            method,
-            url,
-            allowed_origin,
-            allow_loopback,
-            headers,
-            basic_auth,
-            body,
-        ),
+        call,
     )
     .await
 }
 
-/// [`verified_call`]'s body, with the scope already established.
-///
-/// Split out rather than wrapping the body in an `async` block for the reason
-/// `web.rs`'s `fetch_within_scope` was: the `scoped` call stays one readable frame
-/// and this function's own diff stays empty. The refusal is raised while this
-/// future is being polled, which is what puts it inside the scope.
+/// How long a [`pinned_request`] may take, how much it may bring back, and what
+/// its errors call it.
+pub(crate) struct RequestLimits {
+    pub what: &'static str,
+    pub timeout: Duration,
+    pub max_bytes: usize,
+}
+
+/// What a [`pinned_request`] brought back. A redirect has a `location` and no
+/// body; whether to go there is the caller's decision.
+pub(crate) struct PinnedAnswer {
+    pub status: reqwest::StatusCode,
+    pub location: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// The start of an error answer. It is provider-controlled, stored in
+/// `last_error`, printed raw by `monkey connectors list` and included in the
+/// audit export — so a control character in it could forge a line or emit ANSI
+/// in an operator's terminal. Same rule `connector_oauth::checked_identity`
+/// applies to the identity string.
+pub(crate) fn error_snippet(body: &[u8]) -> String {
+    String::from_utf8_lossy(body)
+        .chars()
+        .take(300)
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
+/// [`verified_call`]'s body, with the scope already established. The refusal is
+/// raised while this future is being polled, which is what puts it inside the
+/// scope.
 async fn verified_call_within_scope(
     method: reqwest::Method,
     url: &Url,
@@ -411,6 +448,49 @@ async fn verified_call_within_scope(
     basic_auth: Option<(&str, &str)>,
     body: RequestBody<'_>,
 ) -> Result<Vec<u8>, String> {
+    let limits = RequestLimits {
+        what: "Verification",
+        timeout: VERIFY_TIMEOUT,
+        max_bytes: MAX_VERIFY_BYTES,
+    };
+    let answer = pinned_request(
+        method,
+        url,
+        allowed_origin,
+        allow_loopback,
+        headers,
+        basic_auth,
+        body,
+        &limits,
+    )
+    .await?;
+    if answer.status.is_redirection() {
+        return Err("Verification response was a redirect — refusing to follow".to_string());
+    }
+    if !answer.status.is_success() {
+        return Err(format!(
+            "Verification failed with HTTP {}: {}",
+            answer.status,
+            error_snippet(&answer.body)
+        ));
+    }
+    Ok(answer.body)
+}
+
+/// One request to one address that was checked first and cannot change
+/// afterwards. Enters no run scope: that is the caller's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn pinned_request(
+    method: reqwest::Method,
+    url: &Url,
+    allowed_origin: &str,
+    allow_loopback: bool,
+    headers: &[(&'static str, String)],
+    basic_auth: Option<(&str, &str)>,
+    body: RequestBody<'_>,
+    allowed: &RequestLimits,
+) -> Result<PinnedAnswer, String> {
+    let what = allowed.what;
     let policy =
         crate::knowledge_pipeline::UrlSourcePolicy::new([allowed_origin], allow_loopback, false)
             .map_err(|e| e.to_string())?;
@@ -429,7 +509,7 @@ async fn verified_call_within_scope(
     let socket = SocketAddr::new(addresses[0], port);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(VERIFY_TIMEOUT)
+        .timeout(allowed.timeout)
         .resolve(host, socket)
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
@@ -449,39 +529,40 @@ async fn verified_call_within_scope(
 
     let response = crate::egress::send(request)
         .await
-        .map_err(|e| format!("Verification request failed: {e}"))?;
-    if response.status().is_redirection() {
-        return Err("Verification response was a redirect — refusing to follow".to_string());
-    }
+        .map_err(|e| format!("{what} request failed: {e}"))?;
     let status = response.status();
+    if status.is_redirection() {
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        return Ok(PinnedAnswer {
+            status,
+            location,
+            body: Vec::new(),
+        });
+    }
+    let too_large = || format!("{what} response exceeds the size limit");
     if let Some(length) = response.content_length() {
-        if length as usize > MAX_VERIFY_BYTES {
-            return Err("Verification response exceeds the size limit".to_string());
+        if length as usize > allowed.max_bytes {
+            return Err(too_large());
         }
     }
     let mut stream = response.bytes_stream();
     let mut body = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Verification response stream failed: {e}"))?;
-        if body.len().saturating_add(chunk.len()) > MAX_VERIFY_BYTES {
-            return Err("Verification response exceeds the size limit".to_string());
+        let chunk = chunk.map_err(|e| format!("{what} response stream failed: {e}"))?;
+        if body.len().saturating_add(chunk.len()) > allowed.max_bytes {
+            return Err(too_large());
         }
         body.extend_from_slice(&chunk);
     }
-    if !status.is_success() {
-        // The body is provider-controlled and this snippet is stored in
-        // `last_error`, printed raw by `monkey connectors list` and included
-        // in the audit export — so a control character in it could forge a
-        // line or emit ANSI in an operator's terminal. Same rule
-        // `connector_oauth::checked_identity` applies to the identity string.
-        let snippet: String = String::from_utf8_lossy(&body)
-            .chars()
-            .take(300)
-            .map(|c| if c.is_control() { '\u{fffd}' } else { c })
-            .collect();
-        return Err(format!("Verification failed with HTTP {status}: {snippet}"));
-    }
-    Ok(body)
+    Ok(PinnedAnswer {
+        status,
+        location: None,
+        body,
+    })
 }
 
 async fn verify_slack(token: &str) -> Result<String, String> {
@@ -830,10 +911,7 @@ pub fn credential_for_account(account: &ConnectorAccount) -> Result<String, Stri
 pub(crate) fn read_credential(account: &ConnectorAccount) -> Result<String, String> {
     // An OAuth account's keychain entry holds a token *record* (access token,
     // refresh token, expiry), not a bearer credential, and reading it raw
-    // would skip the refresh. Refusing here also keeps a durable run
-    // (knowledge sync, triage) from triggering a refresh inside
-    // `verified_call`'s `Unattributed::UserAction` scope and mislabelling
-    // that run's egress — see `verified_call_with_body`'s run-scope note.
+    // would skip the refresh.
     if crate::connector_oauth::spec_for(account.provider).is_some() {
         return Err(format!(
             "'{}' is an OAuth account — read its token through connector_oauth::access_token, which refreshes it",
@@ -1325,6 +1403,124 @@ async fn add_s3_impl(
     Ok(account)
 }
 
+/// Refuses a sign-in of somebody else for `account`. Chats, knowledge sources
+/// and tasks refer to the account, and would go on with another person's data.
+pub(crate) fn ensure_same_identity(
+    account: &ConnectorAccount,
+    identity: &str,
+) -> Result<(), String> {
+    match account.identity.as_deref() {
+        Some(expected) if !expected.eq_ignore_ascii_case(identity) => Err(format!(
+            "This is '{identity}', but the account '{}' belongs to '{expected}'. Nothing was \
+             changed. Use '{expected}', or connect '{identity}' as a new account.",
+            account.label
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Writes down that `id` was connected again. Its id, label and date stay, so
+/// everything that refers to it keeps working.
+pub(crate) fn renew_row(
+    state: &AppState,
+    path: &Path,
+    id: &str,
+    renew: impl FnOnce(&mut ConnectorAccount),
+) -> Result<ConnectorAccount, String> {
+    let now = crate::run_commands::unix_time_ms()?;
+    let _guard = state
+        .connectors_config_lock
+        .lock()
+        .map_err(|_| "Connector catalog lock poisoned".to_string())?;
+    let mut config = load_config_impl(path)?;
+    let row = config
+        .accounts
+        .iter_mut()
+        .find(|account| account.id == id)
+        .ok_or_else(|| format!("Unknown connector '{id}'"))?;
+    renew(row);
+    row.last_verified_at = Some(now);
+    row.last_error = None;
+    let renewed = row.clone();
+    save_config_impl(path, &config)?;
+    Ok(renewed)
+}
+
+/// Gives a Slack, Notion, Jira or S3 account a new token in place of the old one.
+/// As when it was added, nothing is saved before the service accepted it.
+async fn replace_token_impl(
+    state: &AppState,
+    path: &Path,
+    id: &str,
+    token: String,
+    access_key: Option<String>,
+) -> Result<ConnectorAccount, String> {
+    let account = load_config_impl(path)?
+        .accounts
+        .into_iter()
+        .find(|account| account.id == id)
+        .ok_or_else(|| format!("Unknown connector '{id}'"))?;
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        return Err("Token is required".to_string());
+    }
+    let mut connection = account.connection.clone();
+    let identity = if account.provider == ConnectorProvider::S3 {
+        let (endpoint, bucket, region, old_key) = s3_connection(&account)?;
+        let access_key = access_key
+            .map(|key| key.trim().to_string())
+            .filter(|key| !key.is_empty())
+            .unwrap_or(old_key);
+        let identity = verify_s3(&endpoint, &bucket, &region, &access_key, &token).await?;
+        if let Some(connection) = &mut connection {
+            connection["access_key"] = access_key.into();
+        }
+        identity
+    } else {
+        let saved = |key: &str| {
+            let connection = account.connection.as_ref()?;
+            connection.get(key)?.as_str()
+        };
+        verify_token(account.provider, &token, saved("email"), saved("site_url"))
+            .await?
+            .0
+    };
+    ensure_same_identity(&account, &identity)?;
+
+    let credential_ref = account
+        .credential_ref
+        .as_deref()
+        .ok_or_else(|| format!("Connector '{id}' has no stored credential"))?;
+    let entry = keyring::Entry::new(&KEYCHAIN_SERVICE, credential_ref)
+        .map_err(|e| format!("Failed to access keychain: {e}"))?;
+    let before = entry.get_password().ok();
+    entry
+        .set_password(&token)
+        .map_err(|e| format!("Failed to save token to keychain: {e}"))?;
+    let renewed = renew_row(state, path, id, |row| {
+        row.identity = Some(identity);
+        row.connection = connection;
+    });
+    if renewed.is_err() {
+        let _ = match before {
+            Some(before) => entry.set_password(&before),
+            None => entry.delete_credential(),
+        };
+    }
+    renewed
+}
+
+/// `access_key` only for S3, where a new secret key usually comes with one.
+#[tauri::command]
+pub async fn connectors_replace_token(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    token: String,
+    access_key: Option<String>,
+) -> Result<ConnectorAccount, String> {
+    replace_token_impl(state.inner(), &config_file_path()?, &id, token, access_key).await
+}
+
 /// Connects an S3/R2 bucket with an access key + secret key — verified live
 /// with a minimal SigV4-signed `HEAD /{bucket}` before it's ever saved.
 #[tauri::command]
@@ -1404,7 +1600,7 @@ pub async fn remove_account(state: &AppState, path: &Path, id: &str) -> Result<(
         .into_iter()
         .find(|account| account.id == id);
     if let Some(account) = &removed {
-        crate::connector_oauth::revoke_and_forget(state, account).await;
+        crate::connector_oauth::revoke_and_forget(account).await;
     }
     // The per-provider OAuth app registration is deliberately *kept*: it is
     // shared by every account of that provider, and both the Connectors panel
@@ -1499,6 +1695,8 @@ pub async fn reverify_impl(
             // the one read-only identity call its spec names.
             ConnectorProvider::GoogleDrive
             | ConnectorProvider::MicrosoftGraph
+            | ConnectorProvider::GoogleCalendar
+            | ConnectorProvider::OutlookCalendar
             | ConnectorProvider::Linear
             | ConnectorProvider::Asana
             | ConnectorProvider::Dropbox
@@ -1507,9 +1705,7 @@ pub async fn reverify_impl(
             | ConnectorProvider::Zendesk
             | ConnectorProvider::Hubspot
             | ConnectorProvider::Discord
-            | ConnectorProvider::Gitlab => {
-                crate::connector_oauth::verify_account(state, &account).await
-            }
+            | ConnectorProvider::Gitlab => crate::connector_oauth::verify_account(&account).await,
             // Reverifying an extension connector asks the runtime, not a
             // remote service: the question is whether the capability this
             // account was bound to is still owned by the same installation and
@@ -1812,6 +2008,88 @@ mod tests {
     // --- reverify: GitHub identity mismatch guard ---------------------------
 
     #[test]
+    fn an_account_connected_again_stays_the_same_account() {
+        let path = temp_path("renewed.json");
+        let account = |id: &str| ConnectorAccount {
+            id: id.to_string(),
+            provider: ConnectorProvider::Gitlab,
+            label: "Work".to_string(),
+            scopes: vec!["read_user".to_string()],
+            credential_ref: Some(format!("connector-oauth:{id}")),
+            identity: Some("Ada@example.com".to_string()),
+            created_at: 1_000,
+            last_verified_at: Some(1_000),
+            last_error: Some("expired".to_string()),
+            connection: Some(serde_json::json!({ "host": "git.example.com" })),
+        };
+        let catalog = ConnectorCatalogFile {
+            version: SCHEMA_VERSION,
+            accounts: vec![account("a"), account("b")],
+        };
+        save_config_impl(&path, &catalog).unwrap();
+        let state = AppState::default();
+        let renewed = renew_row(&state, &path, "b", |row| {
+            row.scopes = vec!["read_user".to_string(), "read_api".to_string()];
+        })
+        .unwrap();
+        assert_eq!(renewed.last_error, None);
+        assert!(renewed.last_verified_at > Some(1_000));
+        assert_eq!(renewed.scopes.len(), 2);
+
+        let saved = load_config_impl(&path).unwrap().accounts;
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[0].last_error.as_deref(), Some("expired"));
+        let before = account("b");
+        assert_eq!(
+            (&saved[1].id, &saved[1].label, saved[1].created_at),
+            (&before.id, &before.label, before.created_at)
+        );
+        assert_eq!(saved[1].connection, before.connection);
+        // One that was removed meanwhile does not come back.
+        assert!(renew_row(&state, &path, "c", |_| {}).is_err());
+
+        assert!(ensure_same_identity(&before, "ada@example.com").is_ok());
+        let refused = ensure_same_identity(&before, "bob@example.com").unwrap_err();
+        assert!(
+            refused.contains("bob@example.com") && refused.contains("Ada@example.com"),
+            "{refused}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn a_token_is_only_replaced_where_there_is_one() {
+        let path = temp_path("replace.json");
+        let account = |id: &str, provider| ConnectorAccount {
+            id: id.to_string(),
+            provider,
+            label: "A".to_string(),
+            scopes: vec![],
+            credential_ref: None,
+            identity: None,
+            created_at: 0,
+            last_verified_at: None,
+            last_error: None,
+            connection: None,
+        };
+        let catalog = ConnectorCatalogFile {
+            version: SCHEMA_VERSION,
+            accounts: vec![
+                account("gh", ConnectorProvider::Github),
+                account("drive", ConnectorProvider::GoogleDrive),
+                account("slack", ConnectorProvider::Slack),
+            ],
+        };
+        save_config_impl(&path, &catalog).unwrap();
+        let state = AppState::default();
+        for (id, token) in [("gh", "x"), ("drive", "x"), ("slack", " "), ("none", "x")] {
+            let replaced = replace_token_impl(&state, &path, id, token.to_string(), None).await;
+            assert!(replaced.is_err(), "{id}");
+        }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn reverify_github_accepts_a_matching_currently_authenticated_login() {
         let result = reverify_github_identity_impl(
             Some("alice"),
@@ -1914,6 +2192,8 @@ mod tests {
         for provider in [
             ConnectorProvider::GoogleDrive,
             ConnectorProvider::MicrosoftGraph,
+            ConnectorProvider::GoogleCalendar,
+            ConnectorProvider::OutlookCalendar,
             ConnectorProvider::Linear,
             ConnectorProvider::Asana,
             ConnectorProvider::Dropbox,

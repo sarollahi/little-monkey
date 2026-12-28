@@ -20,8 +20,10 @@ import {
   deriveSideTaskTitle,
   type SideTaskAttachment,
 } from "./composerPrompt";
+import { translate, useT } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
-const MANUAL_SOURCE: SideTaskSource = { kind: "manual", label: "Manual", excerpt: "" };
+const manualSource = (): SideTaskSource => ({ kind: "manual", label: translate("SideTaskComposer.manual"), excerpt: "" });
 
 // Same auto-grow cap as the main chat composer (`ChatWindow.tsx`) — both
 // textareas share the `max-h-40` class, so the JS clamp must match 160px too.
@@ -60,24 +62,26 @@ export interface SideTaskComposerProps {
 }
 
 function ProfileToggle({ profile, onChange }: { profile: SideTaskProfile; onChange: (next: SideTaskProfile) => void }) {
+  const { t } = useT();
   const canEdit = profile === "code";
   const Icon = canEdit ? Pencil : Eye;
   return (
     <button
       type="button"
       onClick={() => onChange(canEdit ? "explore" : "code")}
-      aria-label={`Tool access: ${canEdit ? "can edit files" : "read-only"} — click to switch`}
+      aria-label={t(canEdit ? "SideTaskComposer.toolAccessCanEditFiles" : "SideTaskComposer.toolAccessReadOnlyClick")}
       className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
         canEdit ? "bg-warning-soft text-warning" : "bg-surface-2 text-muted hover:bg-surface hover:text-foreground"
       }`}
     >
       <Icon size={13} className="shrink-0" />
-      {canEdit ? "Can edit files" : "Read-only"}
+      {canEdit ? t("SideTaskComposer.canEditFiles") : t("SideTaskComposer.readOnly")}
     </button>
   );
 }
 
 export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
+  const { t } = useT();
   const seed = useSideTaskStore((state) => state.composerSeed);
   const composerOpen = useSideTaskStore((state) => state.composerOpen);
   const closeComposer = useSideTaskStore((state) => state.closeComposer);
@@ -92,7 +96,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
   // already wrote, which session it belongs to) has to live here.
   const [seedTitle, setSeedTitle] = useState<string | null>(null);
   const [seedSessionId, setSeedSessionId] = useState<string | null>(null);
-  const [source, setSource] = useState<SideTaskSource>(MANUAL_SOURCE);
+  const [source, setSource] = useState<SideTaskSource>(manualSource);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Mirrors ChatWindow's resizeTextarea exactly: grow with content, clamp at
@@ -137,7 +141,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
     setAttachments([]);
     setSeedTitle(null);
     setSeedSessionId(null);
-    setSource(MANUAL_SOURCE);
+    setSource(manualSource());
     requestAnimationFrame(resizeTextarea);
   };
 
@@ -212,10 +216,10 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
   const showStop = !newTask && busy;
   const canSend = newTask ? text.trim().length > 0 || attachments.length > 0 : !busy && text.trim().length > 0;
   const placeholder = newTask
-    ? "Start a side task — what should it do?"
+    ? t("SideTaskComposer.startSideTaskWhatShould")
     : busy
-      ? "Running…"
-      : "Ask for follow-up changes";
+      ? t("SideTaskComposer.running")
+      : t("SideTaskComposer.askFollowUpChanges");
 
   return (
     <form onSubmit={send} className="shrink-0 px-3 pb-3 pt-2">
@@ -227,8 +231,8 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
           </div>
           <button
             type="button"
-            onClick={() => setSource(MANUAL_SOURCE)}
-            aria-label="Drop the captured context"
+            onClick={() => setSource(manualSource())}
+            aria-label={t("SideTaskComposer.dropCapturedContext")}
             className="shrink-0 cursor-pointer text-faint hover:text-danger"
           >
             <X size={11} />
@@ -273,7 +277,7 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
             type={showStop ? "button" : "submit"}
             onClick={showStop && task ? () => cancelSideTask(task.id) : undefined}
             disabled={!showStop && !canSend}
-            aria-label={showStop ? `Stop "${task?.title ?? "side task"}"` : newTask ? "Start side task" : "Send follow-up"}
+            aria-label={showStop ? t("SideTaskComposer.stop", { title: task?.title ?? t("SideTaskComposer.sideTask") }) : newTask ? t("SideTaskComposer.startSideTask") : t("SideTaskComposer.sendFollowUp")}
             className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-faint transition-colors duration-150 hover:bg-surface-2 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             {showStop ? <Square size={13} className="fill-current" /> : <CornerDownLeft size={16} />}

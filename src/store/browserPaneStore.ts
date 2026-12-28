@@ -30,12 +30,29 @@ export interface BrowserTabEvent {
   loading?: boolean;
 }
 
+/** A chat wants to use a site here (`agent_browser.rs`), which only the user can
+ * allow. */
+export interface SiteQuestion {
+  id: string;
+  chat: string;
+  site: string;
+  url: string;
+}
+
 const WIDTH_STORAGE_KEY = "little-monkey:browser-pane:width";
 export const MIN_PANE_WIDTH = 380;
 export const DEFAULT_PANE_WIDTH = 560;
 
 function isLocalTab(id: string): boolean {
   return id.startsWith("local-");
+}
+
+function siteOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
 }
 
 let nextLocalId = 0;
@@ -69,20 +86,37 @@ export function normalizeAddress(raw: string): string | null {
 }
 
 interface BrowserPaneStore {
+  /** Everything the panel stored is being deleted. */
+  clearing: boolean;
   /** Whether the pane is shown. Tabs survive closing the pane. */
   open: boolean;
   tabs: BrowserPaneTab[];
   activeId: string | null;
   width: number;
+  /** Counts the pages the app itself was asked to show: each one brings the
+   * pane to the front, also when it is open behind another panel. */
+  shown: number;
   /** Last command error, surfaced as a dismissible banner in the pane. */
   error: string | null;
+  /** Oldest first; the pane shows one at a time. */
+  siteQuestions: SiteQuestion[];
 
   setOpen(open: boolean): void;
   setWidth(width: number): void;
   setError(error: string | null): void;
   /** Open a New Tab (local, no webview) or a native tab at `url`. */
   openTab(url?: string): Promise<void>;
+  /** Bring the pane to the front with the site of `url`, in the tab that is
+   * already there or a new one. */
+  showPage(url: string): Promise<void>;
+  /** Bring the pane to the front with this question. */
+  askForSite(question: SiteQuestion): void;
+  /** The question is over: answered, or nobody waits for the answer any more. */
+  dropSiteQuestion(id: string): void;
+  answerSite(id: string, allow: boolean): Promise<void>;
   closeTab(id: string): Promise<void>;
+  /** Forget what websites stored in this panel, and start over with one tab. */
+  clearData(): Promise<void>;
   selectTab(id: string): Promise<void>;
   /** Navigate the given tab from the address bar (or a start-page action). */
   navigate(id: string, rawAddress: string): Promise<void>;
@@ -101,11 +135,14 @@ async function paneInvoke<T>(command: string, args?: Record<string, unknown>): P
 }
 
 export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
+  clearing: false,
   open: false,
   tabs: [],
   activeId: null,
   width: storedWidth(),
+  shown: 0,
   error: null,
+  siteQuestions: [],
 
   setOpen: (open) => set({ open }),
 
@@ -176,6 +213,49 @@ export const useBrowserPaneStore = create<BrowserPaneStore>((set, get) => ({
       } catch {
         // Nothing native left to hide.
       }
+    }
+  },
+
+  clearData: async () => {
+    if (get().clearing) return;
+    set({ clearing: true, error: null });
+    try {
+      await paneInvoke("browser_pane_clear_data");
+      set({ tabs: [], activeId: null });
+      await get().openTab();
+    } catch (err) {
+      set({ error: String(err) });
+    } finally {
+      set({ clearing: false });
+    }
+  },
+
+  showPage: async (url) => {
+    const site = siteOf(url);
+    const { tabs, activeId } = get();
+    const onSite = tabs.filter((tab) => !isLocalTab(tab.id) && siteOf(tab.url) === site);
+    const there = onSite.find((tab) => tab.id === activeId) ?? onSite[0];
+    // The page first: the pane fills itself with a New Tab when it opens empty.
+    await (there ? get().selectTab(there.id) : get().openTab(url));
+    set((state) => ({ open: true, shown: state.shown + 1 }));
+  },
+
+  askForSite: (question) =>
+    set((state) => ({
+      siteQuestions: [...state.siteQuestions, question],
+      open: true,
+      shown: state.shown + 1,
+    })),
+
+  dropSiteQuestion: (id) =>
+    set((state) => ({ siteQuestions: state.siteQuestions.filter((question) => question.id !== id) })),
+
+  answerSite: async (id, allow) => {
+    get().dropSiteQuestion(id);
+    try {
+      await paneInvoke("browser_pane_answer_site", { id, allow });
+    } catch (err) {
+      set({ error: String(err) });
     }
   },
 

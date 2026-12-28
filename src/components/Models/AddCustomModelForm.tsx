@@ -6,8 +6,9 @@ import { useModelStore } from "../../store/modelStore";
 import type { ProjectorCandidate, ResolvedModelReference } from "../../store/modelStore";
 import type { ModelInfo } from "../../lib/modelRegistry";
 import { formatBytes, formatSizeGb } from "../../lib/modelRegistry";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 /**
  * Three ways to add a model outside the curated catalog: pick an already-
@@ -51,7 +52,7 @@ export function AddCustomModelForm() {
     try {
       const selected = await open({
         multiple: false,
-        filters: [{ name: "GGUF model", extensions: ["gguf"] }],
+        filters: [{ name: t("AddCustomModelForm.ggufModel"), extensions: ["gguf"] }],
       });
       if (!selected || Array.isArray(selected)) return;
       const model = await addExternalModel(selected);
@@ -221,7 +222,7 @@ export function AddCustomModelForm() {
           </Button>
         </div>
       )}
-      {pickError && <p className="text-xs text-danger">{pickError}</p>}
+      {pickError && <p className="text-xs text-danger">{shownError(pickError)}</p>}
 
       <div className="border-t border-border pt-3">
         <p className="text-xs text-muted">{t("AddCustomModelForm.referenceDescription")}</p>
@@ -266,7 +267,7 @@ export function AddCustomModelForm() {
           {" · "}
           <code>hf.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF:Q4_K_M</code>
         </p>
-        {resolveError && <p className="mt-2 text-xs text-danger">{resolveError}</p>}
+        {resolveError && <p className="mt-2 text-xs text-danger">{shownError(resolveError)}</p>}
 
         {resolved && (
           <div className="mt-3 rounded-md border border-border bg-surface p-3">
@@ -313,7 +314,7 @@ export function AddCustomModelForm() {
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                {installError && <p className="text-xs text-danger">{installError}</p>}
+                {installError && <p className="text-xs text-danger">{shownError(installError)}</p>}
                 {installedName && (
                   <p className="flex items-center gap-1 text-xs text-success">
                     <CheckCircle2 size={13} />

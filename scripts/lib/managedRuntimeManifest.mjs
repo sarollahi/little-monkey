@@ -4,8 +4,10 @@
 // exact pinned upstream commit by stage-managed-runtime.mjs, so Studio remains
 // available on every desktop architecture Little Monkey ships.
 //
-// Three runtimes ship on these rails:
+// Four runtimes ship on these rails:
 //   llama     — llama.cpp `llama-server`, chat and embedding inference
+//   llama-gpu — the same `llama-server` release built for Vulkan, started
+//               instead of `llama` once someone chooses graphics cards
 //   llama-tts — llama.cpp `llama-tts`, speech generation and voice cloning
 //   sd        — stable-diffusion.cpp `sd-server`, image and video generation
 //
@@ -34,9 +36,9 @@ export const MANAGED_TTS_VERSION = "b10278";
 // Latest published stable-diffusion.cpp release at integration time. It is
 // deliberately pinned to a release rather than moving master; newer master-only
 // fixes are tracked separately and are not claimed as part of this runtime.
-export const MANAGED_SD_VERSION = "master-1015-e41fbcf";
+export const MANAGED_SD_VERSION = "master-1352-400a530";
 export const MANAGED_SD_SOURCE_COMMIT =
-  "e41fbcf455e0fbb45e08bd535b00d6cba865e921";
+  "400a53052b71177602590abfb33f8a39829d7d0a";
 
 const llamaBase = `https://github.com/ggml-org/llama.cpp/releases/download/${MANAGED_LLAMA_VERSION}`;
 const ttsBase = `https://github.com/ggml-org/llama.cpp/releases/download/${MANAGED_TTS_VERSION}`;
@@ -47,10 +49,6 @@ export const MANAGED_LLAMA_ASSETS = Object.freeze({
   "aarch64-apple-darwin": {
     archive: `llama-${MANAGED_LLAMA_VERSION}-bin-macos-arm64.tar.gz`,
     sha256: "72a93f3e68c31de3e438d462669aad1fcdb423b995e9c41033cc7d27a9a3ac69",
-  },
-  "x86_64-apple-darwin": {
-    archive: `llama-${MANAGED_LLAMA_VERSION}-bin-macos-x64.tar.gz`,
-    sha256: "71743f8db0958e7c266cceb7add7b16aa418a964667e471094aa6ae65b9c8298",
   },
   "aarch64-unknown-linux-gnu": {
     archive: `llama-${MANAGED_LLAMA_VERSION}-bin-ubuntu-arm64.tar.gz`,
@@ -70,17 +68,30 @@ export const MANAGED_LLAMA_ASSETS = Object.freeze({
   },
 });
 
-// The speech tree. Same six targets and the same CPU archives as the chat
+// The same release as the chat runtime, built for Vulkan: one archive for
+// NVIDIA, AMD and Intel cards. A tree of its own rather than a replacement,
+// because the archives above run on the processor and always start, while this
+// one depends on the graphics driver it finds. Only the two targets where cards
+// are common and the package already carries a Vulkan program (sd-server); a Mac
+// needs none of it, the archive above uses Metal.
+export const MANAGED_LLAMA_GPU_ASSETS = Object.freeze({
+  "x86_64-unknown-linux-gnu": {
+    archive: `llama-${MANAGED_LLAMA_VERSION}-bin-ubuntu-vulkan-x64.tar.gz`,
+    sha256: "6ca268d758aae9e8518afa43042678e8b60b47f0d34df7d6efff4ca622c74313",
+  },
+  "x86_64-pc-windows-msvc": {
+    archive: `llama-${MANAGED_LLAMA_VERSION}-bin-win-vulkan-x64.zip`,
+    sha256: "a353945604cffdac3d0d6da6392de78ca565a531a6f2ff3521f44b9b7c6e553f",
+  },
+});
+
+// The speech tree. Same five targets and the same CPU archives as the chat
 // runtime — TTS is small enough that the CPU build is not the bottleneck, and
 // staying on the plain archives keeps this pin trivial to move.
 export const MANAGED_TTS_ASSETS = Object.freeze({
   "aarch64-apple-darwin": {
     archive: `llama-${MANAGED_TTS_VERSION}-bin-macos-arm64.tar.gz`,
     sha256: "7b007be069f9b4509453813ceeb82643db38e329ee5ae2c59d767a82897d9d88",
-  },
-  "x86_64-apple-darwin": {
-    archive: `llama-${MANAGED_TTS_VERSION}-bin-macos-x64.tar.gz`,
-    sha256: "f935a12e1f15414c46090e4ffd861120e5561190a3be2eb09926f4709513a6fe",
   },
   "aarch64-unknown-linux-gnu": {
     archive: `llama-${MANAGED_TTS_VERSION}-bin-ubuntu-arm64.tar.gz`,
@@ -107,13 +118,8 @@ export const MANAGED_TTS_ASSETS = Object.freeze({
 // remaining unpublished architectures use CPU baselines.
 export const MANAGED_SD_ASSETS = Object.freeze({
   "aarch64-apple-darwin": {
-    archive: "sd-master-e41fbcf-bin-Darwin-macOS-26.6.2-arm64.zip",
-    sha256: "933fb5b622b578df7a0d22c41f39bc83791d40b876648a084fe1c4cbff2ef36c",
-  },
-  "x86_64-apple-darwin": {
-    sourceCommit: MANAGED_SD_SOURCE_COMMIT,
-    backend: "cpu",
-    cmakeArgs: ["-DCMAKE_OSX_ARCHITECTURES=x86_64"],
+    archive: "sd-master-400a530-bin-Darwin-macOS-26.7.3-arm64.zip",
+    sha256: "102e391f5a3cebfba1c31aa78d00bf3f26a6f5fcb013e5100797234af396a904",
   },
   "aarch64-unknown-linux-gnu": {
     sourceCommit: MANAGED_SD_SOURCE_COMMIT,
@@ -133,12 +139,15 @@ export const MANAGED_SD_ASSETS = Object.freeze({
     cmakeArgs: ["-T", "ClangCL"],
   },
   "x86_64-pc-windows-msvc": {
-    archive: "sd-master-e41fbcf-bin-win-vulkan-x64.zip",
-    sha256: "259ceeb62f1069190d24c85ea1c4549d2d61deb0ef712510dbe98d79ce93a38b",
+    archive: "sd-master-400a530-bin-win-vulkan-x64.zip",
+    sha256: "8deed846e8ca3d3aff009f64bbde37b23719b9484e8fd091382640bfecce694a",
   },
 });
 
 for (const asset of Object.values(MANAGED_LLAMA_ASSETS)) {
+  asset.url = `${llamaBase}/${asset.archive}`;
+}
+for (const asset of Object.values(MANAGED_LLAMA_GPU_ASSETS)) {
   asset.url = `${llamaBase}/${asset.archive}`;
 }
 for (const asset of Object.values(MANAGED_TTS_ASSETS)) {
@@ -155,6 +164,15 @@ export const MANAGED_RUNTIMES = Object.freeze({
     version: MANAGED_LLAMA_VERSION,
     serverBaseName: "llama-server",
     assets: MANAGED_LLAMA_ASSETS,
+  }),
+  "llama-gpu": Object.freeze({
+    id: "llama-gpu",
+    manifestRuntime: "llama.cpp",
+    version: MANAGED_LLAMA_VERSION,
+    serverBaseName: "llama-server",
+    assets: MANAGED_LLAMA_GPU_ASSETS,
+    // Staging it for a target without an archive is nothing to do, not an error.
+    optional: true,
   }),
   "llama-tts": Object.freeze({
     id: "llama-tts",

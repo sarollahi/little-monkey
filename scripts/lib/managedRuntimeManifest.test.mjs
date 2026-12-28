@@ -3,6 +3,9 @@ import test from "node:test";
 
 import {
   MANAGED_LLAMA_ASSETS,
+  MANAGED_LLAMA_GPU_ASSETS,
+  MANAGED_LLAMA_VERSION,
+  MANAGED_RUNTIMES,
   MANAGED_SD_ASSETS,
   MANAGED_SD_SOURCE_COMMIT,
   MANAGED_SD_VERSION,
@@ -12,7 +15,6 @@ import {
 
 const RELEASE_TARGETS = [
   "aarch64-apple-darwin",
-  "x86_64-apple-darwin",
   "aarch64-unknown-linux-gnu",
   "x86_64-unknown-linux-gnu",
   "aarch64-pc-windows-msvc",
@@ -20,14 +22,12 @@ const RELEASE_TARGETS = [
 ];
 
 const SOURCE_BUILD_TARGETS = [
-  "x86_64-apple-darwin",
   "aarch64-unknown-linux-gnu",
   "x86_64-unknown-linux-gnu",
   "aarch64-pc-windows-msvc",
 ];
 
 const CPU_FALLBACK_TARGETS = [
-  "x86_64-apple-darwin",
   "aarch64-unknown-linux-gnu",
   "aarch64-pc-windows-msvc",
 ];
@@ -49,10 +49,10 @@ test("stable-diffusion runtime covers every desktop release target", () => {
 });
 
 test("stable-diffusion runtime is pinned to the latest qualified Qwen Image 2.1 release", () => {
-  assert.equal(MANAGED_SD_VERSION, "master-1015-e41fbcf");
+  assert.equal(MANAGED_SD_VERSION, "master-1352-400a530");
   assert.equal(
     MANAGED_SD_SOURCE_COMMIT,
-    "e41fbcf455e0fbb45e08bd535b00d6cba865e921",
+    "400a53052b71177602590abfb33f8a39829d7d0a",
   );
 
   for (const target of RELEASE_TARGETS) {
@@ -66,7 +66,7 @@ test("compatible published targets use verified upstream accelerated archives", 
     assert.equal(typeof asset.archive, "string", target);
     assert.match(asset.sha256, /^[0-9a-f]{64}$/, target);
     assert.equal(asset.sourceCommit, undefined, target);
-    assert.match(asset.url, /releases\/download\/master-1015-e41fbcf\//, target);
+    assert.match(asset.url, /releases\/download\/master-1352-400a530\//, target);
   }
 });
 
@@ -75,7 +75,7 @@ test("source-built targets are tied to the exact upstream release commit", () =>
     const asset = MANAGED_SD_ASSETS[target];
     assert.equal(asset.archive, undefined, target);
     assert.equal(asset.sourceCommit, MANAGED_SD_SOURCE_COMMIT, target);
-    assert.match(asset.url, /releases\/tag\/master-1015-e41fbcf$/, target);
+    assert.match(asset.url, /releases\/tag\/master-1352-400a530$/, target);
 
     const args = managedRuntimeSourceCmakeArgs(asset);
     assert.ok(args.includes("-DSD_BUILD_SHARED_LIBS=OFF"), target);
@@ -95,12 +95,6 @@ test("unpublished architectures use portable CPU builds", () => {
     assert.ok(!args.includes("-DSD_METAL=ON"), target);
     assert.ok(!args.includes("-DSD_VULKAN=ON"), target);
   }
-
-  assert.ok(
-    managedRuntimeSourceCmakeArgs(MANAGED_SD_ASSETS["x86_64-apple-darwin"]).includes(
-      "-DCMAKE_OSX_ARCHITECTURES=x86_64",
-    ),
-  );
 });
 
 test("Linux x64 is built with Vulkan on the Ubuntu 22.04 compatibility baseline", () => {
@@ -117,4 +111,23 @@ test("Windows ARM uses clang-cl because pinned ggml rejects MSVC on ARM", () => 
   const toolsetIndex = args.indexOf("-T");
   assert.notEqual(toolsetIndex, -1);
   assert.equal(args[toolsetIndex + 1], "ClangCL");
+});
+
+test("the engine for graphics cards is the chat release built for Vulkan", () => {
+  assert.deepEqual(Object.keys(MANAGED_LLAMA_GPU_ASSETS).sort(), [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+  ]);
+  for (const [target, asset] of Object.entries(MANAGED_LLAMA_GPU_ASSETS)) {
+    assert.ok(asset.url.includes(`/download/${MANAGED_LLAMA_VERSION}/`), target);
+    assert.match(asset.archive, /vulkan-x64/, target);
+    assert.match(asset.sha256, /^[0-9a-f]{64}$/, target);
+    assert.notEqual(asset.sha256, MANAGED_LLAMA_ASSETS[target].sha256, target);
+  }
+  // `pnpm stage:runtime` runs on every target; only an optional runtime may
+  // have nothing for one.
+  assert.equal(MANAGED_RUNTIMES["llama-gpu"].optional, true);
+  for (const [id, runtime] of Object.entries(MANAGED_RUNTIMES)) {
+    if (!runtime.optional) assert.equal(Object.keys(runtime.assets).length, 5, id);
+  }
 });

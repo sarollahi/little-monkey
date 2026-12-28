@@ -174,6 +174,9 @@ pub struct GgufHeaderInfo {
     pub architecture: Option<String>,
     pub name: Option<String>,
     pub quantization_version: Option<String>,
+    /// Declared quantization recipe from general.file_type, never a filename guess.
+    #[serde(default)]
+    pub file_type: Option<u32>,
     /// The model's own trained context window, read straight from its
     /// `<architecture>.context_length` metadata key (e.g.
     /// `llama.context_length`, `qwen2.context_length`) — the authoritative
@@ -395,6 +398,7 @@ pub fn sniff_gguf_header<R: Read>(source: R) -> QuantizationResult<GgufHeaderInf
     let mut architecture = None;
     let mut name = None;
     let mut quantization_version = None;
+    let mut file_type = None;
     let mut context_length = None;
     let mut block_count_candidates: Vec<(String, u64)> = Vec::new();
     let mut declared_license = None;
@@ -406,6 +410,9 @@ pub fn sniff_gguf_header<R: Read>(source: R) -> QuantizationResult<GgufHeaderInf
         })?;
         let value = read_gguf_value(&mut reader, value_type, 0)?;
         match (key.as_str(), value) {
+            ("general.file_type", Some(GgufScalar::UInt(value))) => {
+                file_type = u32::try_from(value).ok();
+            }
             ("general.architecture", Some(GgufScalar::Text(text))) => architecture = Some(text),
             ("general.name", Some(GgufScalar::Text(text))) => name = Some(text),
             ("general.quantization_version", Some(GgufScalar::Text(text))) => {
@@ -478,11 +485,30 @@ pub fn sniff_gguf_header<R: Read>(source: R) -> QuantizationResult<GgufHeaderInf
         architecture,
         name,
         quantization_version,
+        file_type,
         context_length,
         block_count,
         declared_license,
         chat_template,
     })
+}
+
+/// llama_ftype values from ggml-org/llama.cpp/include/llama.h. Recipes can
+/// intentionally contain several tensor types. Unknown and guessed values stay unknown.
+pub(crate) fn gguf_quantization_name(file_type: u32) -> Option<&'static str> {
+    match file_type {
+        0 => Some("F32"), 1 => Some("F16"), 2 => Some("Q4_0"),
+        3 => Some("Q4_1"), 7 => Some("Q8_0"), 8 => Some("Q5_0"),
+        9 => Some("Q5_1"), 10 => Some("Q2_K"), 11 => Some("Q3_K_S"),
+        12 => Some("Q3_K_M"), 13 => Some("Q3_K_L"), 14 => Some("Q4_K_S"),
+        15 => Some("Q4_K_M"), 16 => Some("Q5_K_S"), 17 => Some("Q5_K_M"),
+        18 => Some("Q6_K"), 19 => Some("IQ2_XXS"), 20 => Some("IQ2_XS"),
+        21 => Some("Q2_K_S"), 22 => Some("IQ3_XS"), 23 => Some("IQ3_XXS"),
+        24 => Some("IQ1_S"), 25 => Some("IQ4_NL"), 26 => Some("IQ3_S"),
+        27 => Some("IQ3_M"), 28 => Some("IQ2_S"), 29 => Some("IQ2_M"),
+        30 => Some("IQ4_XS"), 31 => Some("IQ1_M"), 32 => Some("BF16"),
+        _ => None,
+    }
 }
 
 pub(crate) fn sniff_gguf_file(path: &Path) -> QuantizationResult<GgufHeaderInfo> {
@@ -1432,6 +1458,27 @@ mod tests {
     fn write_string(buffer: &mut Vec<u8>, value: &str) {
         write_u64(buffer, value.len() as u64);
         buffer.extend_from_slice(value.as_bytes());
+    }
+
+    #[test]
+    fn reads_quantization_recipe_from_metadata_and_rejects_unknown_codes() {
+        let original = build_minimal_gguf("llama", None);
+        let mut bytes = original[..24].to_vec();
+        bytes[16..24].copy_from_slice(&2_u64.to_le_bytes());
+        write_string(&mut bytes, "general.file_type");
+        write_u32(&mut bytes, GGUF_TYPE_UINT32);
+        write_u32(&mut bytes, 15);
+        bytes.extend_from_slice(&original[24..]);
+        let header = sniff_gguf_header(std::io::Cursor::new(&bytes)).unwrap();
+        assert_eq!(header.file_type, Some(15));
+        assert_eq!(gguf_quantization_name(header.file_type.unwrap()), Some("Q4_K_M"));
+        assert_eq!(gguf_quantization_name(1024), None);
+        assert_eq!(gguf_quantization_name(u32::MAX), None);
+        assert_eq!(sniff_gguf_header(std::io::Cursor::new(original)).unwrap().file_type, None);
+        // Cut inside the recipe's own value. The end of the file is tensor data,
+        // which the header parser never reads, so trimming there changes nothing.
+        let file_type_end = 24 + 8 + "general.file_type".len() + 4 + 4;
+        assert!(sniff_gguf_header(std::io::Cursor::new(&bytes[..file_type_end - 2])).is_err());
     }
 
     /// Builds a small, real, structurally valid GGUF v3 file: a handful of

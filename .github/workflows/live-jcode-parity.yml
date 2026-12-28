@@ -26,7 +26,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, little-monkey-benchmark]
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Refuse misconfigured/inaccessible model agents
         env:
           WORKSPACE: ${{ inputs.workspace }}
@@ -46,7 +46,7 @@ jobs:
             --model "$MODEL" --provider "$PROVIDER" \
             --output "$RUNNER_TEMP/real-model-parity.json"
       - name: Upload genuine, non-secret measurement report only on success
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: real-model-parity
           path: ${{ runner.temp }}/real-model-parity.json

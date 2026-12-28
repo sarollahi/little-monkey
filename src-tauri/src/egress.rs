@@ -554,7 +554,8 @@ pub(crate) fn non_public_ipv4_rule(address: Ipv4Addr) -> Option<EgressRule> {
     None
 }
 
-/// Additional non-global ranges refused only by public component downloads.
+/// Additional non-global ranges refused by public component downloads, and by the
+/// agent's steps in the browser panel.
 fn non_public_download_ipv4_rule(address: Ipv4Addr) -> Option<EgressRule> {
     let [a, b, c, d] = address.octets();
     if a == 0 && (b != 0 || c != 0 || d != 0) {
@@ -575,7 +576,7 @@ fn non_public_download_ipv4_rule(address: Ipv4Addr) -> Option<EgressRule> {
     None
 }
 
-fn non_public_download_ip_rule(address: std::net::IpAddr) -> Option<EgressRule> {
+pub(crate) fn non_public_download_ip_rule(address: std::net::IpAddr) -> Option<EgressRule> {
     non_public_ip_rule(address).or_else(|| match address {
         std::net::IpAddr::V4(address) => non_public_download_ipv4_rule(address),
         std::net::IpAddr::V6(address) => address

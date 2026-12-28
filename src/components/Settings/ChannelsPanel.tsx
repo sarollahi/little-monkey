@@ -44,7 +44,9 @@ import { Button } from "../ui";
 import { ChannelRoutesSection } from "./ChannelRoutesSection";
 import { IngressTurnsSection } from "./IngressTurnsSection";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const INPUT = "h-9 w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
 
@@ -242,7 +244,7 @@ export function ChannelsPanel() {
         )}
       </section>
 
-      {error && <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
+      {error && <p className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>}
       {notice && <p className="rounded-md border border-border bg-background p-2 text-xs text-muted">{notice}</p>}
 
       {exposure && (
@@ -300,7 +302,7 @@ export function ChannelsPanel() {
             {describeExposure(exposure).text}
           </p>
           {exposure.lastError && (
-            <p className="mt-1 break-words text-xs text-faint" data-testid="exposure-error">{exposure.lastError}</p>
+            <p className="mt-1 break-words text-xs text-faint" data-testid="exposure-error">{shownError(exposure.lastError)}</p>
           )}
           {exposure.publicBase && (
             <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -390,7 +392,7 @@ export function ChannelsPanel() {
                 >
                   <span className="min-w-0">
                     <span className="font-medium">{entry.label || entry.account_id}</span>
-                    <span className="ml-2 text-xs text-faint">{entry.kind}</span>
+                    <span className="ml-2 text-xs text-faint">{wordFor(entry.kind)}</span>
                   </span>
                   <span className={`text-xs ${healthTone(entry.health)}`}>
                     {entry.enabled ? t(`ChannelsPanel.health_${entry.health}`) : t("ChannelsPanel.disabled")}
@@ -415,7 +417,7 @@ export function ChannelsPanel() {
                   events an adapter had to skip. Health with no detail is a
                   colour and nothing else. */}
               {account.health_detail && <p className="mt-1 text-xs text-muted">{account.health_detail}</p>}
-              {account.last_error && <p className="mt-1 text-xs text-danger">{account.last_error}</p>}
+              {account.last_error && <p className="mt-1 text-xs text-danger">{shownError(account.last_error)}</p>}
               {account.credential_required && !account.has_credential && (
                 <p className="mt-1 text-xs text-warning">{t("ChannelsPanel.needsCredential")}</p>
               )}
@@ -780,7 +782,7 @@ export function ChannelsPanel() {
               <ul className="mt-2 flex flex-col gap-1">
                 {events.map((event) => (
                   <li key={event.event_id} className="flex items-center justify-between gap-2 text-xs text-muted">
-                    <span className="truncate">{event.direction} · {event.conversation_id}</span>
+                    <span className="truncate">{wordFor(event.direction)} · {event.conversation_id}</span>
                     <span className="text-faint">{event.ignore_reason ?? event.disposition}</span>
                   </li>
                 ))}

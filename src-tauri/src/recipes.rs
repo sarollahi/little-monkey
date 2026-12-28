@@ -196,6 +196,45 @@ pub struct DesktopToolProfileSnapshot {
     #[serde(default)]
     pub standards_checker_command_ids: Vec<String>,
     pub subagents_enabled: bool,
+    /// Whether the turn may look into the user's older chats. Left out while
+    /// it is off, so such a recipe is the one an older app would have written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chat_search_enabled: bool,
+    /// Whether the turn's model can see pictures, so that a tool may take one.
+    /// Left out while it cannot, like the one above.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pictures_enabled: bool,
+    /// Whether the project's page is looked at after the turn changed files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub page_check_enabled: bool,
+}
+
+/// How the turn keeps its history inside the model's context window, frozen
+/// from the desktop's context settings when the turn was sent.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopContextPolicySnapshot {
+    pub enabled: bool,
+    /// Compact once this share of the window is in use.
+    pub threshold_percent: u32,
+    /// Replace what is removed with a summary, rather than only removing it.
+    pub summarize: bool,
+    /// The model's window in tokens as the desktop knows it. The runtime's own
+    /// answer is preferred where it gives one.
+    #[serde(default)]
+    pub limit_tokens: Option<u64>,
+}
+
+/// Where a turn stands in its chat, so that what it changes can be reverted there.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopCheckpointSnapshot {
+    /// Position of the turn's message in the chat.
+    pub anchor_index: u32,
+    /// The start of that message.
+    pub label: String,
+    /// How many turns stay revertable; older ones are deleted.
+    pub max_keep: u32,
 }
 
 /// Frozen M6A desktop request carried inside the ordinary daemon recipe
@@ -234,6 +273,43 @@ pub struct DesktopTurnSnapshot {
     /// never made.
     #[serde(default)]
     pub workspace_mutation_required: bool,
+    /// `None` from a webview that predates the field: the run then uses the
+    /// runtime's own defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_policy: Option<DesktopContextPolicySnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<DesktopCheckpointSnapshot>,
+    /// Set instead of `workspace` when the chat works on another computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_workspace: Option<RemoteWorkspaceSnapshot>,
+}
+
+/// A folder on another computer, or in WSL, that a chat works in.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteWorkspaceSnapshot {
+    /// `ssh:` and the id of an execution target, or `wsl:` and a distribution.
+    /// How to reach it is looked up when the turn runs.
+    pub computer: String,
+    pub label: String,
+    pub path: String,
+}
+
+impl RemoteWorkspaceSnapshot {
+    pub fn validate(&self) -> Result<(), String> {
+        let usable = |text: &str, max: usize| {
+            !text.trim().is_empty() && text.len() <= max && !text.chars().any(char::is_control)
+        };
+        if !["ssh:", "wsl:"].iter().any(|kind| self.computer.starts_with(kind))
+            || !usable(&self.computer, 256)
+        {
+            return Err("the chat's other computer is not named correctly".to_string());
+        }
+        if !usable(&self.label, 512) || !usable(&self.path, 4_096) {
+            return Err("the chat's folder on another computer is not named correctly".to_string());
+        }
+        Ok(())
+    }
 }
 
 fn sha256_hex(value: &[u8]) -> String {
@@ -445,6 +521,12 @@ impl DesktopTurnSnapshot {
                 "desktop chat-only turns must not carry a workspace or execution roots".to_string(),
             );
         }
+        if let Some(remote) = &self.remote_workspace {
+            remote.validate()?;
+            if self.workspace.is_some() {
+                return Err("a desktop turn works either here or on another computer".to_string());
+            }
+        }
         if self.workspace.is_none() && self.workspace_mutation_required {
             return Err("desktop workspace mutation requires an open workspace".to_string());
         }
@@ -467,6 +549,16 @@ impl DesktopTurnSnapshot {
         self.generation.validate()?;
         if self.tool_profile.verify_max_rounds > 3 {
             return Err("desktop verify_max_rounds must be between 0 and 3".to_string());
+        }
+        if let Some(context) = &self.context_policy {
+            if !(10..=100).contains(&context.threshold_percent) || context.limit_tokens == Some(0) {
+                return Err("desktop context policy is out of range".to_string());
+            }
+        }
+        if let Some(checkpoint) = &self.checkpoint {
+            if checkpoint.max_keep == 0 || checkpoint.label.chars().count() > 120 {
+                return Err("desktop checkpoint is out of range".to_string());
+            }
         }
         if self.tool_profile.standards_checker_command_ids.len() > 256
             || self
@@ -2330,6 +2422,9 @@ mod tests {
                 verify_max_rounds: 2,
                 standards_checker_command_ids: Vec::new(),
                 subagents_enabled: false,
+                chat_search_enabled: false,
+                pictures_enabled: false,
+                page_check_enabled: false,
             },
             mcp_servers: Vec::new(),
             attached_stack_ids: vec!["stack-one".to_string()],
@@ -2343,6 +2438,9 @@ mod tests {
                 content,
             }],
             workspace_mutation_required: true,
+            context_policy: None,
+            checkpoint: None,
+            remote_workspace: None,
         });
         recipe
     }
@@ -2427,6 +2525,34 @@ mod tests {
         assert!(validate_recipe(&bad_rounds)
             .unwrap_err()
             .contains("verify_max_rounds"));
+
+        for (max_keep, length) in [(0, 1), (20, 121)] {
+            let mut bad_checkpoint = desktop_recipe();
+            bad_checkpoint.desktop_turn.as_mut().unwrap().checkpoint =
+                Some(DesktopCheckpointSnapshot {
+                    anchor_index: 0,
+                    label: "x".repeat(length),
+                    max_keep,
+                });
+            assert!(validate_recipe(&bad_checkpoint)
+                .unwrap_err()
+                .contains("checkpoint"));
+        }
+
+        for (threshold_percent, limit_tokens) in [(9, None), (101, None), (85, Some(0))] {
+            let mut bad_policy = desktop_recipe();
+            bad_policy.desktop_turn.as_mut().unwrap().context_policy =
+                Some(DesktopContextPolicySnapshot {
+                    enabled: true,
+                    threshold_percent,
+                    summarize: true,
+                    limit_tokens,
+                });
+            assert!(
+                validate_recipe(&bad_policy).is_err(),
+                "{threshold_percent}% of {limit_tokens:?} was accepted"
+            );
+        }
 
         let mut changed_model = desktop_recipe();
         changed_model.target.model = Some("different-model".to_string());

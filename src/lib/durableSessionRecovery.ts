@@ -40,6 +40,21 @@ export function latestRecoverableTurns(
   );
 }
 
+/** The runs that together are the answer `turn` gives, oldest first. More than
+ * one when runs were cut off and the runner let the turn go on in a new one:
+ * the text and steps until then are only in the earlier runs. */
+export function runsOfTurn(turn: IngressTurn, turns: readonly IngressTurn[]): IngressTurn[] {
+  if (turn.continuation_kind !== 'resume') return [turn];
+  const first = turns.find((entry) => entry.ingress_id === turn.parent_ingress_id);
+  if (!first || first.run_id === null || first.run_state !== 'failed') return [turn];
+  const between = turns
+    .filter((entry) => entry.parent_ingress_id === first.ingress_id
+      && entry.continuation_kind === 'resume' && entry.run_id !== null
+      && entry.created_at_ms < turn.created_at_ms)
+    .sort((a, b) => a.created_at_ms - b.created_at_ms);
+  return [first, ...between, turn];
+}
+
 /** Stable transcript provenance prevents duplicated assistant placeholders.
  * A human-readable model response is never used as an idempotency key. */
 export function durableAssistantIndex(

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, StatusPill } from "../ui";
 import { useLocalAppsStore, LOCAL_APP_TEMPLATES, type LocalAppTemplate } from "../../store/localAppsStore";
 import { useRecipeStore } from "../../store/recipeStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 /**
@@ -221,7 +221,7 @@ export function LocalAppsPanel() {
             </div>
           )}
 
-          {publishError && <p className="text-xs text-danger">{publishError}</p>}
+          {publishError && <p className="text-xs text-danger">{shownError(publishError)}</p>}
 
           <div className="flex gap-2">
             <Button

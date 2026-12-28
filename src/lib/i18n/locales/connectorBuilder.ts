@@ -1,8 +1,7 @@
 /**
- * Connector Builder Studio (ROADMAP.md Phase 7, item 21) — English source
- * strings, spread into every locale's dictionary below with a real
- * translation per locale (see `de.ts`/`fr.ts`/etc.), matching this app's
- * normal per-locale i18n convention (the same shape `mcpGenerator.ts` uses).
+ * Connector Builder Studio (ROADMAP.md Phase 7, item 21): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const connectorBuilderLocale: Record<string, string> = {
   "AppMenu.connectorBuilder": "Connector Builder",

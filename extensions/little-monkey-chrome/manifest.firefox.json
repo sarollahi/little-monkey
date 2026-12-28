@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Little Monkey",
+  "description": "__MSG_description__",
+  "version": "1.7.1",
+  "default_locale": "en",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser@little-monkey",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["websiteContent", "browsingActivity"] }
+    }
+  },
+  "permissions": ["nativeMessaging", "scripting", "activeTab", "storage", "alarms", "tabGroups"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "scripts": ["background.js"], "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Little Monkey", "default_area": "navbar" },
+  "sidebar_action": { "default_panel": "panel.html", "default_title": "Little Monkey", "default_icon": "icons/32.png", "open_at_install": false },
+  "icons": { "32": "icons/32.png", "128": "icons/128.png" }
+}

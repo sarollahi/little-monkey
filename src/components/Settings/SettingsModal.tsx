@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { lazy } from "../../app/lazy";
 import {
   AppWindow,
   BarChart3,
@@ -9,11 +10,14 @@ import {
   Brain,
   Cloud,
   Cpu,
+  Database,
   FlaskConical,
   Keyboard,
   HardDrive,
   Gauge,
   GitPullRequest,
+  Globe,
+  History,
   Inbox,
   ListChecks,
   ListOrdered,
@@ -81,6 +85,7 @@ import {
 import { RulesMemoryPanel } from "./RulesMemoryPanel";
 import { StandardsStudioPanel } from "./StandardsStudioPanel";
 import { MemoryStudioPanel } from "./MemoryStudioPanel";
+import { ChangesPanel } from "./ChangesPanel";
 import { ConnectorsPanel } from "./ConnectorsPanel";
 import { PromptLibraryPanel } from "./PromptLibraryPanel";
 import { ApiServerPanel } from "./ApiServerPanel";
@@ -95,10 +100,12 @@ import { ExecutableExtensionsPanel } from "./ExecutableExtensionsPanel";
 // needed when that settings tab opens. Do not charge the Settings chunk.
 const RuntimeHubPanel = lazy(() => import("./RuntimeHubPanel"));
 import { BrowserVerificationPanel } from "./BrowserVerificationPanel";
+import { ChromePanel } from "./ChromePanel";
 import { BackgroundAgentsPanel } from "./BackgroundAgentsPanel";
 import { PeersPanel } from "./PeersPanel";
 import { TelephonyPanel } from "./TelephonyPanel";
 import { ResourceLedgerPanel } from "./ResourceLedgerPanel";
+import { StoragePanel } from "./StoragePanel";
 import { GitDeliveryPanel } from "./GitDeliveryPanel";
 import { TriagePanel } from "../Triage/TriagePanel";
 import { ApprovalChainsPanel } from "./ApprovalChainsPanel";
@@ -115,9 +122,11 @@ import { ProfilesPanel } from "./ProfilesPanel";
 import { TeamModePanel } from "./TeamModePanel";
 import { CompareLabPanel } from "./CompareLabPanel";
 import { ModelManager } from "../Models";
+import { GraphicsCardsPanel } from "./GraphicsCardsPanel";
 import { OllamaPanel } from "../Ollama";
 import { useT } from "../../lib/i18n";
 import { useRuntimeHubStore } from "../../store/runtimeHubStore";
+import "../../lib/i18n/settingsTexts";
 
 interface SettingsModalProps {
   open: boolean;
@@ -132,7 +141,7 @@ interface SettingsModalProps {
   initialTabRequest?: number;
 }
 
-type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "updates" | "execution";
+type StaticSettingsTab = "local" | "ollama" | "providers" | "automation" | "rules" | "standards" | "memorystudio" | "changes" | "connectors" | "prompts" | "apiserver" | "knowledge" | "shortcuts" | "usage" | "tasks" | "portability" | "extensions" | "ecosystem" | "runtimehub" | "browser" | "chrome" | "gitdelivery" | "triage" | "background" | "channels" | "telephony" | "peers" | "companion" | "security" | "privacy" | "diagnostics" | "appearance" | "desktopcontrol" | "team" | "profiles" | "approvalchains" | "localapps" | "comparelab" | "resources" | "storage" | "updates" | "execution";
 export type SettingsTab = StaticSettingsTab | ProviderSettingsTab;
 
 const ICONS: Record<StaticSettingsTab, LucideIcon> = {
@@ -144,6 +153,7 @@ const ICONS: Record<StaticSettingsTab, LucideIcon> = {
   rules: ScrollText,
   standards: ShieldCheck,
   memorystudio: Brain,
+  changes: History,
   connectors: PlugZap,
   prompts: MessageSquare,
   apiserver: Terminal,
@@ -155,6 +165,7 @@ const ICONS: Record<StaticSettingsTab, LucideIcon> = {
   ecosystem: Boxes,
   runtimehub: Gauge,
   browser: MonitorCheck,
+  chrome: Globe,
   gitdelivery: GitPullRequest,
   background: Bot,
   channels: MessagesSquare,
@@ -173,15 +184,16 @@ const ICONS: Record<StaticSettingsTab, LucideIcon> = {
   profiles: UsersRound,
   comparelab: FlaskConical,
   resources: Gauge,
+  storage: Database,
   updates: RefreshCw,
   execution: Server,
 };
 
 const GROUPS: { labelKey: string; ids: StaticSettingsTab[] }[] = [
-  { labelKey: "SettingsModal.groupApplication", ids: ["appearance", "updates", "security", "privacy", "diagnostics", "approvalchains", "profiles", "team", "companion", "desktopcontrol", "shortcuts", "usage", "resources", "portability"] },
+  { labelKey: "SettingsModal.groupApplication", ids: ["appearance", "updates", "security", "privacy", "diagnostics", "approvalchains", "profiles", "team", "companion", "desktopcontrol", "shortcuts", "usage", "resources", "storage", "portability"] },
   { labelKey: "SettingsModal.groupModels", ids: ["runtimehub", "local", "ollama", "providers", "comparelab"] },
-  { labelKey: "SettingsModal.groupWorkspace", ids: ["knowledge", "automation", "rules", "standards", "memorystudio", "tasks", "localapps"] },
-  { labelKey: "SettingsModal.groupIntegrations", ids: ["extensions", "ecosystem", "browser", "gitdelivery", "triage", "background", "execution", "connectors", "channels", "telephony", "peers", "prompts", "apiserver"] },
+  { labelKey: "SettingsModal.groupWorkspace", ids: ["knowledge", "automation", "rules", "standards", "memorystudio", "changes", "tasks", "localapps"] },
+  { labelKey: "SettingsModal.groupIntegrations", ids: ["extensions", "ecosystem", "chrome", "browser", "gitdelivery", "triage", "background", "execution", "connectors", "channels", "telephony", "peers", "prompts", "apiserver"] },
 ];
 
 const LABEL_KEYS: Record<StaticSettingsTab, string> = {
@@ -195,6 +207,7 @@ const LABEL_KEYS: Record<StaticSettingsTab, string> = {
   // the literal label below rather than showing a raw missing i18n key.
   standards: "SettingsModal.tabRules",
   memorystudio: "SettingsModal.tabMemoryStudio",
+  changes: "SettingsModal.tabChanges",
   connectors: "SettingsModal.tabConnectors",
   prompts: "SettingsModal.tabPrompts",
   apiserver: "SettingsModal.tabApiServer",
@@ -206,6 +219,7 @@ const LABEL_KEYS: Record<StaticSettingsTab, string> = {
   ecosystem: "SettingsModal.tabEcosystem",
   runtimehub: "SettingsModal.tabRuntimeHub",
   browser: "SettingsModal.tabBrowserVerification",
+  chrome: "SettingsModal.tabChrome",
   gitdelivery: "SettingsModal.tabGitDelivery",
   background: "SettingsModal.tabBackgroundAgents",
   channels: "SettingsModal.tabChannels",
@@ -224,6 +238,7 @@ const LABEL_KEYS: Record<StaticSettingsTab, string> = {
   profiles: "SettingsModal.tabProfiles",
   comparelab: "SettingsModal.tabCompareLab",
   resources: "SettingsModal.tabResourceLedger",
+  storage: "SettingsModal.tabStorage",
   updates: "SettingsModal.tabUpdates",
   execution: "SettingsModal.tabExecutionTargets",
 };
@@ -278,7 +293,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
   const selectedProvider = selectedProviderId
     ? providers.find((provider) => provider.id === selectedProviderId && provider.has_key)
     : undefined;
-  const staticLabel = (id: StaticSettingsTab) => id === "standards" ? "Standards Studio" : t(LABEL_KEYS[id]);
+  const staticLabel = (id: StaticSettingsTab) => id === "standards" ? t("SettingsModal.standardsStudio") : t(LABEL_KEYS[id]);
 
   // Connected providers get their own model-selection entry immediately
   // before the always-available provider configuration tab. This is derived
@@ -427,30 +442,33 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
               {t("SettingsModal.title")}
             </p>
 
-            {navGroups.map((group) => (
-              <div key={group.label} className="flex flex-col gap-0.5">
-                <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-faint">{group.label}</p>
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = item.id === tab;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setTab(item.id)}
-                      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
-                        isActive
-                          ? "bg-surface-2 font-medium text-foreground"
-                          : "text-muted hover:bg-surface-2 hover:text-foreground"
-                      }`}
-                    >
-                      <Icon size={16} className="shrink-0" />
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+            <nav aria-labelledby="settings-modal-title" className="flex flex-col gap-4">
+              {navGroups.map((group) => (
+                <div key={group.label} className="flex flex-col gap-0.5">
+                  <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-faint">{group.label}</p>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = item.id === tab;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setTab(item.id)}
+                        aria-current={isActive ? "page" : undefined}
+                        className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors ${
+                          isActive
+                            ? "bg-surface-2 font-medium text-foreground"
+                            : "text-muted hover:bg-surface-2 hover:text-foreground"
+                        }`}
+                      >
+                        <Icon size={16} className="shrink-0" />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
           </div>
         </div>
 
@@ -465,7 +483,12 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
           <div className="relative min-h-0 flex-1">
             <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-gradient-to-b from-background to-transparent" />
             <div className="settings-controls h-full overflow-y-auto px-6 pb-6 pt-4 [overscroll-behavior:contain]">
-              {tab === "local" && <ModelManager />}
+              {tab === "local" && (
+                <>
+                  <GraphicsCardsPanel />
+                  <ModelManager />
+                </>
+              )}
               {tab === "ollama" && <OllamaPanel />}
               {selectedProvider && (
                 <ProviderModelsPanel
@@ -488,9 +511,10 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
                   <AutomationPanel />
                 </Suspense>
               )}
-              {tab === "rules" && <RulesMemoryPanel />}
+              {tab === "rules" && <RulesMemoryPanel onClose={onClose} />}
               {tab === "standards" && <StandardsStudioPanel />}
               {tab === "memorystudio" && <MemoryStudioPanel />}
+              {tab === "changes" && <ChangesPanel />}
               {tab === "connectors" && <ConnectorsPanel />}
               {tab === "prompts" && <PromptLibraryPanel />}
               {tab === "apiserver" && <ApiServerPanel onOpenRuntimeHubPairing={openRuntimeHubPairing} />}
@@ -507,6 +531,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
                 </Suspense>
               )}
               {tab === "browser" && <BrowserVerificationPanel />}
+              {tab === "chrome" && <ChromePanel />}
               {tab === "gitdelivery" && <GitDeliveryPanel />}
               {tab === "triage" && <TriagePanel />}
               {tab === "approvalchains" && <ApprovalChainsPanel />}
@@ -529,6 +554,7 @@ export function SettingsModal({ open, onClose, initialTab, initialTabRequest = 0
               {tab === "profiles" && <ProfilesPanel />}
               {tab === "comparelab" && <CompareLabPanel />}
               {tab === "resources" && <ResourceLedgerPanel />}
+              {tab === "storage" && <StoragePanel onOpenTab={setTab} />}
               {tab === "execution" && <ExecutionTargetsPanel />}
             </div>
           </div>

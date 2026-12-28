@@ -4,10 +4,15 @@ fn main() {
     #[cfg(target_os = "macos")]
     compile_macos_dictation_bridge();
 
+    watch_staged_resources();
     emit_managed_runtime_trust();
 
+    // Generate the app context here, for `tauri_build_context!` in `lib.rs`.
+    // `generate_context!` writes the decoded icons to OUT_DIR while the crate
+    // compiles, so cargo sees inputs newer than that compile and builds the whole
+    // crate a second time on its next call.
     #[allow(unused_mut)]
-    let mut attributes = tauri_build::Attributes::new();
+    let mut attributes = tauri_build::Attributes::new().codegen(tauri_build::CodegenContext::new());
 
     #[cfg(windows)]
     {
@@ -32,9 +37,10 @@ fn main() {
         attributes = attributes
             .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
         embed_manifest_for_every_target();
-        reserve_a_unix_sized_main_stack_for_the_cli();
+        reserve_a_unix_sized_main_stack();
     }
 
+    println!("cargo:rerun-if-env-changed=COMPUTER_USE_FULL_PRODUCT_E2E");
     if std::env::var("COMPUTER_USE_FULL_PRODUCT_E2E").as_deref() == Ok("1") {
         attributes = attributes.app_manifest(tauri_build::AppManifest::new().commands(&[
             "computer_use_full_product_report",
@@ -73,6 +79,21 @@ fn compile_macos_dictation_bridge() {
     println!("cargo:rustc-link-lib=framework=Foundation");
 }
 
+/// Rerun this script when something is staged into, or removed from, a directory
+/// that `bundle.resources` in `tauri.conf.json` ships. tauri-build watches the
+/// files it finds there, but not files that appear later.
+///
+/// Watch the directories, never a file that may not be staged: cargo treats a
+/// missing watched path as changed, so one absent runtime manifest recompiled
+/// this whole crate on every cargo call. Git tracks a file in each directory, so
+/// they always exist. `resources/sherpa-onnx-runtime` is left out because it is
+/// not bundled and `pnpm test:rust` fills it between two cargo calls.
+fn watch_staged_resources() {
+    for directory in ["managed-runtime", "local-whisper", "local-wake-word"] {
+        println!("cargo:rerun-if-changed=resources/{directory}");
+    }
+}
+
 /// Each staged runtime's manifest digest is baked into the binary so
 /// `managed_runtime.rs` can authenticate the tree before parsing any name or
 /// checksum out of it. The staged directory names must stay in step with
@@ -84,11 +105,15 @@ fn emit_managed_runtime_trust() {
         "LITTLE_MONKEY_TRUSTED_RUNTIME_MANIFEST_SHA256",
     );
     emit_runtime_digest(
+        "llama-gpu-b9637",
+        "LITTLE_MONKEY_TRUSTED_GPU_MANIFEST_SHA256",
+    );
+    emit_runtime_digest(
         "llama-tts-b10278",
         "LITTLE_MONKEY_TRUSTED_TTS_MANIFEST_SHA256",
     );
     emit_runtime_digest(
-        "sd-master-1015-e41fbcf",
+        "sd-master-1352-400a530",
         "LITTLE_MONKEY_TRUSTED_SD_MANIFEST_SHA256",
     );
 }
@@ -99,7 +124,6 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
         .join("managed-runtime")
         .join(staged_directory)
         .join("runtime-manifest.json");
-    println!("cargo:rerun-if-changed={}", manifest.display());
 
     // Source-only cargo builds deliberately have no staged runtime. In that
     // case the crate still compiles, but app-owned runtime discovery fails
@@ -109,12 +133,12 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
     }
 }
 
-/// Give `monkey-cli` on Windows the same main-thread stack every other platform
-/// already gives it.
+/// Give the app and `monkey-cli` on Windows the same main-thread stack every other
+/// platform already gives them.
 ///
 /// A Windows process's main thread is sized by a field in the PE header, and the
-/// linker's default reserve is **1 MiB**. Unix gives 8 MiB. Nothing in this
-/// binary is recursive, but `Cli::parse()` builds this CLI's whole `clap` command
+/// linker's default reserve is **1 MiB**. Unix gives 8 MiB. Nothing in the CLI
+/// is recursive, but `Cli::parse()` builds this CLI's whole `clap` command
 /// tree — dozens of subcommands, each contributing inlined argument builders that
 /// an unoptimized build gives their own stack slots — and in a debug build that
 /// construction does not fit in 1 MiB. So *every* `monkey-cli` invocation died on
@@ -127,6 +151,12 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
 /// identically, which is what identified the size rather than the subcommand as
 /// the cause.
 ///
+/// The app reached the same limit later. In a debug build the closure that
+/// `generate_handler!` makes takes about 1 KB of stack for every command, and with
+/// over 900 commands the first call from the window overflowed. That happens inside
+/// a callback of the web view, so it is reported as 0xc000041d
+/// (`STATUS_FATAL_USER_CALLBACK_EXCEPTION`). `ulimit -s 940` shows it on Linux.
+///
 /// Raising the reserve rather than restructuring the command tree, because 1 MiB
 /// is the outlier here: the number chosen matches the Unix default, so the three
 /// platforms now agree instead of one of them being a special case that anyone
@@ -134,7 +164,7 @@ fn emit_runtime_digest(staged_directory: &str, env_name: &str) {
 /// committed memory — Windows commits a page at a time as the stack grows — so
 /// this costs nothing at run time.
 #[cfg(windows)]
-fn reserve_a_unix_sized_main_stack_for_the_cli() {
+fn reserve_a_unix_sized_main_stack() {
     const UNIX_DEFAULT_MAIN_STACK_BYTES: usize = 8 * 1024 * 1024;
     // MSVC's linker takes `/STACK:reserve`; the GNU toolchain's takes
     // `--stack`. Both mean the same PE header field.
@@ -143,7 +173,9 @@ fn reserve_a_unix_sized_main_stack_for_the_cli() {
     } else {
         format!("/STACK:{UNIX_DEFAULT_MAIN_STACK_BYTES}")
     };
-    println!("cargo:rustc-link-arg-bin=monkey-cli={flag}");
+    for program in ["little-monkey", "monkey-cli"] {
+        println!("cargo:rustc-link-arg-bin={program}={flag}");
+    }
 }
 
 #[cfg(windows)]

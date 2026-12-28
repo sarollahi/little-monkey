@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, GitBranch, Loader2, RefreshCw, Search, X } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { toMermaidFlowchart, type EvidenceSpan } from "../../lib/knowledgeGraph";
 import { useKnowledgeGraphStore } from "../../store/knowledgeGraphStore";
 import { useStackStore } from "../../store/stackStore";
@@ -53,7 +53,7 @@ function MermaidDiagram({ diagram }: { diagram: string }) {
   }, [diagram]);
 
   if (error) {
-    return <p className="p-4 text-xs text-danger">{error}</p>;
+    return <p className="p-4 text-xs text-danger">{shownError(error)}</p>;
   }
   return <div ref={containerRef} className="min-w-0 [&_svg]:h-auto [&_svg]:max-w-full" />;
 }
@@ -150,7 +150,7 @@ export function KnowledgeGraphExplorerPanel({ onClose }: KnowledgeGraphExplorerP
       {store.buildError && (
         <div role="alert" className="mx-5 mt-3 flex items-start gap-2 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-          <span>{store.buildError}</span>
+          <span>{shownError(store.buildError)}</span>
         </div>
       )}
       {store.batchErrors.length > 0 && (
@@ -205,7 +205,7 @@ export function KnowledgeGraphExplorerPanel({ onClose }: KnowledgeGraphExplorerP
               {t("KnowledgeGraphExplorer.evidenceEmpty")}
             </p>
           ) : store.queryResult.error ? (
-            <p className="mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{store.queryResult.error}</p>
+            <p className="mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{shownError(store.queryResult.error)}</p>
           ) : (
             <div className="mt-3 space-y-3">
               <p className="text-xs leading-5 text-foreground">{store.queryResult.explanation}</p>

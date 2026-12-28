@@ -1,8 +1,7 @@
 /**
- * Cross-Repo Change Planner (ROADMAP.md Phase 7, item 12) — English source
- * strings, spread into every locale's dictionary below with a REAL
- * translation per locale (see `de.ts`/`fr.ts`/etc.), matching this app's
- * per-feature-file i18n convention (see `issueToPr.ts`).
+ * Cross-Repo Change Planner (ROADMAP.md Phase 7, item 12): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const crossRepoChangePlannerLocale: Record<string, string> = {
   "AppMenu.crossRepoChangePlanner": "Cross-Repo Change Planner",

@@ -11,6 +11,8 @@ import {
   planPortableSessionImport, portableSessionPlanPayload, applyPortableSessionImportPlan,
   type ChatSession,
 } from "../store/sessionStore";
+import { translate } from "./i18n";
+import "./i18n/settingsTexts";
 
 type Obj = Record<string, unknown>;
 export type CodingFormat = "claude-code" | "codex" | "pi" | "opencode" | "cursor";
@@ -251,7 +253,7 @@ function toNative(session: CodingTranscript, id: string): ChatSession {
  * snapshot before updating the UI. Identical files are idempotent. */
 export async function importCodingSessionFiles(): Promise<number> {
   const picked = await open({multiple:true,directory:false,
-    filters:[{name:"Coding session",extensions:["jsonl","json"]}]});
+    filters:[{name:translate("FileDialog.codingSession"),extensions:["jsonl","json"]}]});
   if (!picked) return 0;
   const files = typeof picked === "string" ? [picked] : picked;
   if (files.length > 20) throw new Error("Select at most 20 coding sessions per import");

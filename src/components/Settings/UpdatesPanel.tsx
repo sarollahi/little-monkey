@@ -13,7 +13,8 @@ import {
 } from "lucide-react";
 
 import { Button } from "../ui";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { errorMessage } from "../../lib/errors";
 import { downloadProgress } from "../../lib/appUpdater";
 import {
@@ -61,6 +62,7 @@ const STATUS_LABEL_KEYS: Record<IntegrityStatus, string> = {
 const COMPONENT_LABEL_KEYS: Record<string, string> = {
   app: "UpdatesPanel.componentApp",
   llama: "UpdatesPanel.componentLlama",
+  "llama-gpu": "UpdatesPanel.componentLlamaGpu",
   "llama-tts": "UpdatesPanel.componentLlamaTts",
   sd: "UpdatesPanel.componentSd",
 };
@@ -305,7 +307,7 @@ export function UpdatesPanel() {
         )}
         {reportError && (
           <p className="mt-2 rounded border border-warning/40 bg-warning/10 p-2 text-[11px] leading-4 text-warning">
-            {reportError}
+            {shownError(reportError)}
           </p>
         )}
         <ul className="mt-2 flex flex-col gap-2">

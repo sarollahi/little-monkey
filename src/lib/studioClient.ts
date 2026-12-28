@@ -724,6 +724,9 @@ export const studioClient = {
     invoke<RemoteBackend[]>("generation_remove_backend", { backendId }),
   /** Resolves to every artifact the run produced: one for a clip or an
    *  utterance, `batchCount` of them for a batch of images. */
+  imageSubmit: (request: GenerationRequest, idempotencyKey: string) =>
+    invoke<VideoJob>("generation_image_submit", { request, idempotencyKey }),
+  imageJobs: () => invoke<VideoJob[]>("generation_image_jobs"),
   videoSubmit: (request: GenerationRequest, idempotencyKey: string, dependsOn: string[] = [], sourceJobId: string | null = null, sourceGalleryEntryId: string | null = null, targetGalleryImageEntryId: string | null = null) =>
     invoke<VideoJob>("generation_video_submit", { request, idempotencyKey, dependsOn, sourceJobId, sourceGalleryEntryId, targetGalleryImageEntryId }),
   videoContinue: (parentJobId: string, prompt: string, idempotencyKey: string) =>

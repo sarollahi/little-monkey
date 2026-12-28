@@ -296,6 +296,10 @@ pub struct TurnContinuation {
     /// is what makes the two distinguishable; see [`ConversationIngress::resume_of`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// What the turn had already done when its run was cut off. Only on a
+    /// continuation made by [`ConversationIngress::after_interruption`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
 }
 
 /// A durable, deduplicated, route-frozen external turn.
@@ -475,6 +479,7 @@ impl ConversationIngress {
                 kind,
                 attempt,
                 request_id: None,
+                progress: None,
             }),
             ..parent.clone()
         }
@@ -519,6 +524,28 @@ impl ConversationIngress {
             continuation.request_id = Some(request_id.to_string());
         }
         resumed
+    }
+
+    /// The rest of a turn whose run `run_id` was cut off.
+    ///
+    /// Named after that run, so deciding it again is the same continuation. When
+    /// `parent` is a continuation itself, this one belongs next to it, below the
+    /// turn the person sent: that is where a window looks for what became of it.
+    pub fn after_interruption(
+        parent: &ConversationIngress,
+        parent_ingress_id: impl Into<String>,
+        run_id: &str,
+        progress: String,
+    ) -> Self {
+        let mut rest = Self::resume_of(parent, parent_ingress_id, &format!("interrupted-{run_id}"));
+        if let Some(continuation) = rest.continuation.as_mut() {
+            continuation.progress = Some(progress);
+            if let Some(earlier) = &parent.continuation {
+                continuation.parent_ingress_id = earlier.parent_ingress_id.clone();
+                continuation.parent_source_event_id = earlier.parent_source_event_id.clone();
+            }
+        }
+        rest
     }
 
     /// How many continuations of this turn's own lineage precede it.

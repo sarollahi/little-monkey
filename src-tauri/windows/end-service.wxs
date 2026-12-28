@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The .msi's part of what installer-hooks.nsh does for -setup.exe: ends the
+  background service before Windows looks for files in use, and removes its task
+  when the app is uninstalled. No braces in the commands, because Windows
+  Installer gives them a meaning of its own.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- Empty. tauri.conf.json names it, and that brings in the rest. -->
+    <ComponentGroup Id="BackgroundService" />
+
+    <SetProperty Action="CommandToEndService" Id="WixQuietExecCmdLine" Before="EndService" Sequence="execute"
+      Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Get-ScheduledTask LittleMonkeyDaemon* -EA 0|Stop-ScheduledTask;$p=(Get-CimInstance Win32_Process|Where ExecutablePath -like '[INSTALLDIR]*'|Where Name -ne 'little-monkey.exe').ProcessId;Stop-Process -Id $p -Force -EA 0;Wait-Process -Id $p -Timeout 20 -EA 0&quot;" />
+    <CustomAction Id="EndService" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
+
+    <SetProperty Action="CommandToRemoveServiceTask" Id="WixQuietExecCmdLine" Before="RemoveServiceTask" Sequence="execute"
+      Value="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;Get-ScheduledTask LittleMonkeyDaemon* -EA 0|Unregister-ScheduledTask -Confirm:$false&quot;">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</SetProperty>
+    <CustomAction Id="RemoveServiceTask" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="EndService" Before="CommandToRemoveServiceTask" />
+      <Custom Action="RemoveServiceTask" Before="InstallValidate">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

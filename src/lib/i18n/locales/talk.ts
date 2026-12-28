@@ -6,8 +6,8 @@
  * the realtime engine's state labels, which the page had hardcoded in English
  * and which would otherwise have arrived untranslated in a translated composer.
  *
- * Spread into `en.ts` and, through it, into every other locale (see
- * `localeSync.test.ts`), where a real translation can override it.
+ * Spread into `en.ts`; every other language has its own texts in this folder,
+ * and `localeSync.test.ts` fails when one is missing.
  */
 export const talkLocale: Record<string, string> = {
   "ChatWindow.talkAriaLabel": "Talk",

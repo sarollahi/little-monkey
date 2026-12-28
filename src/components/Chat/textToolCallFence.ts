@@ -16,6 +16,7 @@
  * where it has one.
  */
 import { recoverTextToolCalls, type ToolDef } from '../../lib/llamaClient';
+import { editReplacements } from './activityTimeline';
 
 /** What a fence turned out to really be. `lang` is the fence language to
  * render `body` under; `label` replaces the header's language label when the
@@ -154,14 +155,17 @@ export function textToolCallFence(lang: string, body: string): TextToolCallFence
   }
 
   if (EDIT_TOOLS.includes(name)) {
-    const before = args.old_string;
-    const after = args.new_string;
-    if (typeof before !== 'string' || typeof after !== 'string') return null;
+    const replacements = editReplacements(args);
+    // A replacement this can't render would otherwise vanish from the diff.
+    const further = Array.isArray(args.additional_edits) ? args.additional_edits.length : 0;
+    if (replacements.length !== 1 + further) return null;
     // Rendered as a diff rather than as either side alone: an edit is the
     // change, and showing only the replacement hides what it replaces.
-    const removed = before.split('\n').map((line) => `-${line}`);
-    const added = after.split('\n').map((line) => `+${line}`);
-    return { lang: 'diff', body: [...removed, ...added].join('\n'), label: pathLabel(path) };
+    const body = replacements.map(({ before, after }) => [
+      ...before.split('\n').map((line) => `-${line}`),
+      ...after.split('\n').map((line) => `+${line}`),
+    ].join('\n')).join('\n\n');
+    return { lang: 'diff', body, label: pathLabel(path) };
   }
 
   return null;

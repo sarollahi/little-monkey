@@ -1,8 +1,7 @@
 /**
- * Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7) — English source
- * strings, spread into every locale's dictionary with a REAL translation per
- * locale (see `de.ts`/`fr.ts`/etc.), matching this app's normal per-locale
- * i18n convention (see `issueToPr.ts`'s doc comment for the same note).
+ * Source-Grounded Brief Studio (ROADMAP.md Phase 7, item 7): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const briefStudioLocale: Record<string, string> = {
   "AppMenu.briefStudio": "Brief Studio",

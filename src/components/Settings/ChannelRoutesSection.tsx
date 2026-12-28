@@ -16,7 +16,8 @@ import {
 } from "../../lib/channelsClient";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { useRecipeStore, type Recipe, type RecipeTarget } from "../../store/recipeStore";
 import { useModelStore } from "../../store/modelStore";
 import {
@@ -27,6 +28,7 @@ import {
   type RecipeTargetOption,
 } from "../../lib/channelRouteModel";
 import { ensureStarterChannelRoute, ensureStarterRecipe } from "../../lib/starterChannelRoute";
+import { wordFor } from "../../lib/i18n/words";
 
 const INPUT =
   "w-full rounded-md border border-border bg-background px-2.5 py-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-accent";
@@ -531,7 +533,7 @@ export function ChannelRoutesSection({
       <p className="mt-1 text-xs text-faint">{t("ChannelsPanel.routesLadder")}</p>
 
       {error && (
-        <p className="mt-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>
+        <p className="mt-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>
       )}
 
       {routes === null ? (
@@ -699,7 +701,7 @@ export function ChannelRoutesSection({
                       {kind}
                     </option>
                   ))}
-                  {accounts.length === 0 && <option value={draft.kind}>{draft.kind}</option>}
+                  {accounts.length === 0 && <option value={draft.kind}>{wordFor(draft.kind)}</option>}
                 </select>
               </label>
             )}

@@ -10,7 +10,7 @@
  * backend, and the way to prove it is to watch what a Send touches: the bridge,
  * and never `streamChat`.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -56,12 +56,18 @@ vi.mock("./ingressClient", async (importOriginal) => ({
   recoverableDesktopTurns: mocks.recoverableDesktopTurns,
 }));
 
-import { runAgentTurn } from "./agentLoop";
+import { isCheckpointNotice, observeRecoveredDesktopTurn, parseCheckpointNotice, runAgentTurn } from "./agentLoop";
 import { recoverDaemonDesktopTurns } from "./daemonTurnRecovery";
+import { providerModelTargetKey } from "./modelTargets";
+import type { RunApproval } from "./runApproval";
+import { onTurnWaiting } from "./turnEnd";
+import { useCostControlStore } from "../store/costControlStore";
 import { useModelStore } from "../store/modelStore";
 import { usePermissionStore } from "../store/permissionStore";
+import { useRunApprovalStore } from "../store/runApprovalStore";
 import { useSessionStore, type ChatSession } from "../store/sessionStore";
 import { useSettingsStore } from "../store/settingsStore";
+import { useUsageStore } from "../store/usageStore";
 import { useWorkspaceStore } from "../store/workspaceStore";
 
 const HEALTHY_DAEMON = {
@@ -127,7 +133,15 @@ function seedTarget(): void {
 }
 
 interface SubmittedRecipe {
-  desktop_turn: { workspace_mutation_required: boolean; turn_id: string; session_id: string };
+  max_iterations: number;
+  desktop_turn: {
+    workspace_mutation_required: boolean;
+    turn_id: string;
+    session_id: string;
+    history: Array<{ role: string; content: string }>;
+    context_policy: Record<string, unknown>;
+    tool_profile: Record<string, unknown>;
+  };
 }
 
 beforeEach(() => {
@@ -177,6 +191,51 @@ function submittedRecipe(): SubmittedRecipe {
   return mocks.submitDaemonDesktopTurn.mock.calls[0][1] as SubmittedRecipe;
 }
 
+describe("what a background turn spends", () => {
+  const run = (provider_id: string) => ({
+    status: "running",
+    spec: { run_id: "run-1", workspace: null, target: { kind: "provider", provider_id, model: "big" } },
+  });
+  const usage = { input_tokens: 2_000_000, output_tokens: 0, cached_input_tokens: 0, model_calls: 1, tool_calls: 0, cost_micros: null };
+  /** Runs a turn that reports `usage`, and says whether it was stopped for it. */
+  const spend = async (provider_id: string) => {
+    let stopped = false;
+    mocks.watchDaemonDesktopTurn.mockImplementation(async (_link, signal: AbortSignal, callbacks) => {
+      callbacks.onUsage(run(provider_id), usage, Date.now());
+      stopped = signal.aborted;
+      return { output: "Hi", steps: [], status: "done", terminal: true, terminalStatus: stopped ? "cancelled" : "succeeded", error: null, summary: null, lastSequence: 3 };
+    });
+    await runAgentTurn("s-1", "What is in here?");
+    return stopped;
+  };
+  const initial = useCostControlStore.getState();
+  beforeEach(() => {
+    useCostControlStore.setState({ entries: [] });
+    initial.setRate(providerModelTargetKey("acme", "big"), { inputPerMillionUsd: 1, outputPerMillionUsd: 1 });
+    initial.setPolicy({ enabled: true, dailyBudgetUsd: 1, enforcement: "pause" });
+  });
+  afterEach(() => initial.setPolicy(initial.policy));
+
+  it("counts towards the budget, which stops the turn when it says so", async () => {
+    expect(await spend("acme")).toBe(true);
+    expect(useCostControlStore.getState().entries).toMatchObject([{ runId: "run-1", sessionId: "s-1", costUsd: 2 }]);
+    const last = useSessionStore.getState().sessions[0].messages.slice(-1)[0];
+    expect(last.role).toBe("system");
+    expect(last.content).toMatch(/budget/i);
+  });
+
+  it("only warns when the budget is set to warn", async () => {
+    initial.setPolicy({ enforcement: "warn" });
+    expect(await spend("acme")).toBe(false);
+    expect(useCostControlStore.getState().entries).toHaveLength(1);
+  });
+
+  it("does not stop a model on this computer", async () => {
+    useCostControlStore.setState({ entries: [{ id: "e", occurredAtMs: Date.now(), targetKey: "k", targetLabel: "k", sessionId: "x", runId: "x", costUsd: 5, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } }] });
+    expect(await spend("local-openai-compatible")).toBe(false);
+  });
+});
+
 describe("lost first-save session safety", () => {
   it("refuses a new model turn from a read-only recovered shell", async () => {
     seedSession("recovered-1");
@@ -190,6 +249,212 @@ describe("lost first-save session safety", () => {
     expect(mocks.submitDaemonDesktopTurn).not.toHaveBeenCalled();
     expect(mocks.watchDaemonDesktopTurn).not.toHaveBeenCalled();
     expect(streamed).toEqual([]);
+  });
+});
+
+describe("long turns and long chats", () => {
+  const lastContent = () => useSessionStore.getState().sessions[0].messages.slice(-1)[0].content;
+
+  afterEach(() => {
+    useUsageStore.setState({ contextLimit: null });
+    useSettingsStore.setState({ maxToolRounds: 100, contextTrimEnabled: true, contextTrimStrategy: "summarize" });
+  });
+
+  it("freezes the round limit and the context settings into the turn", async () => {
+    useSettingsStore.setState({ maxToolRounds: 40, contextTrimStrategy: "trim", contextTrimThreshold: 70 });
+    useUsageStore.setState({ contextLimit: 32_768 });
+    await runAgentTurn("s-1", "explain what this project does");
+    const recipe = submittedRecipe();
+    expect(recipe.max_iterations).toBe(40);
+    expect(recipe.desktop_turn.context_policy).toEqual({
+      enabled: true, threshold_percent: 70, summarize: false, limit_tokens: 32_768,
+    });
+    useSettingsStore.setState({ contextTrimThreshold: 85 });
+  });
+
+  it("lets only a turn sent at this window look into older chats, and only when allowed", async () => {
+    const allowed = async (origin: "desktop" | "voice" = "desktop") => {
+      mocks.submitDaemonDesktopTurn.mockClear();
+      await runAgentTurn("s-1", "what did we decide?", [], undefined, undefined, [], [], false, null, origin);
+      return "chat_search_enabled" in submittedRecipe().desktop_turn.tool_profile;
+    };
+    expect(await allowed()).toBe(false);
+    useSettingsStore.setState({ chatSearchEnabled: true });
+    expect(await allowed()).toBe(true);
+    expect(await allowed("voice")).toBe(false);
+    useSettingsStore.setState({ chatSearchEnabled: false });
+  });
+
+  it("tells the runner whether the model can see a picture of a page", async () => {
+    const pictures = async () => {
+      mocks.submitDaemonDesktopTurn.mockClear();
+      await runAgentTurn("s-1", "how does the page look?");
+      return "pictures_enabled" in submittedRecipe().desktop_turn.tool_profile;
+    };
+    expect(await pictures()).toBe(false);
+    useSettingsStore.setState({ visionOverrides: { "ollama:qwen2.5:7b": true } });
+    expect(await pictures()).toBe(true);
+    useSettingsStore.setState({ visionOverrides: {} });
+  });
+
+  it("has the page checked after edits unless the user turned that off", async () => {
+    const checks = async () => {
+      mocks.submitDaemonDesktopTurn.mockClear();
+      await runAgentTurn("s-1", "make the button blue");
+      return "page_check_enabled" in submittedRecipe().desktop_turn.tool_profile;
+    };
+    expect(await checks()).toBe(true);
+    useSettingsStore.setState({ pageCheckEnabled: false });
+    expect(await checks()).toBe(false);
+    useSettingsStore.setState({ pageCheckEnabled: true });
+  });
+
+  it("files what the turn changes under the chat, whole characters only", async () => {
+    useSettingsStore.setState({ checkpointRetention: 7 });
+    seedSession("s-1");
+    useSessionStore.getState().addMessage("s-1", { role: "user", content: "earlier" });
+    const text = `${"a".repeat(119)}\u{1F412} and more`;
+    await runAgentTurn("s-1", text, []);
+
+    expect(submittedRecipe().desktop_turn).toMatchObject({
+      checkpoint: { anchor_index: 1, label: `${"a".repeat(119)}\u{1F412}`, max_keep: 7 },
+    });
+  });
+
+  it("does not tell the model about the offer to revert", async () => {
+    seedSession("s-1");
+    const store = useSessionStore.getState();
+    store.addMessage("s-1", { role: "user", content: "write it" });
+    store.addMessage("s-1", { role: "assistant", content: "Done." });
+    store.addMessage("s-1", { role: "system", content: '[Checkpoint] {"id":"c-1","files":["/a"],"anchorIndex":0,"label":"x","shellRan":false}' });
+    await runAgentTurn("s-1", "and now?", []);
+
+    const { history } = submittedRecipe().desktop_turn;
+    expect(history).toEqual([
+      expect.objectContaining({ role: "user", content: "write it" }),
+      expect.objectContaining({ role: "assistant", content: "Done." }),
+      expect.objectContaining({ role: "user" }),
+    ]);
+  });
+
+  it("offers once to take back what an ended turn changed", async () => {
+    const answered = await mocks.watchDaemonDesktopTurn();
+    mocks.watchDaemonDesktopTurn.mockResolvedValue({ ...answered, terminalStatus: "cancelled", checkpoints: ["c-1", "c-2"] });
+    const plain = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (command: string, args?: { id?: string }) => {
+      if (command === "checkpoint_list") return [];
+      if (command !== "checkpoint_finished") return plain(command, args);
+      // The second run of the turn changed nothing.
+      return args?.id === "c-1"
+        ? { id: "c-1", files: ["/workspace/project/a.txt"], anchorIndex: 0, label: "write it", shellRan: false }
+        : null;
+    });
+    const notices = () => useSessionStore.getState().sessions[0].messages.filter(isCheckpointNotice).map(parseCheckpointNotice);
+
+    await runAgentTurn("s-1", "write it", []);
+    expect(notices()).toEqual([
+      { id: "c-1", files: ["/workspace/project/a.txt"], anchorIndex: 0, label: "write it", shellRan: false },
+    ]);
+
+    // Watched again after a restart, and once more when the chat has gone on.
+    const link = { sessionId: "s-1", turnId: "t", runId: "run-1", assistantIndex: 1, lastSequence: 0, output: "" };
+    const again = () => new Promise<void>((resolve) => { observeRecoveredDesktopTurn(link, undefined, resolve); });
+    await again();
+    expect(notices()).toHaveLength(1);
+    useSessionStore.getState().truncateFromIndex("s-1", 2);
+    useSessionStore.getState().addMessage("s-1", { role: "user", content: "next" });
+    await again();
+    expect(notices()).toEqual([]);
+  });
+
+  it("shows a stopped turn's notice and progress report once, not as a run error", async () => {
+    const notice = "Stopped after reaching the safety limit of 100 tool-calling iterations without a final answer.";
+    const finished = {
+      status: "done", terminal: true, terminalStatus: "failed", summary: null, lastSequence: 3,
+      error: `${notice}\n\nRead three files.`,
+    };
+    mocks.watchDaemonDesktopTurn.mockResolvedValue({
+      ...finished, output: `Looking.\n\n${notice}\n\nRead three files.`,
+    });
+    await runAgentTurn("s-1", "explain what this project does");
+    expect(lastContent()).toBe(`Looking.\n\n${notice}\n\nRead three files.`);
+
+    // An observer that missed the stream still gets the whole message.
+    seedSession("s-1");
+    mocks.watchDaemonDesktopTurn.mockResolvedValue({ ...finished, output: "Looking." });
+    await runAgentTurn("s-1", "explain what this project does");
+    expect(lastContent()).toBe(`Looking.\n\n${notice}\n\nRead three files.`);
+  });
+
+  it("compacts a long transcript once, for this turn and the ones after it", async () => {
+    const old = Array.from({ length: 6 }, (_, index) => [
+      { role: "user" as const, content: `question ${index} ${"q".repeat(4_000)}` },
+      { role: "assistant" as const, content: `answer ${index} ${"a".repeat(4_000)}` },
+    ]).flat();
+    useSessionStore.getState().replaceMessages("s-1", old);
+    useUsageStore.setState({ contextLimit: 8_192 });
+
+    await runAgentTurn("s-1", "and what about the tests?");
+
+    const { history } = submittedRecipe().desktop_turn;
+    expect(streamed).toHaveLength(1);
+    expect(JSON.stringify(history)).toContain("answered in the webview");
+    expect(JSON.stringify(history)).not.toContain("question 0");
+    expect(history[history.length - 1]).toMatchObject({ role: "user", content: "and what about the tests?" });
+
+    await runAgentTurn("s-1", "thanks");
+    expect(streamed).toHaveLength(1);
+  });
+
+  it("sends the transcript whole when compaction is turned off", async () => {
+    useSessionStore.getState().replaceMessages("s-1", [
+      { role: "user", content: "q".repeat(40_000) },
+      { role: "assistant", content: "a" },
+    ]);
+    useUsageStore.setState({ contextLimit: 8_192 });
+    useSettingsStore.setState({ contextTrimEnabled: false });
+    await runAgentTurn("s-1", "go on");
+    expect(streamed).toEqual([]);
+    expect(submittedRecipe().desktop_turn.context_policy).toMatchObject({ enabled: false });
+  });
+});
+
+describe("a turn that waits for an approval", () => {
+  const approval: RunApproval = {
+    runId: "run-1", requestId: "1", operationSha256: "sha", expiresAtMs: Date.now() + 60_000, tool: "remember", args: "{}", sensitive: false,
+  };
+  const waiting = () => useRunApprovalStore.getState().waiting;
+  const seen: unknown[] = [];
+  const stop = vi.fn();
+  /** Looks at the run twice while it waits, and then the watch ends like this. */
+  const waits = (end: () => Promise<unknown>) =>
+    mocks.watchDaemonDesktopTurn.mockImplementation(async (_link, _signal, { onProjection }) => {
+      const now = { output: "Hm.", steps: [], status: "Waiting for approval: remember", terminal: false, terminalStatus: null, lastSequence: 3, approval };
+      onProjection(now);
+      onProjection({ ...now });
+      seen.push(waiting(), useSessionStore.getState().sessions[0].messages.slice(-1)[0].content);
+      return end();
+    });
+  beforeEach(() => {
+    seen.length = 0;
+    stop.mockReset();
+  });
+
+  it("notifies once, and leaves nothing behind when it ends", async () => {
+    waits(async () => ({ output: "Hm. Done.", steps: [], status: "done", terminal: true, terminalStatus: "succeeded", lastSequence: 4 }));
+    const off = onTurnWaiting(stop);
+    await runAgentTurn("s-1", "remember this");
+    off();
+    expect(seen).toEqual([{ "s-1": approval }, "Hm."]);
+    expect(stop).toHaveBeenCalledExactlyOnceWith("s-1");
+    expect(waiting()).toEqual({});
+  });
+
+  it("leaves nothing behind when the run is lost", async () => {
+    waits(() => Promise.reject(new Error("gone")));
+    await expect(runAgentTurn("s-1", "remember this")).rejects.toThrow("gone");
+    expect(seen[0]).toEqual({ "s-1": approval });
+    expect(waiting()).toEqual({});
   });
 });
 
@@ -387,6 +652,27 @@ describe("long-lived cross-window daemon observation", () => {
       expect(mocks.watchDaemonDesktopTurn).toHaveBeenCalledTimes(1);
     } finally {
       dispose?.();
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves an answer away that the person took back", async () => {
+    vi.useFakeTimers();
+    const store = useSessionStore.getState();
+    store.addMessage("s-1", { role: "user", content: "write it" });
+    store.addMessage("s-1", { role: "assistant", content: "Done.", durableTurn: { turnId: "t", runId: "taken-back" } });
+    store.truncateFromIndex("s-1", 0);
+    mocks.recoverableDesktopTurns.mockResolvedValue({ turns: [{
+      ingress_id: "ing", source: "desktop", source_account_id: "s-1", source_event_id: "t", state: "queued",
+      created_at_ms: 1, run_id: "taken-back", job_id: "job", run_state: "succeeded", execution_version: 1,
+    }] });
+    const dispose = recoverDaemonDesktopTurns();
+    try {
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(useSessionStore.getState().sessions[0].messages).toEqual([]);
+      expect(mocks.watchDaemonDesktopTurn).not.toHaveBeenCalled();
+    } finally {
+      dispose();
       vi.useRealTimers();
     }
   });

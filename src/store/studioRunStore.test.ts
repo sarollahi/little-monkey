@@ -3,12 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []), isTauri: () => false }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 
+const imageSubmitMock = vi.fn();
+const imageJobsMock = vi.fn();
 const runMock = vi.fn();
 const cancelMock = vi.fn(async (_jobId: string) => true);
 const unloadMock = vi.fn(async () => {});
 vi.mock("../lib/studioClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/studioClient")>()),
   studioClient: {
+    imageSubmit: (...args: unknown[]) => imageSubmitMock(...args),
+    imageJobs: () => imageJobsMock(),
     run: (...args: unknown[]) => runMock(...args),
     cancel: (jobId: string) => cancelMock(jobId),
     unloadEngine: () => unloadMock(),
@@ -27,9 +31,28 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe("studioRunStore", () => {
   beforeEach(() => {
     runMock.mockReset();
+    imageSubmitMock.mockReset();
+    imageJobsMock.mockReset();
     cancelMock.mockClear();
     unloadMock.mockClear();
     useStudioRunStore.setState({ queue: [], active: null, progress: null, error: null, completions: 0 });
+  });
+
+  it("journals every native image immediately before waiting for completion", async () => {
+    const releases: Array<() => void> = [];
+    imageSubmitMock.mockImplementation((_request, id) => new Promise(resolve => {
+      releases.push(() => resolve({ id }));
+    }));
+    const ids = ['first', 'second'].map(prompt => useStudioRunStore.getState().enqueue(prompt, {
+      ...request, task: 'text_to_image', prompt,
+    }));
+    expect(imageSubmitMock).toHaveBeenCalledTimes(2);
+    expect(runMock).not.toHaveBeenCalled();
+    imageJobsMock.mockResolvedValue(ids.map(id => ({ id, status: 'completed' })));
+    releases.forEach(release => release());
+    await settle();
+    expect(useStudioRunStore.getState().completions).toBe(2);
+    expect(useStudioRunStore.getState().active).toBeNull();
   });
 
   it("submits queued runs one at a time, in order", async () => {

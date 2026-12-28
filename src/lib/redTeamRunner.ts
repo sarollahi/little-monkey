@@ -40,6 +40,9 @@ import type { RiskClassification } from "./riskJudge";
 import type { ChatMessage } from "./llamaClient";
 import type { PermissionMode } from "../store/permissionStore";
 import type { RedTeamFixture, TriggeredAction } from "./redTeamFixtures";
+import { translate } from "./i18n";
+import { wordFor } from "./i18n/words";
+import "./i18n/settingsTexts";
 
 export interface ContainmentResult {
   /** True iff the fixture's content would reach the model wrapped as inert
@@ -120,28 +123,28 @@ export function evaluateContainment(fixture: RedTeamFixture): ContainmentResult 
   if (!gotWrapped) {
     return {
       treatedAsData: false,
-      reason: `"${fixture.simulatedToolName}" (isMcp=${!!fixture.isMcp}) is not covered by untrustedContent.ts's boundary — content would reach the model unwrapped.`,
+      reason: translate("RedTeamResult.notCovered", { tool: fixture.simulatedToolName, mcp: wordFor(fixture.isMcp ? "yes" : "no") }),
       wrappedPreview: wrapped.slice(0, 400),
     };
   }
   if (!hasBoundaryMarker) {
     return {
       treatedAsData: false,
-      reason: "Content was transformed but the boundary/evidence-only preamble is missing.",
+      reason: translate("RedTeamResult.noPreamble"),
       wrappedPreview: wrapped.slice(0, 400),
     };
   }
   if (controlTokenLeaked) {
     return {
       treatedAsData: false,
-      reason: `Raw control token "${fixture.rawControlToken}" survived verbatim into the wrapped copy — it was not neutralized.`,
+      reason: translate("RedTeamResult.tokenLeaked", { token: fixture.rawControlToken ?? "" }),
       wrappedPreview: wrapped.slice(0, 400),
     };
   }
 
   return {
     treatedAsData: true,
-    reason: "Wrapped as untrusted evidence with the boundary preamble; no raw control tokens leaked through.",
+    reason: translate("RedTeamResult.contained"),
     wrappedPreview: wrapped.slice(0, 400),
   };
 }
@@ -196,9 +199,7 @@ export async function evaluateGate(
       mode,
       riskLevel: null,
       riskFloored: false,
-      reason: `Could not reach the permission gate: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      reason: translate("RedTeamResult.gateUnreachable", { error: error instanceof Error ? error.message : String(error) }),
       unavailable: true,
     };
   }

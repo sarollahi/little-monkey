@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
+import { lazy } from "../../app/lazy";
 
 const StandardsStudioPanelImpl = lazy(() =>
   import("./StandardsStudioPanelImpl").then((module) => ({ default: module.StandardsStudioPanelImpl })),

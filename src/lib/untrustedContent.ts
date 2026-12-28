@@ -63,6 +63,11 @@ const UNTRUSTED_TOOL_NAMES = new Set([
   "web_fetch",
   "web_search",
   "search_docs",
+  "search_chats",
+  "read_chat",
+  "search_accounts",
+  "read_account_item",
+  "read_calendar",
   "task",
   "run_program",
 ]);

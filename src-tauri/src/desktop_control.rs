@@ -50,7 +50,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write as _};
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -976,6 +976,14 @@ fn is_wayland_session_from_env() -> bool {
     let session_type = std::env::var("XDG_SESSION_TYPE").ok();
     let wayland_display = std::env::var("WAYLAND_DISPLAY").ok();
     is_wayland_session(session_type.as_deref(), wayland_display.as_deref())
+}
+
+/// Whether the desktop is a Wayland one, where no app can reserve a key.
+pub(crate) fn on_wayland() -> bool {
+    #[cfg(target_os = "linux")]
+    return is_wayland_session_from_env();
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 /// Selects the production input backend. Wayland gets its compositor-mediated
@@ -3009,6 +3017,9 @@ pub struct DesktopControlState {
     lock_path: Option<PathBuf>,
     /// The currently-held lock guard, if this state owns an active session.
     held_lock: Mutex<Option<DesktopControlLockGuard>>,
+    /// The companion window was opened as the indicator of a session, and not
+    /// (only) by the user.
+    indicator_shown: AtomicBool,
 }
 
 impl DesktopControlState {
@@ -3055,6 +3066,7 @@ impl DesktopControlState {
             audit: Mutex::new(Vec::new()),
             lock_path,
             held_lock: Mutex::new(None),
+            indicator_shown: AtomicBool::new(false),
         }
     }
 
@@ -3299,6 +3311,16 @@ impl DesktopControlState {
             .collect())
     }
 
+    /// Types what the user dictated into the app in front. The words are the
+    /// user's own, so this needs no session; but while an agent has one, its keys
+    /// and these would mix.
+    pub(crate) fn type_for_user(&self, text: &str) -> Result<(), String> {
+        if self.any_session_active()? {
+            return Err("An agent is controlling the desktop".to_string());
+        }
+        self.backend.type_text(text)
+    }
+
     /// Returns whether any session is still active — used to decide whether
     /// the visible indicator should keep showing.
     pub fn any_session_active(&self) -> Result<bool, String> {
@@ -3306,6 +3328,12 @@ impl DesktopControlState {
             .sessions_snapshot()?
             .iter()
             .any(|session| session.active))
+    }
+
+    /// Whether the indicator should go away now: true once after the last
+    /// session has ended. A companion window that the user opened stays.
+    fn indicator_is_done(&self) -> Result<bool, String> {
+        Ok(!self.any_session_active()? && self.indicator_shown.swap(false, Ordering::SeqCst))
     }
 
     fn active_session(&self, session_id: &str) -> Result<ControlSession, String> {
@@ -4377,6 +4405,7 @@ impl DesktopControlState {
     /// same guarantee (both are wired into the same app-exit shutdown path in
     /// `lib.rs`, so "already stopped" must never be treated as a failure).
     pub fn emergency_stop(&self) -> Result<(usize, usize), String> {
+        self.indicator_shown.store(false, Ordering::SeqCst);
         let sessions_deactivated = {
             let mut sessions = lock(&self.sessions, "control sessions")?;
             let count = sessions.values().filter(|session| session.active).count();
@@ -4504,6 +4533,7 @@ pub fn desktop_control_start_session(
             "Could not establish the desktop-control indicator: {error}"
         ));
     }
+    state.indicator_shown.store(true, Ordering::SeqCst);
     let _ = app.emit("desktop-control://session-state", &session);
     Ok(session)
 }
@@ -4517,7 +4547,7 @@ pub fn desktop_control_stop_session(
 ) -> Result<bool, String> {
     ensure_control_window(&window)?;
     let stopped = state.stop_session(&session_id)?;
-    if !state.any_session_active()? {
+    if state.indicator_is_done()? {
         if let Some(overlay) = app.get_webview_window("companion-overlay") {
             let _ = overlay.hide();
         }
@@ -4552,7 +4582,7 @@ pub fn desktop_control_sessions(
     state: tauri::State<'_, DesktopControlState>,
 ) -> Result<Vec<ControlSession>, String> {
     let sessions = state.sessions_snapshot()?;
-    if !sessions.iter().any(|session| session.active) {
+    if state.indicator_is_done()? {
         if let Some(overlay) = app.get_webview_window("companion-overlay") {
             let _ = overlay.hide();
         }
@@ -5984,6 +6014,22 @@ mod tests {
         // Calling it again with nothing left active/pending must not error
         // and must report zero, not "already stopped".
         assert_eq!(state.emergency_stop().unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn the_indicator_goes_away_once_and_only_after_a_session() {
+        let state = state();
+        // The companion window was opened by the user.
+        assert!(!state.indicator_is_done().unwrap());
+
+        let session = state
+            .start_session_impl("manual", allow(&["Notes"]), 60_000, false)
+            .unwrap();
+        state.indicator_shown.store(true, Ordering::SeqCst);
+        assert!(!state.indicator_is_done().unwrap());
+        state.stop_session(&session.session_id).unwrap();
+        assert!(state.indicator_is_done().unwrap());
+        assert!(!state.indicator_is_done().unwrap());
     }
 
     #[test]

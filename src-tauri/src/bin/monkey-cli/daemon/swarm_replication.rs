@@ -336,7 +336,7 @@ fn measured_usage(
             for envelope in events {
                 cursor=envelope.sequence;
                 match envelope.event {
-                    RunEvent::UsageRecorded{usage}=>metering=Some(usage),
+                    RunEvent::UsageRecorded{usage,..}=>metering=Some(usage),
                     RunEvent::Completed{usage,..}=>{
                         metering=Some(usage);terminal=Some("succeeded");
                     },

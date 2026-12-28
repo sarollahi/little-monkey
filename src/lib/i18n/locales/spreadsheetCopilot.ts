@@ -1,9 +1,7 @@
 /**
- * Spreadsheet Copilot (ROADMAP.md Phase 7, item 19) — English source
- * strings, spread into every locale's dictionary below with a REAL
- * translation per locale (see `de.ts`/`fr.ts`/etc.), matching this app's
- * per-locale i18n convention (`knowledgeGraphExplorer.ts` is the reference
- * this mirrors).
+ * Spreadsheet Copilot (ROADMAP.md Phase 7, item 19): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const spreadsheetCopilotLocale: Record<string, string> = {
   "AppMenu.spreadsheetCopilot": "Spreadsheet Copilot",

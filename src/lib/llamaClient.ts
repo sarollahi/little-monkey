@@ -6,6 +6,7 @@
  * chat and tool calling. This module talks to that endpoint directly over
  * HTTP (no Tauri involved) and streams the response as Server-Sent Events.
  */
+import type { TurnStep } from './turnSteps';
 
 /** A single tool call requested by the model. */
 export interface ToolCall {
@@ -51,6 +52,8 @@ export interface ChatMessage {
    * reuse this transcript row rather than append a second placeholder after
    * a crash; these IDs never authorize execution. */
   durableTurn?: { turnId: string; runId: string };
+  /** Local-only: the tools a turn in the resident runner used, for display. */
+  steps?: readonly TurnStep[];
   /** Local-only provenance used to make realtime transcript/event replay
    * idempotent across reconnects. Never sent to a model provider. */
   realtime?: {
@@ -123,7 +126,7 @@ export function demoteInlineSystemMessages(
  * forwards `messages` as opaque JSON, so it can't do the filtering for us. */
 export function toWireMessages(messages: ChatMessage[]): ChatMessage[] {
   return demoteInlineSystemMessages(
-    messages.map(({ at: _at, chapter: _chapter, realtime: _realtime, peerMail: _peerMail, durableTurn: _durableTurn, ...wire }) => wire),
+    messages.map(({ at: _at, chapter: _chapter, realtime: _realtime, peerMail: _peerMail, durableTurn: _durableTurn, steps: _steps, ...wire }) => wire),
   );
 }
 

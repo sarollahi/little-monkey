@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,7 +11,7 @@ import type { AttachmentRef } from "../../lib/agentLoop";
 import { startComparison } from "../../lib/compareRunner";
 import { startCrew } from "../../lib/crewRunner";
 import type { ModelTargetSnapshot } from "../../lib/modelTargets";
-import { isImagePath, readImageAsDataUrl } from "../../lib/imageAttachment";
+import { blobAsDataUrl, imageFiles, isFolder, isImagePath, readImageAsDataUrl } from "../../lib/imageAttachment";
 import { textContent } from "../../lib/llamaClient";
 import {
   composePromptWithPastedText,
@@ -29,7 +29,7 @@ import { selectSessionMessages, selectTurnRunning, sessionMessages, useSessionSt
 import { useWorkspaceStore } from "../../store/workspaceStore";
 import { usePromptStore } from "../../store/promptStore";
 import { useShortcutStore } from "../../store/shortcutStore";
-import MessageList from "./MessageList";
+import MessageList, { type MessageListProps } from "./MessageList";
 import RunningTasksChip from "./RunningTasksChip";
 import TaskSuggestionChips from "./TaskSuggestionChips";
 import { MentionAutocomplete } from "./MentionAutocomplete";
@@ -53,7 +53,7 @@ import { useTalkSession } from "../Talk/useTalkSession";
 import { DictationButton, type DictationButtonHandle } from "./DictationButton";
 import { Tooltip } from "./MessageActions";
 import { WorkspaceBar } from "../Workspace/WorkspaceBar";
-import { useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { detectShortcutPlatform, shortcutIdForEvent } from "../../lib/shortcuts";
 import {
   ecosystemClient,
@@ -65,11 +65,15 @@ import {
   localPromptSkills,
   nativeSkills,
   packageAssistantSkills,
-  packageRuleInvocations,
   packageSkills,
   parseSkillTurn,
   type SkillInvocationSnapshot,
 } from "../../lib/skills";
+import { startInWorktree } from "../../lib/chatWorktree";
+import { sendNextQueued } from "../../lib/messageQueue";
+import { prepareTurnInstructions as prepareInstructions } from "../../lib/turnInstructions";
+import { attachComposer, EMPTY_DRAFT, takeDraft, type UnsentMessage } from "../../lib/composerDrafts";
+import { useMessageQueueStore, type ComposerDraft, type QueuedMessage } from "../../store/messageQueueStore";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { useNativeSkillsStore } from "../../store/nativeSkillsStore";
 import { useSkillActivationPolicyStore } from "../../store/skillActivationPolicyStore";
@@ -81,7 +85,11 @@ import { talkClient } from "../../lib/talkClient";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { openMicrophoneSettings } from "../../lib/microphoneAccess";
 import { TalkMenu } from "./TalkMenu";
-import { RealtimeTalkBar } from "./RealtimeTalkBar";
+import { QueuedMessages } from "./QueuedMessages";
+import { RunApprovalBar } from "./RunApprovalBar";
+import { useFileDrop } from "./useFileDrop";
+import "../../lib/chatTitle";
+import { useNextPrompt } from "../../lib/nextPrompt";
 import { loadGeneratedImage, loadWorkspaceImage } from "../../lib/imageGeneration";
 import {
   BUILT_IN_SLASH_COMMANDS,
@@ -91,6 +99,7 @@ import {
 } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
+import { isAboutFolder, usePullRequestStore } from "../../store/pullRequestStore";
 import { useSideChatStore } from "../../store/sideChatStore";
 import SideChatPanel from "./SideChatPanel";
 import { TASK_TOOL, PRESENT_PLAN_TOOL, buildTools, toolsForWorkspace } from "../../lib/tools";
@@ -243,9 +252,20 @@ function activeModelDescription(): string {
       : "cloud provider (no model selected)";
   }
   if (state.activeProvider === "ollama") {
-    return state.activeOllamaModel ? `ollama:${state.activeOllamaModel}` : "Ollama (no model selected)";
+    return state.activeOllamaModel ? `ollama:${state.activeOllamaModel}` : translate("ChatWindow.ollamaNoModelSelected");
   }
   return state.active ? `local:${state.active.name} (${state.llamaStatus})` : `local runtime (${state.llamaStatus}; no model selected)`;
+}
+
+/** Loaded with the first realtime conversation; most chats never have one. */
+const PullRequestBar = lazy(() => import("./PullRequestBar").then((module) => ({ default: module.PullRequestBar })));
+const NewPullRequestBar = lazy(() => import("./NewPullRequestBar").then((module) => ({ default: module.NewPullRequestBar })));
+const RealtimeTalkBar = lazy(() => import("./RealtimeTalkBar").then((module) => ({ default: module.RealtimeTalkBar })));
+
+/** Whether a message written now has to wait. */
+function turnBusy(sessionId: string): boolean {
+  return useSessionStore.getState().runningTurns[sessionId] === true
+    || sessionId in useMessageQueueStore.getState().dispatching;
 }
 
 function messageCount(sessionId: string): number {
@@ -293,10 +313,10 @@ export async function switchModelFromSlash(selector: string): Promise<string> {
   );
   if (matches.length === 0) {
     const available = candidates.slice(0, 30).map((candidate) => candidate.canonical).join("\n");
-    throw new Error(`No configured model matches “${selector}”.${available ? `\n\nAvailable:\n${available}` : ""}`);
+    throw new Error((available ? translate("ChatWindow.noConfiguredModelMatchesAvailable", { selector, available }) : translate("ChatWindow.noConfiguredModelMatches", { selector })));
   }
   if (matches.length > 1) {
-    throw new Error(`“${selector}” is available from more than one runtime/provider. Choose one explicitly:\n${matches.map((entry) => entry.canonical).join("\n")}`);
+    throw new Error(translate("ChatWindow.availableMoreThanOneRuntime", { selector, matches: matches.map((entry) => entry.canonical).join("\n") }));
   }
   await matches[0].activate();
   return matches[0].canonical;
@@ -341,12 +361,6 @@ interface ChatWindowProps {
   onOpenStudio?: () => void;
 }
 
-interface ComposerDraftSnapshot {
-  input: string;
-  attachments: AttachmentRef[];
-  pastedPlacements: PastedTextPlacement[];
-}
-
 /**
  * Whether the Always Listening setting opens Talk on its own, with no press.
  *
@@ -365,12 +379,19 @@ export function shouldAutoOpenTalk(voice: VoiceConfig): boolean {
   return voice.alwaysListening;
 }
 
+/** Reads the transcript here instead of in `ChatWindow`, so that a streamed
+ * chunk redraws the message list and not the composer with it. */
+function SessionTranscript(props: Omit<MessageListProps, "messages">) {
+  const messages = useSessionStore(selectSessionMessages(props.sessionId));
+  return <MessageList {...props} messages={messages} />;
+}
+
 export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsTab, headerActionsSlot, onOpenBackgroundTasks, onOpenPmCopilot, onOpenStudio }: ChatWindowProps) {
-  const messages = useSessionStore(selectSessionMessages(sessionId));
   const persistError = useSessionStore((state) => state.persistError);
   const roots = useWorkspaceStore((state) => state.roots);
   const { t } = useT();
 
+  const nextPrompt = useNextPrompt(sessionId);
   const [input, setInputState] = useState("");
   const inputRef = useRef("");
   const [pastedPlacements, setPastedPlacements] = useState<PastedTextPlacement[]>([]);
@@ -381,10 +402,20 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     setPastedPlacements((current) => rebasePastedTextPlacements(previous, value, current));
     setInputState(value);
   }, []);
-  const sending = useSessionStore(selectTurnRunning(sessionId));
+  const turnRunning = useSessionStore(selectTurnRunning(sessionId));
+  // A queued message being prepared counts too: another turn cannot start.
+  const sending = useMessageQueueStore((state) => sessionId in state.dispatching) || turnRunning;
+  const queueLength = useMessageQueueStore((state) => state.queues[sessionId]?.length ?? 0);
   const recoveryOnly = useSessionStore(state =>
     state.sessions.some(session => session.id === sessionId && session.recoveryOnly === true)
   );
+  const showPullRequest = useSettingsStore((state) => state.showPullRequest);
+  const openPullRequest = usePullRequestStore((state) => state.pullRequest);
+  const hasUnpublishedWork = usePullRequestStore((state) => state.unpublished !== null);
+  const pullRequestRoot = usePullRequestStore((state) => state.root);
+  const isAboutOpenFolder = useSessionStore((state) =>
+    isAboutFolder(state.sessions.find(({ id }) => id === sessionId), pullRequestRoot));
+  const pullRequest = isAboutOpenFolder && showPullRequest ? openPullRequest : null;
   const sessionCollaborationEnabled=useSettingsStore((state)=>state.sessionCollaborationEnabled);
   // Read persisted SQLite inbox rows while this chat is idle and visible.
   // The mailbox NEVER starts an autonomous model execution.
@@ -411,6 +442,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   const [crewId, setCrewId] = useState<string | null>(null);
   const [ultracodeMode, setUltracodeMode] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  /** The error above, if a queued message caused it: Retry then sends that. */
+  const [failedQueued, setFailedQueued] = useState<unknown>(null);
   const [repairingService, setRepairingService] = useState(false);
   const [attachments, setAttachments] = useState<AttachmentRef[]>([]);
   const [editingPastedPath, setEditingPastedPath] = useState<string | null>(null);
@@ -642,37 +675,12 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   );
 
   const prepareTurnInstructions = useCallback(async (text: string): Promise<SkillInvocationSnapshot[]> => {
-    const pluginSnapshots = await ecosystemClient.activePluginSnapshots();
-    const runtimes = pluginSnapshots.some((snapshot) => snapshot.manifest.kind === "assistant")
-      ? await ecosystemClient.pluginRuntime()
-      : [];
-    const readyAssistantIds = new Set(
-      runtimes.filter((runtime) => runtime.health === "healthy").map((runtime) => runtime.package_id),
-    );
-    let freshNativeEntries: typeof activeNativeSkills = [];
-    try {
-      await refreshNativeSkills();
-      freshNativeEntries = useNativeSkillsStore.getState().descriptors;
-    } catch {
-      // Never reuse a stale external snapshot after discovery fails.
-    }
-    const freshAvailableSkills = [
-      ...localPromptSkills(promptEntries),
-      ...nativeSkills(freshNativeEntries),
-      ...packageSkills(activePackageSkills),
-      ...packageAssistantSkills(pluginSnapshots, readyAssistantIds),
-    ];
-    const parsed = parseSkillTurn(text, [
-      ...freshAvailableSkills,
-    ]);
-    availableSkillsRef.current = freshAvailableSkills;
-    setActivePluginSnapshots(pluginSnapshots);
-    setPluginRuntimes(runtimes);
-    return [
-      ...packageRuleInvocations(pluginSnapshots, parsed?.request ?? text.trim()),
-      ...(parsed?.invocations ?? []),
-    ];
-  }, [activePackageSkills, promptEntries, refreshNativeSkills]);
+    const prepared = await prepareInstructions(text, activePackageSkills);
+    availableSkillsRef.current = prepared.availableSkills;
+    setActivePluginSnapshots(prepared.pluginSnapshots);
+    setPluginRuntimes(prepared.runtimes);
+    return prepared.invocations;
+  }, [activePackageSkills]);
 
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current;
@@ -681,11 +689,21 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
   }, []);
 
+  // What is written here stays with its chat while another one is on screen.
+  const composerRef = useRef<UnsentMessage>(EMPTY_DRAFT);
+  composerRef.current = { input, attachments, pastedPlacements };
+  const [sendDraft, setSendDraft] = useState(false);
+
   useEffect(() => {
-    setInput("");
+    const draft = takeDraft(sessionId);
+    // React runs effects twice in development, before the state below arrives.
+    composerRef.current = draft;
+    inputRef.current = draft.input;
+    setInputState(draft.input);
     setError(null);
-    setAttachments([]);
-    setPastedPlacements([]);
+    setAttachments(draft.attachments);
+    setPastedPlacements(draft.pastedPlacements);
+    setSendDraft(draft.send === true);
     setEditingPastedPath(null);
     setCompareTargets([]);
     setStartingComparison(false);
@@ -696,7 +714,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     setSlashQuery(null);
     slashStartRef.current = null;
     requestAnimationFrame(resizeTextarea);
-  }, [sessionId, resizeTextarea, setInput]);
+    return attachComposer(sessionId, () => composerRef.current);
+  }, [sessionId, resizeTextarea]);
 
   // Settings' SwarmPanel prepares an editable, user-reviewed draft in the
   // active chat. This does not execute tools or circumvent Send/approvals.
@@ -760,7 +779,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
 
   const sendVoiceTurn = useCallback((text: string, utteranceId: string) => {
     setError(null);
-    void runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice")
+    void startInWorktree(sessionId, text)
+      .then(() => runAgentTurn(sessionId, text, [], undefined, utteranceId, [], [], false, null, "voice"))
       .catch((err: unknown) => {
         setError(err);
       });
@@ -770,7 +790,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     let disposed = false;
     let unlisten: (() => void) | null = null;
     void companionClient.onCompose((payload) => {
-      if (useSessionStore.getState().activeSessionId !== sessionId) return;
+      if (payload.newChat || useSessionStore.getState().activeSessionId !== sessionId) return;
       if (payload.utteranceId) {
         sendVoiceTurn(payload.text, payload.utteranceId);
         return;
@@ -817,31 +837,41 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     return workspacePathsPromiseRef.current;
   }, []);
 
+  const attachPaths = useCallback(async (entries: { path: string; isDir: boolean }[]) => {
+    setAttachments((prev) => {
+      const existing = new Set(prev.map((a) => a.path));
+      const additions = entries.filter(({ path }) => !existing.has(path));
+      return additions.length > 0 ? [...prev, ...additions] : prev;
+    });
+
+    for (const { path, isDir } of entries) {
+      if (isDir || !isImagePath(path)) continue;
+      try {
+        const dataUrl = await readImageAsDataUrl(path);
+        setAttachments((prev) => prev.map((a) => (a.path === path ? { ...a, kind: "image", dataUrl } : a)));
+      } catch (err) {
+        console.error(`Failed to read image "${path}"`, err);
+      }
+    }
+  }, []);
+
   const handleAddFiles = useCallback(async () => {
     try {
       const selected = await open({ multiple: true, directory: false });
       if (!selected) return;
       const paths = Array.isArray(selected) ? selected : [selected];
-      if (paths.length === 0) return;
-      setAttachments((prev) => {
-        const existing = new Set(prev.map((a) => a.path));
-        const additions = paths.filter((path) => !existing.has(path)).map((path) => ({ path, isDir: false }));
-        return additions.length > 0 ? [...prev, ...additions] : prev;
-      });
-
-      for (const path of paths) {
-        if (!isImagePath(path)) continue;
-        try {
-          const dataUrl = await readImageAsDataUrl(path);
-          setAttachments((prev) => prev.map((a) => (a.path === path ? { ...a, kind: "image", dataUrl } : a)));
-        } catch (err) {
-          console.error(`Failed to read image "${path}"`, err);
-        }
-      }
+      await attachPaths(paths.map((path) => ({ path, isDir: false })));
     } catch (err) {
       console.error("Failed to open file picker", err);
     }
-  }, []);
+  }, [attachPaths]);
+
+  const chatRef = useRef<HTMLDivElement>(null);
+  const droppingFiles = useFileDrop(chatRef, (paths) => {
+    void Promise.all(paths.map(async (path) => ({ path, isDir: await isFolder(path) })))
+      .then(attachPaths)
+      .then(() => textareaRef.current?.focus());
+  }, !recoveryOnly);
 
   const handleAddFolder = useCallback(async () => {
     try {
@@ -876,6 +906,25 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
    */
   const handlePaste = useCallback((event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = event.clipboardData.getData("text/plain");
+    // Copying from a document puts a picture of the text next to it; the text
+    // is what was meant then.
+    const images = pasted ? [] : imageFiles(event.clipboardData.files);
+    if (images.length > 0) {
+      event.preventDefault();
+      void Promise.all(images.map(async (image) => {
+        const id = crypto.randomUUID();
+        return {
+          path: `clipboard://${id}.${image.type.slice("image/".length)}`,
+          isDir: false,
+          kind: "image" as const,
+          dataUrl: await blobAsDataUrl(image, image.name),
+          label: image.name || t("ChatWindow.pastedImage"),
+        };
+      }))
+        .then((pastedImages) => setAttachments((current) => [...current, ...pastedImages]))
+        .catch((reason: unknown) => setError(reason));
+      return;
+    }
     if (!pasted || !shouldCollapsePastedText(pasted)) return;
 
     event.preventDefault();
@@ -912,7 +961,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       node?.setSelectionRange(selectionStart, selectionStart);
       resizeTextarea();
     });
-  }, [attachments, pastedPlacements, resizeTextarea, setInput]);
+  }, [attachments, pastedPlacements, resizeTextarea, setInput, t]);
 
   const handleSavePastedText = useCallback((path: string, content: string) => {
     setAttachments((current) => current.map((attachment) =>
@@ -951,7 +1000,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     pendingAttachments: AttachmentRef[],
     skillInvocations: SkillInvocationSnapshot[] = [],
     ultracode = false,
-    restoreDraft?: ComposerDraftSnapshot,
+    restoreDraft?: ComposerDraft,
   ) => {
     setError(null);
 
@@ -997,12 +1046,12 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       if (!useSessionStore.getState().runningTurns[sessionId]) {
         appendCommandNotice(
           command,
-          stoppedSideQuestion ? "Cancelled the running side question." : "No model turn is currently running.",
+          stoppedSideQuestion ? t("ChatWindow.cancelledRunningSideQuestion") : t("ChatWindow.noModelTurnCurrentlyRunning"),
         );
         return;
       }
       stopTurn(sessionId);
-      appendCommandNotice(command, "Cancellation requested. The run will finish only after the active model/tool acknowledges cancellation.");
+      appendCommandNotice(command, t("ChatWindow.cancellationRequestedRunWillFinish"));
       return;
     }
     if (command === "btw") {
@@ -1011,18 +1060,27 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       await runSideQuestion(sessionId, commandArguments);
       return;
     }
+    if (command === "init") {
+      requireNoArguments();
+      if (!useWorkspaceStore.getState().roots.some((root) => root.is_primary)) {
+        throw new Error(t("ChatWindow.openProjectFolderFirstInit"));
+      }
+      const { draftProjectInstructions } = await import("../../lib/projectInstructions");
+      draftProjectInstructions(undefined, sessionId);
+      return;
+    }
     if (command === "pm-plan") {
-      if (!commandArguments) throw new Error("Use /pm-plan <product goal>.");
+      if (!commandArguments) throw new Error(t("ChatWindow.usePmPlanProductGoal"));
       onOpenPmCopilot?.();
       await usePmCopilotStore.getState().startFromGoal(commandArguments);
       const drafted = usePmCopilotStore.getState();
-      if (drafted.status === "error") throw new Error(drafted.error ?? "Plan generation failed.");
+      if (drafted.status === "error") throw new Error(drafted.error ?? t("ChatWindow.planGenerationFailed"));
       const plan = drafted.plan;
       appendCommandNotice(
         command,
         plan
-          ? `Drafted a plan with ${plan.userStories.length} user stories and ${plan.milestones.length} milestones. Review, edit, and save it in Product Manager Copilot.`
-          : "Product Manager Copilot is open. No plan was drafted.",
+          ? t("ChatWindow.draftedPlanUserStoriesMilestones", { count: plan.userStories.length, count2: plan.milestones.length })
+          : t("ChatWindow.productManagerCopilotOpenNo"),
       );
       return;
     }
@@ -1030,7 +1088,14 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       requireNoArguments();
       useSessionStore.getState().newSession();
       const newSessionId = useSessionStore.getState().activeSessionId;
-      appendCommandNotice(command, "Started a fresh local chat. No model request was made.", true, newSessionId);
+      appendCommandNotice(command, t("ChatWindow.startedFreshLocalChatNo"), true, newSessionId);
+      return;
+    }
+    if (command === "clear") {
+      requireNoArguments();
+      const store = useSessionStore.getState();
+      if (store.runningTurns[sessionId]) throw new Error(t("ChatWindow.modelTurnRunningWaitFinish"));
+      if (store.clearSession(sessionId) === null) throw new Error(t("ChatWindow.chatCantClearedUseNew"));
       return;
     }
     if (command === "compact") {
@@ -1039,14 +1104,14 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       appendCommandNotice(
         command,
         result.changed
-          ? `Compacted ${result.removedMessages} older message${result.removedMessages === 1 ? "" : "s"}.`
-          : "Nothing was compacted. Keep at least two complete user turns before using /compact.",
+          ? t(result.removedMessages === 1 ? "ChatWindow.compactedOlderMessage" : "ChatWindow.compactedOlderMessages", { removedMessages: result.removedMessages })
+          : t("ChatWindow.nothingWasCompactedKeepLeast"),
       );
       return;
     }
     if (command === "model") {
       const selected = await switchModelFromSlash(commandArguments);
-      appendCommandNotice(command, commandArguments ? `Active model switched to ${selected}.` : `Active model: ${selected}`);
+      appendCommandNotice(command, commandArguments ? t("ChatWindow.activeModelSwitched", { selected }) : t("ChatWindow.activeModel", { selected }));
       return;
     }
     if (command === "usage") {
@@ -1057,10 +1122,12 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         command,
         usage
           ? [
-              `Last completed turn: ${usage.promptTokens.toLocaleString()} prompt + ${usage.completionTokens.toLocaleString()} completion = ${usage.totalTokens.toLocaleString()} tokens`,
-              `Context limit: ${usageState.contextLimit?.toLocaleString() ?? "not reported by the active runtime"}`,
+              usage.context
+                ? t("ChatWindow.contextWindowTokens", { totalTokens: usage.totalTokens.toLocaleString() })
+                : t("ChatWindow.lastCompletedTurnPromptCompletion", { promptTokens: usage.promptTokens.toLocaleString(), completionTokens: usage.completionTokens.toLocaleString(), totalTokens: usage.totalTokens.toLocaleString() }),
+              t("ChatWindow.contextLimit", { limit: (usage.context?.limit ?? usageState.contextLimit)?.toLocaleString() ?? t("ChatWindow.notReportedActiveRuntime") }),
             ].join("\n")
-          : "The active runtime has not reported token usage for a completed turn in this chat yet.",
+          : t("ChatWindow.activeRuntimeHasNotReported"),
       );
       return;
     }
@@ -1070,7 +1137,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         .slice()
         .sort((left, right) => left.command.localeCompare(right.command))
         .map((skill) => `/${skill.command} — ${skill.name} [${skill.source} ${skill.version}]`);
-      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : "No enabled skills are currently available.");
+      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : t("ChatWindow.noEnabledSkillsCurrentlyAvailable"));
       return;
     }
     if (command === "plugins") {
@@ -1087,7 +1154,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               : "disabled";
         return `${catalogById.get(plugin.package_id) ?? plugin.package_id} ${plugin.active_version ?? ""} — ${health}`.trim();
       });
-      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : "No declarative plugins are installed. Open Settings → Ecosystem to review signed packages.");
+      appendCommandNotice(command, lines.length > 0 ? lines.join("\n") : t("ChatWindow.noDeclarativePluginsInstalledOpen"));
       return;
     }
     if (command === "tools") {
@@ -1109,8 +1176,8 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       const lines = [...builtIns, ...mcp]
         .map((tool) => tool.function.name)
         .sort()
-        .map((name) => `${name.startsWith("mcp__") ? "MCP" : "host"} · ${name}`);
-      appendCommandNotice(command, `${lines.join("\n")}\n\nPermission mode: ${permissionMode}. Tool permissions remain authoritative.`);
+        .map((name) => t(name.startsWith("mcp__") ? "ChatWindow.mcp" : "ChatWindow.host", { name }));
+      appendCommandNotice(command, t("ChatWindow.permissionModeToolPermissionsRemain", { lines: lines.join("\n"), permissionMode }));
       return;
     }
     if (command === "status") {
@@ -1119,19 +1186,19 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       const mcp = useMcpStore.getState().servers;
       const pluginCount = useEcosystemStore.getState().installed.filter((entry) => entry.enabled && !entry.revoked && !entry.tombstoned).length;
       appendCommandNotice(command, [
-        `Model: ${activeModelDescription()}`,
-        `Turn: ${useSessionStore.getState().runningTurns[sessionId] ? "running" : "idle"}`,
-        `Permission mode: ${usePermissionStore.getState().mode}`,
-        `Workspace: ${roots.length > 0 ? roots.map((root) => root.path).join(", ") : "none attached"}`,
-        `MCP: ${mcp.filter((entry) => entry.status === "connected").length}/${mcp.length} connected`,
-        `Skills: ${availableSkills.length} enabled`,
-        `Plugins: ${pluginCount} enabled`,
+        t("ChatWindow.model", { activeModelDescription: activeModelDescription() }),
+        t(useSessionStore.getState().runningTurns[sessionId] ? "ChatWindow.turnRunning" : "ChatWindow.turnIdle"),
+        t("ChatWindow.permissionMode", { mode: usePermissionStore.getState().mode }),
+        (roots.length > 0 ? t("ChatWindow.workspace", { roots: roots.map((root) => root.path).join(", ") }) : t("ChatWindow.workspaceNoneAttached")),
+        t("ChatWindow.mcpConnected", { count: mcp.filter((entry) => entry.status === "connected").length, count2: mcp.length }),
+        t("ChatWindow.skillsEnabled", { count: availableSkills.length }),
+        t("ChatWindow.pluginsEnabled", { pluginCount }),
       ].join("\n"));
       return;
     }
     if (command === "learn") {
       const separator = commandArguments.indexOf("|");
-      if (separator < 1) throw new Error("Use /learn command | instructions. The proposal will remain quarantined until you review its digest.");
+      if (separator < 1) throw new Error(t("ChatWindow.useLearnCommandInstructionsProposal"));
       const proposedCommand = commandArguments.slice(0, separator).trim();
       const instructions = commandArguments.slice(separator + 1).trim();
       if (availableSkills.some((skill) => skill.command.toLowerCase() === proposedCommand.toLowerCase())) {
@@ -1140,7 +1207,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       const proposal = await useSkillProposalStore.getState().createProposal(proposedCommand, instructions);
       appendCommandNotice(
         command,
-        `Created quarantined /${proposal.command} proposal. Review the full instructions, warnings, and sha256:${proposal.contentSha256} in Settings → Prompts before approval.`,
+        t("ChatWindow.createdQuarantinedProposalReviewFull", { command: proposal.command, contentSha256: proposal.contentSha256 }),
       );
       onOpenSettingsTab("prompts");
     }
@@ -1187,17 +1254,44 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       });
       return;
     }
-    if (sending || startingComparison || startingCrew || preparingTurnRef.current || localModelStarting) return;
+    if (startingComparison || startingCrew || preparingTurnRef.current || localModelStarting) return;
 
     const modelAttachments = attachments.filter((attachment) => !isPastedTextPath(attachment.path));
 
+    // Read now rather than from this render: a turn that ended in between
+    // would never pick the message up.
+    if (turnBusy(sessionId)) {
+      // These start a run of their own and need the chat to be idle.
+      if (crewId || compareTargets.length >= 2) return;
+      useMessageQueueStore.getState().add(sessionId, {
+        text: semanticText,
+        attachments: modelAttachments,
+        ultracode: ultracodeMode,
+        draft: { input: settledInput, attachments, pastedPlacements: settledPlacements },
+      });
+      setInput("");
+      setAttachments([]);
+      setPastedPlacements([]);
+      setEditingPastedPath(null);
+      requestAnimationFrame(resizeTextarea);
+      return;
+    }
+
     preparingTurnRef.current = true;
     setPreparingTurn(true);
+    try {
+      await startInWorktree(sessionId, semanticText);
+    } catch (worktreeError) {
+      setError(worktreeError);
+      preparingTurnRef.current = false;
+      setPreparingTurn(false);
+      return;
+    }
     let skillInvocations: SkillInvocationSnapshot[];
     try {
       skillInvocations = await prepareTurnInstructions(semanticText);
     } catch (skillError) {
-      setError(`No turn was sent because enabled plugin instructions could not be verified: ${errorMessage(skillError)}`);
+      setError(t("ChatWindow.noTurnWasSentBecause", { skillError: errorMessage(skillError) }));
       preparingTurnRef.current = false;
       setPreparingTurn(false);
       return;
@@ -1255,11 +1349,39 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       ultracodeMode,
       { input: settledInput, attachments: pendingAttachments, pastedPlacements: settledPlacements },
     );
-  }, [input, sending, startingComparison, startingCrew, ultracodeMode, attachments, pastedPlacements, crewId, compareTargets, resizeTextarea, sendTurn, sessionId, prepareTurnInstructions, executeBuiltIn, appendCommandNotice, localModelStarting, setInput, recoveryOnly]);
+  }, [input, startingComparison, startingCrew, ultracodeMode, attachments, pastedPlacements, crewId, compareTargets, resizeTextarea, sendTurn, sessionId, prepareTurnInstructions, executeBuiltIn, appendCommandNotice, localModelStarting, setInput, recoveryOnly]);
+
+  useEffect(() => {
+    if (!sendDraft) return;
+    setSendDraft(false);
+    void handleSend();
+  }, [sendDraft, handleSend]);
 
   const handleStop = useCallback(() => {
     stopTurn(sessionId);
   }, [sessionId]);
+
+  const handleEditQueued = useCallback((message: QueuedMessage) => {
+    if (!useMessageQueueStore.getState().remove(sessionId, message.id)) return;
+    inputRef.current = message.draft.input;
+    setInputState(message.draft.input);
+    setPastedPlacements(message.draft.pastedPlacements);
+    setAttachments(message.draft.attachments);
+    requestAnimationFrame(() => {
+      resizeTextarea();
+      textareaRef.current?.focus();
+    });
+  }, [resizeTextarea, sessionId]);
+
+  // A queued message is sent from outside this component; what went wrong
+  // there is shown in the same place as everywhere else.
+  const queueFailure = useMessageQueueStore((state) => state.failures[sessionId]);
+  useEffect(() => {
+    if (!queueFailure) return;
+    setError(queueFailure.reason);
+    setFailedQueued(queueFailure.reason);
+    useMessageQueueStore.getState().setFailure(sessionId, null);
+  }, [queueFailure, sessionId]);
 
   const serviceRepairNeeded = isExecutionServiceUnavailable(error);
   const handleRepairService = useCallback(() => {
@@ -1281,7 +1403,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       void prepareTurnInstructions(newText)
         .then((skillInvocations) => {
           if (useSessionStore.getState().runningTurns[sessionId]) {
-            throw new Error("This chat started another turn while plugin instructions were being verified.");
+            throw new Error(t("ChatWindow.chatStartedAnotherTurnWhile"));
           }
           useSessionStore.getState().truncateFromIndex(sessionId, index);
           sendTurn(newText, [], skillInvocations);
@@ -1303,7 +1425,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       if (!source) return;
       const text = textContent(source.content).trim();
       if (!text) return;
-      const roleLabel = source.role === "user" ? "Your message" : "Assistant message";
+      const roleLabel = source.role === "user" ? t("ChatWindow.message") : t("ChatWindow.assistantMessage");
       useSideTaskStore.getState().openComposer({
         title: text.length > 60 ? `${text.slice(0, 60)}…` : text,
         prompt: text,
@@ -1342,7 +1464,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     void prepareTurnInstructions(text)
       .then((skillInvocations) => {
         if (useSessionStore.getState().runningTurns[sessionId]) {
-          throw new Error("This chat started another turn while plugin instructions were being verified.");
+          throw new Error(t("ChatWindow.chatStartedAnotherTurnWhile"));
         }
         useSessionStore.getState().truncateFromIndex(sessionId, lastUserIndex);
         sendTurn(text, imageAttachments, skillInvocations, ultracodeMode);
@@ -1355,6 +1477,24 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         setPreparingTurn(false);
       });
   }, [sending, prepareTurnInstructions, sendTurn, sessionId, ultracodeMode]);
+
+  // An ordinary message, visible in the transcript: the stopped turn left its
+  // progress report there, and that is what the next one works from.
+  const handleContinue = useCallback(() => {
+    if (sending || preparingTurnRef.current) return;
+    const text = t("ChatWindow.continuePrompt");
+    preparingTurnRef.current = true;
+    setPreparingTurn(true);
+    void prepareTurnInstructions(text)
+      .then((skillInvocations) => sendTurn(text, [], skillInvocations, ultracodeMode))
+      .catch((turnError: unknown) => {
+        setError(turnError);
+      })
+      .finally(() => {
+        preparingTurnRef.current = false;
+        setPreparingTurn(false);
+      });
+  }, [sending, prepareTurnInstructions, sendTurn, t, ultracodeMode]);
 
   const closeMentionPopup = useCallback(() => {
     setMentionQuery(null);
@@ -1483,6 +1623,11 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     const { overrides } = useShortcutStore.getState();
     const platform = detectShortcutPlatform();
     const suggestionShortcut = shortcutIdForEvent(event, "suggestions", platform, overrides);
+    if (nextPrompt && !input && event.key === "Tab" && !event.shiftKey) {
+      event.preventDefault();
+      setInput(nextPrompt);
+      return;
+    }
     if (mentionQuery !== null) {
       if (suggestionShortcut === "nextSuggestion") {
         event.preventDefault();
@@ -1657,13 +1802,20 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
   const stackPicker = <StackPicker sessionId={sessionId} placement={headerActionsSlot ? "down" : "up"} />;
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <MessageList
+    <div ref={chatRef} className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {droppingFiles && (
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-background/80 text-sm text-foreground">
+          {t("ChatWindow.dropFiles")}
+        </div>
+      )}
+      {/* Keyed so a chat opens at its end, whatever was scrolled to before. */}
+      <SessionTranscript
+        key={sessionId}
         sessionId={sessionId}
-        messages={messages}
         onEditUserMessage={handleEditMessage}
         editingDisabled={sending || recoveryOnly}
         onRetry={handleRetry}
+        onContinue={handleContinue}
         onStartSideTask={handleStartSideTask}
         onEditGeneratedImage={handleEditGeneratedImage}
         onOpenBackgroundTasks={onOpenBackgroundTasks}
@@ -1680,7 +1832,9 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               type="button"
               onClick={serviceRepairNeeded
                 ? handleRepairService
-                : compareTargets.length >= 2 || crewId ? handleSend : handleRetry}
+                : failedQueued === error && queueLength > 0
+                  ? () => { setError(null); void sendNextQueued(sessionId); }
+                  : compareTargets.length >= 2 || crewId ? handleSend : handleRetry}
               disabled={sending || preparingTurn || startingComparison || startingCrew || repairingService}
               className="shrink-0 cursor-pointer rounded-md border border-danger px-2 py-0.5 text-xs transition-colors hover:bg-danger hover:text-danger-foreground disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1695,9 +1849,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       {recoveryOnly && (
         <div className="mx-4 mb-2" role="status">
           <div className="mx-auto max-w-3xl rounded-lg border border-warning bg-warning-soft px-3 py-2 text-sm text-warning">
-            Recovered read-only session. The original unsaved instructions and
-            security context are unavailable. You can inspect the existing
-            durable run, but new requests must start in a new session.
+            {t("ChatWindow.recoveredReadOnlySessionOriginal")}
           </div>
         </div>
       )}
@@ -1716,6 +1868,23 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       <div className="relative shrink-0 bg-background px-4 py-3">
         <SideChatPanel sessionId={sessionId} />
         <WorkspaceBar sessionId={sessionId} />
+        {pullRequest && (
+          <Suspense fallback={null}>
+            <PullRequestBar sessionId={sessionId} pullRequest={pullRequest} />
+          </Suspense>
+        )}
+        {hasUnpublishedWork && isAboutOpenFolder && showPullRequest && (
+          <Suspense fallback={null}>
+            <NewPullRequestBar sessionId={sessionId} />
+          </Suspense>
+        )}
+        <RunApprovalBar sessionId={sessionId} />
+        <QueuedMessages
+          sessionId={sessionId}
+          running={sending}
+          canEdit={!input.trim() && attachments.length === 0}
+          onEdit={handleEditQueued}
+        />
         <div className="relative mx-auto max-w-3xl">
           {mentionQuery !== null && (
             <MentionAutocomplete
@@ -1769,7 +1938,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
                       name={name}
                       isDir={attachment.isDir}
                       previewUrl={attachment.kind === "image" ? attachment.dataUrl : undefined}
-                      revealPath={attachment.content === undefined ? attachment.path : undefined}
+                      revealPath={attachment.content === undefined && !attachment.path.includes("://") ? attachment.path : undefined}
                       detail={pastedText
                         ? `${formatPastedTextSize(attachment.content ?? "")} · ${formatEstimatedTokens(attachment.content ?? "")}`
                         : undefined}
@@ -1781,16 +1950,18 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               </div>
             )}
             {talkActive && talkEngine === "realtime" && voice && (
-              <RealtimeTalkBar
-                sessionId={sessionId}
-                voice={voice}
-                route={talkRoute}
-                onOpenVoiceSettings={() => onOpenSettingsTab("companion")}
-                onEnd={() => setTalkActive(false)}
-              />
+              <Suspense fallback={null}>
+                <RealtimeTalkBar
+                  sessionId={sessionId}
+                  voice={voice}
+                  route={talkRoute}
+                  onOpenVoiceSettings={() => onOpenSettingsTab("companion")}
+                  onEnd={() => setTalkActive(false)}
+                />
+              </Suspense>
             )}
             {talkStartError && (
-              <p role="alert" className="mb-1.5 truncate text-xs text-danger">{talkStartError}</p>
+              <p role="alert" className="mb-1.5 truncate text-xs text-danger">{shownError(talkStartError)}</p>
             )}
             {talkActive && talkEngine === "pipeline" && (
               // What Talk is doing, where the person doing it is already
@@ -1967,7 +2138,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
                   onPaste={handlePaste}
                   onKeyDown={handleKeyDown}
                   onScroll={syncCommandOverlayScroll}
-                  placeholder={t("ChatWindow.inputPlaceholder")}
+                  placeholder={nextPrompt ? t("ChatWindow.suggestedMessage", { message: nextPrompt }) : t("ChatWindow.inputPlaceholder")}
                   rows={1}
                   disabled={preparingTurn || startingComparison || startingCrew || recoveryOnly}
                   data-focus-ring="custom"
@@ -2002,6 +2173,18 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
                 resizeTextarea={resizeTextarea}
                 disabled={sending || preparingTurn || startingComparison || startingCrew || recoveryOnly}
               />
+              {sending && (input.trim() || hasPastedTextDraft) && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("ChatWindow.queueMessage")}
+                  title={t("ChatWindow.queueMessage")}
+                  disabled={Boolean(crewId) || compareTargets.length >= 2 || recoveryOnly}
+                  onClick={() => void handleSend()}
+                >
+                  <CornerDownLeft size={16} />
+                </IconButton>
+              )}
               <span className="group/action relative shrink-0">
                 {/* One slot, four jobs: end Talk while a voice conversation is
                     running, stop a streaming turn, send what is typed, and —

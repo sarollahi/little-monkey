@@ -13,7 +13,9 @@ import {
   Workflow,
   XCircle,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 
+import { confirmAction } from "../../lib/confirmAction";
 import { artifactDataUrl, readDurableArtifact } from "../../lib/durableArtifacts";
 import type { DraftWorkflow, DraftWorkflowStatus } from "../../lib/workflowRecorder";
 import { cancelRegisteredRun } from "../../lib/runCancellationRegistry";
@@ -21,6 +23,9 @@ import { startWorkflowReplay, type ReplayRun, type ReplayStepLog } from "../../l
 import { useWorkflowDraftStore } from "../../store/workflowDraftStore";
 import { Button, IconButton, StatusPill } from "../ui";
 import { WorkflowDraftReview } from "./WorkflowDraftReview";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 const STATUS_TONE: Record<DraftWorkflowStatus, "neutral" | "success" | "warning"> = {
   draft: "warning",
@@ -29,6 +34,7 @@ const STATUS_TONE: Record<DraftWorkflowStatus, "neutral" | "success" | "warning"
 };
 
 function StepEvidenceThumbnail({ artifactId }: { artifactId: string | null }) {
+  const { t } = useT();
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
@@ -44,7 +50,7 @@ function StepEvidenceThumbnail({ artifactId }: { artifactId: string | null }) {
     };
   }, [artifactId]);
   if (!artifactId || !url) return null;
-  return <img src={url} alt="Replay step screenshot evidence" className="mt-1.5 max-h-28 rounded-md border border-border bg-black/80 object-contain" />;
+  return <img src={url} alt={t("WorkflowLibrary.replayStepScreenshotEvidence")} className="mt-1.5 max-h-28 rounded-md border border-border bg-black/80 object-contain" />;
 }
 
 function StepStatusIcon({ status }: { status: ReplayStepLog["status"] }) {
@@ -72,7 +78,7 @@ function RunLog({ run }: { run: ReplayRun }) {
             <StepStatusIcon status={step.status} />
             <span className="min-w-0 flex-1 truncate text-foreground">{step.detail || step.status}</span>
           </div>
-          {step.error && <p className="mt-1 text-[11px] text-danger">{step.error}</p>}
+          {step.error && <p className="mt-1 text-[11px] text-danger">{shownError(step.error)}</p>}
           <StepEvidenceThumbnail artifactId={step.screenshotArtifactId} />
         </div>
       ))}
@@ -89,17 +95,18 @@ function RuntimeInputForm({
   onCancel: () => void;
   onRun: (values: Record<string, string>) => void;
 }) {
+  const { t } = useT();
   const runtimeInputs = draft.inputs.filter((input) => input.runtimeOnly);
   const [values, setValues] = useState<Record<string, string>>({});
   const missing = runtimeInputs.some((input) => !values[input.id]);
   return (
     <div className="mt-3 space-y-2 border-t border-border pt-3">
       {runtimeInputs.length === 0 ? (
-        <p className="text-xs text-faint">This workflow has no runtime inputs — it will replay with its recorded defaults.</p>
+        <p className="text-xs text-faint">{t("WorkflowLibrary.workflowHasNoRuntimeInputs")}</p>
       ) : (
         runtimeInputs.map((input) => (
           <label key={input.id} className="block text-xs text-muted">
-            <span className="flex items-center gap-1">{input.sensitive && <KeyRound size={11} />} {input.label || input.name} (never stored)</span>
+            <span className="flex items-center gap-1">{input.sensitive && <KeyRound size={11} />} {t("WorkflowLibrary.neverStored", { label: input.label || input.name })}</span>
             <input
               type={input.sensitive ? "password" : "text"}
               value={values[input.id] ?? ""}
@@ -111,9 +118,9 @@ function RuntimeInputForm({
         ))
       )}
       <div className="flex gap-2">
-        <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>{t("WorkflowLibrary.cancel")}</Button>
         <Button size="sm" variant="primary" disabled={missing} onClick={() => onRun(values)}>
-          <Play size={12} />Run now
+          <Play size={12} />{t("WorkflowLibrary.runNow")}
         </Button>
       </div>
     </div>
@@ -128,7 +135,8 @@ function RuntimeInputForm({
  * evidence and can be cancelled."
  */
 export function WorkflowLibrary() {
-  const drafts = useWorkflowDraftStore((state) => state.drafts.filter((draft) => draft.status !== "archived"));
+  const { t } = useT();
+  const drafts = useWorkflowDraftStore(useShallow((state) => state.drafts.filter((draft) => draft.status !== "archived")));
   const [reviewing, setReviewing] = useState<DraftWorkflow | null>(null);
   const [promptingId, setPromptingId] = useState<string | null>(null);
   const [runByDraftId, setRunByDraftId] = useState<Record<string, ReplayRun>>({});
@@ -157,9 +165,9 @@ export function WorkflowLibrary() {
     return (
       <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border p-8 text-center">
         <Workflow size={26} className="text-faint" />
-        <h3 className="mt-3 text-sm font-medium">No recorded workflows yet</h3>
+        <h3 className="mt-3 text-sm font-medium">{t("WorkflowLibrary.noRecordedWorkflowsYet")}</h3>
         <p className="mt-1 max-w-md text-xs leading-5 text-muted">
-          Start a browser session, turn on Record, demonstrate the steps once, then review and save the draft it produces.
+          {t("WorkflowLibrary.startBrowserSessionTurnRecord")}
         </p>
       </div>
     );
@@ -177,38 +185,38 @@ export function WorkflowLibrary() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h4 className="truncate text-sm font-medium">{draft.name}</h4>
-                  <StatusPill tone={STATUS_TONE[draft.status]}>{draft.status}</StatusPill>
+                  <StatusPill tone={STATUS_TONE[draft.status]}>{wordFor(draft.status)}</StatusPill>
                 </div>
                 <p className="mt-0.5 truncate text-[11px] text-faint">{draft.originUrl}</p>
                 <p className="mt-0.5 text-[11px] text-faint">
-                  {draft.steps.length} step(s) · {draft.inputs.length} input(s){draft.inputs.some((i) => i.sensitive) ? " · credential redacted" : ""}
+                  {t("WorkflowLibrary.stepS", { count: draft.steps.length })} · {t((draft.inputs.some((i) => i.sensitive)) ? "WorkflowLibrary.inputSCredentialRedacted" : "WorkflowLibrary.inputS", { count: draft.inputs.length })}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap gap-1.5">
                 {draft.status === "enabled" && !isRunning && (
                   <Button size="sm" variant="primary" onClick={() => setPromptingId(draft.id)}>
-                    <Play size={12} />Run
+                    <Play size={12} />{t("WorkflowLibrary.run")}
                   </Button>
                 )}
                 {isRunning && (
                   <Button size="sm" variant="danger" onClick={() => runningRunId && cancelRegisteredRun(runningRunId)}>
-                    <Square size={12} />Cancel
+                    <Square size={12} />{t("WorkflowLibrary.cancel")}
                   </Button>
                 )}
-                <IconButton size="sm" aria-label={`Review ${draft.name}`} onClick={() => setReviewing(draft)}>
+                <IconButton size="sm" aria-label={t("WorkflowLibrary.review", { name: draft.name })} onClick={() => setReviewing(draft)}>
                   <Pencil size={13} />
                 </IconButton>
                 {draft.status === "enabled" && (
-                  <IconButton size="sm" aria-label={`Disable ${draft.name}`} onClick={() => useWorkflowDraftStore.getState().disableDraft(draft.id)}>
+                  <IconButton size="sm" aria-label={t("WorkflowLibrary.disable", { name: draft.name })} onClick={() => useWorkflowDraftStore.getState().disableDraft(draft.id)}>
                     <ShieldOff size={13} />
                   </IconButton>
                 )}
                 <IconButton
                   size="sm"
                   variant="danger"
-                  aria-label={`Delete ${draft.name}`}
-                  onClick={() => {
-                    if (window.confirm(`Delete the saved workflow "${draft.name}"? This cannot be undone.`)) {
+                  aria-label={t("WorkflowLibrary.delete", { name: draft.name })}
+                  onClick={async () => {
+                    if (await confirmAction(t("WorkflowLibrary.deleteSavedWorkflowCannotUndone", { name: draft.name }))) {
                       useWorkflowDraftStore.getState().deleteDraft(draft.id);
                     }
                   }}

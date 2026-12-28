@@ -6,6 +6,8 @@ on:
       - ".github/workflows/release-contract-fast.yml"
       - ".github/workflows/release.yml"
       - "scripts/**"
+      - "extensions/little-monkey-chrome/**"
+      - "src-tauri/src/chrome_bridge.rs"
       - "docs/**"
       - "README.md"
       - "ROADMAP.md"
@@ -26,13 +28,14 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
+          package-manager-cache: false
           node-version: 24
 
       - name: Preserve exact acceptance harness source for local reproducibility
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: release-contract-source-snapshot
           path: |
@@ -46,8 +49,20 @@ jobs:
             scripts/first-run-live-e2e.mjs
             scripts/first-run-live-e2e.contract.test.mjs
             scripts/test-fixtures/fake-monkey-first-run-e2e.mjs
+            scripts/install-smoke.mjs
+            scripts/install-smoke.test.mjs
             scripts/lib/installSmoke.mjs
             scripts/lib/installSmoke.test.mjs
+            scripts/lib/systemInstall.mjs
+            scripts/lib/systemInstall.test.mjs
+            scripts/lib/unpackInstaller.mjs
+            scripts/system-install.mjs
+            scripts/lib/safariSettings.jxa.js
+            scripts/lib/safariTrial.mjs
+            scripts/lib/safariTrial.test.mjs
+            scripts/try-safari-extension.mjs
+            scripts/lib/attack/
+            scripts/attack-release.mjs
             scripts/lib/firstRunEventMetrics.mjs
             scripts/lib/firstRunEventMetrics.test.mjs
             scripts/release-asset-integrity.mjs
@@ -59,6 +74,10 @@ jobs:
             scripts/release-trust-pins.json
             scripts/release-trust-pins.test.mjs
             scripts/release-manifest-gate.test.mjs
+            scripts/package-chrome-extension.mjs
+            scripts/package-chrome-extension.test.mjs
+            scripts/build-safari-extension.mjs
+            scripts/build-safari-extension.test.mjs
             examples/first-run/normalize.mjs
             examples/first-run/normalize.test.mjs
           if-no-files-found: error
@@ -76,6 +95,9 @@ jobs:
           node --check scripts/first-run-live-e2e.mjs
           node --check scripts/autonomous-task-live-eval.mjs
           node --check scripts/install-smoke.mjs
+          node --check scripts/system-install.mjs
+          node --check scripts/try-safari-extension.mjs
+          node --check scripts/attack-release.mjs
           node --check scripts/release-asset-integrity.mjs
 
       - name: Real Node tests of all offline acceptance and publication contracts
@@ -87,11 +109,17 @@ jobs:
             scripts/autonomous-task-live-eval.contract.test.mjs \
             scripts/first-run-acceptance.contract.test.mjs \
             scripts/first-run-live-e2e.contract.test.mjs \
+            scripts/install-smoke.test.mjs \
             scripts/lib/installSmoke.test.mjs \
+            scripts/lib/systemInstall.test.mjs \
+            scripts/lib/safariTrial.test.mjs \
+            scripts/lib/attack/attacks.test.mjs \
             scripts/lib/firstRunEventMetrics.test.mjs \
             scripts/release-asset-integrity.test.mjs \
             scripts/release-workflow-policy.contract.test.mjs \
             scripts/release-manifest-gate.test.mjs \
+            scripts/package-chrome-extension.test.mjs \
+            scripts/build-safari-extension.test.mjs \
             scripts/release-ci-source-gate.test.mjs \
             scripts/release-trust-pins.test.mjs
 

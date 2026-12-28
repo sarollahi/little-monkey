@@ -37,6 +37,8 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use uuid::Uuid;
 
+use crate::global_keys::Purpose;
+
 const CONFIG_SCHEMA_VERSION: u32 = 1;
 const CONFIG_FILE: &str = "command-palette-config-v1.json";
 /// Chosen to avoid colliding with the OS ("Spotlight" et al. typically claim
@@ -209,6 +211,8 @@ pub fn palette_config_save(
     let previous_config = state.config()?;
     let previous = previous_config.shortcut.clone();
     if previous == config.shortcut {
+        // Another program may have had it at the start and given it back since.
+        crate::global_keys::reserve(&app, Purpose::CommandPalette, &previous);
         return state.save_config(config);
     }
 
@@ -220,13 +224,14 @@ pub fn palette_config_save(
         let _ = app.global_shortcut().unregister(next.as_str());
         return Err(error);
     }
-    if let Err(error) = app.global_shortcut().unregister(previous.as_str()) {
+    if let Err(error) = crate::global_keys::release(&app, &previous) {
         let _ = app.global_shortcut().unregister(next.as_str());
         let _ = state.save_config(previous_config);
         return Err(format!(
             "Could not release the previous shortcut; restored the previous command palette configuration: {error}"
         ));
     }
+    crate::global_keys::forget_refusal(&app, Purpose::CommandPalette);
     Ok(state.config()?)
 }
 

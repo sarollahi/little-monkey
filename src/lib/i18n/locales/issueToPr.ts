@@ -1,9 +1,7 @@
 /**
- * Issue-to-PR Agent Flow (ROADMAP.md Phase 3) — English source strings,
- * spread into every locale's dictionary below with a REAL translation per
- * locale (see `de.ts`/`fr.ts`/etc.), matching this app's normal per-locale
- * i18n convention rather than the shared-English-only shortcut a few older
- * feature areas (`runs.ts`, `crew.ts`, …) still use.
+ * Issue-to-PR Agent Flow (ROADMAP.md Phase 3): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const issueToPrLocale: Record<string, string> = {
   "AppMenu.issueToPr": "Issue-to-PR",

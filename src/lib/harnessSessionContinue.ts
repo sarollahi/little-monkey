@@ -8,13 +8,15 @@ import {open} from '@tauri-apps/plugin-dialog';
 import {readFile} from '@tauri-apps/plugin-fs';
 import {flushSessionPersistence,useSessionStore} from '../store/sessionStore';
 import {parseHarnessSession, type HarnessImport} from './harnessSessionImport';
+import { translate } from './i18n';
+import './i18n/settingsTexts';
 
 export async function chooseAndContinueHarnessSession(): Promise<
   (HarnessImport & {newSessionId:string}) | null
 > {
   const chosen=await open({
     directory:false,multiple:false,
-    filters:[{name:'Coding-agent session',extensions:['jsonl','json']}],
+    filters:[{name:translate('FileDialog.agentSession'),extensions:['jsonl','json']}],
   });
   if(typeof chosen!=='string')return null;
   const content=await readFile(chosen);
@@ -32,7 +34,7 @@ export async function chooseAndContinueHarnessSession(): Promise<
     // recover the imported transcript, never an imaginary external live run.
     await flushSessionPersistence();
   }catch(error){
-    useSessionStore.getState().deleteSession(id);
+    useSessionStore.getState().deleteSession(id,false);
     throw error;
   }
   return {...report,newSessionId:id};

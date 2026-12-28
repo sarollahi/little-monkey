@@ -5,6 +5,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
   ArchiveRestore,
+  Check,
   ChevronRight,
   Code2,
   AppWindow,
@@ -20,13 +21,15 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Rows3,
   Trash2,
 } from "lucide-react";
 
 import { type ChatSession, useSessionStore } from "../../store/sessionStore";
+import { TRANSCRIPT_VIEWS, useSettingsStore } from "../../store/settingsStore";
 import { useShortcutStore } from "../../store/shortcutStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import {
   cancelTranslation,
   defaultTranslationLocale,
@@ -43,6 +46,7 @@ import {
   type ShortcutIdForScope,
 } from "../../lib/shortcuts";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 interface SessionMenuProps {
   session: ChatSession;
@@ -81,6 +85,8 @@ const submenuClass =
  */
 export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionMenuProps) {
   const { t } = useT();
+  const transcriptView = useSettingsStore((state) => state.transcriptView);
+  const setTranscriptView = useSettingsStore((state) => state.setTranscriptView);
   // Comparison groups are execution/result containers, not folders a user
   // can file unrelated sessions into.
   const allGroups = useSessionStore((s) => s.groups);
@@ -193,11 +199,13 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
       const path = await save({
         defaultPath: `${safeTitle}.${extension}`,
         filters: [{
-          name: format === "docx" ? "Word document" : format === "json" ? "JSON" : "Markdown",
+          name: format === "docx" ? t("SessionMenu.wordDocument") : format === "json" ? "JSON" : t("SessionMenu.markdown"),
           extensions: [extension],
         }],
       });
-      if (path) await exportPortableSession(path, session, format);
+      // The row's copy can lag behind a reply that is still being written.
+      const current = useSessionStore.getState().sessions.find((entry) => entry.id === session.id) ?? session;
+      if (path) await exportPortableSession(path, current, format);
     } catch (error) {
       setExportError(errorMessage(error));
     } finally {
@@ -352,6 +360,31 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
         {isActiveSession && <kbd className="text-xs text-faint">{shortcutLabel("sessionFork")}</kbd>}
       </button>
 
+      <div className="group/view relative">
+        <button type="button" className={itemClass}>
+          <span className="flex items-center gap-2">
+            <Rows3 size={14} className="text-faint" />
+            {t("SessionMenu.transcriptView")}
+          </span>
+          <ChevronRight size={14} className="text-faint" />
+        </button>
+        <div className={`${submenuClass} group-hover/view:visible group-hover/view:opacity-100 focus-within:visible focus-within:opacity-100`}>
+          {TRANSCRIPT_VIEWS.map((view) => (
+            <button
+              key={view}
+              type="button"
+              aria-pressed={view === transcriptView}
+              title={t(`SessionMenu.${view}ViewHint`)}
+              onClick={() => { setTranscriptView(view); onClose(); }}
+              className={itemClass}
+            >
+              <span>{t(`SessionMenu.${view}View`)}</span>
+              {view === transcriptView && <Check size={14} className="text-accent" />}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="group/translate relative">
         <button type="button" className={itemClass}>
           <span className="flex items-center gap-2">
@@ -403,7 +436,7 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
               <span>{t("Translation.showOriginalThread")}</span>
             </button>
           )}
-          {translationError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{translationError}</p>}
+          {translationError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{shownError(translationError)}</p>}
         </div>
       </div>
 
@@ -425,7 +458,7 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
           <button type="button" className={itemClass} onClick={() => void handleSessionExport("docx")}>
             <span>{t("Portability.sessionWord")}</span>
           </button>
-          {exportError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{exportError}</p>}
+          {exportError && <p className="px-3 py-1.5 text-xs text-danger" role="alert">{shownError(exportError)}</p>}
         </div>
       </div>
 
@@ -458,14 +491,18 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
               >
                 <span className="truncate">{group.name}</span>
               </button>
-              <button
-                type="button"
-                onClick={(event) => { event.stopPropagation(); deleteGroup(group.id); }}
-                aria-label={t("SessionMenu.deleteGroupAriaLabel")}
-                className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover/grouprow:opacity-100 group-focus-within/grouprow:opacity-100"
-              >
-                <Trash2 size={12} />
-              </button>
+              {/* A group that holds instructions of its own is deleted in its
+                  settings, which ask first. */}
+              {!group.project && (
+                <button
+                  type="button"
+                  onClick={(event) => { event.stopPropagation(); deleteGroup(group.id); }}
+                  aria-label={t("SessionMenu.deleteGroupAriaLabel")}
+                  className="mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded text-faint opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group-hover/grouprow:opacity-100 group-focus-within/grouprow:opacity-100"
+                >
+                  <Trash2 size={12} />
+                </button>
+              )}
             </div>
           ))}
           {groups.length > 0 && <div className="my-1 border-t border-border" />}
@@ -520,7 +557,7 @@ export function SessionMenu({ session, anchorRect, onClose, onRename }: SessionM
           <Trash2 size={14} />
           {t("SessionMenu.delete")}
         </span>
-        <kbd className="text-xs text-danger/70">{shortcutLabel("sessionDelete")}</kbd>
+        <kbd className="text-xs text-danger">{shortcutLabel("sessionDelete")}</kbd>
       </button>
     </div>,
     document.body,

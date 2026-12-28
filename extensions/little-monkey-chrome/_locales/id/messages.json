@@ -1,0 +1,98 @@
+{
+  "description": {
+    "message": "Tanyakan kepada aplikasi Little Monkey tentang halaman yang sedang Anda buka, dan izinkan agennya memakai situs yang Anda setujui."
+  },
+  "connected": {
+    "message": "Terhubung"
+  },
+  "notConnected": {
+    "message": "Tidak terhubung"
+  },
+  "missing": {
+    "message": "Little Monkey tidak ditemukan di komputer ini. Buka aplikasinya dan siapkan Chrome di Pengaturan → Chrome."
+  },
+  "wanted": {
+    "message": "Agen meminta untuk memakai $SITE$. Di sana ia akan bertindak atas nama Anda, dengan login Anda.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "allow": {
+    "message": "Izinkan"
+  },
+  "notNow": {
+    "message": "Jangan sekarang"
+  },
+  "askLabel": {
+    "message": "Tanyakan tentang halaman ini"
+  },
+  "scopePage": {
+    "message": "Pertanyaan Anda dikirim ke Little Monkey bersama teks halaman ini."
+  },
+  "scopeSelection": {
+    "message": "Pertanyaan Anda dikirim ke Little Monkey bersama teks yang Anda pilih."
+  },
+  "ask": {
+    "message": "Tanya"
+  },
+  "asked": {
+    "message": "Terkirim. Jawabannya ada di Little Monkey."
+  },
+  "askFailed": {
+    "message": "Little Monkey tidak menerima pertanyaan itu. Apakah aplikasinya terbuka?"
+  },
+  "allowSite": {
+    "message": "Izinkan agen memakai $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteHint": {
+    "message": "Di sana ia bertindak atas nama Anda, dengan login Anda. Aplikasi tetap menanyakan langkah-langkahnya kepada Anda."
+  },
+  "openPanel": {
+    "message": "Buka di samping halaman"
+  },
+  "newChat": {
+    "message": "Obrolan baru"
+  },
+  "openInApp": {
+    "message": "Buka di aplikasi"
+  },
+  "panelEmpty": {
+    "message": "Tanyakan sesuatu, atau beri agen tugas di situs yang Anda izinkan. Obrolan tampil di sini dan di Little Monkey."
+  },
+  "asksInApp": {
+    "message": "Agen menunggu jawaban Anda. Demi keamanan, jawaban diberikan di Little Monkey."
+  },
+  "write": {
+    "message": "Tulis ke Little Monkey"
+  },
+  "send": {
+    "message": "Kirim"
+  },
+  "stop": {
+    "message": "Hentikan"
+  },
+  "working": {
+    "message": "Little Monkey sedang bekerja…"
+  },
+  "withPage": {
+    "message": "Sertakan teks “$PAGE$”",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "Untuk menyertakan halaman ini, klik dulu ikon Little Monkey."
+  },
+  "pageChanged": {
+    "message": "Halaman berubah. Periksa apa yang disertakan, lalu kirim lagi."
+  }
+}

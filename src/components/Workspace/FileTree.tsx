@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { ChevronRight, FileText, Folder, FolderOpen, ListTodo, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, FileText, Folder, FolderOpen, ListTodo, Maximize2, Pencil, RefreshCw } from "lucide-react";
 import { IconButton } from "../ui";
+import { DocumentPreview } from "./DocumentPreview";
+import { DocumentPreviewModal } from "./DocumentPreviewModal";
+import { newDraft, TextFileEditor } from "./TextFileEditor";
+import { previewKind } from "../../lib/documentPreview";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useSessionStore } from "../../store/sessionStore";
+import { draftKey, isChanged, lineEnd, useFileDraftStore } from "../../store/fileDraftStore";
 import { buildSelectedFilesSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
-import { useT } from "../../lib/i18n";
+import { lookInFolder, useRemoteFolder } from "../../lib/chatFolder";
+import type { RemoteWorkspace } from "../../lib/remoteWorkspace";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /** Shape returned per-entry by the Rust `tool_list_dir` command. */
 interface DirEntry {
@@ -16,8 +23,9 @@ interface DirEntry {
 
 export interface FileTreeProps {
   className?: string;
-  /** Called whenever the user successfully opens a file preview. */
-  onSelectFile?: (path: string, content: string) => void;
+  /** Called whenever the user successfully opens a file preview, and with
+   * `changed` when the open file holds something new, such as after saving it here. */
+  onSelectFile?: (path: string, content: string, changed?: boolean) => void;
 }
 
 const INDENT_PX = 12;
@@ -63,13 +71,21 @@ function TreeNode({
   entry,
   path,
   depth,
+  remote,
   selectedPath,
+  unsaved,
+  sizes,
   onSelectFile,
 }: {
   entry: DirEntry;
   path: string;
   depth: number;
+  remote: RemoteWorkspace | null;
   selectedPath: string | null;
+  /** Files with changes that are not saved. */
+  unsaved: ReadonlySet<string>;
+  /** Sizes of files that changed after their folder was read. */
+  sizes: ReadonlyMap<string, number>;
   onSelectFile: (path: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -82,7 +98,7 @@ function TreeNode({
     setLoading(true);
     setError(null);
     try {
-      const result = await invoke<DirEntry[]>("tool_list_dir", { path });
+      const result = await lookInFolder<DirEntry[]>(remote, "tool_list_dir", path);
       setChildren(sortEntries(result));
     } catch (err) {
       setError(formatError(err));
@@ -103,6 +119,7 @@ function TreeNode({
   }
 
   const isSelected = !entry.is_dir && selectedPath === path;
+  const size = sizes.get(path) ?? entry.size;
   const indent = depth * INDENT_PX + BASE_INDENT_PX;
   const childIndent = (depth + 1) * INDENT_PX + BASE_INDENT_PX;
 
@@ -143,9 +160,14 @@ function TreeNode({
           <FileText size={ICON_SIZE} className="shrink-0 text-faint" />
         )}
         <span className={`truncate ${entry.is_dir ? "" : "font-mono text-xs"}`}>{entry.name}</span>
-        {!entry.is_dir && entry.size > 0 && (
+        {unsaved.has(path) && (
+          <span role="img" aria-label={t("TextFileEditor.unsaved")} title={t("TextFileEditor.unsaved")} className="shrink-0 text-accent">
+            ●
+          </span>
+        )}
+        {!entry.is_dir && size > 0 && (
           <span className="ml-auto shrink-0 pl-2 font-mono text-[10px] text-faint">
-            {formatSize(entry.size)}
+            {formatSize(size)}
           </span>
         )}
       </div>
@@ -158,7 +180,7 @@ function TreeNode({
           )}
           {error && (
             <div style={{ paddingLeft: `${childIndent}px` }} className="py-1 pr-2 text-xs text-danger">
-              {error}
+              {shownError(error)}
             </div>
           )}
           {children && children.length === 0 && (
@@ -173,7 +195,10 @@ function TreeNode({
                 entry={child}
                 path={joinPath(path, child.name)}
                 depth={depth + 1}
+                remote={remote}
                 selectedPath={selectedPath}
+                unsaved={unsaved}
+                sizes={sizes}
                 onSelectFile={onSelectFile}
               />
             ))}
@@ -185,31 +210,38 @@ function TreeNode({
 
 export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
   const primary = useWorkspaceStore((s) => primaryRoot(s.roots));
+  const remote = useRemoteFolder();
   const activeChatSessionId = useSessionStore((state) => state.activeSessionId);
   const [rootLabel, setRootLabel] = useState<string | null>(null);
   const [rootEntries, setRootEntries] = useState<DirEntry[] | null>(null);
   const [rootError, setRootError] = useState<string | null>(null);
   const [rootLoading, setRootLoading] = useState(false);
+  const [sizes, setSizes] = useState<ReadonlyMap<string, number>>(new Map());
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [previewContent, setPreviewContent] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewTruncated, setPreviewTruncated] = useState(false);
+  const [enlarged, setEnlarged] = useState(false);
+  // A slow file must not end up under the name of one that was chosen later.
+  const latestPath = useRef<string | null>(null);
   const { t } = useT();
 
   async function loadRoot() {
     setRootLoading(true);
     setRootError(null);
     try {
-      if (!primary) {
+      if (!primary && !remote) {
         setRootLabel(null);
         setRootEntries(null);
         return;
       }
-      setRootLabel(primary.label);
-      const entries = await invoke<DirEntry[]>("tool_list_dir", { path: "." });
+      setRootLabel(remote ? `${remote.label}: ${remote.path}` : (primary?.label ?? null));
+      const entries = await lookInFolder<DirEntry[]>(remote, "tool_list_dir", ".");
       setRootEntries(sortEntries(entries));
+      // Only this folder was read again.
+      setSizes((prev) => new Map([...prev].filter(([path]) => path.includes("/"))));
     } catch (err) {
       setRootError(formatError(err));
       setRootEntries(null);
@@ -228,20 +260,32 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
 
   async function handleSelectFile(path: string) {
     setSelectedPath(path);
-    setPreviewLoading(true);
+    latestPath.current = path;
     setPreviewError(null);
+    if (previewKind(path)) {
+      // Those are read here, from this computer.
+      if (remote) setPreviewError(t("FileTree.notShownFromElsewhere"));
+      // `DocumentPreview` reads these files itself.
+      setPreviewContent(null);
+      setPreviewTruncated(false);
+      setPreviewLoading(false);
+      return;
+    }
+    setPreviewLoading(true);
     try {
-      const content = await invoke<string>("tool_read_file", { path });
+      const content = await lookInFolder<string>(remote, "tool_read_file", path);
+      if (latestPath.current !== path) return;
       const truncated = content.length > MAX_PREVIEW_CHARS;
       setPreviewContent(truncated ? content.slice(0, MAX_PREVIEW_CHARS) : content);
       setPreviewTruncated(truncated);
       onSelectFile?.(path, content);
     } catch (err) {
+      if (latestPath.current !== path) return;
       setPreviewContent(null);
       setPreviewTruncated(false);
       setPreviewError(formatError(err));
     } finally {
-      setPreviewLoading(false);
+      if (latestPath.current === path) setPreviewLoading(false);
     }
   }
 
@@ -252,6 +296,24 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
       files: [{ path: selectedPath, content: previewContent }],
     }));
   }
+
+  const showsDocument = !remote && selectedPath !== null && previewKind(selectedPath) !== null;
+
+  const drafts = useFileDraftStore((state) => state.drafts);
+  const draftPrefix = draftKey(primary?.path ?? "", "");
+  const unsaved = useMemo(
+    () =>
+      new Set(
+        Object.entries(drafts)
+          .filter(([key, draft]) => key.startsWith(draftPrefix) && isChanged(draft))
+          .map(([key]) => key.slice(draftPrefix.length)),
+      ),
+    [drafts, draftPrefix],
+  );
+  const draftId = draftPrefix + selectedPath;
+  const draft = selectedPath !== null && !showsDocument && !remote ? drafts[draftId] : undefined;
+  const readable = previewContent !== null && !previewLoading && !previewError && !previewTruncated;
+  const mixedLineEnds = readable && lineEnd(previewContent) === null;
 
   return (
     <div className={`flex h-full min-h-0 flex-col ${className}`}>
@@ -276,7 +338,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
         {!rootLoading && !rootLabel && !rootError && (
           <p className="px-2 py-1 text-xs text-faint">{t("FileTree.noWorkspaceOpen")}</p>
         )}
-        {rootError && <p className="px-2 py-1 text-xs text-danger">{rootError}</p>}
+        {rootError && <p className="px-2 py-1 text-xs text-danger">{shownError(rootError)}</p>}
         {rootEntries && rootEntries.length === 0 && (
           <p className="px-2 py-1 text-xs text-faint">{t("FileTree.workspaceEmpty")}</p>
         )}
@@ -287,31 +349,66 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               entry={entry}
               path={entry.name}
               depth={0}
+              remote={remote}
               selectedPath={selectedPath}
+              unsaved={unsaved}
+              sizes={sizes}
               onSelectFile={(p) => void handleSelectFile(p)}
             />
           ))}
       </div>
 
       {selectedPath && (
-        <div className="max-h-72 shrink-0 overflow-auto border-t border-border bg-surface-2">
-          <div className="sticky top-0 flex items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5">
+        <div
+          className={`flex flex-col border-t border-border bg-surface-2 ${
+            showsDocument || draft ? "min-h-0 flex-[2]" : "max-h-72 shrink-0"
+          }`}
+        >
+          <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5">
             <span className="truncate font-mono text-[11px] text-muted">{selectedPath}</span>
             <div className="ml-2 flex shrink-0 items-center gap-1">
-              <IconButton
-                size="sm"
-                variant="ghost"
-                onClick={startSideTaskFromSelection}
-                disabled={previewContent === null || previewLoading || Boolean(previewError)}
-                aria-label="Start side task from selected file"
-                title="Start side task from selected file"
-              >
-                <ListTodo size={13} />
-              </IconButton>
+              {showsDocument && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEnlarged(true)}
+                  aria-label={t("DocumentPreview.enlarge")}
+                  title={t("DocumentPreview.enlarge")}
+                >
+                  <Maximize2 size={13} />
+                </IconButton>
+              )}
+              {!showsDocument && !draft && !remote && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    if (previewContent !== null) useFileDraftStore.getState().setDraft(draftId, newDraft(previewContent));
+                  }}
+                  disabled={!readable || mixedLineEnds}
+                  aria-label={t("TextFileEditor.edit")}
+                  title={t(mixedLineEnds ? "TextFileEditor.mixedLineEnds" : "TextFileEditor.edit")}
+                >
+                  <Pencil size={13} />
+                </IconButton>
+              )}
+              {!remote && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={startSideTaskFromSelection}
+                  disabled={previewContent === null || previewLoading || Boolean(previewError)}
+                  aria-label={t("FileTree.startSideTaskSelectedFile")}
+                  title={t("FileTree.startSideTaskSelectedFile")}
+                >
+                  <ListTodo size={13} />
+                </IconButton>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setSelectedPath(null);
+                  latestPath.current = null;
                   setPreviewContent(null);
                   setPreviewError(null);
                 }}
@@ -321,24 +418,49 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               </button>
             </div>
           </div>
-          <div className="p-3">
-            {previewLoading && <p className="text-xs text-faint">{t("FileTree.loadingPreview")}</p>}
-            {previewError && <p className="text-xs text-danger">{previewError}</p>}
-            {previewContent !== null && !previewLoading && !previewError && (
-              <>
-                <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">
-                  {previewContent}
-                </pre>
-                {previewTruncated && (
-                  <p className="mt-2 text-[11px] italic text-faint">
-                    {t("FileTree.previewTruncated", { maxSize: formatSize(MAX_PREVIEW_CHARS) })}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
+          {showsDocument ? (
+            <div className="min-h-0 flex-1 bg-background">
+              {/* Only one of the two, so that a large file is not loaded twice. */}
+              {!enlarged && <DocumentPreview key={selectedPath} path={selectedPath} />}
+            </div>
+          ) : draft ? (
+            <TextFileEditor
+              key={draftId}
+              path={selectedPath}
+              draftId={draftId}
+              draft={draft}
+              onDone={(content) => {
+                if (content === null) return void handleSelectFile(selectedPath);
+                if (latestPath.current === selectedPath) {
+                  setPreviewContent(content);
+                  setPreviewError(null);
+                  onSelectFile?.(selectedPath, content, true);
+                }
+                setSizes((prev) => new Map(prev).set(selectedPath, new TextEncoder().encode(content).length));
+                useWorkspaceStore.getState().filesChanged();
+              }}
+            />
+          ) : (
+            <div className="overflow-auto p-3">
+              {previewLoading && <p className="text-xs text-faint">{t("FileTree.loadingPreview")}</p>}
+              {previewError && <p className="text-xs text-danger">{shownError(previewError)}</p>}
+              {previewContent !== null && !previewLoading && !previewError && (
+                <>
+                  <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">
+                    {previewContent}
+                  </pre>
+                  {previewTruncated && (
+                    <p className="mt-2 text-[11px] italic text-faint">
+                      {t("FileTree.previewTruncated", { maxSize: formatSize(MAX_PREVIEW_CHARS) })}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
+      {showsDocument && enlarged && <DocumentPreviewModal path={selectedPath} onClose={() => setEnlarged(false)} />}
     </div>
   );
 }

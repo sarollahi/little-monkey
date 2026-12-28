@@ -7,6 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invoke(...args),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("./DictateAnywhereCard", () => ({ DictateAnywhereCard: () => null }));
 
 import { CompanionPanel } from "./CompanionPanel";
 import type { CompanionConfig } from "../../lib/companionClient";
@@ -83,7 +84,7 @@ beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation((command: string, payload?: { config?: CompanionConfig }) => {
     if (command === "m7_config_get") return Promise.resolve(CONFIG);
-    if (command === "m7_capture_grants") return Promise.resolve([]);
+    if (command === "m7_capture_grants" || command === "refused_shortcuts") return Promise.resolve([]);
     if (command === "extensions_active_capabilities") {
       // The panel discovers each capability kind separately now, so the mock
       // answers per kind rather than handing the STT list to every picker.

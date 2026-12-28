@@ -114,6 +114,10 @@ describe('workspace mutation contract decisions', () => {
     expect(mutationToolFailureReason('{"error":"Permission denied by the user"}')).toBe(
       'Permission denied by the user',
     );
+    // A failed edit quotes the file after its first line; the record must not.
+    expect(mutationToolFailureReason(JSON.stringify({ error: "old_string not found in 'a'. The closest text is:\n4\tsecret()" }))).toBe(
+      "old_string not found in 'a'. The closest text is:",
+    );
     expect(mutationToolFailureReason('{"ok":true}')).toBeNull();
     expect(mutationToolFailureReason('not json')).toBeNull();
     expect(mutationToolFailureReason(JSON.stringify({ error: 'x'.repeat(600) }))).toHaveLength(500);

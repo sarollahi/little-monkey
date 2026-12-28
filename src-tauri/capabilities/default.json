@@ -16,6 +16,7 @@
     "deep-link:default",
     "updater:default",
     "process:allow-restart",
+    "fs:allow-write-file",
     {
       "identifier": "fs:allow-write-text-file",
       "allow": [

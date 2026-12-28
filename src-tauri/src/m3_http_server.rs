@@ -32,7 +32,6 @@ use futures_util::{stream, StreamExt};
 use http_body_util::{BodyExt, StreamBody};
 use hyper::body::{Bytes, Frame};
 use hyper::header::{self, HeaderName, HeaderValue};
-use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -528,6 +527,21 @@ fn translation_error_response(
     response
 }
 
+/// The memory slot for a request to the MLX runtime. Others need none.
+async fn mlx_owner(
+    is_mlx: bool,
+    ownership: Option<&crate::mlx_ownership::MlxOwnershipCoordinator>,
+) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>, M3HubError> {
+    match ownership.filter(|_| is_mlx) {
+        Some(ownership) => ownership
+            .acquire()
+            .await
+            .map(Some)
+            .map_err(M3HubError::Conflict),
+        None => Ok(None),
+    }
+}
+
 fn hub_error_response(error: M3HubError) -> Response<ResponseBody> {
     let (status, code) = match &error {
         M3HubError::Invalid { .. } | M3HubError::Compatibility(_) | M3HubError::Json(_) => {
@@ -760,9 +774,15 @@ fn request_auth(
             bearer_token,
             remote_address: remote_address.to_string(),
         }),
-        None if !policy.require_authentication && policy.is_loopback() => Ok(HttpAuth::Internal {
-            allowed_backends: policy.allowed_backends.clone(),
-        }),
+        // Not under a foreign name: that is a website which made its name lead here.
+        None if !policy.require_authentication
+            && policy.is_loopback()
+            && crate::http_listener::is_addressed_to_this_computer(headers) =>
+        {
+            Ok(HttpAuth::Internal {
+                allowed_backends: policy.allowed_backends.clone(),
+            })
+        }
         None => Err(error_response(
             StatusCode::UNAUTHORIZED,
             "missing_bearer_token",
@@ -1453,13 +1473,9 @@ async fn dispatch_runtime_inference(
         // Keep the chat service resident for the complete inference. Studio
         // handoff then waits for active chat work instead of stopping its
         // process underneath a request that is still producing output.
-        let _owner = if is_mlx {
-            match mlx_ownership.as_ref() {
-                Some(mlx_ownership) => Some(mlx_ownership.acquire().await),
-                None => None,
-            }
-        } else {
-            None
+        let _owner = match mlx_owner(is_mlx, mlx_ownership.as_ref()).await {
+            Ok(owner) => owner,
+            Err(error) => return hub_error_response(error),
         };
         return match hub
             .dispatch_pre_authorized_api(&request, principal, context)
@@ -1482,13 +1498,12 @@ async fn dispatch_runtime_inference(
     tokio::spawn(async move {
         // The guard lives in the spawned task so streaming requests retain
         // ownership until the final frame, not merely until headers are ready.
-        let _owner = if is_mlx {
-            match mlx_ownership.as_ref() {
-                Some(mlx_ownership) => Some(mlx_ownership.acquire().await),
-                None => None,
+        let _owner = match mlx_owner(is_mlx, mlx_ownership.as_ref()).await {
+            Ok(owner) => owner,
+            Err(error) => {
+                let _ = ready_sender.send(Err(error));
+                return;
             }
-        } else {
-            None
         };
         if let Err(error) = hub
             .dispatch_pre_authorized_api_stream(
@@ -1763,13 +1778,9 @@ async fn ollama_chat_response(
         caller: M3ApiCaller::Internal,
         now_ms: now_ms(),
     };
-    let _owner = if request.runtime_id == "mlx" {
-        match mlx_ownership.as_ref() {
-            Some(mlx_ownership) => Some(mlx_ownership.acquire().await),
-            None => None,
-        }
-    } else {
-        None
+    let _owner = match mlx_owner(request.runtime_id == "mlx", mlx_ownership.as_ref()).await {
+        Ok(owner) => owner,
+        Err(error) => return hub_error_response(error),
     };
     match hub
         .dispatch_pre_authorized_ollama_chat(&request, authorization.principal.clone(), context)
@@ -1928,13 +1939,9 @@ async fn lifecycle_response(
                     Ok(runtime) => runtime,
                     Err(error) => return hub_error_response(error),
                 };
-            let _owner = if request.runtime_id == "mlx" {
-                match mlx_ownership {
-                    Some(mlx_ownership) => Some(mlx_ownership.acquire().await),
-                    None => None,
-                }
-            } else {
-                None
+            let _owner = match mlx_owner(request.runtime_id == "mlx", mlx_ownership).await {
+                Ok(owner) => owner,
+                Err(error) => return hub_error_response(error),
             };
             if request.runtime_id == "mlx" {
                 if let Some(studio_engine) = studio_engine {
@@ -2437,7 +2444,8 @@ async fn serve_harness_connection<I>(
             Ok(hold_admission_until_response_ends(response, guard))
         }
     });
-    let connection = http1::Builder::new().serve_connection(TokioIo::new(io), http_service);
+    let connection =
+        crate::http_listener::http1_builder().serve_connection(TokioIo::new(io), http_service);
     tokio::pin!(connection);
     tokio::select! {
         _ = connection_shutdown.cancelled() => {
@@ -2465,11 +2473,7 @@ async fn run_compatibility_harness(
             completed = connections.join_next(), if !connections.is_empty() => {
                 let _ = completed;
             }
-            accepted = listener.accept() => {
-                let (stream, remote) = match accepted {
-                    Ok(value) => value,
-                    Err(_) => continue,
-                };
+            (stream, remote) = crate::http_listener::accept(&listener) => {
                 let connection_permit = match connection_limit.clone().try_acquire_owned() {
                     Ok(permit) => permit,
                     Err(_) => continue,
@@ -2482,7 +2486,7 @@ async fn run_compatibility_harness(
                     connections.spawn(async move {
                         let _connection_permit = connection_permit;
                         let accepted = tokio::time::timeout(
-                            std::time::Duration::from_secs(10),
+                            crate::http_listener::TLS_HANDSHAKE_LIMIT,
                             acceptor.accept(stream),
                         ).await;
                         if let Ok(Ok(stream)) = accepted {
@@ -2629,6 +2633,7 @@ mod tests {
                     total_memory_bytes: None,
                     available_memory_bytes: None,
                     devices: Vec::new(),
+                    chosen_shares: Vec::new(),
                 }]),
             })
         }

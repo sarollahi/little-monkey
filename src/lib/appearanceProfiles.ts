@@ -12,6 +12,7 @@ import {
   normalizeAppearanceSettings,
   type AppearanceSettings,
 } from "./theme";
+import { translate } from "./i18n";
 
 export const APPEARANCE_PROFILE_SCHEMA = "little-monkey.appearance-profile";
 export const APPEARANCE_PROFILE_VERSION = 1 as const;
@@ -50,24 +51,24 @@ export class AppearanceProfileError extends Error {
 
 function recordOf(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new AppearanceProfileError(`${label} must be a JSON object.`);
+    throw new AppearanceProfileError(translate("AppearanceProfiles.mustJsonObject", { label }));
   }
   return value as Record<string, unknown>;
 }
 
 function profileName(value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "string") throw new AppearanceProfileError("Profile name must be text.");
+  if (typeof value !== "string") throw new AppearanceProfileError(translate("AppearanceProfiles.profileNameMustText"));
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 80) {
-    throw new AppearanceProfileError("Profile name must contain 1 to 80 characters.");
+    throw new AppearanceProfileError(translate("AppearanceProfiles.profileNameMustContain1"));
   }
   return trimmed;
 }
 
 /** Strict validation used for current-version imports and before export. */
 export function validateAppearanceSettings(value: unknown): AppearanceSettings {
-  const record = recordOf(value, "Appearance settings");
+  const record = recordOf(value, translate("AppearanceProfiles.appearanceSettings"));
   const errors: string[] = [];
 
   if (!isThemePreference(record.themePreference)) errors.push("themePreference");
@@ -82,7 +83,7 @@ export function validateAppearanceSettings(value: unknown): AppearanceSettings {
   if (!isFocusVisibility(record.focusVisibility)) errors.push("focusVisibility");
 
   if (errors.length > 0) {
-    throw new AppearanceProfileError(`Invalid or missing appearance field(s): ${errors.join(", ")}.`);
+    throw new AppearanceProfileError(translate("AppearanceProfiles.invalidMissingAppearanceFieldS", { errors: errors.join(", ") }));
   }
 
   return {
@@ -101,7 +102,7 @@ export function validateAppearanceSettings(value: unknown): AppearanceSettings {
 
 /** Partial validation is used for future-proof workspace overrides and v0 migration. */
 export function validateAppearanceOverride(value: unknown): AppearanceWorkspaceOverride {
-  const record = recordOf(value, "Appearance override");
+  const record = recordOf(value, translate("AppearanceProfiles.appearanceOverride"));
   const result: AppearanceWorkspaceOverride = {};
   const invalid: string[] = [];
 
@@ -147,7 +148,7 @@ export function validateAppearanceOverride(value: unknown): AppearanceWorkspaceO
   }
 
   if (invalid.length > 0) {
-    throw new AppearanceProfileError(`Invalid appearance override field(s): ${invalid.join(", ")}.`);
+    throw new AppearanceProfileError(translate("AppearanceProfiles.invalidAppearanceOverrideFieldS", { invalid: invalid.join(", ") }));
   }
   return result;
 }
@@ -159,7 +160,7 @@ function legacyAppearance(record: Record<string, unknown>): AppearanceSettings {
   const partial = validateAppearanceOverride(nested);
   const hasAppearanceField = APPEARANCE_SETTING_KEYS.some((key) => key in (nested as object));
   if (!hasAppearanceField && record.version !== 0) {
-    throw new AppearanceProfileError("The file does not contain an appearance profile.");
+    throw new AppearanceProfileError(translate("AppearanceProfiles.fileDoesNotContainAppearance"));
   }
   return normalizeAppearanceSettings({ ...DEFAULT_APPEARANCE_SETTINGS, ...partial });
 }
@@ -170,12 +171,12 @@ function legacyAppearance(record: Record<string, unknown>): AppearanceSettings {
  * strictly validated so malformed imports never silently become defaults.
  */
 export function migrateAppearanceProfile(value: unknown): AppearanceProfileV1 {
-  const record = recordOf(value, "Appearance profile");
+  const record = recordOf(value, translate("AppearanceProfiles.appearanceProfile"));
   const version = record.version;
 
   if (version === APPEARANCE_PROFILE_VERSION) {
     if (record.schema !== APPEARANCE_PROFILE_SCHEMA) {
-      throw new AppearanceProfileError("Unsupported appearance profile schema.");
+      throw new AppearanceProfileError(translate("AppearanceProfiles.unsupportedAppearanceProfileSchema"));
     }
     const name = profileName(record.name);
     return {
@@ -187,7 +188,7 @@ export function migrateAppearanceProfile(value: unknown): AppearanceProfileV1 {
   }
 
   if (version !== undefined && version !== 0) {
-    throw new AppearanceProfileError(`Unsupported appearance profile version: ${String(version)}.`);
+    throw new AppearanceProfileError(translate("AppearanceProfiles.unsupportedAppearanceProfileVersion", { version: String(version) }));
   }
 
   const name = profileName(record.name);
@@ -201,16 +202,16 @@ export function migrateAppearanceProfile(value: unknown): AppearanceProfileV1 {
 
 export function importAppearanceProfile(serialized: string): AppearanceProfileV1 {
   if (typeof serialized !== "string" || serialized.length === 0) {
-    throw new AppearanceProfileError("Appearance profile is empty.");
+    throw new AppearanceProfileError(translate("AppearanceProfiles.appearanceProfileEmpty"));
   }
   if (serialized.length > MAX_APPEARANCE_PROFILE_LENGTH) {
-    throw new AppearanceProfileError("Appearance profile is too large.");
+    throw new AppearanceProfileError(translate("AppearanceProfiles.appearanceProfileTooLarge"));
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(serialized);
   } catch {
-    throw new AppearanceProfileError("Appearance profile is not valid JSON.");
+    throw new AppearanceProfileError(translate("AppearanceProfiles.appearanceProfileNotValidJson"));
   }
   return migrateAppearanceProfile(parsed);
 }

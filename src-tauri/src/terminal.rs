@@ -1,7 +1,9 @@
 //! Workspace-scoped interactive terminal sessions.
 //!
 //! Each tab owns a real OS pseudoterminal. A tab can only be created for an
-//! exact, currently attached canonical workspace root. These commands are
+//! exact, currently attached canonical workspace root, or for the folder of a
+//! chat on another computer, where `monkey runner shell` opens the person's shell
+//! over SSH or in WSL (see [`crate::remote_connection`]). These commands are
 //! user-initiated (typed/clicked in the terminal panel), so they carry no
 //! `run_shell` permission gate — the user approving their own keystrokes
 //! protects nothing; that gate exists for the *agent's* shell tool
@@ -49,7 +51,7 @@ pub struct TerminalIdentity {
     pub host: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_identity() -> TerminalIdentity {
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
@@ -507,8 +509,28 @@ fn exact_workspace_root(state: &AppState, workspace_id: &str) -> Result<PathBuf,
     Ok(root)
 }
 
+/// Where a terminal works. The person opens it, so what is attached is checked for
+/// this computer only; another one lets in who may sign in there.
+enum Place<'a> {
+    Here(PathBuf),
+    There { computer: &'a str, folder: &'a str },
+}
+
+fn place<'a>(state: &AppState, workspace_id: &'a str) -> Result<Place<'a>, String> {
+    let Some((computer, folder)) = crate::remote_connection::elsewhere(workspace_id) else {
+        return exact_workspace_root(state, workspace_id).map(Place::Here);
+    };
+    crate::recipes::RemoteWorkspaceSnapshot {
+        computer: computer.to_string(),
+        label: computer.to_string(),
+        path: folder.to_string(),
+    }
+    .validate()?;
+    Ok(Place::There { computer, folder })
+}
+
 #[cfg(windows)]
-fn user_shell() -> PathBuf {
+pub(crate) fn user_shell() -> PathBuf {
     std::env::var_os("COMSPEC")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute() && path.is_file())
@@ -516,7 +538,7 @@ fn user_shell() -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn user_shell() -> PathBuf {
+pub(crate) fn user_shell() -> PathBuf {
     std::env::var_os("SHELL")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute() && path.is_file())
@@ -659,20 +681,30 @@ fn spawn_session<R: tauri::Runtime>(
     rows: Option<u16>,
     cols: Option<u16>,
 ) -> Result<TerminalSessionView, String> {
-    let root = exact_workspace_root(state, &workspace_id)?;
-    let shell = user_shell();
-    if !shell.is_file() {
-        return Err(format!(
-            "Configured shell '{}' does not exist",
-            shell.display()
-        ));
-    }
+    let (mut command, shell, workspace_path) = match place(state, &workspace_id)? {
+        Place::Here(root) => {
+            let shell = user_shell();
+            if !shell.is_file() {
+                return Err(format!(
+                    "Configured shell '{}' does not exist",
+                    shell.display()
+                ));
+            }
+            let mut command = CommandBuilder::new(&shell);
+            command.cwd(&root);
+            (command, shell, root.to_string_lossy().to_string())
+        }
+        Place::There { computer, folder } => {
+            let there = crate::remote_connection::shell_connection(computer, folder)?;
+            let mut command = CommandBuilder::new(there.program);
+            command.args(there.arguments);
+            (command, PathBuf::from(there.program), folder.to_string())
+        }
+    };
 
     let pair = native_pty_system()
         .openpty(bounded_size(rows, cols))
         .map_err(|error| format!("Failed to create terminal PTY: {error}"))?;
-    let mut command = CommandBuilder::new(&shell);
-    command.cwd(&root);
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
     command.env("TERM_PROGRAM", "LittleMonkey");
@@ -695,7 +727,7 @@ fn spawn_session<R: tauri::Runtime>(
     let view = TerminalSessionView {
         id: uuid::Uuid::new_v4().to_string(),
         workspace_id,
-        workspace_path: root.to_string_lossy().to_string(),
+        workspace_path,
         shell: shell.to_string_lossy().to_string(),
         status: TerminalStatus::Running,
         exit_code: None,
@@ -725,7 +757,6 @@ pub async fn terminal_create(
     rows: Option<u16>,
     cols: Option<u16>,
 ) -> Result<TerminalSessionView, String> {
-    exact_workspace_root(state.inner(), &workspace_id)?;
     spawn_session(&app, state.inner(), workspace_id, rows, cols)
 }
 
@@ -763,7 +794,7 @@ pub async fn terminal_execute(
     if before.status != TerminalStatus::Running {
         return Err("Terminal is not running; restart it before sending a command".to_string());
     }
-    exact_workspace_root(state.inner(), &before.workspace_id)?;
+    place(state.inner(), &before.workspace_id)?;
     let after = before;
 
     {
@@ -901,7 +932,7 @@ pub async fn terminal_restart(
 ) -> Result<TerminalSessionView, String> {
     let old = state.terminal.get(&session_id)?;
     let old_view = old.view()?;
-    exact_workspace_root(state.inner(), &old_view.workspace_id)?;
+    place(state.inner(), &old_view.workspace_id)?;
     if let Some(process) = state.terminal.remove(&session_id)? {
         let view = process.kill()?;
         emit_status(Some(&app), view);
@@ -927,7 +958,7 @@ pub fn terminal_history(
     state: tauri::State<'_, AppState>,
     workspace_id: String,
 ) -> Result<Vec<String>, String> {
-    exact_workspace_root(state.inner(), &workspace_id)?;
+    place(state.inner(), &workspace_id)?;
     let path = history_path()?;
     let _guard = lock(&state.terminal.history_lock, "Terminal history")?;
     Ok(load_history(&path)?
@@ -1116,6 +1147,21 @@ mod tests {
                 .is_err()
         );
         assert!(exact_workspace_root(&state, outside.path.to_string_lossy().as_ref()).is_err());
+    }
+
+    #[test]
+    fn a_folder_on_another_computer_needs_no_attached_root() {
+        let state = AppState::default();
+        assert!(matches!(
+            place(&state, "ssh:box:~/project"),
+            Ok(Place::There {
+                computer: "ssh:box",
+                folder: "~/project"
+            })
+        ));
+        for odd in ["ssh:box:", "ssh:box:a\nb", "ssh:box", "/not/attached"] {
+            assert!(place(&state, odd).is_err(), "{odd}");
+        }
     }
 
     #[test]

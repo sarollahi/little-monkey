@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+
+import { SAFARI_RULE } from "./lib/safariTrial.mjs";
 
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
 const preamble = workflow.split("\npermissions:")[0];
@@ -19,8 +21,9 @@ test("preflight accepts only main and binds automatic releases to their CI revis
   assert.match(guard, /github\.event\.workflow_run\.head_sha == github\.sha/);
 });
 test("publication is downstream of installer smoke and guarded preflight", () => {
-  assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, ide-extensions\]/);
+  assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, attack, ide-extensions\]/);
   assert.match(workflow, /install-smoke:[\s\S]*?--require-clean/);
+  assert.match(workflow, /install-smoke:[\s\S]*?scripts\/system-install\.mjs --confirm-disposable/);
   assert.match(workflow, /Refuse overwriting an already published release/);
   assert.match(workflow, /Refuse incomplete or unsigned draft release asset inventory/);
   assert.match(workflow, /release-manifest-gate.mjs/);
@@ -40,6 +43,55 @@ test("publication is downstream of installer smoke and guarded preflight", () =>
   assert.doesNotMatch(workflow, /skipping installer signatures/i);
 });
 
+test("every release is attacked on every system before it is published", () => {
+  const attack = workflow.split("\n  attack:\n")[1]?.split(/\n  \w[\w-]*:\n/)[0];
+  assert.ok(attack, "release.yml has no attack job");
+  for (const platform of ["macos-latest", "ubuntu-22.04", "windows-latest"]) assert.ok(attack.includes(`platform: ${platform}`), platform);
+  // The program out of the installers, and an attack that could not run is a failure.
+  assert.match(attack, /attack-release\.mjs --artifacts artifacts --strict/);
+  assert.doesNotMatch(attack, /continue-on-error|\|\| true/);
+
+  // On every change too, where the program was built from the same commit.
+  const tests = readFileSync(new URL("../.github/actions/rust-tests/action.yml", import.meta.url), "utf8");
+  assert.equal(tests.match(/node scripts\/attack-release\.mjs --cli/g)?.length, 2, "Linux, and the two others");
+});
+
+test("the browser extension is released under a version of its own", () => {
+  const job = (name) => workflow.split(`\n  ${name}:\n`)[1]?.split(/\n  \w[\w-]*:\n/)[0] ?? "";
+  // Before anything is built, because a release can only be stopped cheaply there.
+  assert.match(job("preflight"), /releases\/latest[^]*package-chrome-extension\.mjs --check-since "\$PREVIOUS"/);
+  assert.match(job("ide-extensions"), /package-chrome-extension\.mjs --out[^]*gh release upload[^]*little-monkey-chrome-\*\.zip[^]*little-monkey-firefox-\*\.zip/);
+  assert.match(workflow.split("releaseBody: |")[1].split("generateReleaseNotes")[0], /little-monkey-chrome-<version>\.zip/);
+});
+
+test("the extension for Safari is released only with the app's own signature", () => {
+  const job = workflow.split("\n      - name: Verify actual macOS app Developer ID signature")[1]?.split("\n      - name: ")[0] ?? "";
+  const own = job.split('SAFARI="$APP/Contents/PlugIns/LittleMonkeySafari.appex"')[1];
+  assert.ok(own, "the release does not look at the extension for Safari");
+  for (const wanted of [
+    'codesign --verify --strict --verbose=2 "$SAFARI"',
+    "Authority=Developer ID Application:",
+    "TeamIdentifier=$APPLE_TEAM_ID",
+    "flags=.*runtime",
+    "^Timestamp=",
+    "com.apple.security.app-sandbox",
+    `--check-notarization \\\n            -R='${SAFARI_RULE}' "$SAFARI"`,
+  ]) assert.ok(own.includes(wanted), wanted);
+  // It is signed while the app is built, so the certificate has to be there before.
+  assert.ok(workflow.indexOf("Import Apple signing certificate") < workflow.indexOf("uses: tauri-apps/tauri-action@"));
+  assert.match(workflow.split("uses: tauri-apps/tauri-action@")[1].split("with:")[0], /APPLE_SIGNING_IDENTITY: /);
+});
+
+test("every release tries its extension in an ordinary Safari, and does not wait for the result", () => {
+  const job = workflow.split("\n  safari:\n")[1]?.split(/\n  \w[\w-]*:\n/)[0];
+  assert.ok(job, "release.yml has no safari job");
+  assert.match(job, /runs-on: macos-/);
+  assert.match(job, /try-safari-extension\.mjs --artifacts artifacts --confirm-disposable/);
+  // A failure has to be seen.
+  assert.doesNotMatch(job, /continue-on-error|\|\| true/);
+  assert.doesNotMatch(workflow.match(/\n  publish:\n[^]*?needs: \[(.*)\]/)[1], /safari/);
+});
+
 test("fast release gate actually executes source-commit and signing-key tests", () => {
   const fast = readFileSync(new URL("../.github/workflows/release-contract-fast.yml", import.meta.url), "utf8");
   const execution = fast.split("      - name: Real Node tests of all offline acceptance and publication contracts")[1]
@@ -48,4 +100,22 @@ test("fast release gate actually executes source-commit and signing-key tests", 
   assert.match(execution, /scripts\/release-ci-source-gate\.test\.mjs/);
   assert.match(execution, /scripts\/release-trust-pins\.test\.mjs/);
   assert.match(execution, /scripts\/release-manifest-gate\.test\.mjs/);
+  assert.match(execution, /scripts\/package-chrome-extension\.test\.mjs/);
+  assert.match(execution, /scripts\/build-safari-extension\.test\.mjs/);
+  assert.match(execution, /scripts\/lib\/attack\/attacks\.test\.mjs/);
+});
+
+test("no workflow builds for Intel Macs", () => {
+  const folder = new URL("../.github/workflows/", import.meta.url);
+  const files = readdirSync(folder).filter((name) => /\.ya?ml$/.test(name));
+  assert.ok(files.includes("release.yml"));
+  for (const file of files) {
+    // `macos-13` was the last plain name of an Intel machine; GitHub has removed it,
+    // so a job that asks for it waits a day and is then cancelled.
+    assert.doesNotMatch(
+      readFileSync(new URL(file, folder), "utf8"),
+      /x86_64-apple-darwin|macos-x86_64|darwin-x86_64|\bmacos-(?:1[0-3]|\d+-(?:intel|large))\b/,
+      file,
+    );
+  }
 });

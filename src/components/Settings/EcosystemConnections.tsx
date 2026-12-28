@@ -11,9 +11,11 @@ import {
   type UiActionApprovalChallenge,
   type UiBridgeRequest,
 } from "../../lib/ecosystemClient";
-import { useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { useEcosystemStore } from "../../store/ecosystemStore";
 import { errorMessage } from "../../lib/errors";
+import { usePublishedPage } from "../../lib/usePublishedPage";
+import "../../lib/i18n/settingsTexts";
 
 const FIELD = "h-9 w-full rounded-lg border border-border bg-surface-2 px-3 text-sm text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
 const AREA = "w-full rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-xs text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent";
@@ -240,14 +242,14 @@ async function dispatchAuthorizedAction(action: AuthorizedBridgeAction, manifest
   }
   if (action.action.kind === "open_external_url") {
     const parsed = new URL(action.action.target);
-    if (parsed.protocol !== "https:") throw new Error("Only HTTPS external URLs are allowed.");
+    if (parsed.protocol !== "https:") throw new Error(translate("EcosystemConnections.onlyHttpsExternalUrlsAllowed"));
     await openUrl(parsed.toString());
     return { opened: parsed.toString() };
   }
   if (action.action.kind === "invoke_tool") {
     const prefix = `mcp__${manifest.server_id}__`;
     if (!action.action.target.startsWith(prefix) || action.action.target.length === prefix.length) {
-      throw new Error("The approved MCP tool target is not bound to this server.");
+      throw new Error(translate("EcosystemConnections.approvedMcpToolTargetNot"));
     }
     const payload = typeof action.payload === "object" && action.payload !== null ? action.payload : { value: action.payload };
     return invoke("mcp_call_tool", {
@@ -272,7 +274,8 @@ export function EcosystemMcpApps() {
   const [permissionsText, setPermissionsText] = useState("clipboard.write");
   const [session, setSession] = useState<OpenedMcpUiSession | null>(null);
   const [activeManifest, setActiveManifest] = useState<McpUiManifest | null>(null);
-  const [srcDoc, setSrcDoc] = useState("");
+  const [page, setPage] = useState<string | null>(null);
+  const published = usePublishedPage(page, "mcp-app");
   const [pending, setPending] = useState<PendingMcpApproval | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -290,7 +293,7 @@ export function EcosystemMcpApps() {
     setSession(null);
     setPending(null);
     pendingRef.current = null;
-    setSrcDoc("");
+    setPage(null);
     if (current) await ecosystemClient.closeMcpUi(current.session_id);
   }
 
@@ -352,7 +355,7 @@ export function EcosystemMcpApps() {
       manifestRef.current = parsed;
       setSession(opened);
       sessionRef.current = opened;
-      setSrcDoc(`${csp}${resourceText}`);
+      setPage(`${csp}${resourceText}`);
       setManifestText(JSON.stringify(parsed, null, 2));
       setStatus(t("EcosystemMcpApps.sessionReady"));
     } catch (caught) {
@@ -420,13 +423,16 @@ export function EcosystemMcpApps() {
               <div className="grid grid-cols-2 gap-2 border-b border-border p-3">
                 {hostSummary.map((item) => <div key={item.label} className="flex items-center gap-1.5 text-[11px] text-muted">{item.safe ? <Check size={12} className="text-success" /> : <X size={12} className="text-danger" />}{item.label}</div>)}
               </div>
-              <iframe
-                ref={iframeRef}
-                title={t("EcosystemMcpApps.iframeTitle")}
-                sandbox="allow-scripts"
-                srcDoc={srcDoc}
-                className="h-[34rem] w-full border-0 bg-white"
-              />
+              {published.error && <p role="alert" className="p-3 text-xs text-danger">{shownError(published.error)}</p>}
+              {published.url && (
+                <iframe
+                  ref={iframeRef}
+                  title={t("EcosystemMcpApps.iframeTitle")}
+                  sandbox="allow-scripts"
+                  src={published.url}
+                  className="h-[34rem] w-full border-0 bg-white"
+                />
+              )}
             </>
           ) : (
             <div className="flex h-[34rem] flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted"><ShieldAlert size={32} className="text-faint" /><p>{t("EcosystemMcpApps.emptySandbox")}</p></div>

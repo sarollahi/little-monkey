@@ -240,7 +240,7 @@ impl M3CommandState {
 /// process, but they must not keep both tens-of-gigabytes weight sets alive.
 #[cfg(target_os = "macos")]
 pub async fn unload_mlx_for_studio(state: &M3CommandState) -> Result<(), String> {
-    let _owner = state.mlx_ownership.acquire().await;
+    let _owner = state.mlx_ownership.acquire().await?;
     unload_mlx_for_studio_locked(state).await
 }
 
@@ -504,25 +504,25 @@ async fn benchmark_with_context(
     let mut peak_memory = PeakMemory::measure(pid, before, after);
     peak_memory.unavailable.extend(memory_notes);
 
+    let quantization = model_before.local_path.as_ref()
+        .filter(|_| model_before.digest.is_some())
+        .and_then(|path| crate::quantization::sniff_gguf_file(path).ok())
+        .and_then(|header| header.file_type)
+        .and_then(crate::quantization::gguf_quantization_name)
+        .map(|name| format!("{name} (GGUF general.file_type)"));
     let mut report = benchmark::summarize(
         request,
-        // Genuinely unavailable rather than skipped: no runtime here reports a
-        // quantization scheme for a loaded model, and a GGUF's own
-        // `general.quantization_version` is a format version ("2"), not the
-        // scheme ("Q4_K_M") a reader would take it for. Naming the model's file
-        // is not the same as knowing how it was quantized.
-        None,
+        quantization,
         benchmark::WARMUP_REPEATS,
         samples,
         peak_memory,
     );
-    report.unavailable.push(TraceFieldNote {
-        field: "quantization".to_string(),
-        reason: "neither this runtime's inventory nor the model's GGUF header reports a \
-                 quantization scheme, so the benchmarked triple is identified by model and \
-                 runtime only"
-            .to_string(),
-    });
+    if report.quantization.is_none() {
+        report.unavailable.push(TraceFieldNote {
+            field: "quantization".to_string(),
+            reason: "no recognized general.file_type in a digest-identified local GGUF; quantization is unknown".to_string(),
+        });
+    }
 
     let completed_measured_repeats = report.samples.iter().filter(|sample| {
         !sample.warmup && sample.timings.error.is_none()
@@ -1044,7 +1044,7 @@ pub async fn m3_runtime_load_model(
     request: M3LoadModelRequest,
 ) -> Result<M3LoadExecutionPlan, String> {
     let _owner = if request.runtime_id == "mlx" {
-        Some(state.mlx_ownership.acquire().await)
+        Some(state.mlx_ownership.acquire().await?)
     } else {
         None
     };
@@ -1315,7 +1315,11 @@ pub async fn m3_api_dispatch(
     let context = state.begin_operation(&operation_id, timeout_ms)?;
     let request = request.into_hub_request(trusted_now_ms());
     let _owner = if request.runtime_id == "mlx" {
-        Some(state.mlx_ownership.acquire().await)
+        let owner = state.mlx_ownership.acquire().await;
+        if owner.is_err() {
+            state.finish_operation(&operation_id);
+        }
+        Some(owner?)
     } else {
         None
     };
@@ -1676,13 +1680,18 @@ pub fn m3_mlx_install_component(
     crate::m3_production::install_mlx_from_artifact(&app_data_dir, &artifact).map_err(command_error)
 }
 
+/// Reinstalls the active MFLUX package from the artifact the hub kept, and says
+/// whether it starts.
+///
+/// `async`: unpacking and hashing the whole package takes seconds, and a plain
+/// command would spend them on the main thread.
 #[cfg(target_os = "macos")]
-#[tauri::command]
+#[tauri::command(async)]
 pub fn m3_mflux_install_component(
     app: tauri::AppHandle,
     state: tauri::State<'_, M3CommandState>,
     component_id: String,
-) -> Result<crate::m3_production::MlxInstalledPackageView, String> {
+) -> Result<crate::m3_production::MfluxInstalledPackageView, String> {
     let installed = state
         .component_hub
         .list_installed()

@@ -12,9 +12,10 @@ import {
 } from "lucide-react";
 
 import type { SecuritySeverity, SecurityFinding } from "../../lib/securityAutofix";
-import { useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import { useSecurityAutofixStore, type ApplyStatus } from "../../store/securityAutofixStore";
 import { Button, IconButton, StatusPill, type PillTone } from "../ui";
+import "../../lib/i18n/settingsTexts";
 
 interface SecurityAutofixPanelProps {
   onClose: () => void;
@@ -40,12 +41,12 @@ function severityKey(severity: SecuritySeverity): string {
 
 function applyStatusLabelSuffix(status: ApplyStatus): string {
   switch (status) {
-    case "idle": return "Idle";
+    case "idle": return translate("SecurityAutofixPanel.idle");
     case "creating_branch": return "CreatingBranch";
-    case "running": return "Running";
-    case "done": return "Done";
-    case "error": return "Error";
-    case "cancelled": return "Cancelled";
+    case "running": return translate("SecurityAutofixPanel.running");
+    case "done": return translate("SecurityAutofixPanel.done");
+    case "error": return translate("SecurityAutofixPanel.error");
+    case "cancelled": return translate("SecurityAutofixPanel.cancelled");
   }
 }
 
@@ -96,7 +97,7 @@ export function SecurityAutofixPanel({ onClose, onOpenRunCapsule }: SecurityAuto
 
       {store.error && (
         <div role="alert" className="mx-5 mt-3 rounded-md border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          {store.error}
+          {shownError(store.error)}
         </div>
       )}
       {store.scanError && (
@@ -104,7 +105,7 @@ export function SecurityAutofixPanel({ onClose, onOpenRunCapsule }: SecurityAuto
           <p className="flex items-center gap-1.5 font-medium">
             <AlertTriangle size={13} /> {t("SecurityAutofix.scanErrorHeading")}
           </p>
-          <p className="mt-1 whitespace-pre-wrap break-words">{store.scanError}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words">{shownError(store.scanError)}</p>
         </div>
       )}
 
@@ -303,7 +304,7 @@ export function SecurityAutofixPanel({ onClose, onOpenRunCapsule }: SecurityAuto
                         <p className="text-muted">{t("SecurityAutofix.currentActivity", { activity: apply.activity })}</p>
                       )}
                       {apply.summary && <p className="whitespace-pre-wrap break-words text-muted">{apply.summary}</p>}
-                      {apply.error && <p className="whitespace-pre-wrap break-words text-danger">{apply.error}</p>}
+                      {apply.error && <p className="whitespace-pre-wrap break-words text-danger">{shownError(apply.error)}</p>}
                     </div>
                   )}
                 </div>

@@ -15,15 +15,20 @@
 
 mod acp;
 mod agent;
+mod background_shell_tool;
+mod browser_panel_tool;
 mod channels_cli;
 mod chat;
+mod chrome_tool;
 mod checkpoints_cli;
 mod cmds;
+mod compaction;
 mod conformance_cli;
 mod connectors_cli;
 mod contract_cli;
 mod conversations_cli;
 mod daemon;
+mod dev_server_tool;
 mod durable_run;
 mod embed_cli;
 mod execution_cli;
@@ -37,7 +42,9 @@ mod memory_cli;
 mod modelfile;
 mod ollama_api;
 mod peers_cli;
+mod page_check;
 mod permission;
+mod remote_tools;
 mod plugins_cli;
 mod processes_cli;
 mod profiles_cli;
@@ -45,6 +52,7 @@ mod providers_cli;
 mod repl;
 mod revisions_cli;
 mod security_cli;
+mod simulator_tool;
 mod skills_cli;
 mod sse;
 mod stacks_cli;
@@ -53,8 +61,10 @@ mod support_bundle_cli;
 mod task;
 mod telecom_audit;
 mod telecom_cli;
+mod tool_pictures;
 mod tools_cli;
 mod tools_def;
+mod turn_limits;
 mod verify_cli;
 mod web_cli;
 mod workflow_cli;
@@ -65,6 +75,7 @@ use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand};
+use little_monkey_lib::chrome_bridge;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::prompts::{self, PromptEntry};
 use little_monkey_lib::workspace::{self, WorkspaceRoot};
@@ -279,6 +290,19 @@ struct ChatFlags {
     /// and normal permission gate; neither profile can delegate recursively.
     #[arg(long, global = true)]
     subagents: bool,
+
+    /// How many rounds of tool calls one turn may take before it stops with a
+    /// progress report (default 100). `task run` uses it only when the recipe
+    /// does not set its own `max_iterations`.
+    #[arg(long = "max-rounds", global = true, value_name = "N",
+          value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    max_rounds: Option<u32>,
+
+    /// Never summarize or shorten earlier messages when a conversation is
+    /// about to outgrow the model's context window; send it whole and let the
+    /// model's runtime refuse or truncate it.
+    #[arg(long = "no-compaction", global = true)]
+    no_compaction: bool,
 }
 
 impl ChatFlags {
@@ -311,7 +335,20 @@ impl ChatFlags {
             verify_max_rounds: None,
             subagents: self.subagents,
             memory_enabled: None,
+            max_rounds: self.max_rounds.map(|rounds| rounds as usize),
+            context: compaction::CompactionSettings {
+                enabled: !self.no_compaction,
+                ..Default::default()
+            },
+            answer_only: false,
             quiet: false,
+            chat_search: None,
+            beside_the_app: false,
+            chat_id: String::new(),
+            checkpoint: None,
+            pictures: false,
+            page_check: false,
+            remote_workspace: None,
         })
     }
 }
@@ -556,6 +593,9 @@ enum Cmd {
     /// credentials and machine share on one machine (K23).
     #[command(subcommand, alias = "profile")]
     Profiles(profiles_cli::ProfilesCmd),
+    /// Internal: look after one background command of a chat until it ends.
+    #[command(name = little_monkey_lib::runner_shell::SUPERVISOR_COMMAND, hide = true)]
+    BackgroundShell { id: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1505,6 +1545,29 @@ fn cli_environment_overrides(cli: &Cli) -> Vec<(&'static str, &OsStr)> {
 }
 
 fn main() {
+    // A browser starts this program for the extension, with arguments of its own.
+    let first_arguments: Vec<String> = std::env::args_os()
+        .skip(1)
+        .take(2)
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    if chrome_bridge::is_started_by_browser(&first_arguments) {
+        if let Err(error) = chrome_bridge::go_between(&first_arguments) {
+            fail(&error);
+        }
+        return;
+    }
+    // The app starts it like this to run dev servers in a Windows account of their own,
+    // and commands of the agent in a sign-in session of their own.
+    #[cfg(target_os = "windows")]
+    {
+        let arguments: Vec<_> = std::env::args().collect();
+        if let Some(code) = little_monkey_lib::windows_server_account::play_role(&arguments)
+            .or_else(|| little_monkey_lib::windows_commands::play_role(&arguments))
+        {
+            std::process::exit(code);
+        }
+    }
     let cli = Cli::parse();
 
     // `set_var` must run before Tokio creates worker threads. The library reads
@@ -1914,6 +1977,7 @@ async fn run_subcommand(cli: &Cli, cmd: &Cmd, client: &reqwest::Client) {
         },
         Cmd::Targets(action) => execution_cli::targets(action.clone()),
         Cmd::Workspace(action) => execution_cli::workspace(action.clone()),
+        Cmd::Runner(execution_cli::RunnerCmd::Tools) => remote_tools::serve().await,
         Cmd::Runner(action) => execution_cli::runner(action.clone()),
         Cmd::Workflow(action) => {
             let data_dir = app_data_dir()
@@ -1992,6 +2056,9 @@ async fn run_subcommand(cli: &Cli, cmd: &Cmd, client: &reqwest::Client) {
                 Err(error) => Err(error),
             }
         }
+        Cmd::BackgroundShell { id } => app_data_dir()
+            .ok_or_else(|| "Could not resolve the app data directory".to_string())
+            .and_then(|data_dir| little_monkey_lib::runner_shell::supervise(&data_dir, id)),
         Cmd::Contract(action) => contract_cli::run(action).await,
         Cmd::Conformance(args) => conformance_cli::run(args).await,
         Cmd::Profiles(action) => {
@@ -2762,6 +2829,8 @@ mod tests {
                 verify: false,
                 no_verify: false,
                 subagents: false,
+                max_rounds: None,
+                no_compaction: false,
             },
         };
 
@@ -2992,6 +3061,8 @@ mod tests {
                 verify: false,
                 no_verify: false,
                 subagents: false,
+                max_rounds: None,
+                no_compaction: false,
             },
         };
         match chat_setup(&cli) {

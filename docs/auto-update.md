@@ -108,7 +108,7 @@ To (re)do the setup from scratch:
 4. Merge the version bump to `main`. When CI passes, the **Release** workflow
    verifies the source commit and builds the installers and updater artifacts.
    `tauri-action` still creates the release
-   as a draft (`releaseDraft: true`), because six matrix jobs write to one
+   as a draft (`releaseDraft: true`), because five matrix jobs write to one
    release and publishing from inside the matrix would expose whichever
    platform finished first along with an incomplete `latest.json`. The
    `publish` job then runs `gh release edit <version> --draft=false --latest`
@@ -126,7 +126,7 @@ The published release contains updater artifacts and their signatures.
 
 | Platform | Updater artifact | Notes |
 | --- | --- | --- |
-| macOS | `Little.Monkey_{aarch64,x64}.app.tar.gz` | `.dmg` is install-only |
+| macOS | `Little.Monkey_aarch64.app.tar.gz` | Apple Silicon only; `.dmg` is install-only |
 | Windows | `Little.Monkey_{x64,arm64}-setup.exe` (NSIS) | `.msi` also works if preferred |
 | Linux | `Little.Monkey_{amd64,aarch64}.AppImage` | `.deb`/`.rpm` installs can never self-update — the app detects this and says so rather than failing quietly |
 

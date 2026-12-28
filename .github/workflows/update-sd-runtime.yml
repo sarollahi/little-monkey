@@ -22,13 +22,14 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: develop
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
+          package-manager-cache: false
           node-version: 24
 
       - name: Test updater logic
@@ -111,7 +112,9 @@ jobs:
           while IFS=$'\t' read -r number head; do
             [ -z "$number" ] && continue
             if [[ "$head" == automation/sd-runtime-* && "$head" != "$BRANCH" ]]; then
-              gh pr close "$number" --comment "Superseded by automatic qualification of ${VERSION}."
+              # GitHub deletes a branch when its PR is merged, and a superseded
+              # update never is, so its branch has to be deleted here.
+              gh pr close "$number" --delete-branch --comment "Superseded by automatic qualification of ${VERSION}."
             fi
           done < <(gh pr list --base develop --state open --limit 100 --json number,headRefName --jq '.[] | [.number, .headRefName] | @tsv')
 
@@ -123,10 +126,10 @@ jobs:
           - Upstream commit: \`${COMMIT}\`
           - Release: ${RELEASE_URL}
           - Selection policy: newest published non-prerelease release by position in upstream's default-branch history, not GitHub's \`latest\` label or publication timestamp.
-          - Merge policy: the generated branch is merged only by \`SD runtime auto-update qualification\` after the exact-head metadata checks, cross-platform Rust compile gate, core frontend regression gate, and six-platform runtime matrix pass.
+          - Merge policy: this is not merged automatically, because \`develop\` requires an approval. \`SD runtime auto-update qualification\` comments here when it is ready to merge: after the exact-head metadata checks, supply-chain audit, cross-platform Rust compile gate, core frontend regression gate, and six-platform runtime matrix pass.
           - Update scope: only four ordinary runtime-pin files are changed; workflow files are deliberately version-dynamic so the built-in Actions token never needs permission to rewrite workflow definitions.
 
-          If qualification fails, this PR stays open and nothing reaches \`develop\`.
+          The comment names the commit that was tested. If it names an older one, or there is no comment, qualification is still running or has failed.
           EOF
 
           if [ -z "$pr" ]; then

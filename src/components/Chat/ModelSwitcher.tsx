@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { lazy } from "../../app/lazy";
 import { Check, ChevronDown, Plus, Search, TriangleAlert } from "lucide-react";
 
 import { providerIsConnected, useModelStore, type CloudModelRetirementWarning } from "../../store/modelStore";

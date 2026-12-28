@@ -1,9 +1,7 @@
 /**
- * API Contract Diff and Mock Lab (ROADMAP.md Phase 7, item 23) — English
- * source strings, spread into every locale's dictionary below with a REAL
- * translation per locale (see `de.ts`/`fr.ts`/etc.), matching this app's
- * normal per-locale i18n convention (`sopCompiler.ts` is the reference this
- * mirrors).
+ * API Contract Diff and Mock Lab (ROADMAP.md Phase 7, item 23): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const apiContractDiffLabLocale: Record<string, string> = {
   "AppMenu.apiContractDiffLab": "API Contract Diff & Mock Lab",

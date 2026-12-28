@@ -31,7 +31,8 @@ import {
   type OnboardingAssumptionKind,
   type OnboardingSeedResult,
 } from "../../lib/onboardingTemplates";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 function formatError(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -181,20 +182,18 @@ function ModelStep() {
       <p className="text-sm text-muted">{t("Onboarding.modelIntro")}</p>
       {hardware ? (
         <div role="status" className="rounded-lg border border-border bg-background p-3 text-xs text-muted">
-          <p className="font-semibold text-foreground">Detected hardware: {hardware.platform.os} / {hardware.platform.arch}</p>
-          <p>Supported local runtime types reported by this host: {hardware.platform.supported_runtimes.join(", ") || "none detected"}.
-            A supported runtime still needs a compatible model and working driver.</p>
+          <p className="font-semibold text-foreground">{t("OnboardingWizard.detectedHardware", { os: hardware.platform.os, arch: hardware.platform.arch })}</p>
+          <p>{t("OnboardingWizard.supportedLocalRuntimeTypesReported", { supportedRuntimes: hardware.platform.supported_runtimes.join(", ") || t("OnboardingWizard.noneDetected") })}</p>
           {warnings.map((message) => (
             <p key={message} className="mt-1 text-warning">{message}</p>
           ))}
         </div>
       ) : hardwareError ? (
         <p role="alert" className="text-xs text-warning">
-          Hardware detection failed: {hardwareError}. Local model compatibility is unverified;
-          check Settings → Runtime Hub → Overview before downloading model weights.
+          {t("OnboardingWizard.hardwareDetectionFailedLocalModel", { hardwareError })}
         </p>
       ) : (
-        <p role="status" className="text-xs text-faint">Checking hardware compatibility…</p>
+        <p role="status" className="text-xs text-faint">{t("OnboardingWizard.checkingHardwareCompatibility")}</p>
       )}
 
       <section>
@@ -279,7 +278,7 @@ function WorkspaceStep() {
         {opening ? t("Onboarding.workspaceOpeningButton") : t("Onboarding.workspaceOpenFolderButton")}
       </Button>
 
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       {recent.length > 0 && (
         <div className="flex flex-col gap-1">
@@ -352,7 +351,7 @@ function SafetyStep() {
           );
         })}
       </div>
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
       <p className="text-xs text-faint">{t("Onboarding.safetyAdvancedNote")}</p>
     </>
   );
@@ -421,7 +420,7 @@ function TemplateStep() {
                   {result.automationCreated && ` ${t("Onboarding.templateSeededAutomation")}`}
                 </span>
               )}
-              {result?.error && <span className="text-[11px] text-danger">{result.error}</span>}
+              {result?.error && <span className="text-[11px] text-danger">{shownError(result.error)}</span>}
             </button>
           );
         })}

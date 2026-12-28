@@ -161,6 +161,18 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the bundled llama.cpp server, supervised by its own health and restart policy",
     ),
     (
+        "graphics_cards.rs",
+        Class::HostUtility,
+        "asks the bundled llama.cpp server for its list of graphics cards, with one fixed \
+         argument and a time limit",
+    ),
+    (
+        "runner_shell.rs",
+        Class::ManagedService,
+        "this program again, as the supervisor of one background command; the command itself \
+         goes through `workspace_shell` and its controller",
+    ),
+    (
         "ollama.rs",
         Class::ManagedService,
         "a host-installed Ollama server this app starts and probes",
@@ -169,6 +181,13 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "m3_production.rs",
         Class::ManagedService,
         "runtime process management for the production model service",
+    ),
+    (
+        "ios_simulator.rs",
+        Class::HostUtility,
+        "Apple's `simctl` and `plutil` and the user's own AXe, with an argument list this \
+         module composes; the model picks a device, an app folder or a text, each checked \
+         or passed as one argument, and every step but reading asks the user first",
     ),
     (
         "mlx_chat.rs",
@@ -200,6 +219,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "terminal.rs",
         Class::ManagedService,
         "the user's own interactive PTY, which is the user driving their machine",
+    ),
+    (
+        "remote_connection.rs",
+        Class::ManagedService,
+        "the user's own shell for a terminal that they opened in a folder here from another \
+         computer; the process becomes that shell, and no model can start it or add an argument",
     ),
     (
         "generation.rs",
@@ -234,6 +259,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "quantization.rs",
         Class::ManagedService,
         "a bundled quantization tool run against a model the user selected",
+    ),
+    (
+        "sleep_blocker.rs",
+        Class::ManagedService,
+        "macOS only: `/usr/bin/caffeinate -i -w <our own pid>`, held while an agent works and \
+         killed when the request is released; `-w` ends it with this app even after a crash. \
+         Every argument is a literal or this process's id, and the reason text a caller \
+         passes is not among them",
     ),
     (
         "desktop_control.rs",
@@ -289,6 +322,36 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
          Tuner scripts in its own venv, argv composed here; each run is its own process \
          group that cancellation kills as a tree",
     ),
+    (
+        "lora_training/trainer.rs",
+        Class::ManagedService,
+        "builds the command of the LoRA trainer: the verified MLX runtime's Python on the \
+         fixed module `mlx_lm lora`, under `sandbox-exec` without network and with one \
+         writable folder, or on Windows and Linux the Python that `pytorch.rs` set up on \
+         the app's own `train_gguf_lora.py`, on Linux under Landlock and seccomp. The \
+         options are numbers the app checked and paths it chose. `runner.rs` beside it \
+         starts the command in its own process group, which cancelling, a failure and \
+         closing the app end as a tree",
+    ),
+    (
+        "lora_training/pytorch.rs",
+        Class::HostUtility,
+        "`nvidia-smi` with fixed options, to find a graphics card for training, and once per \
+         set-up `pip install --no-index` of the files in `trainer-lock.json`, whose digests \
+         were checked, with the Python of that list. Cancelling ends it as a tree",
+    ),
+    (
+        "lora_training/pytorch_tests.rs",
+        Class::HostUtility,
+        "an ignored test for Windows and Linux: the `llama-server` of a release with the \
+         trained adapter, and `curl` to it on this computer",
+    ),
+    (
+        "lora_training/hardware_tests.rs",
+        Class::HostUtility,
+        "an ignored test for Apple Silicon: the MLX service of this repository, `curl` to it \
+         on this computer, and `ps` to see that a cancelled trainer is gone",
+    ),
     // --- Bounded host utilities ---------------------------------------------
     (
         "git.rs",
@@ -299,6 +362,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "agent_worktrees.rs",
         Class::HostUtility,
         "`git worktree`, host-owned precisely so the model-authored shell never manages it",
+    ),
+    (
+        "chat_worktrees.rs",
+        Class::HostUtility,
+        "`git worktree` for a chat the user starts or removes. Argument vectors are fixed \
+         here; the variable values are the open folder, a target below the app's own data \
+         folder, and a branch name reduced to a plain slug behind `chat/`. Nothing is \
+         removed with `--force`",
     ),
     (
         "native_skills.rs",
@@ -349,6 +420,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "reads the user's login shell PATH by running it once, non-interactively",
     ),
     (
+        "desktop_notice.rs",
+        Class::HostUtility,
+        "macOS only: `/usr/bin/osascript` with one `display notification` statement. The body \
+         is fixed text; the title is a chat's name, which a model may have written, so it is \
+         quoted as an AppleScript string with its backslashes and quotes escaped. Text that \
+         skips that quoting must never reach the script",
+    ),
+    (
         "daemon_commands.rs",
         Class::HostUtility,
         "starts and stops the daemon service from the desktop app",
@@ -362,6 +441,14 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "m5_delivery/github.rs",
         Class::HostUtility,
         "`gh` for pull-request delivery, with composed arguments",
+    ),
+    (
+        "pull_request.rs",
+        Class::HostUtility,
+        "`gh` and `git` for the pull request of the open branch. Argument vectors are fixed \
+         here; the variable values are a github.com pull-request address, a commit hash and \
+         branch names, all checked first, and the title and description, which only ever \
+         follow their own option. Creating, pushing and merging start from the user's own click",
     ),
     (
         "m5_delivery/reviewer.rs",
@@ -408,6 +495,14 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         "launcher.rs",
         Class::HostUtility,
         "re-execs this binary to attach a terminal session",
+    ),
+    (
+        "remote_tools.rs",
+        Class::ManagedService,
+        "`ssh` to a configured execution target or `wsl.exe` to an installed system, to run \
+         the fixed command `monkey runner tools` there. Nothing a model or a person wrote is \
+         in the arguments: the folder and the tool calls travel over stdin. The child ends \
+         with the turn",
     ),
     (
         "providers_cli.rs",
@@ -506,6 +601,12 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         Class::ResourceInfrastructure,
         "the channels end-to-end acceptance test; spawns only under `cfg(test)`, to locate \
          the CLI binary and re-exec itself as the agent under test",
+    ),
+    (
+        "daemon/desktop_turn_e2e.rs",
+        Class::ResourceInfrastructure,
+        "the desktop chats' end-to-end acceptance test; spawns only under `cfg(test)`, to run \
+         the CLI binary's own commands and to end the process of a turn",
     ),
 ];
 

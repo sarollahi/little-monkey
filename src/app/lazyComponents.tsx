@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy } from "./lazy";
 
 // Keep every on-demand surface behind its own import boundary. Importing the
 // component files directly (instead of their barrel files) prevents unrelated
@@ -7,8 +7,28 @@ export const CompareView = lazy(() => import("../components/Chat/CompareView"));
 export const CrewView = lazy(() =>
   import("../components/Chat/CrewView").then(({ CrewView }) => ({ default: CrewView })),
 );
+export const GroupSettings = lazy(() =>
+  import("../components/Chat/GroupSettings").then(({ GroupSettings }) => ({ default: GroupSettings })),
+);
+export const RemoteFolderDialog = lazy(() =>
+  import("../components/Workspace/RemoteFolderDialog").then(({ RemoteFolderDialog }) => ({ default: RemoteFolderDialog })),
+);
+export const CheckpointCompareModal = lazy(() => import("../components/Chat/CheckpointCompareModal"));
+export const CheckpointPreviewModal = lazy(() =>
+  import("../components/Chat/CheckpointPreviewModal").then(({ CheckpointPreviewModal }) => ({
+    default: CheckpointPreviewModal,
+  })),
+);
 export const RunCenter = lazy(() =>
   import("../components/Runs/RunCenter").then(({ RunCenter }) => ({ default: RunCenter })),
+);
+export const SessionMenu = lazy(() =>
+  import("../components/Chat/SessionMenu").then(({ SessionMenu }) => ({ default: SessionMenu })),
+);
+export const ExternalConversationMenu = lazy(() =>
+  import("../components/Chat/ExternalConversationMenu").then(({ ExternalConversationMenu }) => ({
+    default: ExternalConversationMenu,
+  })),
 );
 export const BrowserPane = lazy(() =>
   import("../components/Browser/BrowserPane").then(({ BrowserPane }) => ({ default: BrowserPane })),
@@ -80,8 +100,14 @@ export const ProcessesPanel = lazy(() =>
     default: ProcessesPanel,
   })),
 );
+export const SimulatorPanel = lazy(() =>
+  import("../components/Simulator/SimulatorPanel").then(({ SimulatorPanel }) => ({ default: SimulatorPanel })),
+);
 export const GlobalSearch = lazy(() =>
   import("../components/Search/GlobalSearch").then(({ GlobalSearch }) => ({ default: GlobalSearch })),
+);
+export const ArtifactLibrary = lazy(() =>
+  import("../components/ArtifactLibrary/ArtifactLibrary").then(({ ArtifactLibrary }) => ({ default: ArtifactLibrary })),
 );
 export const CommandPalette = lazy(() =>
   import("../components/Palette/CommandPalette").then(({ CommandPalette }) => ({ default: CommandPalette })),

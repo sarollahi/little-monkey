@@ -19,6 +19,11 @@ export const RULES_KIND = "rules";
 export const MCP_CONFIG_KIND = "mcp-config";
 /** One configured MCP server — `mcp::MCP_SERVER_REVISION_KIND`. */
 export const MCP_SERVER_KIND = "mcp-server";
+/** What the app learned about one project — `memory::MEMORY_REVISION_KIND`.
+ * The entity is the project's path, or {@link MEMORY_GLOBAL_ENTITY}. */
+export const MEMORY_KIND = "memory";
+/** Learned for every project — `memory::GLOBAL_SCOPE_KEY`. */
+export const MEMORY_GLOBAL_ENTITY = "__global__";
 /** The one entity id the MCP config document is filed under. */
 export const MCP_CONFIG_ENTITY = "servers";
 
@@ -62,6 +67,8 @@ export interface RevisionMeta {
 export interface ChangeEntry {
   kind: string;
   entityId: string;
+  /** The entity's own name, where its content has one. */
+  title: string | null;
   revision: RevisionMeta;
 }
 

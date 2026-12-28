@@ -289,6 +289,59 @@ fn strict_process_syscalls() -> [i64; 16] {
     ]
 }
 
+/// A server's sockets and nothing else: TCP over IP that accepts connections, and
+/// the kernel's own list of network addresses, which Node reads to print them.
+///
+/// Seccomp cannot see the address behind a pointer, so this cannot keep a server
+/// on the loopback interface. What it can keep is the direction: nothing goes out
+/// that nobody came in for. `connect(2)` is denied, and so is TCP Fast Open, which
+/// connects while sending. Other local services stay out of reach as well.
+fn listen_only_rules() -> io::Result<BTreeMap<i64, Vec<SeccompRule>>> {
+    use SeccompCmpOp::{Eq, MaskedEq, Ne};
+    let rule = |conditions: &[(u8, SeccompCmpOp, libc::c_int)]| -> io::Result<SeccompRule> {
+        let conditions = conditions
+            .iter()
+            .map(|(argument, operator, value)| {
+                SeccompCondition::new(*argument, SeccompCmpArgLen::Dword, operator.clone(), *value as u64)
+                    .map_err(to_io)
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        SeccompRule::new(conditions).map_err(to_io)
+    };
+    // `socket(domain, type, protocol)`. A rule denies when all its conditions hold.
+    let mut sockets = vec![
+        rule(&[(0, Ne, libc::AF_INET), (0, Ne, libc::AF_INET6), (0, Ne, libc::AF_NETLINK)])?,
+        rule(&[(0, Eq, libc::AF_NETLINK), (2, Ne, libc::NETLINK_ROUTE)])?,
+        rule(&[(2, Ne, 0), (2, Ne, libc::IPPROTO_TCP)])?,
+    ];
+    // The type is the low four bits, next to flags. `SOCK_STREAM` is 1, so any
+    // other type has the lowest bit clear or one of the others set.
+    for domain in [libc::AF_INET, libc::AF_INET6] {
+        for (bit, denied) in [(1, 0), (2, 2), (4, 4), (8, 8)] {
+            sockets.push(rule(&[(0, Eq, domain), (1, MaskedEq(bit), denied)])?);
+        }
+    }
+    let fast_open = |argument| -> io::Result<Vec<SeccompRule>> {
+        let flag = libc::MSG_FASTOPEN;
+        Ok(vec![rule(&[(argument, MaskedEq(flag as u64), flag)])?])
+    };
+    Ok(BTreeMap::from([
+        (libc::SYS_socket as i64, sockets),
+        (libc::SYS_connect as i64, Vec::new()),
+        (libc::SYS_sendto as i64, fast_open(3)?),
+        (libc::SYS_sendmsg as i64, fast_open(2)?),
+        (libc::SYS_sendmmsg as i64, fast_open(3)?),
+        (libc::SYS_io_uring_setup as i64, Vec::new()),
+    ]))
+}
+
+/// The filter of a live shell that may accept connections.
+pub fn strict_listen_only_filter() -> io::Result<BpfProgram> {
+    let mut rules = listen_only_rules()?;
+    rules.extend(denial_rules(None, true)?);
+    compile(rules)
+}
+
 fn denial_rules(
     socket_policy: Option<bool>,
     deny_process_introspection: bool,
@@ -332,11 +385,15 @@ fn denial_filter_inner(
     socket_policy: Option<bool>,
     deny_process_introspection: bool,
 ) -> io::Result<BpfProgram> {
+    compile(denial_rules(socket_policy, deny_process_introspection)?)
+}
+
+fn compile(rules: BTreeMap<i64, Vec<SeccompRule>>) -> io::Result<BpfProgram> {
     // Errors on an architecture seccompiler has no `AUDIT_ARCH_*` for. The
     // caller turns that into a failed run rather than a partially confined one.
     let arch = TargetArch::try_from(std::env::consts::ARCH).map_err(to_io)?;
     let filter = SeccompFilter::new(
-        denial_rules(socket_policy, deny_process_introspection)?,
+        rules,
         SeccompAction::Allow,
         SeccompAction::Errno(libc::EACCES as u32),
         arch,
@@ -473,6 +530,19 @@ pub fn confine_std_roots(
     let (ruleset, filter, filesystem_enforced) =
         confinement_parts(writable_roots, readable_roots, allow_network, true)?;
     install(command, ruleset, filter, true);
+    Ok(filesystem_enforced)
+}
+
+/// [`confine_std_roots`] without network, for a command that may accept
+/// connections.
+pub fn confine_std_roots_listening(
+    command: &mut std::process::Command,
+    writable_roots: &[PathBuf],
+    readable_roots: &[PathBuf],
+) -> io::Result<bool> {
+    let (ruleset, _, filesystem_enforced) =
+        confinement_parts(writable_roots, readable_roots, false, true)?;
+    install(command, ruleset, Some(strict_listen_only_filter()?), true);
     Ok(filesystem_enforced)
 }
 

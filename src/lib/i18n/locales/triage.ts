@@ -1,8 +1,7 @@
 /**
- * Inbox Triage Agents (ROADMAP.md Phase 3) — English source strings, spread
- * into every locale's dictionary below with a REAL translation per locale
- * (see `de.ts`/`fr.ts`/etc.), matching this app's normal per-locale i18n
- * convention (the same one `issueToPr.ts` established).
+ * Inbox Triage Agents (ROADMAP.md Phase 3): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const triageLocale: Record<string, string> = {
   "SettingsModal.tabTriage": "Inbox Triage",

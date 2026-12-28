@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { RefreshCw } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { formatMessageTimestamp } from "./messageChapters";
 import { useEnvironmentLabel } from "./SessionListMenu";
 import {
@@ -79,7 +79,7 @@ export function ExternalConversationView({ selection }: { selection: ExternalSel
         <div className="mx-auto flex max-w-3xl flex-col gap-3">
           {error && (
             <p className="rounded-lg border border-danger bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
-              {error}
+              {shownError(error)}
             </p>
           )}
           {messages === undefined ? (

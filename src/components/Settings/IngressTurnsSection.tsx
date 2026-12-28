@@ -11,7 +11,9 @@ import {
 } from "../../lib/ingressClient";
 import { Button } from "../ui";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
+import { wordFor } from "../../lib/i18n/words";
 
 /**
  * What arrived from outside, across every origin, and what it became.
@@ -94,7 +96,7 @@ export function IngressTurnsSection() {
       </div>
       <p className="mt-1 text-xs text-muted">{t("IngressTurns.intro")}</p>
 
-      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-danger">{shownError(error)}</p>}
 
       {turns !== null && turns.length === 0 && !error && (
         <p className="mt-3 text-xs text-faint">{t("IngressTurns.empty")}</p>
@@ -115,7 +117,7 @@ export function IngressTurnsSection() {
               </div>
               <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-faint sm:grid-cols-3">
                 <div><dt className="inline">{t("IngressTurns.event")}: </dt><dd className="inline">{turn.source_event_id}</dd></div>
-                <div><dt className="inline">{t("IngressTurns.state")}: </dt><dd className="inline">{turn.state}</dd></div>
+                <div><dt className="inline">{t("IngressTurns.state")}: </dt><dd className="inline">{wordFor(turn.state)}</dd></div>
                 <div><dt className="inline">{t("IngressTurns.attempts")}: </dt><dd className="inline">{turn.attempts}</dd></div>
                 <div><dt className="inline">{t("IngressTurns.job")}: </dt><dd className="inline">{turn.job_id ?? "—"}</dd></div>
                 <div><dt className="inline">{t("IngressTurns.run")}: </dt><dd className="inline">{turn.run_id ?? "—"}</dd></div>

@@ -10,9 +10,10 @@ import {
   type RemotePlacementRow,
 } from "../../lib/daemonClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { formatTimestamp } from "../../lib/format";
 import { Button, StatusPill, type PillTone } from "../ui";
+import { wordFor } from "../../lib/i18n/words";
 
 /**
  * The nodes this machine may place work on, and the runs it has placed there
@@ -93,7 +94,7 @@ export function PlacedNodesPanel() {
 
       {error && (
         <p role="alert" className="mt-2 rounded-md border border-danger/30 bg-danger-soft p-2 text-danger">
-          {error}
+          {shownError(error)}
         </p>
       )}
 
@@ -108,7 +109,7 @@ export function PlacedNodesPanel() {
               <span className="font-medium">{node.node_name}</span>
               <span className="text-faint">{node.alias}</span>
               <span className="text-muted">
-                {t("RunCenter.nodeResidency")}: {node.residency}
+                {t("RunCenter.nodeResidency")}: {wordFor(node.residency)}
               </span>
               <span className="text-muted">
                 {t("RunCenter.nodeQueue")}: {node.queue_depth}/{node.queue_capacity}
@@ -129,10 +130,10 @@ export function PlacedNodesPanel() {
           {placements.map((placement) => (
             <li key={placement.submitted_run_id} className="rounded-md border border-border bg-surface p-2">
               <div className="flex flex-wrap items-center gap-2">
-                <StatusPill tone={placementTone(placement.state)}>{placement.state}</StatusPill>
+                <StatusPill tone={placementTone(placement.state)}>{wordFor(placement.state)}</StatusPill>
                 <span className="font-mono">{placement.submitted_run_id}</span>
                 <span className="text-muted">
-                  {t("RunCenter.placementOn")} {placement.alias} · {placement.residency}
+                  {t("RunCenter.placementOn")} {placement.alias} · {wordFor(placement.residency)}
                 </span>
                 {/* The record says why, not only where — `select_node`'s deciding key. */}
                 <span className="text-faint">{placement.deciding_key}</span>
@@ -142,7 +143,7 @@ export function PlacedNodesPanel() {
                   </span>
                 )}
               </div>
-              {placement.last_error && <p className="mt-1 text-faint">{placement.last_error}</p>}
+              {placement.last_error && <p className="mt-1 text-faint">{shownError(placement.last_error)}</p>}
             </li>
           ))}
         </ul>

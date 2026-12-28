@@ -471,6 +471,7 @@ export function WorkCanvasPanel({ onClose, onOpenSession, onOpenRun, onOpenFile 
                       <div key={entry.id} className="flex items-center gap-1 px-2 py-1 hover:bg-surface-2">
                         {renamingBoardId === entry.id ? (
                           <input
+                            aria-label={t("WorkCanvasPanel.newBoardPlaceholder")}
                             autoFocus
                             value={renameDraft}
                             onChange={(event) => setRenameDraft(event.target.value)}

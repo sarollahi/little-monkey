@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import {
   ChevronDown,
   ChevronRight,
@@ -18,10 +18,14 @@ import {
   X,
 } from "lucide-react";
 
+import { lookInFolder, useRemoteFolder } from "../../lib/chatFolder";
 import { useT } from "../../lib/i18n";
 import { Button, IconButton } from "../ui";
 import { CriteriaCoverageSection } from "./CriteriaCoverageSection";
-import { DiffViewer, computeDiff, type DiffLine } from "./DiffViewer";
+import { DiffCommentBar, useDiffComments, type DiffComments } from "./DiffComments";
+import { FindingSteps } from "./FindingSteps";
+import { ReviewButton, ReviewStatus, useReview } from "./ReviewChanges";
+import { DiffViewer, computeDiff, startsChange, type DiffLine } from "./DiffViewer";
 import type { ReviewCoverageInput } from "../../lib/reviewCoverage";
 
 /** Mirrors Rust `ReviewFilePayload` / `ReviewPayload` in src-tauri/src/git.rs. */
@@ -32,6 +36,8 @@ interface ReviewFilePayload {
   added: number;
   deleted: number;
   binary: boolean;
+  /** The contents were too much for one answer from another computer. */
+  omitted?: boolean;
 }
 
 interface ReviewPayload {
@@ -123,7 +129,7 @@ function rowFromPayload(file: ReviewFilePayload): ReviewFileRow {
     deleted: file.deleted,
     binary: file.binary,
     oversize: false,
-    content: file.binary ? null : { old: file.old_content, new: file.new_content },
+    content: file.binary || file.omitted ? null : { old: file.old_content, new: file.new_content },
   };
 }
 
@@ -133,7 +139,7 @@ function rowFromPayload(file: ReviewFilePayload): ReviewFileRow {
  * the pure functions that decide what renders are tested directly, as
  * `PermissionModal` does with `canRememberForSession`. */
 export function deriveStatus(file: ReviewFilePayload): string {
-  if (!file.binary) {
+  if (!file.binary && !file.omitted) {
     if (file.old_content === "" && file.new_content !== "") return "A";
     if (file.new_content === "" && file.old_content !== "") return "D";
     return "M";
@@ -157,7 +163,8 @@ export function buildRows(
   files: ReviewFilePayload[],
   changed: GitChangedFile[] | null,
 ): ReviewFileRow[] {
-  if (changed === null) return files.map(rowFromPayload);
+  // What was left out can only be fetched on its own in `working` mode.
+  if (changed === null) return files.map((file) => ({ ...rowFromPayload(file), oversize: Boolean(file.omitted) }));
   const byPath = new Map(files.map((file) => [file.path, file]));
   return changed.map((entry) => {
     const file = byPath.get(entry.path);
@@ -251,13 +258,15 @@ function lineBg(type: DiffLine["type"] | undefined): string {
   return "";
 }
 
-function SideCell({ line, side }: { line: DiffLine | null; side: "old" | "new" }) {
-  const number = line ? (side === "old" ? line.oldLineNo : line.newLineNo) : null;
+function SideCell({ line, side, tabStop, comments }: {
+  line: DiffLine | null;
+  side: "old" | "new";
+  tabStop: boolean;
+  comments: DiffComments;
+}) {
   return (
     <div className={`flex min-w-0 flex-1 ${lineBg(line?.type)}`}>
-      <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">
-        {number ?? ""}
-      </span>
+      {line ? comments.number(line, side, tabStop) : <span className="w-10 shrink-0" />}
       <span className="min-w-0 flex-1 whitespace-pre-wrap break-all px-1.5 text-muted">
         {line ? (line.text.length > 0 ? line.text : " ") : ""}
       </span>
@@ -300,10 +309,9 @@ function FileDiff({ row, layout, expanded, loading, onToggle, t }: {
   t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   const [expandedRuns, setExpandedRuns] = useState<Set<number>>(new Set());
-  const segments = useMemo(
-    () => (row.content === null ? [] : segmentDiff(computeDiff(row.content.old, row.content.new))),
-    [row.content],
-  );
+  const lines = useMemo(() => (row.content === null ? [] : computeDiff(row.content.old, row.content.new)), [row.content]);
+  const segments = useMemo(() => segmentDiff(lines), [lines]);
+  const comments = useDiffComments(row.path, lines);
   const unavailable = unavailableKey(row, loading);
 
   return (
@@ -324,9 +332,10 @@ function FileDiff({ row, layout, expanded, loading, onToggle, t }: {
         unavailable !== null ? (
           <p className="px-4 py-3 text-xs text-faint">{t(unavailable)}</p>
         ) : (
-          <div className="font-mono text-xs leading-relaxed">
+          <div data-diff className="font-mono text-xs leading-relaxed">
+            {comments.moved}
             {segments.map((segment, segmentIndex) => {
-              if (segment.kind === "collapsed" && !expandedRuns.has(segmentIndex)) {
+              if (segment.kind === "collapsed" && !expandedRuns.has(segmentIndex) && !segment.lines.some(comments.has)) {
                 return (
                   <CollapsedBar
                     key={segmentIndex}
@@ -338,24 +347,31 @@ function FileDiff({ row, layout, expanded, loading, onToggle, t }: {
               }
               if (layout === "split") {
                 return splitRows(segment.lines).map((row, rowIndex) => (
-                  <div key={`${segmentIndex}:${rowIndex}`} className="flex border-b border-transparent">
-                    <SideCell line={row.old} side="old" />
-                    <div className="w-px shrink-0 bg-border" />
-                    <SideCell line={row.new} side="new" />
-                  </div>
+                  <Fragment key={`${segmentIndex}:${rowIndex}`}>
+                    <div className="flex border-b border-transparent">
+                      <SideCell line={row.old} side="old" tabStop={rowIndex === 0 && row.old !== row.new} comments={comments} />
+                      <div className="w-px shrink-0 bg-border" />
+                      <SideCell line={row.new} side="new" tabStop={rowIndex === 0 && row.old !== row.new} comments={comments} />
+                    </div>
+                    {row.old && row.old !== row.new && comments.below(row.old)}
+                    {row.new && comments.below(row.new)}
+                  </Fragment>
                 ));
               }
               return segment.lines.map((line, lineIndex) => (
-                <div key={`${segmentIndex}:${lineIndex}`} className={`flex ${lineBg(line.type)}`}>
-                  <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">{line.oldLineNo ?? ""}</span>
-                  <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">{line.newLineNo ?? ""}</span>
-                  <span className={`w-4 shrink-0 select-none text-center ${line.type === "added" ? "text-success" : line.type === "removed" ? "text-danger" : "text-faint"}`}>
-                    {line.type === "added" ? "+" : line.type === "removed" ? "-" : " "}
-                  </span>
-                  <span className="min-w-0 flex-1 whitespace-pre-wrap break-all px-2 text-muted">
-                    {line.text.length > 0 ? line.text : " "}
-                  </span>
-                </div>
+                <Fragment key={`${segmentIndex}:${lineIndex}`}>
+                  <div className={`flex ${lineBg(line.type)}`}>
+                    {comments.number(line, "old", startsChange(segment.lines, lineIndex))}
+                    {comments.number(line, "new", startsChange(segment.lines, lineIndex))}
+                    <span className={`w-4 shrink-0 select-none text-center ${line.type === "added" ? "text-success" : line.type === "removed" ? "text-danger" : "text-faint"}`}>
+                      {line.type === "added" ? "+" : line.type === "removed" ? "-" : " "}
+                    </span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-all px-2 text-muted">
+                      {line.text.length > 0 ? line.text : " "}
+                    </span>
+                  </div>
+                  {comments.below(line)}
+                </Fragment>
               ));
             })}
           </div>
@@ -406,6 +422,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
    * rather than "not loaded" and a second open cannot double-fetch. */
   const [fetching, setFetching] = useState<Record<string, boolean>>({});
   const fileRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const setLayout = useCallback((value: DiffLayout) => {
     setLayoutState(value);
@@ -416,12 +433,11 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     }
   }, []);
 
-  // Deliberately no dependency on `t`: useT() returns a fresh function every
-  // render, and depending on it would give `refresh` a new identity per
-  // render — which made the `[base, refresh]` effect below refetch
-  // `git_review` on every parent re-render (visibly "refreshing" during
-  // sidebar resize drags). The error is stored as an i18n key and
-  // translated at render time instead.
+  // Deliberately no dependency on `t`: it changes with the language, and a new
+  // identity for `refresh` makes the `[base, refresh]` effect below fetch
+  // `git_review` again. The error is stored as an i18n key and translated at
+  // render time instead.
+  const remote = useRemoteFolder();
   const refresh = useCallback(async (nextBase: ReviewBase) => {
     if (!isTauri()) {
       setError("ReviewPanel.desktopOnly");
@@ -430,7 +446,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     setLoading(true);
     setError(null);
     try {
-      const payload = await invoke<ReviewPayload>("git_review", { mode: nextBase });
+      const payload = await lookInFolder<ReviewPayload>(remote, "git_review", nextBase);
       setReview(payload);
       setFetching({});
 
@@ -440,7 +456,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
       // a file committed on the branch is clean in the worktree and would be
       // missing from porcelain entirely.
       const changed = nextBase === "working"
-        ? await invoke<GitChangedFile[]>("git_changed_files")
+        ? await lookInFolder<GitChangedFile[]>(remote, "git_changed_files")
         : null;
       setRows(buildRows(payload.files, changed));
     } catch (invokeError) {
@@ -448,7 +464,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [remote]);
 
   useEffect(() => {
     void refresh(base);
@@ -459,7 +475,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
   const loadRow = useCallback((path: string) => {
     setFetching((current) => {
       if (current[path]) return current;
-      void invoke<GitFileDiff>("git_file_diff", { path })
+      void lookInFolder<GitFileDiff>(remote, "git_file_diff", path)
         .then((diff) => {
           setRows((currentRows) => currentRows.map((row) => (
             row.path === path
@@ -480,7 +496,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
         }));
       return { ...current, [path]: true };
     });
-  }, []);
+  }, [remote]);
 
   const filteredRows = useMemo(() => {
     const needle = filter.trim().toLocaleLowerCase();
@@ -530,6 +546,14 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     fileRefs.current[path]?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
 
+  /** Opens a finding's file, also one that the filter hides. */
+  const revealFinding = useCallback((path: string) => {
+    setFilter((current) => (path.toLocaleLowerCase().includes(current.trim().toLocaleLowerCase()) ? current : ""));
+    setSelectedPath(path);
+    setExpandOverrides((current) => ({ ...current, [path]: true }));
+  }, []);
+  const paths = useMemo(() => rows.map((row) => row.path), [rows]);
+
   const openPr = useCallback(() => {
     if (review?.pr_url) window.open(review.pr_url, "_blank", "noopener,noreferrer");
   }, [review?.pr_url]);
@@ -556,10 +580,15 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
     };
   }, [review, rows]);
 
+  const changes = useReview(
+    rows.flatMap(({ path, content }) => (content ? [{ path, old: content.old, new: content.new }] : [])),
+    rows.filter((row) => row.content === null).map((row) => row.path),
+  );
+
   const selectedRow = filteredRows.find((row) => row.path === selectedPath) ?? null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={panelRef} className="flex min-h-0 flex-1 flex-col">
       {/* Toolbar: base selector, totals, branch → target, view controls. */}
       <div className="relative flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
         <button
@@ -654,6 +683,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
         >
           <Folder size={14} />
         </IconButton>
+        <ReviewButton review={changes} disabled={loading || !rows.some((row) => row.content)} />
         <Button size="sm" variant="secondary" onClick={openPr} disabled={!review?.pr_url}>
           <GitPullRequest size={13} /> {t("ReviewPanel.createPr")}
         </Button>
@@ -664,6 +694,9 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
           {error.startsWith("ReviewPanel.") ? t(error) : error}
         </div>
       )}
+
+      <ReviewStatus state={changes.state} />
+      <FindingSteps paths={paths} panel={panelRef} onReveal={revealFinding} />
 
       {/* Criteria coverage over the whole change, so it spans both columns. */}
       <CriteriaCoverageSection review={coverageInput} mode={base} t={t} onRevealPath={revealFile} />
@@ -701,7 +734,9 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col p-3">
                     <DiffViewer
+                      key={selectedRow.path}
                       fileName={selectedRow.path}
+                      commentPath={selectedRow.path}
                       oldValue={selectedRow.content?.old ?? ""}
                       newValue={selectedRow.content?.new ?? ""}
                       oldTitle={t(base === "branch" ? "ReviewPanel.oldTitleBranch" : "ReviewPanel.oldTitle")}
@@ -771,6 +806,7 @@ export function ReviewPanel({ onClose, view: initialView = "continuous" }: {
           </div>
         )}
       </div>
+      <DiffCommentBar />
     </div>
   );
 }

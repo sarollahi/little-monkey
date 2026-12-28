@@ -17,6 +17,8 @@ import {
   SuccessNotice,
 } from "./RuntimeHubShared";
 import { errorMessage } from "../../../lib/errors";
+import { useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
 
 const PROTOCOLS: Array<{ value: CompatibilityProtocol; label: string; endpoint: string }> = [
   { value: "open_ai_chat_completions", label: "OpenAI Chat Completions", endpoint: "POST /v1/chat/completions" },
@@ -52,6 +54,7 @@ function defaultBody(protocol: CompatibilityProtocol, model: string): string {
 }
 
 export function RuntimeHubApi() {
+  const { t } = useT();
   const runtimes = useRuntimeHubStore((state) => state.runtimes);
   const installedModels = useRuntimeHubStore((state) => state.installedModels);
   const result = useRuntimeHubStore((state) => state.apiResult);
@@ -105,17 +108,17 @@ export function RuntimeHubApi() {
   function request(): M3DiagnosticDispatchRequest | null {
     setLocalError(null);
     if (!runtimeId || !modelId || !requestId.trim()) {
-      setLocalError("Runtime, model, and request id are required.");
+      setLocalError(t("RuntimeHubApi.runtimeModelRequestIdRequired"));
       return null;
     }
     try {
       const parsed = JSON.parse(body) as Record<string, unknown>;
       if (parsed.stream === true) {
-        setLocalError("The desktop diagnostics command is non-streaming. Set stream to false; SSE is served by the HTTP compatibility endpoint.");
+        setLocalError(t("RuntimeHubApi.desktopDiagnosticsCommandNonStreaming"));
         return null;
       }
     } catch (error) {
-      setLocalError(`Request body is not valid JSON: ${errorMessage(error)}`);
+      setLocalError(t("RuntimeHubApi.requestBodyNotValidJson", { error: errorMessage(error) }));
       return null;
     }
     return {
@@ -152,54 +155,54 @@ export function RuntimeHubApi() {
       setCopied(true);
       globalThis.setTimeout(() => setCopied(false), 1500);
     } catch (error) {
-      setLocalError(`Could not copy the response: ${errorMessage(error)}`);
+      setLocalError(t("RuntimeHubApi.couldNotCopyResponse", { error: errorMessage(error) }));
     }
   }
 
   return (
     <div role="tabpanel" id="runtime-hub-panel-api" aria-labelledby="runtime-hub-tab-api" className="flex flex-col gap-5">
       <SectionHeading
-        title="Compatibility diagnostics"
-        description="Send a desktop-only, non-streaming request through the same strict OpenAI or Anthropic translation layer used by the HTTP server. The native backend supplies caller identity and time; test paired LAN credentials through the HTTP endpoint."
+        title={t("RuntimeHubApi.compatibilityDiagnostics")}
+        description={t("RuntimeHubApi.sendDesktopOnlyNonStreaming")}
       />
 
       <form onSubmit={submit} className="flex flex-col gap-4 rounded-lg border border-border bg-background p-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Protocol" hint={endpoint}>
+          <Field label={t("RuntimeHubApi.protocol")} hint={endpoint}>
             <select value={protocol} onChange={(event) => changeProtocol(event.target.value as CompatibilityProtocol)} className={CONTROL_CLASS}>
               {PROTOCOLS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
             </select>
           </Field>
-          <Field label="Runtime">
+          <Field label={t("RuntimeHubApi.runtime")}>
             <select value={runtimeId} onChange={(event) => setRuntimeId(event.target.value)} className={CONTROL_CLASS} disabled={!inferRuntimes.length}>
-              {!inferRuntimes.length && <option value="">No inference runtime available</option>}
+              {!inferRuntimes.length && <option value="">{t("RuntimeHubApi.noInferenceRuntimeAvailable")}</option>}
               {inferRuntimes.map((runtime) => <option key={runtime.descriptor.runtimeId} value={runtime.descriptor.runtimeId}>{runtime.descriptor.label}</option>)}
             </select>
           </Field>
-          <Field label="Model id" hint="The exact model field sent in the compatibility body.">
+          <Field label={t("RuntimeHubApi.modelId")} hint={t("RuntimeHubApi.exactModelFieldSentCompatibility")}>
             <input list="runtime-hub-api-models" value={modelId} onChange={(event) => changeModel(event.target.value)} className={CONTROL_CLASS} />
             <datalist id="runtime-hub-api-models">
               {installedModels.map((model) => <option key={model.assetId} value={model.modelId}>{model.displayName}</option>)}
             </datalist>
           </Field>
-          <Field label="Request id" hint="Use this same id to cancel an in-flight generation.">
+          <Field label={t("RuntimeHubApi.requestId")} hint={t("RuntimeHubApi.useSameIdCancelFlight")}>
             <input value={requestId} onChange={(event) => setRequestId(event.target.value)} className={`${CONTROL_CLASS} font-mono`} />
           </Field>
         </div>
 
-        <Field label="JSON request body" hint="Streaming is intentionally exercised through the HTTP SSE route, not this IPC diagnostic.">
+        <Field label={t("RuntimeHubApi.jsonRequestBody")} hint={t("RuntimeHubApi.streamingIntentionallyExercisedThroughHt")}>
           <textarea value={body} onChange={(event) => setBody(event.target.value)} rows={14} spellCheck={false} className={`${CONTROL_CLASS} min-h-72 resize-y font-mono leading-5`} />
         </Field>
 
         <ErrorNotice message={localError ?? backendError ?? cancelError} />
-        {cancelled !== null && <SuccessNotice>{cancelled ? "Cancellation was accepted by the runtime." : "No matching in-flight request was found."}</SuccessNotice>}
+        {cancelled !== null && <SuccessNotice>{cancelled ? t("RuntimeHubApi.cancellationWasAcceptedRuntime") : t("RuntimeHubApi.noMatchingFlightRequestWas")}</SuccessNotice>}
 
         <div className="flex flex-wrap justify-end gap-2">
           <BusyButton type="button" variant="danger" busy={busy["api-cancel"]} disabled={!requestId || !runtimeId || !modelId} onClick={handleCancel}>
-            <Square size={14} aria-hidden="true" /> Cancel request
+            <Square size={14} aria-hidden="true" /> {t("RuntimeHubApi.cancelRequest")}
           </BusyButton>
           <BusyButton type="submit" variant="primary" busy={busy.api} disabled={!runtimeId || !modelId}>
-            <Play size={15} aria-hidden="true" /> Dispatch request
+            <Play size={15} aria-hidden="true" /> {t("RuntimeHubApi.dispatchRequest")}
           </BusyButton>
         </div>
       </form>
@@ -209,14 +212,14 @@ export function RuntimeHubApi() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Braces size={16} className="text-muted" aria-hidden="true" />
-              <h3 id="runtime-api-response-heading" className="text-sm font-semibold text-foreground">Protocol response</h3>
-              <StatusPill tone={result.status >= 200 && result.status < 300 ? "success" : "danger"}>HTTP {result.status}</StatusPill>
+              <h3 id="runtime-api-response-heading" className="text-sm font-semibold text-foreground">{t("RuntimeHubApi.protocolResponse")}</h3>
+              <StatusPill tone={result.status >= 200 && result.status < 300 ? "success" : "danger"}>{t("RuntimeHubApi.http", { status: result.status })}</StatusPill>
             </div>
             <Button type="button" className="min-h-11" onClick={() => void copyResult()}>
-              <Copy size={14} aria-hidden="true" /> {copied ? "Copied" : "Copy JSON"}
+              <Copy size={14} aria-hidden="true" /> {copied ? t("RuntimeHubApi.copied") : t("RuntimeHubApi.copyJson")}
             </Button>
           </div>
-          <JsonView value={result.body} label="Translated response body" />
+          <JsonView value={result.body} label={t("RuntimeHubApi.translatedResponseBody")} />
         </section>
       )}
     </div>

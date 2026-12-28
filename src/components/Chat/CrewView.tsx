@@ -9,16 +9,17 @@ import {
   UsersRound,
   Wrench,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
 import { cancelCrewRun, crewActorPlainOutput, retryCrewRun } from "../../lib/crewRunner";
 import type { CrewActorRun, CrewActorStatus, CrewRunStatus } from "../../lib/crewTypes";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { useSessionStore } from "../../store/sessionStore";
 import { Button } from "../ui";
-import { markdownComponents, PROSE_CLASSES } from "./MessageBubble";
+import Markdown from "./Markdown";
+import { PROSE_CLASSES } from "./MessageBubble";
 import { errorMessage } from "../../lib/errors";
 import { formatDuration } from "../../lib/format";
+import { wordFor } from "../../lib/i18n/words";
 
 interface CrewViewProps {
   sessionId: string;
@@ -45,7 +46,7 @@ function ActorCard({ actor }: { actor: CrewActorRun }) {
               {t(actor.kind === "coordinator" ? "CrewView.coordinator" : "CrewView.member")}
             </span>
           </div>
-          <p className="mt-0.5 line-clamp-2 text-xs text-muted">{actor.role}</p>
+          <p className="mt-0.5 line-clamp-2 text-xs text-muted">{wordFor(actor.role)}</p>
         </div>
         <span
           className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${statusTone(actor.status)}`}
@@ -97,7 +98,7 @@ function ActorCard({ actor }: { actor: CrewActorRun }) {
                 {actor.report ? t("CrewView.explicitReport") : t("CrewView.plainOutput")}
               </p>
               <div className={`${PROSE_CLASSES} max-w-none text-sm`}>
-                <ReactMarkdown components={markdownComponents}>{output}</ReactMarkdown>
+                <Markdown>{output}</Markdown>
               </div>
             </div>
           );
@@ -117,7 +118,7 @@ function ActorCard({ actor }: { actor: CrewActorRun }) {
                     request.status === "completed" ? statusTone("completed")
                       : request.status === "blocked" || request.status === "failed" ? statusTone("failed")
                         : request.status === "cancelled" ? statusTone("cancelled") : statusTone("running")
-                  }`}>{request.status}</span>
+                  }`}>{wordFor(request.status)}</span>
                 </div>
               ))}
             </div>
@@ -135,7 +136,7 @@ function ActorCard({ actor }: { actor: CrewActorRun }) {
 
         {actor.error && (
           <p className="rounded-md border border-danger/40 bg-danger-soft px-2.5 py-2 text-xs text-danger">
-            {actor.error}
+            {shownError(actor.error)}
           </p>
         )}
 
@@ -148,7 +149,7 @@ function ActorCard({ actor }: { actor: CrewActorRun }) {
               {actor.transcript.map((entry) => (
                 <div key={entry.id} className="rounded bg-background px-2 py-1.5 text-[11px]">
                   <div className="flex items-center justify-between gap-2 text-[9px] font-semibold uppercase tracking-wider text-faint">
-                    <span>{entry.kind}</span><span>{actor.name}</span>
+                    <span>{wordFor(entry.kind)}</span><span>{actor.name}</span>
                   </div>
                   <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-muted">{entry.content}</pre>
                 </div>
@@ -245,7 +246,7 @@ export function CrewView({ sessionId }: CrewViewProps) {
                 <CheckCircle2 size={16} className="text-success" aria-hidden="true" />
                 <h2 id={`crew-answer-${run.id}`} className="text-sm font-semibold text-foreground">{t("CrewView.finalAnswer")}</h2>
               </div>
-              <div className={`${PROSE_CLASSES} max-w-none`}><ReactMarkdown components={markdownComponents}>{run.finalAnswer}</ReactMarkdown></div>
+              <div className={`${PROSE_CLASSES} max-w-none`}><Markdown>{run.finalAnswer}</Markdown></div>
             </section>
           )}
 

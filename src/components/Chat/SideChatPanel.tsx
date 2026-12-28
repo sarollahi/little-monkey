@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { CornerDownLeft, Square, Trash2, X } from "lucide-react";
-import ReactMarkdown from "react-markdown";
 
-import { markdownComponents, PROSE_CLASSES } from "./MessageBubble";
+import Markdown from "./Markdown";
+import { PROSE_CLASSES } from "./MessageBubble";
 import { selectSessionMessages, useSessionStore } from "../../store/sessionStore";
 import { selectSideChatOpen, useSideChatStore } from "../../store/sideChatStore";
 import { isBtwNotice, parseBtwNotice, type BtwNotice } from "../../lib/slashCommands";
 import { runSideQuestion, stopSideQuestion } from "../../lib/sideQuestion";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 /**
@@ -107,7 +107,7 @@ export default function SideChatPanel({ sessionId }: { sessionId: string }) {
                 <p className="whitespace-pre-wrap break-words text-sm text-danger">{turn.answer}</p>
               ) : turn.answer ? (
                 <div className={`${PROSE_CLASSES} text-sm`}>
-                  <ReactMarkdown components={markdownComponents}>{turn.answer}</ReactMarkdown>
+                  <Markdown>{turn.answer}</Markdown>
                 </div>
               ) : null}
             </div>
@@ -115,7 +115,7 @@ export default function SideChatPanel({ sessionId }: { sessionId: string }) {
         </div>
       </div>
 
-      {error && <p className="shrink-0 px-4 pb-1 text-sm text-danger">{error}</p>}
+      {error && <p className="shrink-0 px-4 pb-1 text-sm text-danger">{shownError(error)}</p>}
 
       <form onSubmit={(e) => void handleFollowUp(e)} className="shrink-0 p-3">
         <div className="flex items-end gap-1 rounded-2xl bg-surface-2 px-3 py-2">

@@ -46,6 +46,10 @@ const frontendCases = [
   "src/lib/agentLoopDurableIngress.test.ts",
   "src/store/sessionStore.split.test.ts",
 ];
+// Every case is named, and each one must be seen to pass: a renamed test would
+// otherwise just stop matching its filter. They all run in ONE cargo call: with
+// a call per case, CI recompiled the crate for each one and spent about an hour
+// of a macOS runner on a few seconds of tests.
 const rustCases = [
   "durable_session_lookup_upgrades_a_v20_queue_in_place",
   "recovery_read_model_includes_only_live_desktop_and_reconciliation",
@@ -61,6 +65,12 @@ const rustCases = [
   // Real daemon -> model HTTP fixture -> outbound provider fixture, not a
   // mocked executor. The CLI must be built as a standalone binary first.
   "a_telegram_message_becomes_an_agent_reply_end_to_end",
+  // Session snapshot concurrency and atomicity (library).
+  "overlapping_writers_publish_only_complete_snapshots",
+  // The published signed remote API contract (tests/contract_abi.rs).
+  "the_published_artifact_is_the_contract_this_build_implements",
+  "the_contract_version_covers_every_change_since_the_last_publish",
+  "a_baseline_this_build_no_longer_satisfies_is_rejected",
 ];
 if (process.platform === "linux") {
   rustCases.push("real_os_worker_is_reattached_with_same_pid_and_live_lease_after_daemon_replacement");
@@ -89,39 +99,29 @@ if (!onlyFrontend) {
       argv: [setup],
     });
   }
-  suites.push({
-    name: "Build the CLI used by resident daemon child processes",
-    command: "cargo",
-    argv: ["build", "--manifest-path", "src-tauri/Cargo.toml",
-      "--bin", "monkey-cli"],
-  });
-  for (const pattern of rustCases) {
+  // CI has already built the CLI and names it here. The Telegram case refuses
+  // a path that is not the real executable, so a wrong value cannot pass.
+  if (!process.env.LM_CHANNEL_E2E_CLI) {
     suites.push({
-      name: `Rust daemon acceptance: ${pattern}`,
+      name: "Build the CLI used by resident daemon child processes",
       command: "cargo",
-      argv: ["test", "--manifest-path", "src-tauri/Cargo.toml",
-        "--bin", "monkey-cli", pattern, "--", "--nocapture"],
-      requireTests: true,
+      argv: ["build", "--manifest-path", "src-tauri/Cargo.toml",
+        "--bin", "monkey-cli"],
     });
   }
   suites.push({
-    name: "Rust session snapshot concurrency and atomicity",
+    name: "Rust daemon, session snapshot and remote contract acceptance",
     command: "cargo",
+    // Not --nocapture: a test's own output would land in the middle of the
+    // result lines that prove each case ran. --show-output prints it after.
     argv: ["test", "--manifest-path", "src-tauri/Cargo.toml",
-      "--lib", "overlapping_writers_publish_only_complete_snapshots",
-      "--", "--nocapture"],
-    requireTests: true,
-  });
-  suites.push({
-    name: "published signed remote API contract",
-    command: "cargo",
-    argv: ["test", "--manifest-path", "src-tauri/Cargo.toml",
-      "--test", "contract_abi"],
-    requireTests: true,
+      "--lib", "--bin", "monkey-cli", "--test", "contract_abi",
+      "--", "--show-output", ...rustCases],
+    requiredTests: rustCases,
   });
 }
 
-// Keep a bounded copy of test output for a proof that tests actually ran,
+// Collect the names of the tests that passed as proof that they actually ran,
 // while streaming the full logs live to the terminal. Cargo can exit 0 with
 // "running 0 tests" if a filter was renamed. That must NEVER count as evidence.
 async function execute(suite) {
@@ -130,20 +130,24 @@ async function execute(suite) {
     shell: process.platform === "win32" && suite.command === "pnpm.cmd",
     env: { ...process.env, CI: process.env.CI ?? "1" },
   });
-  let tail = "";
-  for (const [stream, destination] of [
-    [child.stdout, process.stdout], [child.stderr, process.stderr],
-  ]) {
-    stream.on("data", chunk => {
-      destination.write(chunk);
-      tail = (tail + chunk.toString("utf8")).slice(-256 * 1024);
-    });
-  }
+  const passedTests = [];
+  child.stderr.on("data", chunk => process.stderr.write(chunk));
+  let line = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", chunk => {
+    process.stdout.write(chunk);
+    const lines = (line + chunk).split("\n");
+    line = lines.pop();
+    for (const text of lines) {
+      const match = /^test (\S+) \.\.\. ok\r?$/.exec(text);
+      if (match) passedTests.push(match[1]);
+    }
+  });
   return new Promise(resolve => {
     let error = null;
     child.on("error", reason => { error = reason; });
     child.on("close", (code, signal) => resolve({
-      status: code, signal, error, outputTail: tail,
+      status: code, signal, error, passedTests,
     }));
   });
 }
@@ -154,14 +158,13 @@ try {
     const start = Date.now();
     console.log(`\n=== ${suite.name} ===\n${suite.command} ${suite.argv.join(" ")}`);
     const res = await execute(suite);
-    const testCount = suite.requireTests
-      ? [...res.outputTail.matchAll(/test result: ok\. (\d+) passed/g)]
-          .reduce((count, match) => count + Number(match[1]), 0)
-      : null;
-    const emptySuite = suite.requireTests && testCount === 0;
-    const passed = res.status === 0 && !res.error && !emptySuite;
-    if (emptySuite) {
-      console.error(`Acceptance failed: ${suite.name} ran zero passing tests`);
+    // Only when cargo itself passed: after a real failure it stops early, and
+    // the cases it never reached are not the problem to report.
+    const missing = res.status !== 0 ? [] : (suite.requiredTests ?? []).filter(name =>
+      !res.passedTests.some(test => test === name || test.endsWith(`::${name}`)));
+    const passed = res.status === 0 && !res.error && missing.length === 0;
+    if (missing.length) {
+      console.error(`Acceptance failed: no passing result for ${missing.join(", ")}`);
     }
     report.checks.push({
       name: suite.name,
@@ -169,10 +172,10 @@ try {
       status: passed ? "passed" : "failed",
       exit_code: res.status,
       signal: res.signal,
-      passed_tests: testCount,
+      passed_tests: suite.requiredTests ? res.passedTests : null,
       elapsed_ms: Date.now() - start,
       error: res.error?.message ??
-        (emptySuite ? "Test filter matched no passing tests" : null),
+        (missing.length ? `No passing result for: ${missing.join(", ")}` : null),
     });
     if (!passed) {
       failed = true;

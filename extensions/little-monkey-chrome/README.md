@@ -1,0 +1,31 @@
+# Little Monkey for Chrome, Firefox and Safari
+
+Lets the agent use websites in the user's own browser, and lets the user ask Little Monkey about the page they are on.
+
+There is nothing to build. The app contains these files, writes them to a folder and shows it under **Settings → Chrome**, from where the user loads it into the browser. To work on the extension, set it up there and then load this folder instead: `key` in `manifest.json` gives both the same ID, which is the one the app lets in.
+
+- `background.js` talks to the app and carries out the agent's steps.
+- `page.js` holds the functions that run inside a page.
+- `control.js` takes pictures and has a mouse and keyboard, through Chrome's `debugger` permission.
+- `inspect.js` reads the console and the network, through the same permission.
+- `popup.*` is what opens when the icon is clicked.
+- `panel.*` is the chat beside the page, and `markdown.js` shows the answers in it. The app has the chat: it passes what the panel shows through a file (`src/lib/browserPanel.ts`), and a question of the agent is answered only there, because any program of the user could write such a file.
+- `site.js` tells which site an address belongs to.
+- `safari.js` stands in for the connection to the app in Safari, see below.
+- `src-tauri/src/chrome_bridge.rs` is the other end. Chrome starts `monkey-cli` and exchanges messages with it (native messaging). No port is opened.
+
+Firefox runs the same files with `manifest.firefox.json` in place of `manifest.json`, which the app puts in a folder of its own. It has no `debugger` permission, so `control.js` and `inspect.js` do nothing there, and a sidebar takes the place of Chrome's side panel. Firefox keeps only extensions that Mozilla has signed, which is the copy in Mozilla's store; the folder is loaded for the time until it closes. Both have the same ID, so the app lets in either. `data_collection_permissions` says what the extension passes on: Mozilla counts the app on the same computer as outside.
+
+Safari takes an extension only from an app. `scripts/build-safari-extension.mjs` puts these files, with `manifest.safari.json` as `manifest.json`, into a small program (`src-tauri/safari`), signs it, and Tauri puts that into the Mac app. Safari starts no other program and gives each message to that small one, which answers it once. So `safari.js` keeps one message waiting there, and `Connections.swift` starts the `monkey-cli` of the app and passes on what it says, the way other browsers do. Safari runs the small program in a sandbox, and `monkey-cli` with it: they reach the bridge's folder and nothing else of the user's. That takes two entitlements that anyone with a Developer ID can use, so there is no provisioning profile and no app group. `control.js` and `inspect.js` do nothing in Safari, as in Firefox, and the chat opens in a window of its own.
+
+The extension has no access to any site when it is installed. The user allows each site in the popup, which is a Chrome permission: Chrome enforces it, and the user can take it back there or in Chrome's own settings.
+
+`debugger` is not in `manifest.json`, because Chrome does not let an extension ask for it later. The app adds it to its copy of the manifest while the user has the switch in **Settings → Chrome** on, and the extension reloads. With it, Chrome no longer keeps the extension to the allowed sites. Whatever uses it has to go through `allowed` in `control.js` first, which runs a script in the page: that, Chrome still refuses everywhere else. To try it with this folder, add the permission by hand and do not commit it; a test checks that.
+
+A new file must be added to the list in `chrome_bridge.rs`. Raise `version` in all three manifests with every change, because that is how an installed extension notices that it has to reload. It is the extension's own version, not the app's. A release stops before anything is built when the files changed since the last one and the version did not go up.
+
+A release carries the files as `little-monkey-chrome-<version>.zip` and `little-monkey-firefox-<version>.zip`. `node scripts/package-chrome-extension.mjs --out <folder>` makes the same packages from the last commit.
+
+`key` is the public key that the Chrome Web Store gave the extension (developer dashboard, **Package**, **View public key**). So a copy from the store and one from a folder have the same ID, and the app lets in both. Another key means another ID, which `EXTENSION_ID` in `chrome_bridge.rs` has to follow; a test compares them. Opera's store signs the extension with a key of its own, so the copy from there has another ID, `OPERA_STORE_ID`. The ID of a copy in one more store for Chromium browsers belongs in `chromium_origins`, too.
+
+Tests: `npx vitest run extensions/little-monkey-chrome`

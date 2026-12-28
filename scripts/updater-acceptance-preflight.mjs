@@ -17,7 +17,6 @@ const manifestFile = value('--manifest-file');
 const artifact = value('--artifact');
 const formats = {
   'darwin-aarch64': /\.app\.tar\.gz$/,
-  'darwin-x86_64': /\.app\.tar\.gz$/,
   'windows-aarch64': /(?:-setup\.exe|\.msi)$/,
   'windows-x86_64': /(?:-setup\.exe|\.msi)$/,
   'linux-aarch64': /\.AppImage$/,

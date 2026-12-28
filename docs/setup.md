@@ -12,7 +12,7 @@ and where the code lives.
   `pnpm stage:wake-word`. The build hook re-verifies native archives before
   extraction. Installers include the KWS model; there is no first-launch wake
   download. See [Local wake-word detection](local-wake-word.md).
-- Desktop releases include a pinned, checksum-verified `llama.cpp` runtime. Source builds stage the same official runtime before `tauri dev` and `tauri build`; a system `llama-server` is a development fallback only.
+- Desktop releases include a pinned, checksum-verified `llama.cpp` runtime. Source builds stage the same official runtime before `tauri dev` and `tauri build`; a system `llama-server` is a development fallback only. For x86_64 Linux and Windows `pnpm stage:runtime` also stages the same release built for Vulkan (about 36 MB to download), which runs when graphics cards are chosen.
 - Studio generation (optional): the managed `sd-server` and `llama-tts` runtimes, staged with `pnpm stage:runtime:sd` and `pnpm stage:runtime:tts`. `sd-server` exists for Apple Silicon (Metal), x86_64 Linux (Vulkan), and x86_64 Windows (Vulkan) only. Model weights are yours to supply.
 - Ollama runtime (optional): reachable at `http://127.0.0.1:11434` for the explicit Ollama provider or daemon-management commands.
 - MLX runtime (optional): supported Apple Silicon; Runtime Hub downloads and verifies the signed package automatically.
@@ -86,6 +86,50 @@ cd ../little-monkey-jetbrains
 gradle test buildPlugin --no-daemon
 ```
 
+## Browser extension releases
+
+The browser extension has a version of its own too, the one in its
+`manifest.json`. Desktop GitHub releases carry it as
+`little-monkey-chrome-<version>.zip`, and for Firefox as
+`little-monkey-firefox-<version>.zip`.
+
+Most people don't need the download: **Settings → Chrome → Set up** writes the
+same files to a folder and shows where to load it. To use the download instead:
+
+1. Choose **Settings → Chrome → Set up** in the app once. Only that lets the
+   browser start Little Monkey's program, without which the extension stays
+   disconnected.
+2. Unpack the `.zip` to a folder that stays where it is.
+3. Open `chrome://extensions`, turn **Developer mode** on, choose **Load
+   unpacked** and pick that folder.
+
+Such a copy is not updated together with the app, and the switch for pictures, mouse
+and keyboard does not reach it. The browsers it works in are
+listed in [Limitations](limitations.md#enforcement-and-isolation).
+
+In Firefox, do step 1 and then install it from
+[Mozilla's store](https://addons.mozilla.org/firefox/addon/browser@little-monkey/).
+To use the download, open `about:debugging#/runtime/this-firefox`, choose
+**Load Temporary Add-on…** and open the unpacked `manifest.json`. Firefox forgets it
+when it closes, because Mozilla signs only the copy in the store.
+
+A version gets there by hand, after the release that carries it: take
+`little-monkey-firefox-<version>.zip` and submit it on addons.mozilla.org for Firefox
+on a computer. The store takes each version number only once.
+
+Safari has no download: its extension is a part of the Mac app
+(`Contents/PlugIns/LittleMonkeySafari.appex`), signed with the same Developer ID
+and notarized with it. Safari shows it only with both, or after **Allow unsigned
+extensions** in its developer settings.
+Choose **Settings → Chrome → Set up**, then **Open Safari's settings**, and turn
+**Little Monkey** on there. `pnpm tauri build` makes it on a Mac;
+`node scripts/build-safari-extension.mjs --test` makes it alone and tries it in its
+sandbox. It needs no provisioning profile and no app group.
+
+`node scripts/package-chrome-extension.mjs --out <folder>` makes both packages from
+the last commit. A release stops before anything is built when the extension
+changed since the last release and its version did not go up.
+
 Opt-in checks that need real local models or hardware:
 
 ```sh
@@ -138,5 +182,6 @@ Other Settings surfaces: **Security Doctor**, **Companion**, **Portability**, **
 - `src-tauri/src/` — Rust model and runtime services, managed runtimes and Studio generation, permissions, workspace, run ledger and egress attribution, assets, Knowledge 2.0, packages and workflows, browser, Git delivery, daemon bridge, companion, and Security Doctor, exposed through Tauri commands.
 - `src-tauri/src/bin/monkey-cli/` — terminal chat and REPL, ACP, model management, workflows, skills, plugins, security, daemon, remote controller, stacks, tasks, and shared headless tooling.
 - `extensions/little-monkey-vscode/`, `extensions/little-monkey-jetbrains/` — thin IDE clients.
+- `extensions/little-monkey-chrome/` — the browser extension, which the app carries along and sets up under **Settings → Chrome**.
 - `.github/actions/little-monkey-review/` — reusable PR-review action and its contract test.
 - `src-tauri/fixtures/` — deterministic browser and knowledge acceptance fixtures.

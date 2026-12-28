@@ -1,5 +1,6 @@
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { useT } from "../../lib/i18n";
+import { useDiffComments } from "./DiffComments";
 
 export interface DiffViewerProps {
   /** Original / "before" text. */
@@ -12,6 +13,8 @@ export interface DiffViewerProps {
   newTitle?: string;
   /** Optional file path/name shown in the header. */
   fileName?: string;
+  /** The file's path in the workspace, if its lines can be commented on. */
+  commentPath?: string;
   className?: string;
 }
 
@@ -119,8 +122,9 @@ export function computeDiff(oldText: string, newText: string): DiffLine[] {
   return lcsDiff(a, b);
 }
 
-function lineNoCol(n: number | null): string {
-  return n === null ? "" : String(n);
+/** Whether a run of changed lines starts here. */
+export function startsChange(lines: readonly DiffLine[], index: number): boolean {
+  return lines[index].type !== "unchanged" && (index === 0 || lines[index - 1].type === "unchanged");
 }
 
 export function DiffViewer({
@@ -129,6 +133,7 @@ export function DiffViewer({
   oldTitle = "before",
   newTitle = "after",
   fileName,
+  commentPath,
   className = "",
 }: DiffViewerProps) {
   const lines = useMemo(() => computeDiff(oldValue, newValue), [oldValue, newValue]);
@@ -136,6 +141,7 @@ export function DiffViewer({
   const added = useMemo(() => lines.filter((l) => l.type === "added").length, [lines]);
   const removed = useMemo(() => lines.filter((l) => l.type === "removed").length, [lines]);
   const { t } = useT();
+  const comments = useDiffComments(commentPath ?? null, lines);
   const hasChanges = added > 0 || removed > 0;
 
   return (
@@ -152,7 +158,8 @@ export function DiffViewer({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto font-mono text-xs leading-relaxed">
+      <div data-diff className="min-h-0 flex-1 overflow-auto font-mono text-xs leading-relaxed">
+        {comments.moved}
         {!hasChanges ? (
           <p className="p-4 text-sm text-faint">{t("DiffViewer.noDifferences")}</p>
         ) : (
@@ -169,18 +176,17 @@ export function DiffViewer({
               const marker = line.type === "added" ? "+" : line.type === "removed" ? "-" : " ";
 
               return (
-                <div key={idx} className={`flex ${rowClass}`}>
-                  <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">
-                    {lineNoCol(line.oldLineNo)}
-                  </span>
-                  <span className="w-10 shrink-0 select-none whitespace-nowrap pr-2 text-right text-faint">
-                    {lineNoCol(line.newLineNo)}
-                  </span>
-                  <span className={`w-4 shrink-0 select-none text-center ${textClass}`}>{marker}</span>
-                  <span className={`min-w-0 flex-1 whitespace-pre-wrap break-all px-2 ${textClass}`}>
-                    {line.text.length > 0 ? line.text : " "}
-                  </span>
-                </div>
+                <Fragment key={idx}>
+                  <div className={`flex ${rowClass}`}>
+                    {comments.number(line, "old", startsChange(lines, idx))}
+                    {comments.number(line, "new", startsChange(lines, idx))}
+                    <span className={`w-4 shrink-0 select-none text-center ${textClass}`}>{marker}</span>
+                    <span className={`min-w-0 flex-1 whitespace-pre-wrap break-all px-2 ${textClass}`}>
+                      {line.text.length > 0 ? line.text : " "}
+                    </span>
+                  </div>
+                  {comments.below(line)}
+                </Fragment>
               );
             })}
           </div>

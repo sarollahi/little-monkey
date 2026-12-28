@@ -7,6 +7,7 @@ import {
   type RoutingSensitivity,
   type RoutingTaskClass,
 } from "../lib/modelRouting";
+import { translate } from "../lib/i18n";
 
 /**
  * The user's authored dispatch policies, in
@@ -47,7 +48,7 @@ interface PersistedShape {
 export function defaultRoutingPolicy(): RoutingPolicy {
   return {
     id: crypto.randomUUID(),
-    name: "New policy",
+    name: translate("NewName.policy"),
     enabled: false,
     taskClasses: [],
     preferredTargetKeys: [],

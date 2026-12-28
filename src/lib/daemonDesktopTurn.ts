@@ -1,4 +1,5 @@
 import { demoteInlineSystemMessages } from "./llamaClient";
+import type { RemoteWorkspace } from "./remoteWorkspace";
 import type { ChatContentPart, ChatMessage } from "./llamaClient";
 import { isTauri } from "@tauri-apps/api/core";
 import type { ResolvedTarget } from "./turnEngine";
@@ -16,10 +17,12 @@ import {
 import {
   getRun,
   loadRunEvents,
+  type ContextSnapshotWire,
   type ModelTargetSnapshotWire,
   type PermissionPolicySnapshotWire,
   type RunEventEnvelopeWire,
   type RunRecord,
+  type UsageSnapshotWire,
   type WorkspaceContextWire,
 } from "./runProtocol";
 import {
@@ -29,10 +32,13 @@ import {
   workspaceToRunWire,
 } from "./durableRun";
 import { ingressTurnResume, ingressTurnShow, isRefusedResume } from "./ingressClient";
+import { turnTimeoutSeconds } from "./turnLimits";
 import type { ModelTargetSnapshot } from "./modelTargets";
 import type { PermissionMode } from "../store/permissionStore";
 import type { WorkspaceRootInfo } from "../store/workspaceStore";
 import type { McpServerInfo } from "../store/mcpStore";
+import { stillOpen, withApproval, type RunApproval } from "./runApproval";
+import { closeSteps, withStep, type TurnStep } from "./turnSteps";
 
 export const DAEMON_DESKTOP_TURN_SCHEMA_VERSION = 4 as const;
 const ACTIVE_TURNS_KEY = "little-monkey-daemon-desktop-turns-v1";
@@ -81,6 +87,29 @@ interface FrozenToolProfileWire {
   verify_max_rounds: number;
   standards_checker_command_ids: string[];
   subagents_enabled: boolean;
+  /** Only written when on: the runner takes a missing one as off. */
+  chat_search_enabled?: true;
+  /** Likewise. */
+  pictures_enabled?: true;
+  /** Likewise. */
+  page_check_enabled?: true;
+}
+
+/** The context settings the runner follows for this turn. */
+export interface FrozenContextPolicyWire {
+  enabled: boolean;
+  threshold_percent: number;
+  summarize: boolean;
+  /** What the app believes the model's window to be. The runner prefers what
+   * the model's own runtime reports. */
+  limit_tokens: number | null;
+}
+
+/** Where the turn stands in its chat, so that what it changes can be reverted there. */
+export interface FrozenCheckpointWire {
+  anchor_index: number;
+  label: string;
+  max_keep: number;
 }
 
 interface FrozenMcpServerWire {
@@ -134,6 +163,10 @@ interface DesktopTurnRecipe {
      * — not one re-derived from the prompt at execution time — and so the
      * durable policy, not this process, owns what happens when it is unmet. */
     workspace_mutation_required: boolean;
+    context_policy: FrozenContextPolicyWire;
+    checkpoint?: FrozenCheckpointWire;
+    /** Set instead of `workspace` when the chat works on another computer. */
+    remote_workspace?: RemoteWorkspace;
   };
 }
 
@@ -147,13 +180,24 @@ export interface BuildDaemonDesktopRecipeOptions {
   resolvedTarget: ResolvedTarget;
   targetSnapshot: ModelTargetSnapshot;
   roots: readonly WorkspaceRootInfo[];
+  /** With this, `roots` must be empty. */
+  remoteWorkspace?: RemoteWorkspace | null;
   permissionMode: PermissionMode;
   allowNetwork: boolean;
   memoryEnabled: boolean;
   verifyEnabled: boolean;
   verifyMaxRounds: number;
+  /** Rounds of tool calls before the turn stops with a progress report. */
+  maxToolRounds: number;
+  contextPolicy: FrozenContextPolicyWire;
+  checkpoint?: FrozenCheckpointWire;
   standardsCheckerCommandIds?: readonly string[];
   subagentsEnabled: boolean;
+  chatSearchEnabled: boolean;
+  /** Whether the target sees pictures, so that a tool may show it one. */
+  picturesEnabled?: boolean;
+  /** Whether the project's page is loaded again after the turn changed files. */
+  pageCheckEnabled?: boolean;
   effort: FrozenGenerationSettingsWire["effort"];
   generation?: Partial<Omit<FrozenGenerationSettingsWire, "effort">>;
   mcpServers: readonly McpServerInfo[];
@@ -170,6 +214,12 @@ export interface ActiveDaemonDesktopTurn {
   assistantIndex: number;
   lastSequence: number;
   output: string;
+  /** What `output` belongs with, from the same events. */
+  steps?: readonly TurnStep[];
+  /** The checkpoints of the turn's runs, from the same events. */
+  checkpoints?: readonly string[];
+  /** What the run waits for, whose event is before `lastSequence` too. */
+  approval?: RunApproval;
   /** Which of the operator's own surfaces submitted the turn — the origin half
    * of its durable identity, needed to ask the backend about it. Absent on a
    * link stored by an older build, which was always the composer. */
@@ -182,16 +232,29 @@ export interface ActiveDaemonDesktopTurn {
 
 export interface DaemonTurnProjection {
   output: string;
+  steps: readonly TurnStep[];
+  /** What the turn changed is recorded in these, one for each of its runs. */
+  checkpoints: readonly string[];
   status: string;
   terminal: boolean;
   terminalStatus: RunRecord["status"] | null;
   error: string | null;
   summary: string | null;
   lastSequence: number;
+  /** All tokens the run has used so far, and when that was last measured. */
+  usage?: { total: UsageSnapshotWire; atMs: number };
+  /** What the run's latest prompt was made of. */
+  context?: ContextSnapshotWire;
+  /** What the run waits for, as long as it can be answered. */
+  approval?: RunApproval;
 }
 
 export interface WatchDaemonTurnCallbacks {
   onProjection: (projection: DaemonTurnProjection) => void;
+  /** The run used more tokens. `total` counts from the run's start, and a
+   * replay after a restart reports it again. */
+  onUsage?: (run: RunRecord, total: UsageSnapshotWire, atMs: number) => void;
+  onContext?: (context: ContextSnapshotWire) => void;
   onLinkChanged?: (link: ActiveDaemonDesktopTurn) => void;
 }
 
@@ -350,8 +413,8 @@ export async function buildDaemonDesktopRecipe(
     system: options.systemPrompt,
     prompt: options.userText.trim() || "Attachment turn",
     params: {},
-    max_iterations: 25,
-    timeout_seconds: 30 * 60,
+    max_iterations: options.maxToolRounds,
+    timeout_seconds: turnTimeoutSeconds(options.maxToolRounds),
     output: { json: true },
     desktop_turn: {
       schema_version: DAEMON_DESKTOP_TURN_SCHEMA_VERSION,
@@ -377,12 +440,18 @@ export async function buildDaemonDesktopRecipe(
         verify_max_rounds: options.verifyMaxRounds,
         standards_checker_command_ids: [...new Set(options.standardsCheckerCommandIds ?? [])].sort(),
         subagents_enabled: options.subagentsEnabled,
+        ...(options.chatSearchEnabled ? { chat_search_enabled: true } : {}),
+        ...(options.picturesEnabled ? { pictures_enabled: true } : {}),
+        ...(options.pageCheckEnabled ? { page_check_enabled: true } : {}),
       },
       mcp_servers: await frozenMcpServers(options.mcpServers),
       attached_stack_ids: [...options.attachedStackIds],
       attached_stack_names: [...options.attachedStackNames],
       attachments,
       workspace_mutation_required: options.workspaceMutationRequired,
+      context_policy: options.contextPolicy,
+      ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
+      ...(options.remoteWorkspace ? { remote_workspace: options.remoteWorkspace } : {}),
     },
   };
 }
@@ -575,6 +644,9 @@ export async function submitDurableResume(
 function emptyProjection(link: ActiveDaemonDesktopTurn): DaemonTurnProjection {
   return {
     output: link.output,
+    steps: link.lastSequence > 0 ? link.steps ?? [] : [],
+    checkpoints: link.checkpoints ?? [],
+    approval: stillOpen(link.approval),
     status: "Queued in the resident runner…",
     terminal: false,
     terminalStatus: null,
@@ -594,6 +666,12 @@ export function projectDaemonTurnEvents(
     if (envelope.sequence <= next.lastSequence) continue;
     next.lastSequence = envelope.sequence;
     const event = envelope.event;
+    if ((event.type === "usage_recorded" || event.type === "completed") && event.payload.usage) {
+      next.usage = { total: event.payload.usage, atMs: envelope.occurred_at_ms };
+    }
+    if (event.type === "usage_recorded" && event.payload.context) next.context = event.payload.context;
+    next.steps = withStep(next.steps, event, next.output.length);
+    next.approval = withApproval(next.approval, envelope, next.steps);
     switch (event.type) {
       case "queued": next.status = "Queued in the resident runner…"; break;
       case "started": next.status = "Resident agent is working…"; break;
@@ -604,11 +682,6 @@ export function projectDaemonTurnEvents(
       case "tool_proposed": next.status = `Preparing ${event.payload.tool_name}…`; break;
       case "tool_started": next.status = "Running an approved tool…"; break;
       case "permission_requested": next.status = `Waiting for approval: ${event.payload.tool_name}`; break;
-      case "awaiting_approval":
-        next.status = event.payload.reason
-          ? `Waiting for approval: ${event.payload.reason}`
-          : "Waiting for approval from the authorized operator.";
-        break;
       case "permission_decided":
         next.status = "Permission decision recorded; resident agent continuing…"; break;
       case "verification_finished":
@@ -618,6 +691,11 @@ export function projectDaemonTurnEvents(
         break;
       case "external_mutation_prepared":
         next.status = "External operation prepared; awaiting confirmed outcome."; break;
+      case "checkpoint_linked":
+        if (event.payload.kind === "workspace" && !next.checkpoints.includes(event.payload.checkpoint_id)) {
+          next.checkpoints = [...next.checkpoints, event.payload.checkpoint_id];
+        }
+        break;
       case "external_mutation_confirmed":
         next.status = "External operation confirmed in durable ledger."; break;
       case "paused": next.status = "Background turn paused."; break;
@@ -636,8 +714,11 @@ export function projectDaemonTurnEvents(
   } else if (run?.status === "cancelling") {
     next.status = "Resident agent cancellation requested.";
   }
+  next.approval = run?.status === "cancelling" ? undefined : stillOpen(next.approval);
   if (run?.status && ["succeeded", "failed", "cancelled", "needs_reconciliation"].includes(run.status)) {
     next.terminal = true;
+    next.approval = undefined;
+    next.steps = closeSteps(next.steps);
     next.terminalStatus = run.status;
     if (run.status === "needs_reconciliation" && !next.error) {
       next.error = "A prior external operation has an ambiguous outcome; inspection is required.";
@@ -709,6 +790,9 @@ interface DurableFollowUp {
   /** A continuation the backend submitted. The UI watches it; it never starts
    * it — see the ownership boundary in `agentLoop.ts`. */
   runId?: string;
+  /** The continuation goes on where a cut-off run ended, instead of replacing
+   * its answer. */
+  goesOn?: boolean;
   /** The contract's own verdict, to be shown in place of an answer that claimed
    * a change it did not make. */
   failure?: string;
@@ -724,20 +808,26 @@ interface DurableFollowUp {
 async function durableFollowUp(
   link: ActiveDaemonDesktopTurn,
   watched: ReadonlySet<string>,
+  failed: boolean,
 ): Promise<DurableFollowUp | null> {
   const deadline = Date.now() + CONTRACT_SETTLE_TIMEOUT_MS;
   for (;;) {
     const detail = await ingressTurnShow(link.source ?? "desktop", link.sessionId, link.turnId)
       .catch(() => null);
     const turn = detail?.turn ?? null;
-    // No durable row (an older daemon, or a turn that never reached ingress)
-    // and nothing that promised a change: there is nothing to follow.
-    if (!turn || !turn.mutation_required) return null;
-    const unwatched = (detail?.continuations ?? []).filter(
-      (child) => child.run_id !== null && !watched.has(child.run_id),
-    );
-    const continuation = unwatched[unwatched.length - 1];
-    if (continuation?.run_id) return { runId: continuation.run_id };
+    // No durable row: an older daemon, or a turn that never reached ingress.
+    if (!turn) return null;
+    const continuations = detail?.continuations ?? [];
+    // Oldest first, so what follows this run stands behind it.
+    const next = continuations
+      .slice(continuations.findIndex((child) => child.run_id === link.runId) + 1)
+      .find((child) => child.run_id !== null && !watched.has(child.run_id)
+        // The runner queues the rest of a cut-off turn before its run fails. A
+        // turn the person froze and resumed is not that.
+        && (child.continuation_kind === "resume" ? failed : turn.mutation_required));
+    if (next?.run_id) return { runId: next.run_id, goesOn: next.continuation_kind === "resume" };
+    // Nothing that promised a change: there is nothing more to follow.
+    if (!turn.mutation_required) return null;
     if (turn.mutation_state === "unmet" || turn.mutation_state === "interrupted") {
       return { failure: turn.mutation_detail ?? undefined };
     }
@@ -798,6 +888,7 @@ export async function watchDaemonDesktopTurn(
         consecutiveReadFailures++;
         projection = {
           ...projection,
+          approval: stillOpen(projection.approval),
           status: `Reconnecting to resident runner (attempt ${consecutiveReadFailures}): ${String(error)}`,
         };
         callbacks.onProjection(projection);
@@ -874,27 +965,48 @@ export async function watchDaemonDesktopTurn(
       const caughtUp = typeof run.lastSequence !== "number" ||
         pageEnd >= run.lastSequence;
       const observableRun = caughtUp ? run : { ...run, status: "running" as const };
+      const { usage: usedBefore, context: contextBefore } = projection;
       projection = projectDaemonTurnEvents(projection, events, observableRun);
-      link = { ...link, lastSequence: projection.lastSequence, output: projection.output };
+      if (projection.usage && projection.usage !== usedBefore) {
+        callbacks.onUsage?.(run, projection.usage.total, projection.usage.atMs);
+      }
+      if (projection.context && projection.context !== contextBefore) callbacks.onContext?.(projection.context);
+      link = {
+        ...link,
+        lastSequence: projection.lastSequence,
+        output: projection.output,
+        steps: projection.steps,
+        checkpoints: projection.checkpoints,
+        approval: projection.approval,
+      };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
       callbacks.onProjection(projection);
       if (projection.terminal) {
         // The operator asked to stop; a stopped turn is not corrected.
         if (signal.aborted) return projection;
-        const followUp = await durableFollowUp(link, watched);
+        const followUp = await durableFollowUp(link, watched, projection.terminalStatus === "failed");
         if (followUp?.runId) {
           // The durable backend is running a continuation of this same accepted
           // turn. Its answer replaces the one that claimed a change it did not
           // make, exactly as the in-process loop used to discard that answer —
-          // except that the attempt is a durable run this only watches.
+          // except that the attempt is a durable run this only watches. The rest
+          // of a cut-off turn is added to what the turn had shown until then.
           const finished = link.runId;
+          const before = followUp.goesOn
+            // Every run numbers its steps from the start again.
+            ? projection.steps.map((step) => ({ ...step, id: `${finished}/${step.id}` }))
+            : [];
+          const output = followUp.goesOn && projection.output ? `${projection.output.trimEnd()}\n\n` : "";
           watched.add(followUp.runId);
-          link = { ...link, runId: followUp.runId, lastSequence: 0, output: "" };
+          link = { ...link, runId: followUp.runId, lastSequence: 0, output, steps: before };
           removeActiveDaemonTurn(finished);
           projection = {
             ...emptyProjection(link),
-            status: "Making the requested workspace change…",
+            steps: before,
+            status: followUp.goesOn
+              ? "Going on after an interruption…"
+              : "Making the requested workspace change…",
           };
           saveActiveDaemonTurn(link);
           callbacks.onLinkChanged?.(link);
@@ -905,6 +1017,7 @@ export async function watchDaemonDesktopTurn(
           projection = {
             ...projection,
             output: "",
+            steps: projection.steps.map((step) => ({ ...step, at: 0 })),
             error: followUp.failure,
             terminalStatus: "failed",
           };

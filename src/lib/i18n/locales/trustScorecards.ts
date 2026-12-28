@@ -1,9 +1,7 @@
 /**
- * Trust Scorecards (ROADMAP.md Phase 7, item 28) — English source strings,
- * spread into every locale's dictionary below with a REAL translation per
- * locale (see `de.ts`/`fr.ts`/etc.), matching this app's normal per-locale
- * i18n convention rather than the shared-English-only shortcut a few older
- * feature areas (`runs.ts`, `crew.ts`, …) still use.
+ * Trust Scorecards (ROADMAP.md Phase 7, item 28): the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const trustScorecardsLocale: Record<string, string> = {
   "AppMenu.trustScorecards": "Trust Scorecards",

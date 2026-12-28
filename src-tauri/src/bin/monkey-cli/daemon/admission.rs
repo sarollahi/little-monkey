@@ -24,10 +24,11 @@ use little_monkey_lib::runtime_adapter::{
 
 /// One accelerator device, as a thing the scheduler reserves against.
 ///
-/// `index` is the runtime's own device ordinal — what `--main-gpu` and a position
-/// in `--tensor-split` mean, and what [`AcceleratorDevice::index`] carries. It is
-/// **not** an index into any vector here, which matters because a machine can
-/// enumerate devices 0 and 2 with nothing at 1.
+/// `index` is the card's position in the hardware snapshot — for chosen cards the
+/// position in the engine's `--device` and `--tensor-split` — and what
+/// [`AcceleratorDevice::index`] carries. It is **not** an index into any vector
+/// here, which matters because a machine can enumerate devices 0 and 2 with
+/// nothing at 1.
 ///
 /// `None` is the machine that advertised accelerator memory without enumerating
 /// any device: an older snapshot, or a detector that only ever reported a sum.
@@ -136,6 +137,18 @@ pub enum Reservation {
     /// bound it does not use. That is the difference between a scheduler and a
     /// queue that counts to four.
     Remote,
+    /// A local model that a server this run did not start is already serving.
+    ///
+    /// The run only connects to it, so it makes nothing resident: the weights
+    /// and the context were allocated when that server started, and the hardware
+    /// probe's free figure is already lower by that much. Reserving the model
+    /// here would ask for the same memory twice, and hold a desktop turn forever
+    /// behind the very model that is loaded to answer it.
+    ///
+    /// It has no model key on purpose. Whoever started the server owns that
+    /// memory, so this run must not let a later job that *does* load the model
+    /// be admitted as though the bytes had been paid for.
+    Served,
     /// A local model whose footprint nothing installed on this machine knows.
     ///
     /// Deliberately a third case rather than a zero-byte [`Self::Local`].
@@ -171,7 +184,7 @@ impl Reservation {
     /// The resident model this job holds, if it holds one.
     pub fn model_key(&self) -> Option<&str> {
         match self {
-            Self::Remote | Self::Unmeasured { .. } => None,
+            Self::Remote | Self::Served | Self::Unmeasured { .. } => None,
             Self::Local { model_key, .. } => Some(model_key),
         }
     }
@@ -519,7 +532,7 @@ pub fn fit(
     profile_ceiling_bytes: Option<u64>,
 ) -> Fit {
     let model = match reservation {
-        Reservation::Remote => {
+        Reservation::Remote | Reservation::Served => {
             return Fit::Fits {
                 claim: ZERO_MEMORY,
                 devices: Vec::new(),
@@ -723,6 +736,7 @@ mod tests {
                     total_memory_bytes: Some(vram_gib * GIB),
                     available_memory_bytes: Some(free_vram_gib * GIB),
                     devices: Vec::new(),
+                    chosen_shares: Vec::new(),
                 }],
             ),
         }
@@ -968,6 +982,7 @@ mod tests {
                             available_memory_bytes: Some(free_gib[1] * GIB),
                         },
                     ],
+                    chosen_shares: Vec::new(),
                 }],
             ),
         }
@@ -1223,6 +1238,7 @@ mod tests {
                 total_memory_bytes: Some(32 * GIB),
                 available_memory_bytes: Some(32 * GIB),
                 devices: Vec::new(),
+                chosen_shares: Vec::new(),
             }],
         );
         match fit_idle(

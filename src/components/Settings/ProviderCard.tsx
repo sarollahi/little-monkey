@@ -1,12 +1,14 @@
 import { useCallback, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { confirmAction } from "../../lib/confirmAction";
 import { errorMessage as formatError } from "../../lib/errors";
 import { Button, ModelListRow, StatusPill } from "../ui";
 import { providerIsConnected, useModelStore, type ProviderConfig, type ProviderModelInfo } from "../../store/modelStore";
 import { isVisionCapableProviderModel } from "../../lib/visionModels";
 import { cloudModelRetirementWarning } from "../../lib/modelRetirement";
 import { useSettingsStore } from "../../store/settingsStore";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 /** Model lists past this size get a filter input above them (OpenRouter alone returns 400+). */
 const FILTER_THRESHOLD = 8;
@@ -97,7 +99,7 @@ export function ProviderCard({ provider }: ProviderCardProps) {
   }, [oauthBusy, refreshProviders, refreshProviderModels]);
 
   const handleRemoveKey = useCallback(async () => {
-    if (!window.confirm(t("ProviderCard.confirmRemoveKey", { label: provider.label }))) return;
+    if (!(await confirmAction(t("ProviderCard.confirmRemoveKey", { label: provider.label })))) return;
     await removeProviderKey(provider.id);
     setApiKey("");
   }, [provider.id, provider.label, removeProviderKey, t]);
@@ -114,7 +116,7 @@ export function ProviderCard({ provider }: ProviderCardProps) {
   }, [provider.id, refreshProviderModels]);
 
   const handleRemoveProvider = useCallback(async () => {
-    if (!window.confirm(t("ProviderCard.confirmRemoveProvider", { label: provider.label }))) return;
+    if (!(await confirmAction(t("ProviderCard.confirmRemoveProvider", { label: provider.label })))) return;
     await removeCustomProvider(provider.id);
   }, [provider.id, provider.label, removeCustomProvider, t]);
 
@@ -203,14 +205,14 @@ export function ProviderCard({ provider }: ProviderCardProps) {
         <div className="flex flex-col gap-1">
           <Button variant="secondary" size="sm" disabled={oauthBusy}
             onClick={() => void handleOpenRouterLogin()}>
-            {oauthBusy ? "Complete login in your browser…" : provider.has_key ? "Sign in with another OpenRouter account" : "Sign in with OpenRouter"}
+            {oauthBusy ? t("ProviderCard.completeLoginBrowser") : provider.has_key ? t("ProviderCard.signAnotherOpenrouterAccount") : t("ProviderCard.signOpenrouter")}
           </Button>
-          <p className="text-xs text-muted">Official OpenRouter OAuth PKCE. Creates a user-controlled API key in your OS keychain. OpenRouter model usage is billed by OpenRouter; this does not use another provider subscription.</p>
-          {oauthError && <p role="alert" className="text-xs text-danger">{oauthError}</p>}
-          {oauthConnected && <p role="status" className="text-xs text-success">OpenRouter connected.</p>}
+          <p className="text-xs text-muted">{t("ProviderCard.officialOpenrouterOauthPkceCreates")}</p>
+          {oauthError && <p role="alert" className="text-xs text-danger">{shownError(oauthError)}</p>}
+          {oauthConnected && <p role="status" className="text-xs text-success">{t("ProviderCard.openrouterConnected")}</p>}
         </div>
       )}
-      {errorMessage && <p className="text-xs text-danger">{errorMessage}</p>}
+      {errorMessage && <p className="text-xs text-danger">{shownError(errorMessage)}</p>}
 
       {providerIsConnected(provider) && providerModels.length > 0 && (
         <div className="flex flex-col gap-2">

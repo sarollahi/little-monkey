@@ -215,12 +215,38 @@ describe('runHeadlessAgent', () => {
       .mockResolvedValueOnce({
         content: 'Reviewed the file.', toolCalls: [], streamError: null, contentStarted: true,
       });
-    mocks.executeToolCall.mockResolvedValue('const fixed = true;');
+    mocks.executeToolCall.mockResolvedValue('1\tconst fixed = true;\n');
     const result = await runHeadlessAgent(baseParams({
       toolProfile: 'explore', requiredWorkspaceRoot: 'owned',
     }));
     expect(result.outcome).toBe('completed');
     expect(result.evidence.successfulFileReads).toEqual(['owned/src/fix.ts']);
+  });
+
+  it('counts a long file as covered only once its parts add up to all of it', async () => {
+    const readPart = (id: string, startLine: number) => ({
+      content: '',
+      toolCalls: [toolCall('read_file', id, JSON.stringify({ path: 'owned/src/long.ts', start_line: startLine }))],
+      streamError: null, contentStarted: true,
+    });
+    const done = { content: 'Reviewed.', toolCalls: [], streamError: null, contentStarted: true };
+    const first = '1\ta\n2\tb\n[Showing lines 1-2 of 3; the size limit for one read was reached. Continue with start_line=3.]';
+
+    mocks.attemptStream.mockResolvedValueOnce(readPart('read-1', 1)).mockResolvedValueOnce(done);
+    mocks.executeToolCall.mockResolvedValueOnce(first);
+    const partial = await runHeadlessAgent(baseParams({ toolProfile: 'explore', requiredWorkspaceRoot: 'owned' }));
+    expect(partial.evidence.executedTools).toEqual(['read_file']);
+    expect(partial.evidence.successfulFileReads).toBeUndefined();
+
+    mocks.attemptStream
+      .mockResolvedValueOnce(readPart('read-1', 1))
+      .mockResolvedValueOnce(readPart('read-2', 3))
+      .mockResolvedValueOnce(done);
+    mocks.executeToolCall
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce('3\tc\n[Showing lines 3-3 of 3.]');
+    const whole = await runHeadlessAgent(baseParams({ toolProfile: 'explore', requiredWorkspaceRoot: 'owned' }));
+    expect(whole.evidence.successfulFileReads).toEqual(['owned/src/long.ts']);
   });
 
   it('does not count a failed read as reviewed-file coverage', async () => {

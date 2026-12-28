@@ -4,7 +4,9 @@ import { ChevronDown, ChevronRight, Download, FileText, FolderOpen, Play, Plus, 
 import { Button, IconButton, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
 import { KnowledgeV2Panel } from "./KnowledgeV2Panel";
-import { useT } from "../../lib/i18n";
+import { confirmAction } from "../../lib/confirmAction";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 import { useModelStore } from "../../store/modelStore";
 import { useKnowledgeV2Store, type KnowledgeV2Staleness } from "../../store/knowledgeV2Store";
 import {
@@ -189,7 +191,7 @@ export function KnowledgePanel() {
 
   const handleDelete = useCallback(
     async (stack: KnowledgeStack) => {
-      if (!window.confirm(t("KnowledgePanel.confirmDelete", { name: stack.name }))) return;
+      if (!(await confirmAction(t("KnowledgePanel.confirmDelete", { name: stack.name })))) return;
       await removeStack(stack.id);
       if (expandedId === stack.id) setExpandedId(null);
     },
@@ -238,6 +240,7 @@ export function KnowledgePanel() {
 
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <select
+            aria-label={t("KnowledgePanel.selectDownloadedModelPlaceholder")}
             value={selectedEmbedModelPath}
             onChange={(event) => setSelectedEmbedModelPath(event.target.value)}
             className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -274,7 +277,7 @@ export function KnowledgePanel() {
         {embedModelPath && embedStatus === "ready" && (
           <p className="mt-1.5 truncate font-mono text-xs text-muted">{embedModelPath}</p>
         )}
-        {embedError && <p className="mt-1.5 text-xs text-danger">{embedError}</p>}
+        {embedError && <p className="mt-1.5 text-xs text-danger">{shownError(embedError)}</p>}
 
         {embeddingModels.length > 0 && (
           <div className="mt-3 border-t border-border pt-2.5">
@@ -332,6 +335,7 @@ export function KnowledgePanel() {
             />
             <div className="flex items-center gap-2">
               <select
+                aria-label={t("FieldName.embeddingSource")}
                 value={newBackend}
                 onChange={(event) => setNewBackend(event.target.value as EmbeddingBackend)}
                 className="h-8 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -342,6 +346,7 @@ export function KnowledgePanel() {
               </select>
               {newBackend === "llama" ? (
                 <select
+                  aria-label={t("KnowledgePanel.modelLabel")}
                   value={newModelId}
                   onChange={(event) => setNewModelId(event.target.value)}
                   className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
@@ -356,6 +361,7 @@ export function KnowledgePanel() {
               ) : newBackend === "extension" ? (
                 <>
                   <select
+                    aria-label={t("KnowledgePanel.selectEmbeddingExtension")}
                     value={newEmbeddingCapability
                       ? `${newEmbeddingCapability.extension_id}:${newEmbeddingCapability.capability_id}`
                       : ""}
@@ -397,7 +403,7 @@ export function KnowledgePanel() {
                 />
               )}
             </div>
-            {createError && <p className="text-xs text-danger">{createError}</p>}
+            {createError && <p className="text-xs text-danger">{shownError(createError)}</p>}
             <div className="flex justify-end gap-2">
               <Button
                 variant="ghost"
@@ -600,7 +606,7 @@ function StackRow({
                     {searching ? t("KnowledgePanel.searchingLabel") : t("KnowledgePanel.searchButton")}
                   </Button>
                 </div>
-                {searchError && <p className="mt-1.5 text-xs text-danger">{searchError}</p>}
+                {searchError && <p className="mt-1.5 text-xs text-danger">{shownError(searchError)}</p>}
                 {results && (
                   <ul className="mt-2 flex flex-col gap-1.5">
                     {results.length === 0 ? (

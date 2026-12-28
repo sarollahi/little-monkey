@@ -1,8 +1,7 @@
 /**
- * Local multi-profile identity (K23) — the Settings "Profiles" tab's strings.
- * English defaults; every other locale file imports this same slice and
- * overrides every key below with a real translation (see de.ts/fr.ts for the
- * pattern this repo follows for a new locale slice).
+ * Local multi-profile identity (K23), the Settings "Profiles" tab: the English
+ * texts. Every other language has its own in this folder, and
+ * `localeSync.test.ts` fails when one is missing.
  */
 export const profilesLocale: Record<string, string> = {
   "SettingsModal.tabProfiles": "Profiles",

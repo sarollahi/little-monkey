@@ -1,0 +1,1656 @@
+//! The agent uses the user's own Chrome, through the extension in
+//! `extensions/little-monkey-chrome`.
+//!
+//! Chrome starts our command line program for the extension and talks with it
+//! over its input and output (native messaging), so nothing listens on the
+//! network. That program is the go-between: it takes what a chat turn asks for
+//! out of a private directory, hands it to the extension, and writes back the
+//! answer; see [`crate::helper_requests`]. A question that the user types into
+//! the extension goes the other way, to the app.
+//!
+//! Which sites the agent may use is not decided here. The user allows each one in
+//! Chrome, and Chrome itself refuses the extension every other page.
+//!
+//! Pictures of a page, and a mouse and keyboard like the user's, need Chrome's
+//! `debugger` permission. With it that is no longer so: the extension has to keep
+//! to the allowed sites itself. Chrome has no way to ask for it later, so it is in
+//! the manifest only while the user wants it, and the extension reloads for it.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Once};
+use std::time::{Duration, Instant, SystemTime};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{Emitter, Manager};
+
+use crate::helper_requests::{self, Answer};
+use crate::m4_runtime::atomic_write_private;
+
+/// The ID from the Chrome Web Store. It follows from `key` in the extension's
+/// manifest, so a copy that is loaded from a folder has it too.
+const EXTENSION_ID: &str = "fmoedbhkgjpkiooempmnehmeibafimno";
+/// The same extension from Opera's store, which signs it with a key of its own.
+const OPERA_STORE_ID: &str = "kokjfkpbmicpnbobanjgdibbjljncgka";
+/// The name the extension asks Chrome for.
+const HOST: &str = "com.littlemonkey.browser";
+
+/// Below the app's data directory, and the same for all profiles: there is one
+/// Chrome, and it knows nothing of them.
+const DIRECTORY: &str = "chrome";
+/// What the user loads into Chrome.
+const EXTENSION: &str = "extension";
+const PROGRAM: &str = "program";
+const CONNECTIONS: &str = "connections";
+/// The same for Firefox, with a manifest of its own.
+const FIREFOX: &str = "firefox";
+const MANIFEST: &str = "manifest.json";
+const FIREFOX_MANIFEST: &str = "manifest.firefox.json";
+/// The id that the extension gives itself in Firefox.
+const FIREFOX_ID: &str = "browser@little-monkey";
+/// Safari finds its extension in the app itself, where a small part of ours
+/// (`src-tauri/safari`) starts this program. The folder only says that the user
+/// has set it up.
+const SAFARI: &str = "safari";
+const SAFARI_ID: &str = "com.littlemonkey.app.safari";
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const SAFARI_PART: &str = "PlugIns/LittleMonkeySafari.appex";
+const QUESTIONS: &str = "questions";
+/// Where a browser looks for the programs that its extensions may start.
+const HOSTS_FOLDER: &str = "NativeMessagingHosts";
+/// The chats that are shown beside a page, while any is.
+const PANELS: &str = "panels.json";
+/// There while the user wants the extension to have `debugger`. In the directory
+/// of a connection: while the extension at its end has it.
+const CONTROL: &str = "control";
+const CONTROL_PERMISSION: &str = "debugger";
+
+/// Longer than the extension may wait for the user and for the page together.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(100);
+const QUESTION_TIMEOUT: Duration = Duration::from_secs(8);
+/// Chrome takes no longer message than this from us.
+const MAX_TO_CHROME: usize = 1024 * 1024;
+const MAX_FROM_CHROME: usize = 8 * 1024 * 1024;
+/// A part of a file, before base64 makes it a third longer. A multiple of three,
+/// so that the parts can be put together as they are.
+const FILE_PART: usize = 600 * 1024;
+/// All files of one step together.
+pub const MAX_UPLOAD: u64 = 10 * 1024 * 1024;
+const MAX_QUESTION_CHARS: usize = 20_000;
+const NOT_CONNECTED: &str = "Chrome is not connected. The user can open Chrome, and set the extension up under Settings → Chrome.";
+/// How often a running extension is compared with the one on the disk.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
+
+macro_rules! extension_files {
+    ($($name:literal),* $(,)?) => {
+        &[$(($name, include_bytes!(concat!("../../extensions/little-monkey-chrome/", $name)))),*]
+    };
+}
+
+const FILES: &[(&str, &[u8])] = extension_files![
+    "manifest.json",
+    "manifest.firefox.json",
+    "background.js",
+    "control.js",
+    "inspect.js",
+    "page.js",
+    "markdown.js",
+    "panel.html",
+    "panel.css",
+    "panel.js",
+    "popup.html",
+    "popup.css",
+    "popup.js",
+    "safari.js",
+    "site.js",
+    "icons/32.png",
+    "icons/128.png",
+    "_locales/de/messages.json",
+    "_locales/en/messages.json",
+    "_locales/es/messages.json",
+    "_locales/es_419/messages.json",
+    "_locales/fr/messages.json",
+    "_locales/hi/messages.json",
+    "_locales/id/messages.json",
+    "_locales/it/messages.json",
+    "_locales/ja/messages.json",
+    "_locales/ko/messages.json",
+    "_locales/pt_BR/messages.json",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Action {
+    Tabs,
+    Open {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+    },
+    Read {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default)]
+        from: u32,
+    },
+    Click {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        how: Option<How>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+    },
+    /// Without an element: where the cursor is.
+    Type {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        text: String,
+        #[serde(default)]
+        submit: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+    },
+    Scroll {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default)]
+        up: bool,
+    },
+    /// Puts files into a page. [`upload`] brings them along.
+    Upload {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        element: u32,
+        files: Vec<FileNote>,
+    },
+    /// Like [`Action::Read`], with a picture of the part in view.
+    Look {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+    },
+    /// Says what a step would meet, so that the user can be asked about that.
+    Target {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<u32>,
+    },
+    /// What the page reported.
+    Console {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<String>,
+    },
+    /// What the page loaded, or the answer to one of those requests.
+    Network {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<u32>,
+        #[serde(default)]
+        from: u32,
+    },
+    Hover {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+    },
+    Drag {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        from: Place,
+        to: Place,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen_to: Option<Seen>,
+    },
+    Press {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        key: String,
+        times: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Seen>,
+    },
+}
+
+/// What a page learns about a file, and where its content waits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileNote {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The name of its [`waiting_file`].
+    pub file: String,
+    /// What the user is told: where it is in the project, and how large.
+    #[serde(skip)]
+    pub shown: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum How {
+    Double,
+    Right,
+}
+
+/// A numbered element, or a point in the last picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub element: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<u32>,
+}
+
+/// What was there when the user was asked. The extension does nothing when it
+/// meets something else.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seen {
+    pub kind: String,
+    pub name: String,
+}
+
+fn directory() -> Result<PathBuf, String> {
+    crate::app_paths::base_data_dir()
+        .map(|dir| dir.join(DIRECTORY))
+        .ok_or_else(|| "Could not resolve the app data directory".to_string())
+}
+
+// ---------------------------------------------------------------- the runner
+
+/// Whether a Chrome with the extension is there to answer.
+pub fn is_connected() -> bool {
+    directory().is_ok_and(|directory| connection(&directory).is_some())
+}
+
+/// Whether that Chrome can take pictures, and has a mouse and keyboard for us.
+pub fn has_control() -> bool {
+    directory().is_ok_and(|directory| {
+        connection(&directory).is_some_and(|connection| connection.join(CONTROL).is_file())
+    })
+}
+
+/// Has the extension carry out `action`. Blocks until then.
+pub fn request(action: &Action) -> Answer {
+    request_in(&directory()?, action)
+}
+
+/// Has the extension put `contents` into a page. `action` is an
+/// [`Action::Upload`] with a note for each of them. Blocks until then.
+pub fn upload(action: &Action, contents: &[Vec<u8>]) -> Answer {
+    upload_in(&directory()?, action, contents)
+}
+
+fn upload_in(directory: &Path, action: &Action, contents: &[Vec<u8>]) -> Answer {
+    let Action::Upload { files, .. } = action else {
+        return Err("This step has no files".to_string());
+    };
+    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
+    let waiting: Vec<PathBuf> = files
+        .iter()
+        .filter_map(|note| waiting_file(&connection, &note.file))
+        .collect();
+    let put = waiting
+        .iter()
+        .zip(contents)
+        .try_for_each(|(path, content)| atomic_write_private(path, content, false));
+    let answer =
+        put.and_then(|()| helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome"));
+    for path in waiting {
+        let _ = fs::remove_file(path);
+    }
+    answer
+}
+
+/// Where the content of a file is until the go-between hands it to Chrome.
+fn waiting_file(connection: &Path, file: &str) -> Option<PathBuf> {
+    let plain = !file.is_empty() && file.chars().all(|letter| letter.is_ascii_alphanumeric());
+    plain.then(|| connection.join(format!("{file}.file")))
+}
+
+fn request_in(directory: &Path, action: &Action) -> Answer {
+    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
+    helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome")
+}
+
+/// Several browsers can be connected. The one that was opened last is the one
+/// that the user is most likely looking at.
+fn connection(directory: &Path) -> Option<PathBuf> {
+    connections(directory)
+        .into_iter()
+        .filter_map(|path| Some((helper_requests::helper_since(&path)?, path)))
+        .max()
+        .map(|(_, path)| path)
+}
+
+fn connections(directory: &Path) -> Vec<PathBuf> {
+    fs::read_dir(directory.join(CONNECTIONS))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect()
+}
+
+// ------------------------------------------------------------- the go-between
+
+/// Whether a browser started this program. Chrome passes the extension then, as
+/// our part in Safari does, and Firefox the file that names this program, and the
+/// extension after it.
+pub fn is_started_by_browser(arguments: &[String]) -> bool {
+    arguments.first().is_some_and(|first| {
+        first.starts_with("chrome-extension://")
+            || first.starts_with("safari-web-extension://")
+            || first.ends_with(".json") && first.contains(HOST) && arguments.len() > 1
+    })
+}
+
+/// What a browser of the Chrome family calls our extension, by where it is from.
+/// Opera looks for this program where Chrome does, too, so each gets them all.
+fn chromium_origins() -> [String; 2] {
+    [EXTENSION_ID, OPERA_STORE_ID].map(|id| format!("chrome-extension://{id}/"))
+}
+
+/// The folder of the extension that started this program.
+fn started_for(arguments: &[String]) -> Option<&'static str> {
+    let first = arguments.first()?;
+    let origin = format!("{}/", first.trim_end_matches('/'));
+    if chromium_origins().contains(&origin) {
+        return Some(EXTENSION);
+    }
+    if *first == format!("safari-web-extension://{SAFARI_ID}") {
+        return Some(SAFARI);
+    }
+    let firefox = is_started_by_browser(arguments) && arguments.get(1)? == FIREFOX_ID;
+    firefox.then_some(FIREFOX)
+}
+
+/// Passes messages on until the browser closes the connection.
+pub fn go_between(arguments: &[String]) -> Result<(), String> {
+    let folder =
+        started_for(arguments).ok_or("Only the Little Monkey extension can use this program")?;
+    let directory = directory()?;
+    // Our part in Safari comes with the app, whether the user set it up or not.
+    if folder == SAFARI && !directory.join(folder).is_dir() {
+        return Err("The extension has not been set up in Little Monkey".to_string());
+    }
+    pass_on(&directory, folder, std::io::stdin(), std::io::stdout())
+}
+
+/// `folder` is where the app keeps the extension for this browser.
+fn pass_on(
+    directory: &Path,
+    folder: &str,
+    mut input: impl Read + Send + 'static,
+    output: impl Write + Send + 'static,
+) -> Result<(), String> {
+    for closed in connections(directory) {
+        if helper_requests::helper_since(&closed).is_none() {
+            let _ = fs::remove_dir_all(closed);
+        }
+    }
+    let own = directory
+        .join(CONNECTIONS)
+        .join(std::process::id().to_string());
+    helper_requests::open(&own)?;
+
+    let chrome = Chrome(Arc::new(Mutex::new(output)));
+    let closed = Arc::new(AtomicBool::new(false));
+    let running = Arc::new(Mutex::new(None));
+    std::thread::spawn({
+        let (directory, own) = (directory.to_path_buf(), own.clone());
+        let (chrome, closed) = (chrome.clone(), closed.clone());
+        let running = running.clone();
+        move || {
+            let mut panels = BTreeSet::new();
+            while let Ok(Some(message)) = read_message(&mut input) {
+                if message["type"] == "hello" {
+                    let control = message["control"] == true;
+                    if control {
+                        let _ = fs::write(own.join(CONTROL), []);
+                    }
+                    let version = message["version"].as_str().unwrap_or_default();
+                    if let Ok(mut running) = running.lock() {
+                        *running = Some(edition(version, control));
+                    }
+                    continue;
+                }
+                if let (Some("panel"), Some(panel)) =
+                    (message["type"].as_str(), message["panel"].as_str())
+                {
+                    if message["op"] == "close" {
+                        panels.remove(panel);
+                    } else {
+                        panels.insert(panel.to_string());
+                    }
+                }
+                receive(&directory, &own, &chrome, message);
+            }
+            // The browser is gone, and its panels had no time to say so.
+            for panel in panels {
+                let close = json!({ "type": "panel", "panel": panel, "op": "close" });
+                let _ = ask_app(&directory.join(QUESTIONS), close);
+            }
+            closed.store(true, Ordering::Release);
+        }
+    });
+    let mut looked: Option<Instant> = None;
+    let mut shown = None;
+    // The directory goes when the user removes the extension in the settings.
+    while !closed.load(Ordering::Acquire) && helper_requests::is_open(&own) {
+        let running = running.lock().ok().and_then(|running| running.clone());
+        let due = looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN);
+        if let Some(running) = running.filter(|_| due) {
+            looked = Some(Instant::now());
+            // The extension reloads once for each, so it may hear of it again.
+            if let Some(version) = other_edition(&directory.join(folder), &running) {
+                let _ = chrome.send(&json!({ "type": "reload", "version": version }));
+            }
+        }
+        let panels = changed(&directory.join(PANELS));
+        if panels != shown {
+            // Without the file, no panel shows a chat.
+            let views = fs::read(directory.join(PANELS))
+                .ok()
+                .and_then(|views| serde_json::from_slice(&views).ok())
+                .unwrap_or_else(|| json!({}));
+            let _ = chrome.send(&json!({ "type": "panels", "views": views }));
+            shown = panels;
+        }
+        for (id, action) in helper_requests::take::<Value>(&own) {
+            let sent = send_files(&own, &chrome, &action)
+                .and_then(|()| chrome.send(&json!({ "id": &id, "action": action })));
+            if let Err(error) = sent {
+                let _ = helper_requests::answer(&own, &id, &Err(error));
+            }
+        }
+        std::thread::sleep(helper_requests::POLL_INTERVAL);
+    }
+    let _ = fs::remove_dir_all(&own);
+    Ok(())
+}
+
+/// Tells one state of a file from another. It is replaced as a whole.
+fn changed(path: &Path) -> Option<(SystemTime, u64)> {
+    let metadata = fs::metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
+}
+
+/// Sends the files of a step ahead of it, in parts that Chrome accepts.
+fn send_files<W: Write>(own: &Path, chrome: &Chrome<W>, action: &Value) -> Result<(), String> {
+    use base64::Engine;
+
+    let files = action["files"].as_array().map(Vec::as_slice);
+    for note in files.unwrap_or_default() {
+        let file = note["file"].as_str().unwrap_or_default();
+        let path = waiting_file(own, file).ok_or("This is not the name of a file")?;
+        let content = fs::read(&path).map_err(|error| error.to_string())?;
+        let _ = fs::remove_file(&path);
+        // An empty file has a part too, or it would seem lost.
+        for start in (0..content.len().max(1)).step_by(FILE_PART) {
+            let part = &content[start..content.len().min(start + FILE_PART)];
+            let data = base64::engine::general_purpose::STANDARD.encode(part);
+            chrome.send(&json!({ "type": "file", "file": file, "data": data }))?;
+        }
+    }
+    Ok(())
+}
+
+struct Chrome<W>(Arc<Mutex<W>>);
+
+impl<W> Clone for Chrome<W> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<W: Write> Chrome<W> {
+    fn send(&self, message: &Value) -> Result<(), String> {
+        let bytes = serde_json::to_vec(message).map_err(|error| error.to_string())?;
+        if bytes.len() > MAX_TO_CHROME {
+            return Err("This is more than Chrome accepts at once".to_string());
+        }
+        let length = u32::try_from(bytes.len()).map_err(|error| error.to_string())?;
+        let mut output = self
+            .0
+            .lock()
+            .map_err(|_| "The connection to Chrome is broken".to_string())?;
+        output
+            .write_all(&length.to_ne_bytes())
+            .and_then(|()| output.write_all(&bytes))
+            .and_then(|()| output.flush())
+            .map_err(|error| format!("Chrome closed the connection: {error}"))
+    }
+}
+
+/// The next message, or `None` once Chrome has closed the connection.
+fn read_message(input: &mut impl Read) -> Result<Option<Value>, String> {
+    let mut length = [0; 4];
+    if input.read_exact(&mut length).is_err() {
+        return Ok(None);
+    }
+    let length = u32::from_ne_bytes(length) as usize;
+    if length > MAX_FROM_CHROME {
+        return Err("Chrome sent more than expected".to_string());
+    }
+    let mut bytes = vec![0; length];
+    input
+        .read_exact(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+fn receive<W: Write + Send + 'static>(
+    directory: &Path,
+    own: &Path,
+    chrome: &Chrome<W>,
+    message: Value,
+) {
+    let id = message["id"].as_str().unwrap_or_default().to_string();
+    match message["type"].as_str() {
+        // On its own, because the app may take a moment, and answers must not wait.
+        Some("ask" | "panel") => {
+            let (directory, chrome) = (directory.join(QUESTIONS), chrome.clone());
+            std::thread::spawn(move || {
+                let mut answer = json!({ "type": "asked", "id": id });
+                if let Err(error) = ask_app(&directory, message) {
+                    answer["error"] = error.into();
+                }
+                let _ = chrome.send(&answer);
+            });
+        }
+        _ => {
+            let answer = match message.get("error").and_then(Value::as_str) {
+                Some(error) => Err(error.to_string()),
+                None => Ok(message["ok"].clone()),
+            };
+            let _ = helper_requests::answer(own, &id, &answer);
+        }
+    }
+}
+
+/// The extension that waits on the disk, when Chrome still runs another one.
+fn other_edition(extension: &Path, running: &str) -> Option<String> {
+    let manifest = fs::read(extension.join(MANIFEST)).ok()?;
+    let manifest: Value = serde_json::from_slice(&manifest).ok()?;
+    let control = manifest["permissions"]
+        .as_array()
+        .is_some_and(|all| all.iter().any(|one| one == CONTROL_PERMISSION));
+    let there = edition(manifest["version"].as_str()?, control);
+    (there != running).then_some(there)
+}
+
+/// The same version with and without the permission are two.
+fn edition(version: &str, control: bool) -> String {
+    format!("{version}{}", if control { " with control" } else { "" })
+}
+
+// ------------------------------------------------------------------- the app
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Page {
+    url: String,
+    title: String,
+    /// What was marked in the page. Empty when the whole page is meant.
+    selection: String,
+    text: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Question {
+    question: String,
+    page: Page,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PanelOp {
+    Open,
+    Close,
+    Send,
+    Stop,
+    Show,
+}
+
+/// See `browserPanel.ts`.
+#[derive(Debug, Serialize, Deserialize)]
+struct PanelStep {
+    panel: String,
+    op: PanelOp,
+    #[serde(default)]
+    chat: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    page: Option<Page>,
+}
+
+/// What the user does in the extension.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum FromUser {
+    /// In the popup: a question for a new chat.
+    Ask(Question),
+    /// In the panel beside a page, which shows a chat.
+    Panel(PanelStep),
+}
+
+fn ask_app(directory: &Path, message: Value) -> Result<(), String> {
+    let question: FromUser = serde_json::from_value(message).map_err(|error| error.to_string())?;
+    let text = match &question {
+        FromUser::Ask(question) => Some(&question.question),
+        FromUser::Panel(step) if step.op == PanelOp::Send => {
+            Some(step.text.as_ref().ok_or("There is no text to send")?)
+        }
+        FromUser::Panel(_) => None,
+    };
+    if text.is_some_and(|text| text.trim().is_empty() || text.chars().count() > MAX_QUESTION_CHARS)
+    {
+        return Err("The question is empty or too long".to_string());
+    }
+    if helper_requests::helper_since(directory).is_none() {
+        return Err("The Little Monkey window is closed".to_string());
+    }
+    helper_requests::request(directory, &question, QUESTION_TIMEOUT, "The app").map(|_| ())
+}
+
+/// Starts a new chat with each question from the extension, once the user has
+/// set it up.
+fn answer_questions(app: &tauri::AppHandle, directory: &Path) {
+    static STARTED: Once = Once::new();
+    let (app, directory) = (app.clone(), directory.join(QUESTIONS));
+    STARTED.call_once(|| {
+        std::thread::spawn(move || {
+            let ended = helper_requests::serve(&directory, |question| {
+                match &question {
+                    FromUser::Ask(question) => start_chat(&app, question),
+                    FromUser::Panel(step) => follow_panel(&app, step),
+                }
+                .map(|()| Value::Null)
+            });
+            if let Err(error) = ended {
+                eprintln!("chrome: questions from the extension do not arrive: {error}");
+            }
+        });
+    });
+}
+
+fn start_chat(app: &tauri::AppHandle, question: &Question) -> Result<(), String> {
+    app.emit_to(
+        "main",
+        "m7://compose",
+        json!({
+            "text": question.question.trim(),
+            "imageDataUrl": null,
+            "source": "chrome",
+            "utteranceId": null,
+            "newChat": true,
+            "page": question.page,
+        }),
+    )
+    .map_err(|error| error.to_string())?;
+    bring_to_front(app);
+    Ok(())
+}
+
+fn follow_panel(app: &tauri::AppHandle, step: &PanelStep) -> Result<(), String> {
+    app.emit_to("main", "chrome://panel", step)
+        .map_err(|error| error.to_string())?;
+    if step.op == PanelOp::Show {
+        bring_to_front(app);
+    }
+    Ok(())
+}
+
+fn bring_to_front(app: &tauri::AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+}
+
+fn show_panels(directory: &Path, views: &Value) -> Result<(), String> {
+    let path = directory.join(PANELS);
+    if views.as_object().is_none_or(serde_json::Map::is_empty) {
+        return match fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let views = serde_json::to_vec(views).map_err(|error| error.to_string())?;
+    // With room for what goes around it.
+    if views.len() > MAX_TO_CHROME - 1024 {
+        return Err("This is more than Chrome accepts at once".to_string());
+    }
+    atomic_write_private(&path, &views, true)
+}
+
+/// `views`: what each open panel shows, by the panel's id.
+#[tauri::command]
+pub async fn chrome_panels_show(views: Value) -> Result<(), String> {
+    show_panels(&directory()?, &views)
+}
+
+/// Brings what Chrome uses up to date with this version of the app.
+pub(crate) fn start(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let refreshed = directory().and_then(|directory| {
+            if ![EXTENSION, FIREFOX, SAFARI]
+                .iter()
+                .any(|folder| directory.join(folder).is_dir())
+            {
+                return Ok(());
+            }
+            // From before this start: nobody follows those chats any more.
+            show_panels(&directory, &Value::Null)?;
+            answer_questions(&app, &directory);
+            set_up_all(&directory)
+        });
+        if let Err(error) = refreshed {
+            eprintln!("chrome: the extension could not be brought up to date: {error}");
+        }
+    });
+}
+
+// ------------------------------------------------------------ setting it up
+
+struct Browser {
+    name: &'static str,
+    /// Where the browser keeps the user's profiles.
+    data: PathBuf,
+    /// Its place in the registry, on Windows.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    registry: &'static str,
+    /// The folders where it looks for this program, elsewhere.
+    #[cfg_attr(windows, allow(dead_code))]
+    hosts: Vec<PathBuf>,
+    /// Firefox, which takes manifests of its own.
+    firefox: bool,
+}
+
+/// The browsers that this extension runs in, as far as they are installed.
+fn browsers() -> Vec<Browser> {
+    #[cfg(target_os = "linux")]
+    let known = [
+        ("Google Chrome", "google-chrome", ""),
+        ("Google Chrome Beta", "google-chrome-beta", ""),
+        ("Google Chrome Dev", "google-chrome-unstable", ""),
+        ("Chromium", "chromium", ""),
+        ("Brave", "BraveSoftware/Brave-Browser", ""),
+        ("Microsoft Edge", "microsoft-edge", ""),
+        ("Vivaldi", "vivaldi", ""),
+        ("Opera", "opera", ""),
+    ];
+    #[cfg(target_os = "macos")]
+    let known = [
+        ("Google Chrome", "Google/Chrome", ""),
+        ("Google Chrome Beta", "Google/Chrome Beta", ""),
+        ("Google Chrome Dev", "Google/Chrome Dev", ""),
+        ("Google Chrome Canary", "Google/Chrome Canary", ""),
+        ("Chromium", "Chromium", ""),
+        ("Brave", "BraveSoftware/Brave-Browser", ""),
+        ("Microsoft Edge", "Microsoft Edge", ""),
+        ("Vivaldi", "Vivaldi", ""),
+        ("Arc", "Arc/User Data", ""),
+        ("Opera", "com.operasoftware.Opera", ""),
+        ("Opera GX", "com.operasoftware.OperaGX", ""),
+    ];
+    #[cfg(windows)]
+    let known = [
+        (
+            "Google Chrome",
+            r"Google\Chrome\User Data",
+            r"Google\Chrome",
+        ),
+        ("Chromium", r"Chromium\User Data", "Chromium"),
+        (
+            "Brave",
+            r"BraveSoftware\Brave-Browser\User Data",
+            r"BraveSoftware\Brave-Browser",
+        ),
+        (
+            "Microsoft Edge",
+            r"Microsoft\Edge\User Data",
+            r"Microsoft\Edge",
+        ),
+        ("Vivaldi", r"Vivaldi\User Data", "Vivaldi"),
+        // Opera has no place of its own; see `looks_where_chrome_does`.
+        ("Opera", r"Opera Software\Opera Stable", r"Google\Chrome"),
+        (
+            "Opera GX",
+            r"Opera Software\Opera GX Stable",
+            r"Google\Chrome",
+        ),
+    ];
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    let known: [(&str, &str, &str); 0] = [];
+
+    let root = if cfg!(windows) {
+        dirs::data_local_dir()
+    } else {
+        dirs::config_dir()
+    };
+    let Some(root) = root else {
+        return Vec::new();
+    };
+    known
+        .into_iter()
+        .map(|(name, data, registry)| {
+            // On Windows, Opera's profiles are among those that roam.
+            let root = match dirs::data_dir() {
+                Some(roaming) if cfg!(windows) && looks_where_chrome_does(name) => roaming,
+                _ => root.clone(),
+            };
+            let data = root.join(data);
+            Browser {
+                name,
+                hosts: hosts_folders(name, &data),
+                data,
+                registry,
+                firefox: false,
+            }
+        })
+        .chain(firefox())
+        .filter(|browser| is_installed(&browser.data))
+        .collect()
+}
+
+fn hosts_folders(name: &str, data: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![data.join(HOSTS_FOLDER)];
+    // On Linux, Opera names a folder that only an administrator can write to,
+    // but takes its own as well.
+    if cfg!(target_os = "macos") && looks_where_chrome_does(name) {
+        folders.push(
+            data.with_file_name("Google")
+                .join("Chrome")
+                .join(HOSTS_FOLDER),
+        );
+    }
+    folders
+}
+
+fn firefox() -> Option<Browser> {
+    let (data, hosts) = if cfg!(target_os = "linux") {
+        // Profiles of a newer Firefox are in the second place, and it still
+        // looks for programs in the first.
+        let old = dirs::home_dir()?.join(".mozilla");
+        let new = dirs::config_dir()?.join("mozilla").join("firefox");
+        let data = [old.join("firefox"), new]
+            .into_iter()
+            .find(|data| data.is_dir())?;
+        (data, old.join("native-messaging-hosts"))
+    } else if cfg!(windows) {
+        (
+            dirs::data_dir()?.join("Mozilla").join("Firefox"),
+            PathBuf::new(),
+        )
+    } else {
+        let root = dirs::data_dir()?;
+        (
+            root.join("Firefox"),
+            root.join("Mozilla").join(HOSTS_FOLDER),
+        )
+    };
+    Some(Browser {
+        name: "Firefox",
+        data,
+        registry: "Mozilla",
+        hosts: vec![hosts],
+        firefox: true,
+    })
+}
+
+/// Opera reads the files that are meant for Google Chrome, says
+/// <https://help.opera.com/en/extensions/message-passing/>.
+fn looks_where_chrome_does(name: &str) -> bool {
+    name.starts_with("Opera")
+}
+
+/// Whether a browser has been here. Programs like this one leave their file
+/// in the folders of browsers that are not installed, too.
+fn is_installed(data: &Path) -> bool {
+    fs::read_dir(data).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name() != HOSTS_FOLDER)
+    })
+}
+
+/// Whether this app has its part in Safari: not in a development run.
+fn is_in_safari() -> bool {
+    #[cfg(target_os = "macos")]
+    return std::env::current_exe().is_ok_and(|program| {
+        // …/Little Monkey.app/Contents/MacOS/little-monkey
+        let contents = program.parent().and_then(Path::parent);
+        contents.is_some_and(|contents| contents.join(SAFARI_PART).is_dir())
+    });
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+fn set_up_all(directory: &Path) -> Result<(), String> {
+    if is_in_safari() {
+        fs::create_dir_all(directory.join(SAFARI)).map_err(|error| error.to_string())?;
+    }
+    set_up(directory, &browsers(), &lasting_program(directory)?)
+}
+
+/// Opens Safari's settings at our extension. Only the user can turn it on there.
+#[cfg(target_os = "macos")]
+fn show_in_safari() -> Result<(), String> {
+    use objc2::runtime::AnyClass;
+    use objc2_foundation::{NSBundle, NSError, NSString};
+
+    const NOT_THERE: &str = "This Mac has no Safari that takes extensions";
+    let framework = NSString::from_str("/System/Library/Frameworks/SafariServices.framework");
+    let framework = NSBundle::bundleWithPath(&framework).ok_or(NOT_THERE)?;
+    // Safe: a framework of the system, which has no code of ours to run.
+    if !unsafe { framework.load() } {
+        return Err(NOT_THERE.to_string());
+    }
+    let safari = AnyClass::get(c"SFSafariApplication").ok_or(NOT_THERE)?;
+    let (answer, answered) = std::sync::mpsc::channel();
+    let done = block2::RcBlock::new(move |error: *mut NSError| {
+        // Safe: nothing, or an error that lives as long as this call.
+        let error = unsafe { error.as_ref() };
+        let _ = answer.send(error.map(|error| error.localizedDescription().to_string()));
+    });
+    let extension = NSString::from_str(SAFARI_ID);
+    // Safe: the method takes a string and a block with one error, and returns
+    // nothing. It copies the block.
+    let () = unsafe {
+        objc2::msg_send![
+            safari,
+            showPreferencesForExtensionWithIdentifier: &*extension,
+            completionHandler: &*done
+        ]
+    };
+    match answered.recv_timeout(Duration::from_secs(10)) {
+        Ok(None) => Ok(()),
+        Ok(Some(error)) => Err(error),
+        Err(_) => Err("Safari did not answer".to_string()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_in_safari() -> Result<(), String> {
+    Err("Safari is only on a Mac".to_string())
+}
+
+fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), String> {
+    for (folder, manifest, firefox) in [
+        (EXTENSION, MANIFEST, false),
+        (FIREFOX, FIREFOX_MANIFEST, true),
+    ] {
+        let folder = directory.join(folder);
+        if folder.is_dir() || browsers.iter().any(|browser| browser.firefox == firefox) {
+            let control = !firefox && directory.join(CONTROL).is_file();
+            write_extension(&folder, manifest, control)?;
+        }
+    }
+    for browser in browsers {
+        let mut host = json!({
+            "name": HOST,
+            "description": "Little Monkey",
+            "path": program,
+            "type": "stdio",
+        });
+        if browser.firefox {
+            host["allowed_extensions"] = json!([FIREFOX_ID]);
+        } else {
+            host["allowed_origins"] = json!(chromium_origins());
+        }
+        let host = serde_json::to_vec_pretty(&host).map_err(|error| error.to_string())?;
+        register(directory, browser, &host)
+            .map_err(|error| format!("{} could not be set up: {error}", browser.name))?;
+    }
+    Ok(())
+}
+
+/// Writes the extension with the manifest of this name.
+fn write_extension(folder: &Path, manifest: &str, control: bool) -> Result<(), String> {
+    let mut last = Vec::new();
+    for (name, content) in FILES {
+        if *name == manifest {
+            last = content.to_vec();
+        } else if ![MANIFEST, FIREFOX_MANIFEST].contains(name) {
+            write_if_changed(&folder.join(name), content)?;
+        }
+    }
+    if control {
+        last = with_control(&last)?;
+    }
+    // Once this is there, a running extension reloads.
+    write_if_changed(&folder.join(MANIFEST), &last)
+}
+
+fn with_control(manifest: &[u8]) -> Result<Vec<u8>, String> {
+    let mut manifest: Value =
+        serde_json::from_slice(manifest).map_err(|error| error.to_string())?;
+    manifest["permissions"]
+        .as_array_mut()
+        .ok_or("The extension's manifest has no permissions")?
+        .push(CONTROL_PERMISSION.into());
+    serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())
+}
+
+fn want_control(directory: &Path, on: bool) -> Result<(), String> {
+    let note = directory.join(CONTROL);
+    if on {
+        return write_if_changed(&note, b"");
+    }
+    match fs::remove_file(note) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+fn remove(directory: &Path, browsers: &[Browser]) -> Result<(), String> {
+    for browser in browsers {
+        unregister(browser)
+            .map_err(|error| format!("{} could not be changed: {error}", browser.name))?;
+    }
+    // Not the questions, which the app goes on listening for until it ends.
+    for part in [EXTENSION, FIREFOX, SAFARI, CONNECTIONS, PROGRAM] {
+        match fs::remove_dir_all(directory.join(part)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound && part != PROGRAM => {
+                return Err(error.to_string());
+            }
+            _ => {}
+        }
+    }
+    show_panels(directory, &Value::Null)?;
+    want_control(directory, false)
+}
+
+fn write_if_changed(path: &Path, content: &[u8]) -> Result<(), String> {
+    if fs::read(path).is_ok_and(|current| current == content) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    fs::write(path, content).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The program that Chrome starts, at a place where it is still there tomorrow
+/// and where an update can replace it.
+fn lasting_program(directory: &Path) -> Result<PathBuf, String> {
+    let bundled = crate::cli_install::bundled_cli_path()
+        .ok_or_else(|| "The command line program of this app is missing".to_string())?;
+    // An AppImage is mounted somewhere else each time, and Windows does not let
+    // an update replace a program that Chrome keeps running.
+    if !cfg!(windows) && std::env::var_os("APPIMAGE").is_none() {
+        return Ok(bundled);
+    }
+    copy_program(
+        &bundled,
+        &directory.join(PROGRAM),
+        env!("CARGO_PKG_VERSION"),
+    )
+}
+
+fn copy_program(bundled: &Path, programs: &Path, version: &str) -> Result<PathBuf, String> {
+    let own = programs.join(version);
+    let copy = own.join(bundled.file_name().unwrap_or_default());
+    let size = |path: &Path| fs::metadata(path).map(|metadata| metadata.len()).ok();
+    if size(&copy) != size(bundled) {
+        fs::create_dir_all(&own).map_err(|error| error.to_string())?;
+        fs::copy(bundled, &copy).map_err(|error| error.to_string())?;
+    }
+    for other in fs::read_dir(programs).into_iter().flatten().flatten() {
+        if other.path() != own {
+            // One that Chrome still runs goes the next time.
+            let _ = fs::remove_dir_all(other.path());
+        }
+    }
+    Ok(copy)
+}
+
+#[cfg(not(windows))]
+fn host_files(browser: &Browser) -> Vec<PathBuf> {
+    browser
+        .hosts
+        .iter()
+        .map(|folder| folder.join(format!("{HOST}.json")))
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn register(_: &Path, browser: &Browser, host: &[u8]) -> Result<(), String> {
+    host_files(browser)
+        .iter()
+        .try_for_each(|file| write_if_changed(file, host))
+}
+
+#[cfg(not(windows))]
+fn unregister(browser: &Browser) -> Result<(), String> {
+    for file in host_files(browser) {
+        match fs::remove_file(file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(error.to_string());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn host_key(browser: &Browser) -> String {
+    format!(r"Software\{}\NativeMessagingHosts\{HOST}", browser.registry)
+}
+
+#[cfg(windows)]
+fn register(directory: &Path, browser: &Browser, host: &[u8]) -> Result<(), String> {
+    let of_firefox = if browser.firefox { ".firefox" } else { "" };
+    let file = directory.join(format!("{HOST}{of_firefox}.json"));
+    write_if_changed(&file, host)?;
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .create_subkey(host_key(browser))
+        .and_then(|(key, _)| key.set_value("", &file.as_os_str()))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn unregister(browser: &Browser) -> Result<(), String> {
+    match winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).delete_subkey(host_key(browser))
+    {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChromeExtensionView {
+    /// The folder to load into Chrome, once it is set up.
+    folder: Option<String>,
+    /// The same for Firefox.
+    firefox_folder: Option<String>,
+    /// Whether it is set up for Safari, which has it from the app.
+    safari: bool,
+    browsers: Vec<&'static str>,
+    connected: bool,
+    /// Whether the user wants pictures, mouse and keyboard.
+    control: bool,
+}
+
+fn view(directory: &Path) -> ChromeExtensionView {
+    let folder = |name: &str| {
+        let folder = directory.join(name);
+        folder
+            .is_dir()
+            .then(|| folder.to_string_lossy().into_owned())
+    };
+    ChromeExtensionView {
+        folder: folder(EXTENSION),
+        firefox_folder: folder(FIREFOX),
+        safari: directory.join(SAFARI).is_dir(),
+        browsers: browsers()
+            .iter()
+            .map(|browser| browser.name)
+            .chain(is_in_safari().then_some("Safari"))
+            .collect(),
+        connected: connection(directory).is_some(),
+        control: directory.join(CONTROL).is_file(),
+    }
+}
+
+#[tauri::command]
+pub async fn chrome_extension_view() -> Result<ChromeExtensionView, String> {
+    Ok(view(&directory()?))
+}
+
+#[tauri::command]
+pub async fn chrome_extension_set_up(app: tauri::AppHandle) -> Result<ChromeExtensionView, String> {
+    let directory = directory()?;
+    set_up_all(&directory)?;
+    answer_questions(&app, &directory);
+    Ok(view(&directory))
+}
+
+#[tauri::command]
+pub async fn chrome_extension_set_control(on: bool) -> Result<ChromeExtensionView, String> {
+    let directory = directory()?;
+    if !directory.join(EXTENSION).is_dir() {
+        return Err("Set the extension up first".to_string());
+    }
+    want_control(&directory, on)?;
+    set_up_all(&directory)?;
+    Ok(view(&directory))
+}
+
+#[tauri::command]
+pub async fn chrome_extension_show_in_safari() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(show_in_safari)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn chrome_extension_remove() -> Result<ChromeExtensionView, String> {
+    let directory = directory()?;
+    remove(&directory, &browsers())?;
+    Ok(view(&directory))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temporary() -> PathBuf {
+        std::env::temp_dir().join(format!("lm-chrome-{}", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn the_extension_has_the_id_that_chrome_lets_in() {
+        use base64::Engine;
+        use sha2::Digest;
+        let manifest: Value = serde_json::from_slice(FILES[0].1).unwrap();
+        let key = base64::engine::general_purpose::STANDARD
+            .decode(manifest["key"].as_str().unwrap())
+            .unwrap();
+        let id: String = sha2::Sha256::digest(key)[..16]
+            .iter()
+            .flat_map(|byte| [byte >> 4, byte & 15])
+            .map(|half| char::from(b'a' + half))
+            .collect();
+        assert_eq!(id, EXTENSION_ID);
+    }
+
+    #[test]
+    fn only_our_extension_gets_through() {
+        let started = |arguments: &[&str]| {
+            let arguments: Vec<_> = arguments.iter().map(ToString::to_string).collect();
+            (is_started_by_browser(&arguments), started_for(&arguments))
+        };
+        for id in [EXTENSION_ID, OPERA_STORE_ID] {
+            let origin = format!("chrome-extension://{id}/");
+            assert_eq!(started(&[&origin]), (true, Some(EXTENSION)));
+        }
+        assert_eq!(started(&["chrome-extension://abc/"]), (true, None));
+        let file = format!("/home/a/.mozilla/native-messaging-hosts/{HOST}.json");
+        assert_eq!(started(&[&file, FIREFOX_ID]), (true, Some(FIREFOX)));
+        assert_eq!(started(&[&file, "other@example.com"]), (true, None));
+        let origin = format!("safari-web-extension://{SAFARI_ID}");
+        assert_eq!(started(&[&origin]), (true, Some(SAFARI)));
+        let other = format!("{origin}.other");
+        assert_eq!(started(&[&other]), (true, None));
+        for other in [&[][..], &["chat"], &["chat", FIREFOX_ID], &["notes.json"]] {
+            assert_eq!(started(other), (false, None));
+        }
+    }
+
+    /// What the extension does, on the other end of the program's input and output.
+    struct Extension {
+        to_us: std::io::PipeWriter,
+        from_us: std::io::PipeReader,
+    }
+
+    impl Extension {
+        fn send(&mut self, message: Value) {
+            let bytes = serde_json::to_vec(&message).unwrap();
+            self.to_us
+                .write_all(&(bytes.len() as u32).to_ne_bytes())
+                .unwrap();
+            self.to_us.write_all(&bytes).unwrap();
+        }
+
+        fn next(&mut self) -> Value {
+            read_message(&mut self.from_us).unwrap().unwrap()
+        }
+
+        /// The next message that is not about another edition: those repeat.
+        fn receive(&mut self) -> Value {
+            loop {
+                let message = self.next();
+                if message["type"] != "reload" {
+                    return message;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn steps_questions_and_updates_find_their_way() {
+        let directory = temporary();
+        assert!(request_in(&directory, &Action::Tabs)
+            .unwrap_err()
+            .contains("not connected"));
+        let left_over = directory.join(CONNECTIONS).join("1");
+        fs::create_dir_all(&left_over).unwrap();
+        write_if_changed(
+            &directory.join(EXTENSION).join("manifest.json"),
+            br#"{"version":"2.0"}"#,
+        )
+        .unwrap();
+
+        let (input, to_us) = std::io::pipe().unwrap();
+        let (from_us, output) = std::io::pipe().unwrap();
+        let mut extension = Extension { to_us, from_us };
+        let program = std::thread::spawn({
+            let directory = directory.clone();
+            move || pass_on(&directory, EXTENSION, input, output)
+        });
+
+        extension.send(json!({ "type": "hello", "version": "1.0" }));
+        let reload = json!({ "type": "reload", "version": "2.0" });
+        assert_eq!(extension.next(), reload);
+        assert!(!left_over.exists());
+
+        // The same version with mouse and keyboard, which the user turned off.
+        let own = connection(&directory).unwrap();
+        assert!(!own.join(CONTROL).exists());
+        extension.send(json!({ "type": "hello", "version": "2.0", "control": true }));
+        while !own.join(CONTROL).exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(extension.next(), reload);
+        write_if_changed(
+            &directory.join(EXTENSION).join("manifest.json"),
+            br#"{"version":"2.0","permissions":["debugger"]}"#,
+        )
+        .unwrap();
+
+        // A step of the agent, one that works and one that does not.
+        for (answer, expected) in [
+            (
+                json!({ "ok": { "title": "Shop" } }),
+                Ok(json!({ "title": "Shop" })),
+            ),
+            (
+                json!({ "error": "not allowed" }),
+                Err("not allowed".to_string()),
+            ),
+        ] {
+            let asked = std::thread::spawn({
+                let directory = directory.clone();
+                let action = Action::Open {
+                    url: "https://shop.example".to_string(),
+                    tab: None,
+                };
+                move || request_in(&directory, &action)
+            });
+            let mut message = extension.receive();
+            assert_eq!(
+                message["action"],
+                json!({ "action": "open", "url": "https://shop.example" })
+            );
+            let id = message["id"].take();
+            let mut answer = answer;
+            answer["id"] = id;
+            extension.send(answer);
+            assert_eq!(asked.join().unwrap(), expected);
+        }
+
+        // A file that is too large for one message.
+        let content = vec![7; FILE_PART + 5];
+        let asked = std::thread::spawn({
+            let (directory, content) = (directory.clone(), content.clone());
+            let action = Action::Upload {
+                tab: Some(3),
+                element: 4,
+                files: vec![FileNote {
+                    name: "a.bin".to_string(),
+                    kind: "x/y".to_string(),
+                    file: "f1".to_string(),
+                    shown: String::new(),
+                }],
+            };
+            move || upload_in(&directory, &action, &[content])
+        });
+        let mut arrived = String::new();
+        let id = loop {
+            let mut message = extension.receive();
+            if message["type"] != "file" {
+                assert_eq!(
+                    message["action"]["files"],
+                    json!([{ "name": "a.bin", "type": "x/y", "file": "f1" }])
+                );
+                break message["id"].take();
+            }
+            assert_eq!(message["file"], "f1");
+            arrived.push_str(message["data"].as_str().unwrap());
+        };
+        extension.send(json!({ "id": id, "ok": {} }));
+        assert_eq!(asked.join().unwrap(), Ok(json!({})));
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        assert!(engine.decode(arrived).unwrap() == content);
+        assert!(!waiting_file(&own, "f1").unwrap().exists());
+        assert_eq!(waiting_file(&own, "../f1"), None);
+
+        // A question of the user, without the app and with it.
+        let question = json!({
+            "type": "ask", "id": "q1", "question": "How much?",
+            "page": { "url": "https://shop.example", "title": "Shop", "selection": "", "text": "9" },
+        });
+        extension.send(question.clone());
+        assert!(extension.receive()["error"]
+            .as_str()
+            .unwrap()
+            .contains("closed"));
+        let questions = directory.join(QUESTIONS);
+        helper_requests::open(&questions).unwrap();
+        extension.send(question);
+        let asked = loop {
+            if let Some((id, asked)) = helper_requests::take::<FromUser>(&questions).pop() {
+                helper_requests::answer(&questions, &id, &Ok(Value::Null)).unwrap();
+                let FromUser::Ask(asked) = asked else {
+                    panic!("{asked:?}");
+                };
+                break asked;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(
+            (asked.question.as_str(), asked.page.text.as_str()),
+            ("How much?", "9")
+        );
+        assert_eq!(extension.receive(), json!({ "type": "asked", "id": "q1" }));
+
+        // A chat beside a page: what the user sends there, and what it shows.
+        extension
+            .send(json!({ "type": "panel", "id": "p1", "panel": "a", "op": "send", "text": " " }));
+        assert!(extension.receive()["error"]
+            .as_str()
+            .unwrap()
+            .contains("empty"));
+        extension.send(json!({ "type": "panel", "id": "p2", "panel": "a", "op": "send", "text": "Hi", "chat": "c" }));
+        loop {
+            if let Some((id, asked)) = helper_requests::take::<FromUser>(&questions).pop() {
+                helper_requests::answer(&questions, &id, &Ok(Value::Null)).unwrap();
+                let FromUser::Panel(step) = asked else {
+                    panic!("{asked:?}");
+                };
+                assert_eq!((step.op, step.chat.as_deref()), (PanelOp::Send, Some("c")));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(extension.receive(), json!({ "type": "asked", "id": "p2" }));
+        for views in [json!({ "a": { "title": "Hi" } }), json!({})] {
+            show_panels(&directory, &views).unwrap();
+            assert_eq!(
+                extension.receive(),
+                json!({ "type": "panels", "views": views })
+            );
+        }
+        let long = json!({ "a": "x".repeat(MAX_TO_CHROME) });
+        assert!(show_panels(&directory, &long).is_err());
+
+        // Chrome closes, with the panel still open.
+        drop(extension);
+        loop {
+            if let Some((id, asked)) = helper_requests::take::<FromUser>(&questions).pop() {
+                helper_requests::answer(&questions, &id, &Ok(Value::Null)).unwrap();
+                assert!(matches!(
+                    asked,
+                    FromUser::Panel(PanelStep {
+                        op: PanelOp::Close,
+                        ..
+                    })
+                ));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        program.join().unwrap().unwrap();
+        assert!(connections(&directory).is_empty());
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn setting_up_touches_only_our_own_files() {
+        let root = temporary();
+        let (directory, data) = (root.join("app"), root.join("browser"));
+        let others = data.join(HOSTS_FOLDER).join("com.other.json");
+        write_if_changed(&others, b"{}").unwrap();
+        // Other programs leave such files for browsers that are not there.
+        assert!(!is_installed(&data) && !is_installed(&root.join("none")));
+        write_if_changed(&data.join("Local State"), b"{}").unwrap();
+        assert!(is_installed(&data));
+        let browsers = ["Google Chrome", "Opera", "Firefox"].map(|name| {
+            let data = match name {
+                "Google Chrome" => data.clone(),
+                _ => root.join(name),
+            };
+            Browser {
+                name,
+                hosts: hosts_folders(name, &data),
+                data,
+                registry: "",
+                firefox: name == "Firefox",
+            }
+        });
+        let host_file = |browser: &Browser| host_files(browser).remove(0);
+        set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
+
+        let host: Value =
+            serde_json::from_slice(&fs::read(host_file(&browsers[0])).unwrap()).unwrap();
+        assert_eq!(host["path"], "/opt/monkey-cli");
+        for file in host_files(&browsers[1]) {
+            assert_eq!(
+                fs::read(file).unwrap(),
+                fs::read(host_file(&browsers[0])).unwrap()
+            );
+        }
+        let of_chrome = root.join("Google/Chrome").join(HOSTS_FOLDER);
+        assert_eq!(of_chrome.is_dir(), cfg!(target_os = "macos"));
+        assert_eq!(
+            host["allowed_origins"],
+            json!([
+                format!("chrome-extension://{EXTENSION_ID}/"),
+                format!("chrome-extension://{OPERA_STORE_ID}/")
+            ])
+        );
+        let host: Value =
+            serde_json::from_slice(&fs::read(host_file(&browsers[2])).unwrap()).unwrap();
+        assert_eq!(host["allowed_extensions"], json!([FIREFOX_ID]));
+        assert!(host.get("allowed_origins").is_none());
+        for (folder, manifest) in [(EXTENSION, MANIFEST), (FIREFOX, FIREFOX_MANIFEST)] {
+            for (name, content) in FILES {
+                let there = fs::read(directory.join(folder).join(name)).ok();
+                let expected = FILES.iter().find(|(name, _)| *name == manifest);
+                match *name {
+                    MANIFEST => assert_eq!(there.as_deref(), expected.map(|(_, content)| *content)),
+                    FIREFOX_MANIFEST => assert_eq!(there, None),
+                    _ => assert_eq!(there.as_deref(), Some(*content)),
+                }
+            }
+        }
+
+        // Mouse and keyboard only while the user wants them, also after an update.
+        let has_permission = || {
+            let manifest = fs::read(directory.join(EXTENSION).join("manifest.json")).unwrap();
+            let manifest: Value = serde_json::from_slice(&manifest).unwrap();
+            let all = manifest["permissions"].as_array().unwrap().clone();
+            all.contains(&CONTROL_PERMISSION.into())
+        };
+        assert!(!has_permission());
+        want_control(&directory, true).unwrap();
+        for _ in 0..2 {
+            set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
+            assert!(has_permission() && view(&directory).control);
+        }
+        let there = other_edition(&directory.join(EXTENSION), "").unwrap();
+        assert!(there.ends_with(" with control"));
+        assert_eq!(other_edition(&directory.join(EXTENSION), &there), None);
+        // Firefox has no such permission, and would not take the extension with it.
+        let there = other_edition(&directory.join(FIREFOX), "").unwrap();
+        assert!(!there.ends_with(" with control"));
+        want_control(&directory, false).unwrap();
+        want_control(&directory, false).unwrap();
+        set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
+        assert!(!has_permission());
+
+        assert!(!view(&directory).safari);
+        fs::create_dir(directory.join(SAFARI)).unwrap();
+        assert!(view(&directory).safari);
+        want_control(&directory, true).unwrap();
+        remove(&directory, &browsers).unwrap();
+        remove(&directory, &browsers).unwrap();
+        assert!(!view(&directory).control && !view(&directory).safari);
+        assert!(!browsers
+            .iter()
+            .flat_map(host_files)
+            .any(|file| file.exists()));
+        assert!(!directory.join(EXTENSION).exists() && !directory.join(FIREFOX).exists());
+        assert!(others.exists());
+
+        // Only for the browsers that are there.
+        set_up(&directory, &browsers[2..], Path::new("/opt/monkey-cli")).unwrap();
+        assert!(!directory.join(EXTENSION).exists() && directory.join(FIREFOX).is_dir());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_the_program_of_this_version_is_kept() {
+        let root = temporary();
+        let (bundled, programs) = (root.join("monkey-cli"), root.join("programs"));
+        write_if_changed(&bundled, b"one").unwrap();
+        let old = copy_program(&bundled, &programs, "1.0").unwrap();
+        write_if_changed(&bundled, b"three").unwrap();
+        let new = copy_program(&bundled, &programs, "1.1").unwrap();
+        assert_eq!(fs::read(&new).unwrap(), b"three");
+        assert!(!old.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+}

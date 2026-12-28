@@ -46,7 +46,7 @@ The dispatcher privately copies the original native recipe, replaces the already
 
 ## Install unattended current-user service on macOS
 
-A supported Apple Silicon or Intel macOS login user can enable the LaunchAgent
+A user signed in on an Apple Silicon Mac can enable the LaunchAgent
 after reviewing the exact policy and configured local CLI/model targets:
 
 ```sh

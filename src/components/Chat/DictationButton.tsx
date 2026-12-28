@@ -20,7 +20,7 @@ import {
   type DictationUnlisten,
 } from "../../lib/dictationClient";
 import { errorMessage } from "../../lib/errors";
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
 import { Tooltip } from "./MessageActions";
 
 interface ActiveDictation {
@@ -379,7 +379,7 @@ export const DictationButton = forwardRef<DictationButtonHandle, DictationButton
         const blockedKind = blockedPermissionKind(capabilities);
         if (blockedKind) {
           await openPermissionSettings(blockedKind);
-          throw new Error(`${blockedKind} permission is disabled for Little Monkey.`);
+          throw new Error(t("DictationButton.permissionDisabledLittleMonkey", { blockedKind }));
         }
         const config = await companionClient.config();
         if (pendingStartRef.current !== pendingStart) return;
@@ -394,7 +394,7 @@ export const DictationButton = forwardRef<DictationButtonHandle, DictationButton
         }
         if (started.sessionId !== sessionId) {
           void dictationClient.cancel(started.sessionId).catch(() => undefined);
-          throw new Error("Native dictation returned a mismatched session id");
+          throw new Error(t("DictationButton.nativeDictationReturnedMismatchedSession"));
         }
         pendingStartRef.current = null;
         if (pendingStart.settleRequested) {
@@ -440,7 +440,7 @@ export const DictationButton = forwardRef<DictationButtonHandle, DictationButton
         {isStarting ? <LoaderCircle size={16} className="animate-spin" /> : <Mic size={16} className={isActive ? "animate-pulse" : ""} />}
       </button>
       <Tooltip text={tooltipText} />
-      {error && <span role="status" className="sr-only">{error}</span>}
+      {error && <span role="status" className="sr-only">{shownError(error)}</span>}
     </span>
   );
 });

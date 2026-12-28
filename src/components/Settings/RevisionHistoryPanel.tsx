@@ -3,6 +3,7 @@ import { GitBranch, History, RotateCcw } from "lucide-react";
 import { Button } from "../ui";
 import { DiffViewer } from "../Workspace/DiffViewer";
 import { errorMessage } from "../../lib/errors";
+import { revisionLabel } from "../../lib/revisionLabels";
 import {
   DEFAULT_BRANCH,
   branchFromRevision,
@@ -13,6 +14,8 @@ import {
   type BranchSummary,
   type RevisionMeta,
 } from "../../store/configRevisionStore";
+import { useT, shownError } from "../../lib/i18n";
+import "../../lib/i18n/settingsTexts";
 
 export interface RevisionHistoryPanelProps {
   /** Revision kind — `PROMPT_ENTRY_KIND`, `WORKFLOW_KIND`, ... */
@@ -30,7 +33,7 @@ export interface RevisionHistoryPanelProps {
    * "Restored" revision the owning store then rejected would be a lie. Omit
    * for a read-only history.
    */
-  onRestore?: (content: string) => void;
+  onRestore?: (content: string) => void | Promise<void>;
   onClose?: () => void;
 }
 
@@ -49,6 +52,7 @@ function formatWhen(ms: number): string {
  * the content string means, and that difference lives entirely in `onRestore`.
  */
 export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose }: RevisionHistoryPanelProps) {
+  const { t } = useT();
   const [revisions, setRevisions] = useState<RevisionMeta[]>([]);
   const [branches, setBranches] = useState<BranchSummary[]>([]);
   const [branchFilter, setBranchFilter] = useState<string | null>(null);
@@ -130,7 +134,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
     setError(null);
     try {
       const revision = await getRevision(kind, entityId, revisionId);
-      onRestore?.(revision.content);
+      await onRestore?.(revision.content);
       await reload();
     } catch (reason) {
       setError(errorMessage(reason));
@@ -142,7 +146,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
   async function handleBranch(revisionId: string) {
     const name = newBranchName.trim();
     if (!isValidBranchName(name)) {
-      setError("Branch names use lowercase letters, digits, '.', '-' and '_' (max 48).");
+      setError(t("RevisionHistoryPanel.branchNamesUseLowercaseLetters"));
       return;
     }
     setBusy(true);
@@ -164,10 +168,10 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
     <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3">
       <div className="flex flex-wrap items-center gap-2">
         <History size={13} className="shrink-0 text-faint" />
-        <span className="truncate text-sm font-medium text-foreground">History — {title}</span>
+        <span className="truncate text-sm font-medium text-foreground">{t("RevisionHistoryPanel.history", { title })}</span>
         {onClose && (
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose}>
-            Close
+            {t("RevisionHistoryPanel.close")}
           </Button>
         )}
       </div>
@@ -178,17 +182,17 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
           <button
             type="button"
             onClick={() => setBranchFilter(null)}
-            className={`rounded px-1.5 py-0.5 ${branchFilter === null ? "bg-accent-soft text-accent" : "text-muted hover:text-foreground"}`}
+            className={`rounded px-1.5 py-0.5 ${branchFilter === null ? "bg-accent-soft text-foreground" : "text-muted hover:text-foreground"}`}
           >
-            All branches
+            {t("RevisionHistoryPanel.allBranches")}
           </button>
           {branches.map((branch) => (
             <button
               key={branch.name}
               type="button"
               onClick={() => setBranchFilter(branch.name)}
-              className={`rounded px-1.5 py-0.5 font-mono ${branchFilter === branch.name ? "bg-accent-soft text-accent" : "text-muted hover:text-foreground"}`}
-              title={`${branch.revisionCount} revision(s)`}
+              className={`rounded px-1.5 py-0.5 font-mono ${branchFilter === branch.name ? "bg-accent-soft text-foreground" : "text-muted hover:text-foreground"}`}
+              title={t("RevisionHistoryPanel.revisionS", { revisionCount: branch.revisionCount })}
             >
               {branch.name}
             </button>
@@ -196,11 +200,11 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
         </div>
       )}
 
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="text-xs text-danger">{shownError(error)}</p>}
 
       {revisions.length === 0 ? (
         <p className="text-xs text-faint">
-          No revisions recorded yet — the next save starts the history.
+          {t("RevisionHistoryPanel.noRevisionsRecordedYetNext")}
         </p>
       ) : (
         <div className="flex max-h-64 flex-col gap-1 overflow-auto">
@@ -217,16 +221,16 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
                   type="button"
                   onClick={() => toggleSelected(revision.revisionId)}
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  title="Select up to two revisions to compare"
+                  title={t("RevisionHistoryPanel.selectUpTwoRevisionsCompare")}
                 >
-                  <span className="shrink-0 font-mono text-faint">r{revision.sequence}</span>
+                  <span className="shrink-0 font-mono text-muted">r{revision.sequence}</span>
                   {revision.branch !== DEFAULT_BRANCH && (
                     <span className="shrink-0 rounded bg-surface-2 px-1 font-mono text-[10px] text-muted">
                       {revision.branch}
                     </span>
                   )}
-                  <span className="truncate text-foreground">{revision.label}</span>
-                  <span className="ml-auto shrink-0 whitespace-nowrap text-faint">
+                  <span className="truncate text-foreground">{revisionLabel(t, revision.label)}</span>
+                  <span className="ml-auto shrink-0 whitespace-nowrap text-muted">
                     {formatWhen(revision.createdAt)}
                   </span>
                 </button>
@@ -238,7 +242,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
                     onClick={() => setBranchingFrom(branchingFrom === revision.revisionId ? null : revision.revisionId)}
                   >
                     <GitBranch size={12} />
-                    Branch
+                    {t("RevisionHistoryPanel.branch")}
                   </Button>
                   {onRestore && (
                     <Button
@@ -248,7 +252,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
                       onClick={() => void handleRestore(revision.revisionId)}
                     >
                       <RotateCcw size={12} />
-                      Restore
+                      {t("RevisionHistoryPanel.restore")}
                     </Button>
                   )}
                 </div>
@@ -258,7 +262,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
                       type="text"
                       value={newBranchName}
                       onChange={(event) => setNewBranchName(event.target.value)}
-                      placeholder="branch name"
+                      placeholder={t("RevisionHistoryPanel.branchName")}
                       className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
                     />
                     <Button
@@ -267,7 +271,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
                       disabled={busy}
                       onClick={() => void handleBranch(revision.revisionId)}
                     >
-                      Create branch
+                      {t("RevisionHistoryPanel.createBranch")}
                     </Button>
                   </div>
                 )}
@@ -277,7 +281,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
         </div>
       )}
 
-      {selected.length === 2 && !comparePair && <p className="text-xs text-faint">Loading comparison…</p>}
+      {selected.length === 2 && !comparePair && <p className="text-xs text-faint">{t("RevisionHistoryPanel.loadingComparison")}</p>}
       {comparePair && (
         <div className="h-64">
           <DiffViewer
@@ -288,7 +292,7 @@ export function RevisionHistoryPanel({ kind, entityId, title, onRestore, onClose
         </div>
       )}
       {revisions.length > 0 && selected.length !== 2 && (
-        <p className="text-xs text-faint">Select two revisions to compare them.</p>
+        <p className="text-xs text-faint">{t("RevisionHistoryPanel.selectTwoRevisionsCompareThem")}</p>
       )}
     </div>
   );

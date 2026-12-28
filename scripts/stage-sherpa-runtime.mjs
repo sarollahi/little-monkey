@@ -21,11 +21,6 @@ export const RUNTIME_ARCHIVES = Object.freeze({
     bytes: 19_327_721,
     sha256: "19b345d73048774452baa775782d0ba75d705a31356ba78acba5521b3faf0933",
   },
-  "x86_64-apple-darwin": {
-    name: "sherpa-onnx-v1.13.3-osx-x64-static-no-tts-lib.tar.bz2",
-    bytes: 17_343_674,
-    sha256: "887803fc313c49601916172e981d824074b157f426c9af2106deabb9bd7d1af4",
-  },
   "aarch64-apple-darwin": {
     name: "sherpa-onnx-v1.13.3-osx-arm64-static-no-tts-lib.tar.bz2",
     bytes: 17_561_024,

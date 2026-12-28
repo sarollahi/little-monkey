@@ -39,8 +39,9 @@ import { ModelFiles } from "./ModelFiles";
 import { SettingsCard } from "./SettingsCard";
 import type { StudioMode } from "./StudioNav";
 import { ToolPanel } from "./ToolPanel";
+import { ImageJobsPanel } from "./ImageJobsPanel";
 import { VideoJobsPanel } from "./VideoJobsPanel";
-import { useT } from "../../lib/i18n";
+import { translate, useT } from "../../lib/i18n";
 import { MAX_STUDIO_QUEUE, useStudioRunStore } from "../../store/studioRunStore";
 import { useRuntimeHubStore } from "../../store/runtimeHubStore";
 import { describeWeightFile } from "../../lib/weightFileHints";
@@ -86,6 +87,7 @@ import {
   isRemoteModelId,
   type RemoteBackend,
 } from "../../lib/studioClient";
+import "../../lib/i18n/settingsTexts";
 
 /** The canvas and sampling controls for one run. Seeded from the model but
  *  owned by the tab, because they are choices about this generation rather
@@ -110,11 +112,11 @@ async function imageSize(base64: string): Promise<{ width: number; height: numbe
   const image = new Image();
   await new Promise<void>((resolve, reject) => {
     image.onload = () => resolve();
-    image.onerror = () => reject(new Error("That image could not be read"));
+    image.onerror = () => reject(new Error(translate("StudioPanel.imageCouldNotRead")));
     image.src = `data:image/png;base64,${base64}`;
   });
   if (!image.naturalWidth || !image.naturalHeight) {
-    throw new Error("That image could not be read");
+    throw new Error(translate("StudioPanel.imageCouldNotRead"));
   }
   return { width: image.naturalWidth, height: image.naturalHeight };
 }
@@ -801,6 +803,12 @@ export function StudioPanel({ mode, railSlot, onOpenModels, onOpenTools }: Props
     void refresh();
   }, [completions, refresh]);
 
+  // A failed run can have found that the installed MFLUX runtime does not start
+  // on this Mac. Only the engine status says so, and the setup above waits for it.
+  useEffect(() => {
+    if (runError) void refresh();
+  }, [runError, refresh]);
+
   const phase = !progress
     ? null
     : progress.phase === "running" && progress.queuePosition > 0
@@ -888,7 +896,7 @@ export function StudioPanel({ mode, railSlot, onOpenModels, onOpenTools }: Props
   const download = async (model: GenerationModel) => {
     setError(null);
     if (model.licenseEligible === false || (model.licenseEligible === undefined && model.license.acceptanceRequired && !model.licenseAccepted)) {
-      setError(model.licenseBlockReason ?? "Accept this model's license before downloading.");
+      setError(model.licenseBlockReason ?? t("StudioPanel.acceptModelsLicenseBeforeDownloading"));
       return;
     }
     setDownloadingId(model.id);
@@ -1115,7 +1123,7 @@ export function StudioPanel({ mode, railSlot, onOpenModels, onOpenTools }: Props
   const generate = () => {
     if (!selected || !settings) return;
     if (selected.licenseEligible === false) {
-      setError(selected.licenseBlockReason ?? "This model is not eligible under its local model license.");
+      setError(selected.licenseBlockReason ?? t("StudioPanel.modelNotEligibleUnderLocal"));
       return;
     }
     setError(null);
@@ -1713,6 +1721,7 @@ export function StudioPanel({ mode, railSlot, onOpenModels, onOpenTools }: Props
       ) : null}
 
       {mode === "video" && <VideoJobsPanel />}
+      {mode !== "video" && mode !== "models" && <ImageJobsPanel />}
 
       {/* The canvas keeps the prompt, the button and the result together where
           the work happens. The rail of controls that used to sit beside it is

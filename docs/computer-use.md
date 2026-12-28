@@ -15,6 +15,11 @@ implicit relationship to typing). Bypass mode cannot create a grant. The
 grant is local, expires after at most 30 minutes, can be paused or stopped,
 and is revoked on emergency stop, app exit, or runner revocation.
 
+The emergency stop is a button on the page where the grant is made and in the
+companion window, and a key: Ctrl+Shift+Esc on Linux, Cmd+Shift+Esc on macOS,
+Ctrl+Alt+Esc on Windows. The system may refuse the key because another program
+has it. Then both places say that the key does nothing and name the button.
+
 The model-facing tools are `computer_list_targets`, `computer_screenshot`,
 `computer_inspect`, `computer_focus`, `computer_click`,
 `computer_double_click`, `computer_scroll`, `computer_type`, `computer_key`,

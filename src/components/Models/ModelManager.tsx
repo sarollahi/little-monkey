@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { confirmAction } from "../../lib/confirmAction";
 import { CURATED_MODELS, type ModelInfo } from "../../lib/modelRegistry";
 import { ModelCard } from "./ModelCard";
 import { AddCustomModelForm } from "./AddCustomModelForm";
 import { useModelStore } from "../../store/modelStore";
-import { useT } from "../../lib/i18n";
+import { shownError, useT } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
 const CURATED_IDS = new Set(CURATED_MODELS.map((model) => model.id));
@@ -132,7 +133,7 @@ export function ModelManager() {
       const detail = model.is_external
         ? t("ModelManager.confirmRemoveDetail")
         : t("ModelManager.confirmDeleteDetail");
-      const confirmed = window.confirm(
+      const confirmed = await confirmAction(
         t("ModelManager.confirmDeleteModel", { verb, name: model.name, detail }),
       );
       if (!confirmed) return;
@@ -155,13 +156,13 @@ export function ModelManager() {
     try {
       await setProjector(model.path, selected);
     } catch (error) {
-      window.alert(String(error));
+      window.alert(shownError(String(error)));
     }
   }, [setProjector, t]);
 
   const cardProjectorActions = (model: ModelInfo) =>
     projectorActions(model, handleAddProjector, (path) => {
-      void removeProjector(path).catch((error) => window.alert(String(error)));
+      void removeProjector(path).catch((error) => window.alert(shownError(String(error))));
     });
 
   return (

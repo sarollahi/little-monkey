@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { AlertTriangle, Loader2, Scale, Square, Swords, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import { wordFor } from "../../lib/i18n/words";
 import { DEBATE_ROLES, cancelDebate, startDebate } from "../../lib/debateRunner";
 import {
   selectDebateRuns,
@@ -38,7 +40,7 @@ function PositionCard({ position }: { position: DebatePosition }) {
   return (
     <div className="flex min-h-[180px] flex-col rounded-lg border border-border bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{position.roleLabel}</h3>
+        <h3 className="text-sm font-semibold text-foreground">{wordFor(position.roleLabel)}</h3>
         <StatusPill tone={roleStatusTone(position.status)}>
           {t(`Debate.roleStatus.${position.status}`)}
         </StatusPill>
@@ -81,7 +83,7 @@ function PositionCard({ position }: { position: DebatePosition }) {
 
 export function DebatePanel({ onClose }: DebatePanelProps) {
   const { t } = useT();
-  const runs = useDebateStore(selectDebateRuns);
+  const runs = useDebateStore(useShallow(selectDebateRuns));
   const activeRunId = useDebateStore((state) => state.activeRunId);
   const selectRun = useDebateStore((state) => state.selectRun);
   const activeRun = useDebateStore((state) => (state.activeRunId ? state.runs[state.activeRunId] ?? null : null));
@@ -158,7 +160,7 @@ export function DebatePanel({ onClose }: DebatePanelProps) {
                 className="mt-2 w-full resize-none rounded-md border border-border bg-background p-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-accent"
               />
               {validationError && (
-                <p className="mt-2 text-xs text-danger">{validationError}</p>
+                <p className="mt-2 text-xs text-danger">{shownError(validationError)}</p>
               )}
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="text-xs text-faint">{t("Debate.roleListHint")}</p>
@@ -194,7 +196,7 @@ export function DebatePanel({ onClose }: DebatePanelProps) {
                 {activeRun.error && (
                   <div role="alert" className="flex items-start gap-2 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
                     <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-                    <span>{activeRun.error}</span>
+                    <span>{shownError(activeRun.error)}</span>
                   </div>
                 )}
 
@@ -235,7 +237,7 @@ export function DebatePanel({ onClose }: DebatePanelProps) {
                           {activeRun.synthesis.objectionHandling.map((entry, index) => (
                             <li key={index} className="rounded-md border border-border bg-background p-2.5">
                               <div className="flex items-center gap-2">
-                                <StatusPill tone="neutral">{entry.roleLabel}</StatusPill>
+                                <StatusPill tone="neutral">{wordFor(entry.roleLabel)}</StatusPill>
                               </div>
                               <p className="mt-1.5 text-sm text-foreground">
                                 <span className="font-medium">{t("Debate.objectionPrefix")}</span> {entry.objection}

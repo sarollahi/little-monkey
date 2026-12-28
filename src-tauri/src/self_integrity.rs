@@ -46,7 +46,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::managed_runtime::{
-    self, ManagedRuntimeSpec, RuntimeIntegrity, LLAMA, LLAMA_TTS, STABLE_DIFFUSION,
+    self, ManagedRuntimeSpec, RuntimeIntegrity, LLAMA, LLAMA_GPU, LLAMA_TTS,
+    STABLE_DIFFUSION,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,7 +178,7 @@ pub async fn self_integrity_report() -> Result<IntegrityReport, String> {
 /// it can be exercised directly.
 fn check_all(app_data_dir: Option<&Path>) -> Vec<ComponentIntegrity> {
     let mut components = vec![app_signature()];
-    for spec in [&LLAMA, &LLAMA_TTS, &STABLE_DIFFUSION] {
+    for spec in [&LLAMA, &LLAMA_GPU, &LLAMA_TTS, &STABLE_DIFFUSION] {
         components.push(runtime_component(spec, app_data_dir));
     }
     components
@@ -483,7 +484,7 @@ mod tests {
         // The check must be safe to run anywhere, including a test binary that
         // is not signed and has no runtimes installed beside it.
         let report = IntegrityReport::new(check_all(None));
-        assert_eq!(report.components.len(), 4);
+        assert_eq!(report.components.len(), 5);
         assert_eq!(report.components[0].kind, "signature");
         assert!(
             !report.refused,

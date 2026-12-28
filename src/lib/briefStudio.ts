@@ -31,6 +31,8 @@
 import { resolveTarget } from './agentLoop';
 import { attemptStream, type ResolvedTarget } from './turnEngine';
 import { textContent, type ChatMessage } from './llamaClient';
+import { translate } from './i18n';
+import './i18n/settingsTexts';
 
 // ---------------------------------------------------------------------------
 // Source material
@@ -113,8 +115,8 @@ export function normalizeSourceBlocks(raw: readonly RawSourceBlock[]): SourceBlo
 export function buildPastedSource(label: string, text: string): BriefSourceInput {
   return {
     kind: 'pasted',
-    label: label.trim() || 'Pasted document',
-    blocks: normalizeSourceBlocks([{ label: 'Pasted document', text }]),
+    label: label.trim() || translate('NewName.pastedDocument'),
+    blocks: normalizeSourceBlocks([{ label: translate('NewName.pastedDocument'), text }]),
   };
 }
 

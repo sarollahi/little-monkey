@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { UserCog } from "lucide-react";
+import { Check, UserCog } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
 import { selectPersonas, usePromptStore } from "../../store/promptStore";
 import { useSessionStore } from "../../store/sessionStore";
+import { useSettingsStore } from "../../store/settingsStore";
+import { ANSWER_STYLES, type AnswerStyle } from "../../lib/answerStyles";
 import { useT } from "../../lib/i18n";
 
 interface PersonaSelectorProps {
@@ -22,6 +24,8 @@ interface PersonaSelectorProps {
  * dropdown skeleton and `ModeSelector`'s list-of-options body. Lists every
  * saved persona plus a "None" row to clear it, and a "Manage prompts…" row
  * that opens Settings on the Prompts tab instead of managing personas here.
+ * Below them, the chat's answer style: how answers are worded, whoever the
+ * persona is.
  */
 export function PersonaSelector({ sessionId, onManagePrompts }: PersonaSelectorProps) {
   // `useShallow` is load-bearing: `selectPersonas` filters `entries` into a
@@ -33,6 +37,12 @@ export function PersonaSelector({ sessionId, onManagePrompts }: PersonaSelectorP
     (state) => state.sessions.find((s) => s.id === sessionId)?.personaId ?? null
   );
   const setSessionPersona = useSessionStore((state) => state.setSessionPersona);
+  const answerStyle = useSessionStore(
+    (state) => state.sessions.find((s) => s.id === sessionId)?.answerStyle ?? null
+  );
+  const setSessionAnswerStyle = useSessionStore((state) => state.setSessionAnswerStyle);
+  const defaultStyle = useSettingsStore((state) => state.answerStyle);
+  const setDefaultStyle = useSettingsStore((state) => state.setAnswerStyle);
 
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,6 +66,13 @@ export function PersonaSelector({ sessionId, onManagePrompts }: PersonaSelectorP
     setOpen(false);
   }
 
+  function handleStyle(style: AnswerStyle | null) {
+    setSessionAnswerStyle(sessionId, style);
+    setOpen(false);
+  }
+
+  const label = [active?.name, answerStyle && t(`PersonaSelector.style.${answerStyle}`)].filter(Boolean).join(" · ");
+
   function handleManage() {
     setOpen(false);
     onManagePrompts();
@@ -71,11 +88,11 @@ export function PersonaSelector({ sessionId, onManagePrompts }: PersonaSelectorP
         className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs font-medium text-muted transition-colors duration-150 cursor-pointer hover:bg-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <UserCog size={13} className="shrink-0" />
-        <span className="max-w-[10rem] truncate">{active ? active.name : t("PersonaSelector.noneLabel")}</span>
+        <span className="max-w-[10rem] truncate">{label || t("PersonaSelector.noneLabel")}</span>
       </button>
 
       {open && (
-        <div className="absolute bottom-full left-0 z-20 mb-1 w-64 rounded-lg border border-border bg-background py-1 shadow-lg">
+        <div className="absolute bottom-full left-0 z-20 mb-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-border bg-background py-1 shadow-lg">
           <button
             type="button"
             onClick={() => handleSelect(null)}
@@ -119,6 +136,44 @@ export function PersonaSelector({ sessionId, onManagePrompts }: PersonaSelectorP
             >
               {t("PersonaSelector.managePromptsLabel")}
             </button>
+          </div>
+
+          <div role="group" aria-label={t("PersonaSelector.styleHeading")} className="border-t border-border pt-1">
+            <p className="px-3 pb-1 pt-2 text-xs font-medium text-faint">{t("PersonaSelector.styleHeading")}</p>
+            {([null, ...ANSWER_STYLES] as const).map((style) => {
+              const chosen = style === answerStyle;
+              const key = style ?? "normal";
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={chosen}
+                  onClick={() => handleStyle(style)}
+                  className={`flex w-full min-w-0 cursor-pointer flex-col items-start px-3 py-1.5 text-left ${
+                    chosen ? "bg-accent-soft" : "hover:bg-surface-2"
+                  }`}
+                >
+                  <span className={`text-sm font-medium ${chosen ? "text-accent" : "text-foreground"}`}>
+                    {t(`PersonaSelector.style.${key}`)}
+                  </span>
+                  <span className="text-xs text-muted">{t(`PersonaSelector.styleHint.${key}`)}</span>
+                </button>
+              );
+            })}
+            {(answerStyle !== null || defaultStyle !== null) && (
+              <button
+                type="button"
+                aria-pressed={defaultStyle === answerStyle}
+                disabled={defaultStyle === answerStyle}
+                onClick={() => setDefaultStyle(answerStyle)}
+                className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted"
+              >
+                {defaultStyle === answerStyle && <Check size={12} className="shrink-0" />}
+                {t(defaultStyle === answerStyle ? "PersonaSelector.styleIsDefault" : "PersonaSelector.styleMakeDefault", {
+                  style: t(`PersonaSelector.style.${answerStyle ?? "normal"}`),
+                })}
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 
-import { useT } from "../../lib/i18n";
+import { translate, useT, shownError } from "../../lib/i18n";
 import {
   BENCHMARK_CATEGORIES,
   buildLabReport,
@@ -41,6 +41,7 @@ import { useModelStore } from "../../store/modelStore";
 import { MAX_RUN_HISTORY, useCompareLabStore } from "../../store/compareLabStore";
 import { Button, StatusPill, Tabs, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
+import "../../lib/i18n/settingsTexts";
 
 type Section = "suites" | "modelSets" | "runs";
 
@@ -69,7 +70,7 @@ const VERIFIER_KINDS_WITH_NONE: readonly (LabVerifierKind | "none")[] = [
 
 function formatMs(value: number | null): string {
   if (value === null) return "—";
-  return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`;
+  return value < 1000 ? translate("CompareLabPanel.ms", { value: Math.round(value) }) : `${(value / 1000).toFixed(1)} s`;
 }
 
 function formatCost(value: number | null, known: boolean): string {
@@ -700,7 +701,7 @@ function RunsSection() {
           <p className="mt-2 text-xs text-faint">{t("CompareLab.startRunPrereqState")}</p>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <select value={suiteId} onChange={(e) => setSuiteId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
+          <select aria-label={t("CompareLab.selectSuitePlaceholder")} value={suiteId} onChange={(e) => setSuiteId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
             <option value="">{t("CompareLab.selectSuitePlaceholder")}</option>
             {suites.map((suite) => (
               <option key={suite.id} value={suite.id}>
@@ -708,7 +709,7 @@ function RunsSection() {
               </option>
             ))}
           </select>
-          <select value={modelSetId} onChange={(e) => setModelSetId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
+          <select aria-label={t("CompareLab.selectModelSetPlaceholder")} value={modelSetId} onChange={(e) => setModelSetId(e.target.value)} className={`${inputClass} min-w-[12rem]`}>
             <option value="">{t("CompareLab.selectModelSetPlaceholder")}</option>
             {modelSets.map((set) => (
               <option key={set.id} value={set.id}>
@@ -722,7 +723,7 @@ function RunsSection() {
         </div>
         {startError && (
           <p role="alert" className="mt-2 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-            {startError}
+            {shownError(startError)}
           </p>
         )}
       </div>
@@ -815,7 +816,7 @@ function RunReport({ run }: { run: LabRun }) {
       const extension = kind === "markdown" ? "md" : "json";
       const destination = await save({
         defaultPath: `${labRunFileBaseName(run)}.${extension}`,
-        filters: [{ name: kind === "markdown" ? "Markdown" : "JSON", extensions: [extension] }],
+        filters: [{ name: kind === "markdown" ? t("CompareLabPanel.markdown") : "JSON", extensions: [extension] }],
       });
       if (!destination) return;
       const content = kind === "markdown" ? renderLabReportMarkdown(report) : renderLabReportJson(report);
@@ -1027,7 +1028,7 @@ function ResultCard({
           {t("CompareLab.toolUseLabel")}: {result.toolUseSuccess ? t("CompareLab.toolUseSuccess") : t("CompareLab.toolUseFailed")} ({result.toolAttempts.length})
         </p>
       )}
-      {result.error && <p className="mt-1 text-[11px] text-danger">{result.error}</p>}
+      {result.error && <p className="mt-1 text-[11px] text-danger">{shownError(result.error)}</p>}
       <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-2 font-mono text-[11px] text-muted">
         {result.content || t("CompareLab.emptyResponseState")}
       </pre>

@@ -6,8 +6,9 @@
 //! Little Monkey app-data directory, where both the desktop process and the
 //! separately installed `monkey` CLI can find it.
 //!
-//! Two runtimes ride these rails: [`LLAMA`] (`llama-server`, chat/embeddings)
-//! and [`STABLE_DIFFUSION`] (`sd-server`, image and video generation). Each is
+//! Among the runtimes on these rails are [`LLAMA`] (`llama-server`,
+//! chat/embeddings), [`LLAMA_GPU`] (the same for graphics cards) and
+//! [`STABLE_DIFFUSION`] (`sd-server`, image and video generation). Each is
 //! described by a [`ManagedRuntimeSpec`] and gets its own versioned directory,
 //! its own compile-time trusted manifest digest, and its own install lock, so
 //! publishing one can never disturb the other. System `llama-server` discovery
@@ -33,16 +34,18 @@ pub const MANAGED_LLAMA_VERSION: &str = "b9637";
 /// `unknown model architecture: 'qwen3tts'`. Two pins keep speech from
 /// re-qualifying every chat and embedding path.
 pub const MANAGED_TTS_VERSION: &str = "b10278";
-/// Pinned stable-diffusion.cpp release. `master-1015-e41fbcf` is the latest
+/// Pinned stable-diffusion.cpp release. `master-1352-400a530` is the latest
 /// published release qualified by this tree. We deliberately pin a release
 /// rather than moving master; newer master-only fixes are tracked separately
 /// and are not claimed as part of this runtime.
-pub const MANAGED_SD_VERSION: &str = "master-1015-e41fbcf";
+pub const MANAGED_SD_VERSION: &str = "master-1352-400a530";
 const MANIFEST_FILE: &str = "runtime-manifest.json";
 const MAX_RUNTIME_FILES: usize = 256;
 const MAX_RUNTIME_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 const TRUSTED_RUNTIME_MANIFEST_SHA256: Option<&str> =
     option_env!("LITTLE_MONKEY_TRUSTED_RUNTIME_MANIFEST_SHA256");
+const TRUSTED_GPU_MANIFEST_SHA256: Option<&str> =
+    option_env!("LITTLE_MONKEY_TRUSTED_GPU_MANIFEST_SHA256");
 const TRUSTED_TTS_MANIFEST_SHA256: Option<&str> =
     option_env!("LITTLE_MONKEY_TRUSTED_TTS_MANIFEST_SHA256");
 const TRUSTED_SD_MANIFEST_SHA256: Option<&str> =
@@ -101,7 +104,6 @@ pub const LLAMA: ManagedRuntimeSpec = ManagedRuntimeSpec {
     override_env: "LITTLE_MONKEY_LLAMA_RUNTIME",
     supported_targets: &[
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
         "aarch64-pc-windows-msvc",
@@ -112,7 +114,23 @@ pub const LLAMA: ManagedRuntimeSpec = ManagedRuntimeSpec {
     trusted_manifest_sha256: TRUSTED_RUNTIME_MANIFEST_SHA256,
 };
 
-/// llama.cpp again, pinned separately for speech. Same six targets and the
+/// The same llama.cpp release as [`LLAMA`], built for Vulkan. Started instead of
+/// it only when someone chose graphics cards (`graphics_cards.rs`), so it is
+/// copied into app data on the first look at the cards, and at launch only after
+/// a choice was made.
+pub const LLAMA_GPU: ManagedRuntimeSpec = ManagedRuntimeSpec {
+    id: "llama-gpu",
+    manifest_runtime: "llama.cpp",
+    version: MANAGED_LLAMA_VERSION,
+    source_url_prefix: "https://github.com/ggml-org/llama.cpp/releases/",
+    override_env: "LITTLE_MONKEY_LLAMA_GPU_RUNTIME",
+    supported_targets: &["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"],
+    executable_unix: "llama-server",
+    executable_windows: "llama-server.exe",
+    trusted_manifest_sha256: TRUSTED_GPU_MANIFEST_SHA256,
+};
+
+/// llama.cpp again, pinned separately for speech. Same five targets and the
 /// same plain CPU archives as [`LLAMA`], but its own directory, its own trusted
 /// manifest digest and its own install lock, so the two versions coexist and
 /// either can move without the other.
@@ -124,7 +142,6 @@ pub const LLAMA_TTS: ManagedRuntimeSpec = ManagedRuntimeSpec {
     override_env: "LITTLE_MONKEY_TTS_RUNTIME",
     supported_targets: &[
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
         "aarch64-pc-windows-msvc",
@@ -137,8 +154,7 @@ pub const LLAMA_TTS: ManagedRuntimeSpec = ManagedRuntimeSpec {
 
 /// stable-diffusion.cpp — image and video generation. Every desktop release
 /// target has a managed runtime: upstream Metal/Vulkan archives where they are
-/// published and pinned CPU source builds for Intel macOS, Linux arm64, and
-/// Windows arm64.
+/// published and pinned source builds for Linux and Windows arm64.
 pub const STABLE_DIFFUSION: ManagedRuntimeSpec = ManagedRuntimeSpec {
     id: "sd",
     manifest_runtime: "stable-diffusion.cpp",
@@ -147,7 +163,6 @@ pub const STABLE_DIFFUSION: ManagedRuntimeSpec = ManagedRuntimeSpec {
     override_env: "LITTLE_MONKEY_SD_RUNTIME",
     supported_targets: &[
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu",
         "aarch64-pc-windows-msvc",
@@ -213,8 +228,6 @@ pub fn managed_runtime_dir(app_data_dir: &Path) -> PathBuf {
 fn host_target() -> Option<&'static str> {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("aarch64-apple-darwin")
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        Some("x86_64-apple-darwin")
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
         Some("aarch64-unknown-linux-gnu")
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {

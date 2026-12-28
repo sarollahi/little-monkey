@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { NOT_ON_ANOTHER_COMPUTER } from "./remoteWorkspace";
 import { resolveLoadedLocalEndpoint } from "./targetRouting";
 
 import {
@@ -10,9 +11,10 @@ import {
   toMessageContent,
   type AttachmentRef,
 } from "./agentLoop";
-import { composeReferencedText } from "./mentions";
+import { composeReferencedText, isWorkspaceReference } from "./mentions";
 import { textContent, type ChatMessage } from "./llamaClient";
 import { currentSystemPrompt } from "./systemPrompt";
+import { groupInstructions } from "./groupProject";
 import { freezeStandardsForTask } from "./standardsExecution";
 import { attemptStream, type ResolvedTarget } from "./turnEngine";
 import {
@@ -82,6 +84,7 @@ function sourceSnapshotSignature(source: {
   messages: readonly ChatMessage[];
   workspacePath: string | null;
   personaId: string | null;
+  answerStyle?: string | null;
   attachedStackIds: readonly string[];
   docChatMode: boolean;
 }): string {
@@ -89,6 +92,7 @@ function sourceSnapshotSignature(source: {
     messages: source.messages,
     workspacePath: source.workspacePath,
     personaId: source.personaId,
+    answerStyle: source.answerStyle ?? null,
     attachedStackIds: source.attachedStackIds,
     docChatMode: source.docChatMode,
   });
@@ -428,6 +432,7 @@ export async function startComparison(
 
   const source = useSessionStore.getState().sessions.find((session) => session.id === sourceSessionId);
   if (!source) throw new Error("The source session no longer exists.");
+  if (source.remoteWorkspace) throw new Error(NOT_ON_ANOTHER_COMPUTER);
   if (useSessionStore.getState().runningTurns[sourceSessionId]) {
     throw new Error("Wait for the current response to finish before starting a comparison.");
   }
@@ -437,7 +442,7 @@ export async function startComparison(
   const { textRefs, images, unresolved } = await resolveReferences(normalizedPrompt, [...attachments]);
   const standardsContext = await freezeStandardsForTask(
     normalizedPrompt,
-    textRefs.filter((reference) => reference.source !== "terminal").map((reference) => reference.path),
+    textRefs.filter(isWorkspaceReference).map((reference) => reference.path),
   );
   const historyContainsImages = baseMessages.some(
     (message) => Array.isArray(message.content) && message.content.some((part) => part.type === "image_url")
@@ -462,6 +467,9 @@ export async function startComparison(
       source.docChatMode,
       standardsContext.promptSection,
       standardsContext.checkerCommandIds.length > 0,
+      false,
+      source.answerStyle ?? null,
+      groupInstructions(useSessionStore.getState().groups, source),
     ),
     cloneValue([...skillInvocations]),
   )}${COMPARE_SYSTEM_SUFFIX}`;

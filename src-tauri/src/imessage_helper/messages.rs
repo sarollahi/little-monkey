@@ -822,16 +822,29 @@ pub async fn send(config: &MessagesConfig, target: &str, text: &str, is_group: b
 /// a whole script listing, and none of that belongs in an account's health.
 fn first_line(text: &str) -> String {
     let line = text.lines().next().unwrap_or("no detail").trim();
-    if line.len() > 200 {
-        format!("{}…", &line[..200])
-    } else {
-        line.to_string()
+    if line.len() <= 200 {
+        return line.to_string();
     }
+    // `osascript` answers in the user's language, so the limit can land inside
+    // a multi-byte character, where slicing would panic.
+    let mut end = 200;
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &line[..end])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_error_is_cut_between_characters() {
+        // 199 bytes, then two-byte letters: byte 200 is inside the first one.
+        let line = format!("{}{}", "a".repeat(199), "ö".repeat(20));
+        assert_eq!(first_line(&line), format!("{}…", "a".repeat(199)));
+        assert_eq!(first_line("short\nsecond line"), "short");
+    }
 
     /// Builds the subset of the Messages schema this module reads. The real
     /// database has ~70 columns on `message` alone; these are the ones any

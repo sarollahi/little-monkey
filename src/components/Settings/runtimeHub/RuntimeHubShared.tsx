@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 import { AlertCircle, CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Button } from "../../ui";
 import type { M3HardwareCompatibilityReport, M3LocalModelStalenessWarning } from "../../../lib/runtimeHubClient";
+import { DEFAULT_LOCALE, translate, useT } from "../../../lib/i18n";
+import "../../../lib/i18n/settingsTexts";
+import { wordFor } from "../../../lib/i18n/words";
+import { useLocaleStore } from "../../../store/localeStore";
 
 /** Re-exported so every Runtime Hub tab keeps its single import site
  * while the implementation stays shared with the rest of the app. */
@@ -12,12 +16,14 @@ export const CONTROL_CLASS =
 
 
 export function formatDate(value: number | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : "Never";
+  return value ? new Date(value).toLocaleString() : translate("RuntimeHubShared.never");
 }
 
 export function labelize(value: string): string {
-  return value
-    .replace(/_/g, " ")
+  const word = wordFor(value);
+  const translated = useLocaleStore.getState().locale !== DEFAULT_LOCALE && word !== value.replace(/_/g, " ");
+  if (translated) return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+  return word
     .replace(/\b\w/g, (letter: string) => letter.toUpperCase());
 }
 
@@ -145,6 +151,7 @@ export function CompatibilityWarningBanner({
 }: {
   report: M3HardwareCompatibilityReport | null;
 }) {
+  const { t } = useT();
   if (!report) return null;
   const risky = riskyAccelerators(report);
   if (!risky.length && !report.notes.length) return null;
@@ -155,7 +162,7 @@ export function CompatibilityWarningBanner({
     >
       <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 space-y-1">
-        <p className="font-medium">Hardware compatibility notes before you continue</p>
+        <p className="font-medium">{t("RuntimeHubShared.hardwareCompatibilityNotesBeforeContinue")}</p>
         <ul className="list-disc space-y-0.5 pl-4 text-xs leading-5">
           {risky.map((accelerator) => (
             <li key={accelerator.kind}>
@@ -184,6 +191,7 @@ export function ModelRetirementWarningBanner({
 }: {
   warning: M3LocalModelStalenessWarning | null | undefined;
 }) {
+  const { t } = useT();
   if (!warning) return null;
   const ageDays = Math.floor(warning.ageMs / (24 * 60 * 60 * 1000));
   return (
@@ -193,9 +201,9 @@ export function ModelRetirementWarningBanner({
     >
       <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 space-y-1">
-        <p className="font-medium">This installed model looks outdated</p>
+        <p className="font-medium">{t("RuntimeHubShared.installedModelLooksOutdated")}</p>
         <p className="text-xs leading-5">
-          Installed revision {warning.installedRevision} hasn&apos;t been refreshed in about {ageDays} day{ageDays === 1 ? "" : "s"}, and the configured catalog now lists revision {warning.latestRevision}. Migration path: update to &ldquo;{warning.suggestedReplacementDisplayName}&rdquo; from the model catalog below before loading, or use &ldquo;Find updates&rdquo; on this model&apos;s installed card.
+          {t(ageDays === 1 ? "RuntimeHubShared.installedRevisionHasntBeenRefreshed" : "RuntimeHubShared.installedRevisionHasntBeenRefreshed2", { installedRevision: warning.installedRevision, ageDays, latestRevision: warning.latestRevision, suggestedReplacementDisplayName: warning.suggestedReplacementDisplayName })}
         </p>
       </div>
     </div>

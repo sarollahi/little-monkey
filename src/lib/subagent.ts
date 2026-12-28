@@ -37,7 +37,7 @@ import { honourPause, forgetPause } from './pauseRegistry';
 import { useSubagentStore } from '../store/subagentStore';
 import { useSessionStore } from '../store/sessionStore';
 import { useSettingsStore } from '../store/settingsStore';
-import { routeFromActive, type RoutedTarget } from './targetRouting';
+import { assertRoutingSensitivity, routeFromActive, type RoutedTarget } from './targetRouting';
 import { recordSwarmLiveOutcome } from './swarmLiveOptimizer';
 import type { RoutingDecision } from './modelRouting';
 import { useUsageHistoryStore } from '../store/usageHistoryStore';
@@ -52,7 +52,7 @@ import { AGENT_TEAM_TOOLS, teamForRun, type AgentTeamRuntime } from './agentTeam
 
 
 /** Hard cap on model/tool round trips for a single subagent run — smaller
- * than the parent's own `MAX_ITERATIONS` (25, agentLoop.ts) since a
+ * than the parent's own limit (`maxToolRounds`, 100 by default) since a
  * subagent's task is meant to be scoped and narrow; a child that still
  * hasn't settled on a final answer after this many round trips is far more
  * likely runaway than legitimately thorough. */
@@ -243,6 +243,7 @@ function resolveSubagentTarget(
       providerId: override.providerId,
       model: override.model,
     };
+    assertRoutingSensitivity(pinned, profile === 'explore' ? 'subagent_explore' : 'subagent_code');
     return { target: pinned, decision: pinnedDecision(profile, override), sequence: [pinned] };
   }
   return routeFromActive(target, {

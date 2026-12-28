@@ -56,11 +56,18 @@ that key, nor does it replace an OS code-signature or provenance check.
 
 The production release now fails early if Apple Developer ID certificate,
 identity, account, team or notarization credentials are missing. After the
-actual macOS Tauri build, both Intel and Apple Silicon jobs inspect the
+actual macOS Tauri build, the Apple Silicon job inspects the
 bundled `.app`, verify its code signature, assert a Developer ID Application
 authority and the configured team ID, and require a successful macOS
 Gatekeeper `spctl --assess`. This is a real CI trust check for the built
 artifact, not a substitute for installation on a clean user's Mac.
+
+It also holds the browser extension inside the app against Safari's own rule for
+extensions from outside the App Store: signed with a Developer ID and notarized.
+The job **try the extension in Safari** then installs the disk image, turns the
+extension on in an ordinary Safari and looks whether it is still on after Safari
+was closed. Publishing does not wait for that job, so read its result. It does
+not try the extension at work with the installed app.
 
 Windows Authenticode signing, SmartScreen reputation and actual installer
 trust on clean Windows machines remain manual acceptance requirements.
@@ -70,7 +77,7 @@ Do not imply that Tauri's updater signature is a Windows OS code signature.
 
 Before `release.yml` makes a draft public, it now fetches that exact draft's
 GitHub asset metadata and runs `scripts/release-manifest-gate.mjs`. This checks
-all six installer families, macOS signed updater archives, Windows and Linux
+all five installer families, macOS signed updater archives, Windows and Linux
 updater signatures, Linux detached signatures, `latest.json`, the GPG key,
 SBOM and IDE plugins, with nonempty assets and SHA-256 digest fields. The
 expected matrix is tested against the real v1.12.0 release's format. The
@@ -120,8 +127,20 @@ app-signed updater artifact.
   as verified from the failed prior candidate's real `.deb` file manifest;
   the smoke tests now execute that binary instead of assuming a `monkey`
   filename. A canary validates basic file retention, **not** app-database
-  migration. This does not exercise the signed in-app updater's rollback
-  script or a graphical first run, and it does not publish to GitHub Releases.
+  migration. Before that, `scripts/system-install.mjs` installs, upgrades and
+  uninstalls the same packages and starts the app from its start menu entry on a
+  virtual display. It sees that a window appears, not what is in it. This does
+  not exercise the signed in-app updater's rollback script, and it does not
+  publish to GitHub Releases.
+- [Install, upgrade and uninstall](../.github/workflows/system-install.yml) does
+  the same on Windows with a setup built from the change, and on macOS with the two
+  newest published releases, whenever the test or the start of the app changes. Its
+  first run on Windows showed that 1.12.0 and 1.13.0 did not start there. It
+  also starts the background service before the upgrade, because Windows cannot
+  replace a program that runs. The setup and the `.msi` end the service first
+  (`src-tauri/windows/`); this job proves it for the setup only.
+  `release.yml` does it on all three systems with the release that is about to be
+  published.
 - [Real-model first-run](../.github/workflows/first-run-live-e2e.yml) is
   **manual-only** on a provisioned self-hosted runner; it invokes the installed
   daemon and configured target, stores actual events and checks the terminal
@@ -135,19 +154,19 @@ app-signed updater artifact.
 | Check | Required real evidence | Reject |
 | --- | --- | --- |
 | Frontend and Rust | Successful branch-specific build/typecheck, UI and native tests on three target OSes | Failed, skipped or stale build |
-| Package integrity | Actual SHA-256 and size matching release metadata; valid runtime manifests/SBOM; cryptographic signatures independently verified where published | Missing bytes, invalid manifests/signature, unsigned when policy requires |
+| Package integrity | Actual SHA-256 and size matching release metadata; valid runtime manifests/SBOM; cryptographic signatures independently verified where published; no program in the package that does not belong there (the release job `install smoke` checks the `.deb`, the Windows setup and the disk image) | Missing bytes, invalid manifests/signature, unsigned when policy requires, a program that only tests need |
 | Clean installation | Fresh host launch, working app and bundled CLI, Tauri and OS-specific dependency checks on every advertised architecture | Only a decompressed payload or smoke-test unit test |
 | Upgrade and rollback | Real install prior version → candidate, app-data preservation, update and rollback launch, process and keychain state checked | Canary in test install prefix alone |
 | Onboarding | Actual hardware/driver availability or actionable unsupported warning; model configured, permissions visible | Assumption based on browser user agent alone |
 | Coding task | Model/daemon completed fixture, exact raw transcript, real commands, correct limited diff, independent rerun | Agent self-report, mocked model, or missing trace |
 | Cancellation | Cancel a running model/tool task, inspect process tree and resource ledger, verify no runaway children or lingering port | Only unit-test cancellation state |
-| Security | Unauthorized API exposure, TLS/pairing scope, shell/workspace grants and release signing verified on host | Green CI without negative tests |
-| Platform/accessibility | Installer launch, updater, clipboard and accessibility/screen-grant behavior by host OS | Only jsdom lint / headless policy |
+| Security | Unauthorized API exposure, TLS/pairing scope, shell/workspace grants and release signing verified on host. The release job `attack` does this for the CLI from each installer ([what it covers](security.md#attacks-before-every-release)); the desktop app's window is still checked by hand | Green CI without negative tests; an `attack` job with a skipped attack |
+| Platform/accessibility | Installer launch (the release job `install smoke` does it for the `.deb`, the Windows setup and the disk image; the MSI, the RPM and the AppImage stay manual), updater, clipboard and accessibility/screen-grant behavior by host OS | Only jsdom lint / headless policy |
 | Performance | Actual app startup, idle memory, first-token latency, agent task runtime and cancellation cleanup, with samples and provenance | Estimated, fabricated, or reused numbers |
 
-**Scope:** Linux x86_64/aarch64, macOS Intel/Apple Silicon, Windows x64/arm64
+**Scope:** Linux x86_64/aarch64, macOS Apple Silicon, Windows x64/arm64
 are advertised bundle targets. An Ubuntu x64 hosted CI runner cannot certify
-the other five installation paths. Model/driver-specific hardware paths also
+the other four installation paths. Model/driver-specific hardware paths also
 require real supported GPU/OS combinations; external services need actual
 credentials/availability but must never be recorded publicly.
 

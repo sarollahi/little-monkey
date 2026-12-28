@@ -277,6 +277,23 @@ def test_router_macos_gate() -> None:
         router.sys.platform, router.platform.machine, router.platform.mac_ver = original
 
 
+def test_router_never_gives_an_adapter_to_lily() -> None:
+    router = _load(ROUTER, "runtime_router_adapter_test")
+    started = []
+    original = (router._lily_eligible, router.os.execv)
+    try:
+        router._lily_eligible = lambda model, lily: True
+        router.os.execv = lambda program, command: started.append(command)
+        router.main(["--port", "8081", "--model", "/models/a"])
+        router.main(["--port", "8081", "--model", "/models/a", "--adapter-path", "/adapters/b"])
+    finally:
+        router._lily_eligible, router.os.execv = original
+    assert started[0][1].endswith("lily_managed.py"), started[0]
+    assert "--adapter-path" not in started[0]
+    assert started[1][1].endswith("mlx_server.py"), started[1]
+    assert started[1][-2:] == ["--adapter-path", "/adapters/b"], started[1]
+
+
 def test_request_capability_gate() -> None:
     managed = _load(SERVICE, "lily_managed_test")
     base = {
@@ -425,6 +442,7 @@ def main() -> None:
     _stage("router gate")
     test_router_model_gate()
     test_router_macos_gate()
+    test_router_never_gives_an_adapter_to_lily()
     _stage("request capability gate")
     test_request_capability_gate()
     test_full_managed_lily_then_cancel_then_capability_fallback()

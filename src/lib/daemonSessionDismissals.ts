@@ -40,3 +40,13 @@ export function rememberDaemonSessionDismissal(sessionId: string): void {
     // guaranteed; it never authorizes another run.
   }
 }
+
+/** The user took the deletion back. */
+export function forgetDaemonSessionDismissal(sessionId: string): void {
+  dismissedInMemory.delete(sessionId);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(storedIds().filter(id => id !== sessionId)));
+  } catch {
+    // Nothing was stored either, then.
+  }
+}

@@ -164,6 +164,13 @@ export const SHORTCUTS = [
     bindings: [{ key: "s", code: "KeyS", primary: true, alt: true }],
   },
   {
+    id: "cycleTranscriptView",
+    scope: "global",
+    labelKey: "SessionMenu.transcriptView",
+    descriptionKey: "KeyboardShortcutsPanel.cycleTranscriptViewDescription",
+    bindings: [{ key: "o", code: "KeyO", primary: true }],
+  },
+  {
     id: "sendMessage",
     scope: "composer",
     labelKey: "KeyboardShortcutsPanel.sendMessage",
@@ -473,6 +480,25 @@ export function formatShortcutBinding(
     (binding.key.length === 1 ? binding.key.toUpperCase() : binding.key);
   parts.push(keyLabel);
   return parts;
+}
+
+/** Keys as Tauri writes them ("CommandOrControl+Shift+Escape"), as the keyboard shows them. */
+export function acceleratorLabel(
+  accelerator: string,
+  platform: ShortcutPlatformInput = detectShortcutPlatform(),
+): string {
+  const names = accelerator.split("+").map((name) => name.trim());
+  const key = names.pop() ?? "";
+  const has = (...modifiers: string[]) => names.some((name) => modifiers.includes(name.toLowerCase()));
+  const binding = {
+    key,
+    primary: has("commandorcontrol", "commandorctrl", "cmdorctrl", "cmdorcontrol"),
+    control: has("control", "ctrl"),
+    meta: has("command", "cmd", "super"),
+    alt: has("alt", "option"),
+    shift: has("shift"),
+  };
+  return formatShortcutBinding(binding, platform).join(shortcutBindingSeparator(platform));
 }
 
 export function shortcutDisplayLabel(

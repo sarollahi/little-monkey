@@ -2,24 +2,19 @@
  * A named, enforceable accessibility rule set, run in CI over the built shell
  * and over the app's real rendered screens (roadmap K22).
  *
- * # Why a rule set here and not axe-core
+ * # Two halves
  *
- * axe-core is the better tool and this is not a re-implementation of it. It is a
- * *subset*, chosen because the alternative on offer was no audit at all: this
- * repo has no browser in CI and adding one (or a headless-Chrome harness) for
- * the first automated a11y check is a much larger change than the check itself.
- * jsdom plus these rules runs in the existing `vitest` job in milliseconds.
+ * This half needs no browser: jsdom plus these rules runs in the `vitest` job in
+ * milliseconds, over the built page and over parts that a test renders in the
+ * state it wants. Each rule is (a) decidable from the DOM alone and (b) a defect
+ * this codebase can actually introduce — an icon-only button is one `aria-label`
+ * away from being unusable by a screen reader.
  *
- * **So this must not be described as a WCAG audit, and is not.** It is the
- * subset below, each rule chosen because it is (a) decidable from the DOM alone,
- * with no layout, contrast or focus-order simulation, and (b) a defect this
- * codebase can actually introduce — an icon-only button is one `aria-label`
- * away from being unusable by a screen reader, and that is the regression this
- * exists to catch. Contrast, focus order, live-region timing and reading order
- * are **not covered** and are stated as not covered rather than implied.
+ * Contrast, focus order, live-region timing and reading order need layout and
+ * colors. `scripts/lib/browserAccessibility.mjs` checks those in a real browser,
+ * over every screen of the built app.
  *
- * Upgrade path: swap [`auditDom`]'s body for an `axe.run` call once a browser
- * or an axe dependency is on the table. The call sites and the CI job stay.
+ * **Neither is a WCAG audit.** docs/accessibility.md says what is not checked.
  */
 
 /** One accessibility defect found in a DOM tree. */

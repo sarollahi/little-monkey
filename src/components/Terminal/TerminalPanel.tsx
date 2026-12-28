@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -9,6 +9,7 @@ import {
   ChevronUp,
   CircleStop,
   CornerDownLeft,
+  Globe2,
   History as HistoryIcon,
   Maximize2,
   Minimize2,
@@ -26,10 +27,13 @@ import {
   X,
 } from "lucide-react";
 
-import { useT } from "../../lib/i18n";
+import { useT, shownError } from "../../lib/i18n";
+import { localPage } from "../../lib/localPage";
+import { useBrowserPaneStore } from "../../store/browserPaneStore";
 import { bracketedPasteInput, useTerminalStore, buildTerminalEvidence } from "../../store/terminalStore";
 import { buildTerminalOutputSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
+import { nameOfFolder, useRemoteFolder } from "../../lib/chatFolder";
 import { Button, IconButton } from "../ui";
 import { SandboxPanel } from "./SandboxPanel";
 import {
@@ -37,6 +41,7 @@ import {
   nextTerminalSearchIndex,
   type TerminalSearchMatch,
 } from "./terminalSearch";
+import "../../lib/i18n/settingsTexts";
 
 /** Reads the app's themed color custom properties into concrete values for
  * xterm's theme object (xterm cannot consume `var(...)` references). The
@@ -107,7 +112,13 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
   const setPanelSize = useTerminalStore((state) => state.setPanelSize);
 
   const defaultRoot = primaryRoot(roots);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(defaultRoot?.id ?? "");
+  const remote = useRemoteFolder();
+  const remoteId = remote ? nameOfFolder(remote, "") : null;
+  const places = [
+    ...roots.map(({ id, label }) => ({ id, label })),
+    ...(remote && remoteId ? [{ id: remoteId, label: `${remote.label}: ${remote.path}` }] : []),
+  ];
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(remoteId ?? defaultRoot?.id ?? "");
   const [evidencePreview, setEvidencePreview] = useState<ReturnType<typeof buildTerminalEvidence> | null>(null);
   const [attachedNotice, setAttachedNotice] = useState(false);
   const [sandboxOpen, setSandboxOpen] = useState(false);
@@ -149,6 +160,18 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
   useEffect(() => {
     if (!selectedWorkspaceId && defaultRoot) setSelectedWorkspaceId(defaultRoot.id);
   }, [defaultRoot, selectedWorkspaceId]);
+
+  // The panel goes with the open chat when that works on another computer, and
+  // back with the next one that does not.
+  const followedRemoteRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialized || followedRemoteRef.current === remoteId) return;
+    followedRemoteRef.current = remoteId;
+    const next = remoteId ?? defaultRoot?.id ?? "";
+    setSelectedWorkspaceId(next);
+    const running = sessions.filter((session) => session.workspace_id === next && session.status === "running");
+    if (running.length > 0) setActive(running[running.length - 1].id);
+  }, [defaultRoot, initialized, remoteId, sessions, setActive]);
 
   useEffect(() => {
     setSearchOpen(false);
@@ -266,6 +289,8 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
   // single source of truth so evidence capture and session replay keep
   // working). A slid bounded tail (or restart) resets and replays.
   const output = active?.output ?? "";
+  const running = active?.status === "running";
+  const page = useMemo(() => (running ? localPage(output) : null), [running, output]);
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
@@ -523,15 +548,28 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
         >
           <Plus size={14} />
         </IconButton>
+        {page && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void useBrowserPaneStore.getState().showPage(page)}
+            aria-label={t("TerminalPanel.openPage", { address: new URL(page).host })}
+            title={t("TerminalPanel.openPage", { address: page })}
+            className="shrink-0"
+          >
+            <Globe2 size={13} />
+            {new URL(page).host}
+          </Button>
+        )}
         <div className="flex-1" />
-        {roots.length > 1 && (
+        {places.length > 1 && (
           <select
             value={selectedWorkspaceId}
             onChange={(event) => setSelectedWorkspaceId(event.target.value)}
             aria-label={t("TerminalPanel.workspaceLabel")}
             className="hidden max-w-40 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground sm:block"
           >
-            {roots.map((root) => <option key={root.id} value={root.id}>{root.label}</option>)}
+            {places.map((place) => <option key={place.id} value={place.id}>{place.label}</option>)}
           </select>
         )}
         {active && (
@@ -641,7 +679,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             variant={searchOpen ? "active" : "ghost"}
             onClick={searchOpen ? closeSearch : openSearch}
             aria-label={t("TerminalPanel.searchLabel")}
-            title={`${t("TerminalPanel.searchLabel")} (${navigator.platform.includes("Mac") ? "⌘F" : "Ctrl+F"})`}
+            title={(navigator.platform.includes("Mac") ? `${t("TerminalPanel.searchLabel")} (⌘F)` : t("TerminalPanel.ctrlF", { value: t("TerminalPanel.searchLabel") }))}
             aria-expanded={searchOpen}
             aria-controls={`terminal-search-${active.id}`}
           >
@@ -814,7 +852,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
 
       {error && (
         <div className="flex items-center justify-between gap-3 border-b border-danger bg-danger-soft px-3 py-1.5 text-xs text-danger" role="alert">
-          <span className="min-w-0 truncate">{error}</span>
+          <span className="min-w-0 truncate">{shownError(error)}</span>
           <button type="button" onClick={clearError} className="shrink-0 underline">{t("TerminalPanel.dismiss")}</button>
         </div>
       )}
@@ -836,14 +874,14 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             <p className="text-sm font-medium text-foreground">{t("TerminalPanel.emptyTitle")}</p>
             <p className="mt-1 max-w-md text-xs text-muted">{t("TerminalPanel.emptyDescription")}</p>
           </div>
-          {roots.length > 1 && (
+          {places.length > 1 && (
             <select
               value={selectedWorkspaceId}
               onChange={(event) => setSelectedWorkspaceId(event.target.value)}
               aria-label={t("TerminalPanel.workspaceLabel")}
               className="rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground sm:hidden"
             >
-              {roots.map((root) => <option key={root.id} value={root.id}>{root.label}</option>)}
+              {places.map((place) => <option key={place.id} value={place.id}>{place.label}</option>)}
             </select>
           )}
           <Button variant="primary" size="sm" onClick={() => void startTerminal()} disabled={!selectedWorkspaceId || busy}>
@@ -906,7 +944,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             )}
             {dialogError && (
               <p className="mt-3 rounded-md bg-danger-soft px-2.5 py-2 text-xs text-danger" role="alert">
-                {dialogError}
+                {shownError(dialogError)}
               </p>
             )}
             <div className="mt-4 flex justify-end gap-2">
@@ -961,7 +999,7 @@ export function TerminalPanel({ chatSessionId, onClose, embedded, hideFullscreen
             </pre>
             <div className="flex flex-col-reverse gap-2 border-t border-border p-3 sm:flex-row sm:justify-center">
               <Button variant="secondary" onClick={startSideTaskFromEvidence}>
-                <ListTodo size={13} /> Start side task
+                <ListTodo size={13} /> {t("TerminalPanel.startSideTask")}
               </Button>
               <Button variant="primary" onClick={confirmEvidence}><Paperclip size={13} /> {t("TerminalPanel.confirmAttach")}</Button>
             </div>

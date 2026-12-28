@@ -8,7 +8,7 @@
  * actually narrows the list rather than only labelling it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const conversationsList = vi.fn();
 const conversationsShow = vi.fn(() => Promise.resolve({ messages: [] }));
@@ -36,6 +36,8 @@ import ChatSessionList from "./ChatSessionList";
 import { useSessionStore, type ChatSession } from "../../store/sessionStore";
 import { useExternalConversationStore } from "../../store/externalConversationStore";
 import { useExternalConversationMetaStore } from "../../store/externalConversationMetaStore";
+import { useRunApprovalStore } from "../../store/runApprovalStore";
+import type { RunApproval } from "../../lib/runApproval";
 import { useSessionListViewStore } from "../../store/sessionListViewStore";
 import { DEFAULT_SESSION_LIST_PREFS } from "./sessionListView";
 import { REMOTE_CONTROL_ENVIRONMENT, SLACK_ENVIRONMENT } from "../../lib/conversationsClient";
@@ -238,7 +240,7 @@ describe("ChatSessionList across environments", () => {
 
     // Rename, from the menu, is this desktop's own name for it.
     fireEvent.click(within(rowOf("ahmad")).getByRole("button", { name: "Session menu" }));
-    fireEvent.click(screen.getByRole("menu").querySelector("button:nth-of-type(3)")!);
+    fireEvent.click((await screen.findByRole("menu")).querySelector("button:nth-of-type(3)")!);
     const input = screen.getByDisplayValue("ahmad");
     fireEvent.change(input, { target: { value: "Ahmad (Telegram)" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -271,7 +273,7 @@ describe("ChatSessionList across environments", () => {
     fireEvent.click(within(rowOf("ahmad")).getByRole("button", { name: "Session menu" }));
     // The listing the refetch sees after the daemon erased the row.
     conversationsList.mockResolvedValue({ conversations: [] });
-    fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Delete"));
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(confirm.mock.calls[0]?.[0]).toContain("ahmad");
@@ -294,7 +296,7 @@ describe("ChatSessionList across environments", () => {
     await screen.findByText("ahmad");
 
     fireEvent.click(within(rowOf("ahmad")).getByRole("button", { name: "Session menu" }));
-    fireEvent.click(within(screen.getByRole("menu")).getByText("Delete"));
+    fireEvent.click(within(await screen.findByRole("menu")).getByText("Delete"));
 
     expect(conversationsDelete).not.toHaveBeenCalled();
     expect(screen.getByText("ahmad")).toBeTruthy();
@@ -310,4 +312,16 @@ describe("ChatSessionList across environments", () => {
       expect(useExternalConversationStore.getState().error).toContain("daemon is not running"),
     );
   });
+});
+
+it("marks a chat whose turn in the background service waits for an approval, as long as it does", () => {
+  useSessionStore.setState({ runningTurns: { "local-1": true } });
+  render(<ChatSessionList />);
+  const { note } = useRunApprovalStore.getState();
+  expect(screen.queryByLabelText("Waiting for you")).toBeNull();
+  act(() => note("local-1", { requestId: "1" } as RunApproval));
+  expect(screen.getByLabelText("Waiting for you")).toBeTruthy();
+  act(() => note("local-1", undefined));
+  expect(screen.queryByLabelText("Waiting for you")).toBeNull();
+  useSessionStore.setState({ runningTurns: {} });
 });

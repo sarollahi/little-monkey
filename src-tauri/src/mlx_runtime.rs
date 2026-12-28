@@ -93,6 +93,8 @@ pub enum MlxError {
         architecture: String,
         package_version: String,
     },
+    /// The model is switched to an adapter that cannot be loaded.
+    Adapter(String),
     ModelNotFound(String),
     ModelAlreadyRunning(String),
     RequestAlreadyRunning(String),
@@ -148,6 +150,11 @@ impl fmt::Display for MlxError {
                 "this model's architecture ({architecture}) has no loader in the installed MLX \
                  runtime ({package_version}) — update the MLX runtime from Runtime Hub, or pick a \
                  model the installed one supports"
+            ),
+            Self::Adapter(message) => write!(
+                f,
+                "this model is switched to a trained adapter that cannot be loaded: {message}. \
+                 Switch the adapter off in Runtime Hub → Training to use the model without it"
             ),
             Self::ModelNotFound(model) => write!(f, "MLX model {model:?} is not registered"),
             Self::ModelAlreadyRunning(model) => {
@@ -579,6 +586,11 @@ impl MlxPackageInstaller {
         &self.root
     }
 
+    /// Installs the package, or only activates it when it is there already.
+    ///
+    /// An install of the same version is replaced when its files changed, or when
+    /// some are missing or were added. The package in hand passed `preflight`, so
+    /// whatever is wrong with the files on disk, it is the better copy.
     pub fn install_and_activate(
         &self,
         bundle: &MlxPackageBundle,
@@ -593,17 +605,21 @@ impl MlxPackageInstaller {
         ensure_private_directory(&versions)?;
         ensure_private_directory(&staging_root)?;
         let destination = versions.join(&prepared.version_directory_name);
-        match fs::symlink_metadata(&destination) {
+        let damaged = match fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_dir() => {
-                let verified = self.verify_version_directory(&destination, VerificationDepth::Digests)?;
-                if verified.manifest_sha256 != prepared.manifest_sha256 {
-                    return Err(invalid(
-                        "packageVersion",
-                        "an installed version exists with a different manifest",
-                    ));
+                match self.verify_version_directory(&destination, VerificationDepth::Digests) {
+                    Ok(verified) if verified.manifest_sha256 == prepared.manifest_sha256 => {
+                        self.activate(&verified)?;
+                        return Ok(verified);
+                    }
+                    Ok(_) => {
+                        return Err(invalid(
+                            "packageVersion",
+                            "an installed version exists with a different manifest",
+                        ))
+                    }
+                    Err(_) => true,
                 }
-                self.activate(&verified)?;
-                return Ok(verified);
             }
             Ok(_) => {
                 return Err(invalid(
@@ -611,9 +627,9 @@ impl MlxPackageInstaller {
                     "install destination is not a real directory",
                 ))
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(source) => return Err(io_at("inspect install destination", &destination, source)),
-        }
+        };
 
         let staging = staging_root.join(format!("install-{}", Uuid::new_v4()));
         fs::create_dir(&staging)
@@ -672,9 +688,24 @@ impl MlxPackageInstaller {
                 "staged verification changed the manifest",
             ));
         }
+        // Only now, with a verified copy beside it, is the damaged one touched. A
+        // directory that has files in it cannot be renamed over.
+        let set_aside = staging_root.join(format!("damaged-{}", Uuid::new_v4()));
+        if damaged {
+            if let Err(source) = fs::rename(&destination, &set_aside) {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(io_at("set damaged package aside", &destination, source));
+            }
+        }
         if let Err(source) = fs::rename(&staging, &destination) {
+            if damaged {
+                let _ = fs::rename(&set_aside, &destination);
+            }
             let _ = fs::remove_dir_all(&staging);
             return Err(io_at("publish MLX package", &destination, source));
+        }
+        if damaged {
+            let _ = fs::remove_dir_all(&set_aside);
         }
         sync_directory(&versions)?;
         let verified = self.verify_version_directory(&destination, VerificationDepth::Digests)?;
@@ -693,32 +724,37 @@ impl MlxPackageInstaller {
     /// launch path still calls `verify_active` before spawning anything, so
     /// nothing unverified is ever executed.
     pub fn active_install_present(&self) -> bool {
-        let Ok(_guard) = lock(&self.operation_lock) else {
-            return false;
-        };
-        let Ok(bytes) = read_regular_bounded(
+        self.active_version_directory_unverified().is_some()
+    }
+
+    /// Where the activated install is, under the same terms as
+    /// [`Self::active_install_present`]: a name to compare, never a place to
+    /// execute from.
+    pub fn active_version_directory_unverified(&self) -> Option<PathBuf> {
+        let _guard = lock(&self.operation_lock).ok()?;
+        let bytes = read_regular_bounded(
             &self.root.join(ACTIVE_STATE_FILE),
             self.limits.max_manifest_bytes,
-        ) else {
-            return false;
-        };
-        let Ok(active) = serde_json::from_slice::<MlxActiveState>(&bytes) else {
-            return false;
-        };
+        )
+        .ok()?;
+        let active = serde_json::from_slice::<MlxActiveState>(&bytes).ok()?;
         if active.schema_version != MLX_ACTIVE_STATE_SCHEMA_VERSION
             || validate_id(&active.package_version, "active.packageVersion").is_err()
             || validate_sha256(&active.manifest_sha256, "active.manifestSha256").is_err()
         {
-            return false;
+            return None;
         }
-        self.root
+        let directory = self
+            .root
             .join(VERSIONS_DIRECTORY)
             .join(version_directory_name(
                 &active.package_version,
                 &active.manifest_sha256,
-            ))
+            ));
+        directory
             .join(INSTALL_MANIFEST_FILE)
             .is_file()
+            .then_some(directory)
     }
 
     /// The active install, re-read in full: signature, declared shape, and
@@ -1176,6 +1212,7 @@ pub struct MlxRuntimeAdapter {
     installer: Arc<MlxPackageInstaller>,
     controller: Arc<dyn MlxServiceController>,
     models: BTreeMap<String, MlxModelRecord>,
+    adapters: Option<crate::lora_training::Store>,
     state: Mutex<MlxAdapterState>,
 }
 
@@ -1201,8 +1238,44 @@ impl MlxRuntimeAdapter {
             installer,
             controller,
             models: by_id,
+            adapters: None,
             state: Mutex::new(MlxAdapterState::default()),
         })
+    }
+
+    /// Loads a model with the trained adapter it is switched to. Looked up at
+    /// every start, so switching one changes nothing about the models here.
+    #[must_use]
+    pub fn with_adapters(mut self, adapters: crate::lora_training::Store) -> Self {
+        self.adapters = Some(adapters);
+        self
+    }
+
+    /// The options that load the adapter of `model`, if it is switched to one.
+    fn adapter_arguments(
+        &self,
+        model: &MlxModelRecord,
+        install: &VerifiedMlxInstall,
+    ) -> MlxResult<Vec<String>> {
+        let Some(adapters) = &self.adapters else {
+            return Ok(Vec::new());
+        };
+        let folder = adapters
+            .active_for(&model.local_path)
+            .map_err(|problem| MlxError::Adapter(problem.to_string()))?;
+        let Some(folder) = folder else {
+            return Ok(Vec::new());
+        };
+        if !crate::lora_training::service_loads_adapters(&install.service_entry) {
+            return Err(MlxError::Adapter(format!(
+                "the installed MLX runtime ({}) is too old for adapters",
+                install.package_version
+            )));
+        }
+        Ok(vec![
+            crate::lora_training::ADAPTER_OPTION.to_string(),
+            folder.to_string_lossy().to_string(),
+        ])
     }
 
     pub fn capabilities(&self) -> MlxResult<MlxHostCapabilities> {
@@ -1330,7 +1403,8 @@ impl MlxRuntimeAdapter {
                 owner,
             });
         }
-        let spec = MlxLaunchSpec {
+        let adapter = self.adapter_arguments(model, &install)?;
+        let mut spec = MlxLaunchSpec {
             runtime_id: self.config.runtime_id.clone(),
             program: install.python_executable,
             args: vec![
@@ -1356,6 +1430,7 @@ impl MlxRuntimeAdapter {
             port: self.config.port,
             model_id: model_id.to_string(),
         };
+        spec.args.extend(adapter);
         validate_launch_spec(&spec)?;
         let handle = run_bounded(context, "start", self.controller.launch(spec, context)).await?;
         validate_handle(&handle, &self.config, model_id)?;
@@ -2383,11 +2458,15 @@ pub(crate) mod tests {
     }
 
     fn package() -> MlxPackageBundle {
+        package_with("print('mlx service')")
+    }
+
+    fn package_with(service: &str) -> MlxPackageBundle {
         let mut files = BTreeMap::new();
         files.insert("bin/python".to_string(), b"private-python-runtime".to_vec());
         files.insert(
             "service/mlx_server.py".to_string(),
-            b"print('mlx service')".to_vec(),
+            service.as_bytes().to_vec(),
         );
         let package_files = files
             .iter()
@@ -2812,6 +2891,11 @@ pub(crate) mod tests {
             .install_and_activate(&package(), &supported_host())
             .expect("verified install");
         assert!(installer.active_install_present());
+        assert_eq!(
+            installer.active_version_directory_unverified(),
+            Some(installed.version_directory.clone()),
+            "the status and a launch must name the same install"
+        );
 
         // The whole point: a status probe answers from the manifest's
         // existence, so a corrupted payload still reads as installed here and
@@ -2894,6 +2978,58 @@ pub(crate) mod tests {
         ));
     }
 
+    /// Everything a repair can find on disk. The version is the same, so its
+    /// directory is already there, and it must not be what keeps the repair out.
+    #[test]
+    fn installing_the_same_package_again_replaces_a_damaged_install() {
+        type Damage = fn(&Path);
+        let damages: [(&str, Damage); 6] = [
+            ("changed", |version| {
+                let service = version.join("service/mlx_server.py");
+                let mut bytes = fs::read(&service).unwrap();
+                bytes[0] ^= 0xff;
+                fs::write(&service, bytes).unwrap();
+            }),
+            ("cut short", |version| {
+                fs::write(version.join("service/mlx_server.py"), b"").unwrap()
+            }),
+            ("missing", |version| {
+                fs::remove_file(version.join("service/mlx_server.py")).unwrap()
+            }),
+            ("added", |version| {
+                fs::write(version.join(".DS_Store"), b"Finder was here").unwrap()
+            }),
+            ("manifest unreadable", |version| {
+                fs::write(version.join(INSTALL_MANIFEST_FILE), b"{").unwrap()
+            }),
+            ("manifest missing", |version| {
+                fs::remove_file(version.join(INSTALL_MANIFEST_FILE)).unwrap()
+            }),
+        ];
+        for (name, damage) in damages {
+            let directory = TestDirectory::new("repair");
+            let installer = installer(&directory.0);
+            let installed = installer
+                .install_and_activate(&package(), &supported_host())
+                .expect("verified install");
+            damage(&installed.version_directory);
+            assert!(installer.verify_active().is_err(), "{name}: not damaged");
+
+            let repaired = installer
+                .install_and_activate(&package(), &supported_host())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(repaired, installed, "{name}");
+            assert_eq!(installer.verify_active().expect(name), installed, "{name}");
+            assert_eq!(
+                fs::read_dir(directory.0.join(STAGING_DIRECTORY))
+                    .unwrap()
+                    .count(),
+                0,
+                "{name}: the damaged files are still there"
+            );
+        }
+    }
+
     #[test]
     fn verifier_ignores_python_bytecode_caches_but_rejects_other_unexpected_files() {
         let directory = TestDirectory::new("bytecode-cache");
@@ -2935,6 +3071,7 @@ pub(crate) mod tests {
 
     struct MockController {
         launch_calls: AtomicUsize,
+        launch_arguments: Mutex<Vec<String>>,
         inspect_calls: AtomicUsize,
         terminate_calls: AtomicUsize,
         cancel_calls: Mutex<Vec<String>>,
@@ -2948,6 +3085,7 @@ pub(crate) mod tests {
         fn new(block_stream: bool) -> Self {
             Self {
                 launch_calls: AtomicUsize::new(0),
+                launch_arguments: Mutex::new(Vec::new()),
                 inspect_calls: AtomicUsize::new(0),
                 terminate_calls: AtomicUsize::new(0),
                 cancel_calls: Mutex::new(Vec::new()),
@@ -2989,6 +3127,7 @@ pub(crate) mod tests {
                 assert_eq!(spec.args[0], "-B");
                 assert!(spec.args[1].ends_with("service/mlx_server.py"));
                 assert_eq!(spec.args[2..6], ["--host", "127.0.0.1", "--port", "8081"]);
+                *lock(&self.launch_arguments)? = spec.args;
                 Ok(MlxProcessHandle {
                     process_id: "mlx-process-1".to_string(),
                     os_pid: Some(77),
@@ -3236,6 +3375,56 @@ pub(crate) mod tests {
         assert!(adapter.unload(&context).await.expect("unload"));
         assert_eq!(controller.terminate_calls.load(Ordering::SeqCst), 1);
         assert!(!adapter.unload(&context).await.expect("idempotent unload"));
+    }
+
+    #[tokio::test]
+    async fn a_model_is_loaded_with_the_adapter_it_is_switched_to() {
+        let trained = crate::lora_training::active_adapter_in_tests();
+        let context = MlxOperationContext::default();
+        let start = |label: &'static str, service: &'static str| {
+            let directory = TestDirectory::new(label);
+            let installer = installer(&directory.0);
+            installer
+                .install_and_activate(&package_with(service), &supported_host())
+                .expect("install");
+            let controller = Arc::new(MockController::new(false));
+            let runtime = MlxRuntimeAdapter::new(
+                MlxRuntimeConfig::default(),
+                Arc::new(StaticProbe(supported_host())),
+                installer,
+                controller.clone(),
+                vec![MlxModelRecord {
+                    local_path: trained.base.clone(),
+                    ..model()
+                }],
+            )
+            .expect("runtime")
+            .with_adapters(trained.store.clone());
+            let context = &context;
+            async move {
+                let _directory = directory;
+                runtime.start(&model().model_id, context).await?;
+                let arguments = lock(&controller.launch_arguments)?.clone();
+                Ok::<_, MlxError>(arguments)
+            }
+        };
+        let current = "parser.add_argument('--adapter-path')";
+        let folder = trained.store.active_for(&trained.base).unwrap().unwrap();
+        let arguments = start("adapter-on", current).await.expect("start");
+        assert_eq!(
+            arguments[arguments.len() - 2..],
+            ["--adapter-path".to_string(), folder.display().to_string()]
+        );
+
+        // Never quietly without it.
+        let old = start("adapter-old-package", "print('mlx service')").await;
+        assert!(matches!(old, Err(MlxError::Adapter(message)) if message.contains("too old")));
+
+        trained.store.deactivate(&trained.base).unwrap();
+        for service in [current, "print('mlx service')"] {
+            let arguments = start("adapter-off", service).await.expect("start");
+            assert_eq!(arguments[arguments.len() - 1], trained.base.display().to_string());
+        }
     }
 
     #[tokio::test]
