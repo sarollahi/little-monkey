@@ -426,7 +426,7 @@ impl RemoteApi {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "windows"))]
     pub(crate) fn with_desktop(mut self, desktop: Arc<DesktopControlRuntime>) -> Self {
         self.desktop = Some(desktop);
         self
@@ -8412,7 +8412,7 @@ mod tests {
     /// the socket.
     #[tokio::test]
     async fn a_paired_phone_holds_a_spoken_conversation_over_a_real_talk_socket() {
-        use futures_util::{SinkExt, StreamExt};
+        use futures_util::SinkExt;
 
         let (root, api, _secrets, device_id, secret) = fixture();
         grant(

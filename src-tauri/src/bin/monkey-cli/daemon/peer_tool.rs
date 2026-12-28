@@ -69,10 +69,6 @@ pub(crate) fn reachable_peers() -> Vec<(String, BTreeSet<DeviceCapability>)> {
         .collect()
 }
 
-pub(crate) fn any_peer_is_reachable() -> bool {
-    !reachable_peers().is_empty()
-}
-
 /// Send one message or task request to a paired peer.
 ///
 /// Returns the JSON the tool loop hands back to the model: the thread and the

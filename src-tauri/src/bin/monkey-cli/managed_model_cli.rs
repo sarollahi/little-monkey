@@ -256,10 +256,6 @@ pub async fn install_for_run(
 
 /// Managed `pull` rejects `--insecure`: the shared installer intentionally
 /// accepts only authenticated public HTTPS sources and never downgrades TLS.
-pub async fn pull(reference: &str, insecure: bool) -> Result<(), String> {
-    pull_with_projector(reference, insecure, None, false).await
-}
-
 pub async fn pull_with_projector(
     reference: &str,
     insecure: bool,
@@ -683,7 +679,9 @@ mod tests {
     #[test]
     fn managed_insecure_pull_is_rejected_without_network_access() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let error = runtime.block_on(pull("qwen3", true)).unwrap_err();
+        let error = runtime
+            .block_on(pull_with_projector("qwen3", true, None, false))
+            .unwrap_err();
         assert!(error.contains("--insecure"));
         assert!(error.contains("--provider ollama"));
     }

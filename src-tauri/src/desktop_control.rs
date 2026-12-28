@@ -2506,6 +2506,7 @@ fn element_native_stable(element_id: &str) -> Option<&str> {
         .map(|(_, stable)| stable)
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn window_index(window_id: &str) -> Result<usize, String> {
     window_id
         .rsplit_once("::window-")

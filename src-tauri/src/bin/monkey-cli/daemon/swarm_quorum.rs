@@ -4,7 +4,7 @@
 //! channel. Only a second signed GET that retrieves identical SQLite bytes
 //! is accepted as a replica acknowledgment. Old terms, old states or a
 //! minority of peers never authorize a task to start.
-use rusqlite::{params,OptionalExtension};
+use rusqlite::params;
 use sha2::{Sha256,Digest};
 use std::collections::BTreeSet;
 use super::store::{DaemonPaths,DaemonStore};

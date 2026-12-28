@@ -1145,7 +1145,7 @@ fn reconcile_workers_with(
     };
     // Written only on a state change, like the poll loop's transitions: a
     // permanently broken account is one row update, not one per reload.
-    let mut mark_failed = |store: &mut DaemonStore,
+    let mark_failed = |store: &mut DaemonStore,
                            account: &super::channel_store::ChannelAccountRecord,
                            error: &str| {
         use little_monkey_lib::channels::types::{ChannelHealth, HealthState};

@@ -143,6 +143,7 @@ impl SmsAdapter {
         })
     }
 
+    #[cfg(test)]
     fn with_carrier(carrier: std::sync::Arc<dyn TelecomProvider>) -> Self {
         Self {
             carrier,

@@ -95,6 +95,7 @@ impl Resource {
     }
 
     /// The device this shortfall is on, if it is on one.
+    #[cfg(test)]
     pub fn device(&self) -> Option<&DeviceId> {
         match self {
             Self::Ram => None,
@@ -290,7 +291,6 @@ pub enum Fit {
 /// Where the offload planner would actually put this model on an *idle* machine
 /// of this size, and what that placement costs in each pool.
 struct Placement {
-    accelerator: AcceleratorKind,
     claim: MemoryRequirement,
     /// `claim.vram_bytes` distributed over the devices the plan chose. Empty for
     /// a CPU or unified-memory placement, where there is no separate pool to
@@ -318,7 +318,6 @@ fn placement(model: &OffloadModelProfile, snapshot: &HardwareSnapshot) -> Placem
     // Charging the whole RAM estimate and nothing to the accelerator is the
     // pre-K7 bound, and a planner that declined to answer must not loosen it.
     let ram_only = Placement {
-        accelerator: AcceleratorKind::Cpu,
         claim: MemoryRequirement {
             ram_bytes: model.estimated_ram_bytes,
             vram_bytes: 0,
@@ -341,16 +340,12 @@ fn placement(model: &OffloadModelProfile, snapshot: &HardwareSnapshot) -> Placem
         plan.accelerator,
         AcceleratorKind::Cpu | AcceleratorKind::Metal
     ) {
-        return Placement {
-            accelerator: plan.accelerator,
-            ..ram_only
-        };
+        return ram_only;
     }
     let total_layers = u64::from(plan.estimated_total_layers.max(1));
     let on_gpu = u64::from(plan.gpu_layers.min(plan.estimated_total_layers));
     let vram_bytes = share(model.estimated_vram_bytes, on_gpu, total_layers);
     Placement {
-        accelerator: plan.accelerator,
         claim: MemoryRequirement {
             // The two estimates describe the same model fully on CPU and fully
             // offloaded, so a partial offload lands between them.
@@ -492,20 +487,6 @@ fn share(bytes: u64, numerator: u64, denominator: u64) -> u64 {
     }
     u64::try_from(u128::from(bytes) * u128::from(numerator) / u128::from(denominator))
         .unwrap_or(u64::MAX)
-}
-
-/// Total and currently-free bytes on one accelerator, or `None` when this
-/// machine does not advertise it.
-fn accelerator_memory(kind: AcceleratorKind, snapshot: &HardwareSnapshot) -> Option<(u64, u64)> {
-    snapshot
-        .platform
-        .accelerators
-        .iter()
-        .find(|entry| entry.kind == kind && entry.available)
-        .map(|entry| {
-            let total = entry.total_memory_bytes.unwrap_or(0);
-            (total, entry.available_memory_bytes.unwrap_or(total))
-        })
 }
 
 /// `committed` is the placement-adjusted memory already held by everything

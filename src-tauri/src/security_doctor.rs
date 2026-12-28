@@ -35,6 +35,7 @@ use crate::executable_extensions::{
 use crate::sandbox::SandboxEnforcement;
 
 pub const SECURITY_AUDIT_SCHEMA_VERSION: u32 = 1;
+#[cfg(unix)]
 const MAX_DEEP_PATHS: usize = 8_192;
 const MAX_CONFIG_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_CAPTURE_GRANT_MS: u64 = 60 * 60 * 1_000;

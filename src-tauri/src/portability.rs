@@ -11,7 +11,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::error::Error;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -2704,6 +2706,8 @@ fn harden_private_file(path: &Path) -> PortabilityResult<()> {
     #[cfg(unix)]
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))
         .map_err(|source| io_error("set private snapshot permissions", path, source))?;
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
@@ -2714,6 +2718,8 @@ fn sync_directory(path: &Path) -> PortabilityResult<()> {
             .and_then(|directory| directory.sync_all())
             .map_err(|source| io_error("sync directory", path, source))?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 

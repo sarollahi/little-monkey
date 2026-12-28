@@ -38,7 +38,10 @@
 //! `managed_runtime::verify_runtime_installation` — the un-gated primitive —
 //! rather than `find_managed_server`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -224,6 +227,7 @@ fn runtime_component(spec: &ManagedRuntimeSpec, app_data_dir: Option<&Path>) -> 
 /// The `.app` bundle this executable lives in, if it lives in one at all.
 /// A `cargo run`/`cargo test` binary does not, which is exactly the
 /// "unverified, not tampered" case.
+#[cfg(target_os = "macos")]
 fn macos_bundle_root() -> Option<PathBuf> {
     let executable = std::env::current_exe().ok()?;
     executable
@@ -255,6 +259,7 @@ fn signature_component(
 /// Separated from the process spawn so the classification — the part that
 /// decides whether the app refuses to load — is testable without a signed
 /// bundle to hand.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn classify_codesign(success: bool, output: &str) -> (IntegrityStatus, String) {
     if success {
         return (

@@ -449,6 +449,7 @@ impl DaemonStore {
     }
 
     /// One turn by the durable submission id handed back to its origin.
+    #[cfg(test)]
     pub fn ingress_turn(&self, ingress_id: &str) -> Result<Option<StoredIngressTurn>, String> {
         self.connection
             .query_row(

@@ -1994,6 +1994,7 @@ fn prepare_supervised_std(_command: &mut std::process::Command) {}
 /// the signal, and the child is owned too. Bounded because "kill until nothing is
 /// left" against a process actively forking is an unbounded loop, and a
 /// supervisor that will not return is worse than one that reports a survivor.
+#[cfg(unix)]
 const MAX_TERMINATION_PASSES: usize = 6;
 
 /// How long a pass waits before deciding whether a signal took effect.

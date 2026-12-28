@@ -2745,7 +2745,7 @@ mod tests {
 
         let mut sends: Vec<(&str, OutboundMessage)> = Vec::new();
         let marker = uuid::Uuid::new_v4().simple().to_string();
-        let mut message_for = |room: String, text: String| OutboundMessage {
+        let message_for = |room: String, text: String| OutboundMessage {
             account_id: "acct-1".to_string(),
             kind: ChannelKind::Matrix,
             conversation_id: room,

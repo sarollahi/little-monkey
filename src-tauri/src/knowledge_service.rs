@@ -633,6 +633,8 @@ fn sync_directory(path: &Path) -> Result<(), String> {
             .sync_all()
             .map_err(|error| format!("Failed to sync {}: {error}", path.display()))?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 

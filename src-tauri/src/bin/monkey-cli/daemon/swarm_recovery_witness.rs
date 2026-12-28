@@ -11,7 +11,7 @@
 use futures_util::{stream::FuturesUnordered,StreamExt};
 use rusqlite::{params,OptionalExtension};
 use super::store::{DaemonPaths,DaemonStore};
-use super::{swarm_cluster,swarm_replication};
+use super::swarm_cluster;
 use super::swarm_replication::ReplicaSnapshot;
 use std::collections::BTreeSet;
 

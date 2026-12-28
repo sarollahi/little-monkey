@@ -7,6 +7,9 @@
 //! group/tree, cancellation kills that tree, and the only output promoted into
 //! Studio is the final `.safetensors` LoRA.
 
+// Built there for its tests and for ending processes, but never started.
+#![cfg_attr(target_os = "macos", allow(dead_code))]
+
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -320,9 +323,9 @@ fn capability_reason(gpu: Option<&NvidiaGpu>, python: Option<&PythonCommand>) ->
 pub fn character_trainer_capabilities(
     app: AppHandle,
 ) -> Result<CharacterTrainerCapabilities, String> {
-    let trainer_root = root(&app)?;
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
+        let _ = app;
         return Ok(CharacterTrainerCapabilities {
             backend: "mflux".into(),
             supported: true,
@@ -338,6 +341,7 @@ pub fn character_trainer_capabilities(
     }
     #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
     {
+        let trainer_root = root(&app)?;
         let gpu = detect_nvidia_gpu();
         let python = detect_python();
         let reason = capability_reason(gpu.as_ref(), python.as_ref());

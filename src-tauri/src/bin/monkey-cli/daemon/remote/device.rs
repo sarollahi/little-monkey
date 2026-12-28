@@ -854,21 +854,6 @@ pub fn result_json(record: &DeviceCommandRecord) -> serde_json::Value {
     })
 }
 
-/// Every capability an operator may grant to a physical device, for the CLI and
-/// the desktop's grant editor. Ordered weakest-first so a picker reads sensibly.
-pub fn grantable_physical_capabilities() -> Vec<DeviceCapability> {
-    vec![
-        DeviceCapability::DeviceInfo,
-        DeviceCapability::NotificationPost,
-        DeviceCapability::LocationRead,
-        DeviceCapability::AudioPlayback,
-        DeviceCapability::CameraCapture,
-        DeviceCapability::MicrophoneCapture,
-        DeviceCapability::ScreenCapture,
-        DeviceCapability::VoiceStream,
-    ]
-}
-
 /// Parses the `--capability` values an operator passed on the command line.
 pub fn parse_capabilities(values: &[String]) -> Result<BTreeSet<DeviceCapability>, String> {
     values

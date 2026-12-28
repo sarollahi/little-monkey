@@ -55,10 +55,7 @@ use little_monkey_lib::channels::types::{
 };
 
 use super::super::telecom_store::CallDirection;
-use super::{
-    AnswerDocument, CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomKind,
-    TelecomProvider,
-};
+use super::{AnswerDocument, CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomProvider};
 
 const API_BASE: &str = "https://api.telnyx.com/v2";
 
@@ -149,10 +146,6 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
 
 #[async_trait]
 impl TelecomProvider for TelnyxProvider {
-    fn kind(&self) -> TelecomKind {
-        TelecomKind::Telnyx
-    }
-
     /// Telnyx hands out a media URL that needs no credential of ours, so this
     /// is the plain hardened download -- same cap, same redirect policy, no
     /// header. Implemented rather than left to the refusing default: "this
@@ -736,6 +729,7 @@ struct TelnyxCallEnvelope {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TelecomKind;
     use super::*;
 
     /// The path a carrier's answer request arrives on, which is what its
