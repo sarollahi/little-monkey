@@ -1482,7 +1482,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.showFolder": "Ordner anzeigen",
   "ChromeSettings.allow": "Öffnen Sie eine Website, klicken Sie auf das Symbol von Little Monkey und erlauben Sie die Website oder stellen Sie eine Frage zur Seite.",
   "ChromeSettings.control": "Den Agenten Seiten sehen und Maus und Tastatur benutzen lassen",
-  "ChromeSettings.controlHint": "Für Bilder einer Seite, Zeigen mit der Maus, Ziehen und Tasten. Bilder gehen an das Modell, mit dem Sie chatten. Die Erweiterung erhält dafür die Chrome-Berechtigung „debugger“: Chrome zeigt eine Leiste, solange sie verwendet wird, und dort können Sie es beenden. Chrome selbst beschränkt die Erweiterung dann nicht mehr auf die erlaubten Websites, deshalb prüft die Erweiterung das selbst. Sie wird neu geladen, wenn Sie dies ändern.",
+  "ChromeSettings.controlHint": "Für Bilder einer Seite, Zeigen mit der Maus, Ziehen, Tasten und die Fehlersuche in Konsole und Netzwerk. Bilder gehen an das Modell, mit dem Sie chatten. Die Erweiterung erhält dafür die Chrome-Berechtigung „debugger“: Chrome zeigt eine Leiste, solange sie verwendet wird, und dort können Sie es beenden. Chrome selbst beschränkt die Erweiterung dann nicht mehr auf die erlaubten Websites, deshalb prüft die Erweiterung das selbst. Sie wird neu geladen, wenn Sie dies ändern.",
   "ChromeSettings.remove": "Entfernen",
   "ChromeSettings.removeHint": "Entfernen Sie die Erweiterung auch aus dem Browser.",
   "App.rightPanelSimulator": "iOS Simulator",

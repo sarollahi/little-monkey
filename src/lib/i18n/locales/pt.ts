@@ -1485,7 +1485,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.showFolder": "Mostrar pasta",
   "ChromeSettings.allow": "Abra um site, clique no ícone do Little Monkey e permita o site, ou pergunte sobre a página.",
   "ChromeSettings.control": "Permitir que o agente veja as páginas e use o mouse e o teclado",
-  "ChromeSettings.controlHint": "Para imagens de uma página, passar o mouse, arrastar e pressionar teclas. As imagens vão para o modelo com que você conversa. Isso dá à extensão a permissão “debugger” do Chrome: o Chrome mostra uma barra durante o uso, onde você pode interromper. O próprio Chrome deixa então de limitar a extensão aos sites que você permitiu, e por isso a extensão verifica isso sozinha. Ela é recarregada quando você muda esta opção.",
+  "ChromeSettings.controlHint": "Para imagens de uma página, passar o mouse, arrastar, pressionar teclas e procurar erros no console e na rede. As imagens vão para o modelo com que você conversa. Isso dá à extensão a permissão “debugger” do Chrome: o Chrome mostra uma barra durante o uso, onde você pode interromper. O próprio Chrome deixa então de limitar a extensão aos sites que você permitiu, e por isso a extensão verifica isso sozinha. Ela é recarregada quando você muda esta opção.",
   "ChromeSettings.remove": "Remover",
   "ChromeSettings.removeHint": "Remova também a extensão do navegador.",
   "App.rightPanelSimulator": "iOS Simulator",

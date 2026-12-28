@@ -74,6 +74,7 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.json",
     "background.js",
     "control.js",
+    "inspect.js",
     "page.js",
     "popup.html",
     "popup.css",
@@ -162,6 +163,24 @@ pub enum Action {
         x: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         y: Option<u32>,
+    },
+    /// What the page reported.
+    Console {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<String>,
+    },
+    /// What the page loaded, or the answer to one of those requests.
+    Network {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request: Option<u32>,
+        #[serde(default)]
+        from: u32,
     },
     Hover {
         #[serde(default, skip_serializing_if = "Option::is_none")]

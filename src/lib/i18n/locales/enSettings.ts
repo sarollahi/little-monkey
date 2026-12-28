@@ -49,7 +49,7 @@ export const enSettings: Record<string, string> = {
   "ChromeSettings.showFolder": "Show folder",
   "ChromeSettings.allow": "Open a website, click the Little Monkey icon and allow the site, or ask about the page.",
   "ChromeSettings.control": "Let the agent see pages and use the mouse and keyboard",
-  "ChromeSettings.controlHint": "For pictures of a page, hovering, dragging and keys. Pictures go to the model you chat with. This gives the extension Chrome’s “debugger” permission: Chrome shows a bar while it is in use, where you can stop it. Chrome itself then no longer keeps the extension to the sites you allowed, so the extension checks that on its own. It reloads when you change this.",
+  "ChromeSettings.controlHint": "For pictures of a page, hovering, dragging, keys, and finding errors in its console and network. Pictures go to the model you chat with. This gives the extension Chrome’s “debugger” permission: Chrome shows a bar while it is in use, where you can stop it. Chrome itself then no longer keeps the extension to the sites you allowed, so the extension checks that on its own. It reloads when you change this.",
   "ChromeSettings.remove": "Remove",
   "ChromeSettings.removeHint": "Remove the extension from the browser as well.",
   "SimulatorPanel.device": "Device",
