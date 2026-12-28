@@ -55,7 +55,7 @@ use little_monkey_lib::server::{
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -264,7 +264,7 @@ fn test_m3_hub(root: &std::path::Path) -> Arc<M3RuntimeHub> {
 /// `require_token`/`expose_ollama` mid-flight (see `build_deps`' "never
 /// stale" note) instead of paying for a second server.
 struct LegacyServer {
-    base: String,
+    port: u16,
     data_dir: PathBuf,
     config_path: PathBuf,
     accept_loop: tokio::task::JoinHandle<Result<(), String>>,
@@ -278,10 +278,11 @@ impl LegacyServer {
     /// The server binds its port *inside* the spawned task, and the window
     /// between `free_loopback_port` releasing that port and `bind_listener`
     /// claiming it back covers two HTTP client builds and opening the audit
-    /// ledger. A `spawn_fake_upstream` in a parallel test can take the port
-    /// during it — the same "a released ephemeral port is not a reserved one"
-    /// hazard [`UNREACHABLE_RUNTIME_PORT`] documents, except that here it is
-    /// recoverable: pick a new port and start again instead of failing the run.
+    /// ledger. A `spawn_fake_upstream` or another `LegacyServer` in a parallel
+    /// test can take the port during it — the same "a released ephemeral port
+    /// is not a reserved one" hazard [`UNREACHABLE_RUNTIME_PORT`] documents,
+    /// except that here it is recoverable: pick a new port and start again
+    /// instead of failing the run.
     ///
     /// Bounded, and the last attempt still panics with the real exit, so a
     /// genuinely broken startup is reported rather than retried into silence.
@@ -291,8 +292,9 @@ impl LegacyServer {
         endpoints: CliRuntimeEndpoints,
     ) -> Option<Self> {
         for attempt in 1..=START_ATTEMPTS {
-            match Self::try_start(label, config.clone(), endpoints.clone()).await {
-                Ok(server) => return server,
+            let port = free_loopback_port().await?;
+            match Self::try_start(port, label, config.clone(), endpoints.clone()).await {
+                Ok(server) => return Some(server),
                 Err(outcome) if attempt < START_ATTEMPTS => eprintln!(
                     "legacy server start attempt {attempt} exited before readiness \
                      ({outcome}); retrying on a fresh port"
@@ -303,16 +305,21 @@ impl LegacyServer {
         unreachable!("the last attempt either returns or panics");
     }
 
-    /// One start attempt. `Ok(None)` is the sandbox skip, `Err` is "the accept
-    /// loop exited before it answered `/health`" — which the caller retries.
+    /// One start attempt on `port`. `Err` is "the accept loop exited before it
+    /// answered `/health`" — which the caller retries.
+    ///
+    /// An answer from `port` is not enough to call this server ready: when it
+    /// lost the port, the server of the test that took it answers `/health`
+    /// just as well, and the test would go on against that one's configuration.
+    /// `each_legacy_failure_keeps_its_own_code_and_message_bytes` failed on
+    /// Windows CI that way, with a `401` from a server that wanted a token. So
+    /// the answer counts only once this server has handled a request itself.
     async fn try_start(
+        port: u16,
         label: &str,
         config: ApiServerConfig,
         endpoints: CliRuntimeEndpoints,
-    ) -> Result<Option<Self>, String> {
-        let Some(port) = free_loopback_port().await else {
-            return Ok(None);
-        };
+    ) -> Result<Self, String> {
         let data_dir = std::env::temp_dir().join(format!(
             "legacy-route-compat-{label}-{}-{}",
             std::process::id(),
@@ -332,39 +339,54 @@ impl LegacyServer {
         // No custom cloud providers: the built-in presets are catalogued
         // regardless, and none of them can be *routed* to without a keychain
         // key, so the provider branch stays inert either way.
+        //
+        // The server asks for them on every request before it answers, and
+        // nothing else holds this closure. A call therefore proves that this
+        // server owns the port.
+        let handled_a_request = Arc::new(AtomicBool::new(false));
+        let load_custom_providers = {
+            let handled_a_request = handled_a_request.clone();
+            move || {
+                handled_a_request.store(true, Ordering::SeqCst);
+                Vec::new()
+            }
+        };
         let accept_loop = tokio::spawn(run_cli_server_with_m3_hub_and_endpoints(
             port,
             config_path.clone(),
             m3_hub,
             endpoints,
-            Vec::new,
+            load_custom_providers,
         ));
 
         let mut server = LegacyServer {
-            base: format!("http://127.0.0.1:{port}"),
+            port,
             data_dir,
             config_path,
             accept_loop,
         };
 
-        // `run_cli_server` binds inside the spawned task, so the first
-        // request can lose a race with it.
+        // `run_cli_server` binds inside the spawned task, so let that run first.
+        // If it lost the port it has then already ended, and no probe reaches
+        // the fake upstream of another test, which may count its requests.
+        tokio::task::yield_now().await;
         let client = http_client();
         for _ in 0..100 {
-            if client.get(server.url("/health")).send().await.is_ok() {
-                return Ok(Some(server));
-            }
             if server.accept_loop.is_finished() {
                 let outcome = (&mut server.accept_loop).await;
                 return Err(format!("{outcome:?}"));
             }
+            let answered = client.get(server.url("/health")).send().await.is_ok();
+            if answered && handled_a_request.load(Ordering::SeqCst) {
+                return Ok(server);
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("the legacy server never answered /health on 127.0.0.1:{port}");
+        panic!("the legacy server itself never answered /health on 127.0.0.1:{port}");
     }
 
     fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base)
+        format!("http://127.0.0.1:{}{path}", self.port)
     }
 
     fn set_config(&self, config: ApiServerConfig) {
@@ -530,6 +552,58 @@ fn cors_origin(response: &reqwest::Response) -> Option<String> {
         .get("access-control-allow-origin")
         .and_then(|value| value.to_str().ok())
         .map(str::to_string)
+}
+
+// ---------------------------------------------------------------------
+// 0. The harness itself: a pin must be read from the test's own server
+// ---------------------------------------------------------------------
+
+/// Forces the clash that parallel tests only hit now and then: the port is
+/// gone before the server binds it, and whoever has it answers `/health`.
+#[tokio::test]
+async fn a_server_that_lost_its_port_is_not_ready_because_another_one_answers() {
+    // The pair that met on Windows CI: the port belongs to a server that wants
+    // a token, and the test that lost it expects one that does not.
+    let config = ApiServerConfig {
+        require_token: true,
+        ..base_config()
+    };
+    let Some(other) = LegacyServer::start("port-owner", config).await else {
+        return;
+    };
+    let started = LegacyServer::try_start(
+        other.port,
+        "port-lost-to-server",
+        base_config(),
+        unreachable_runtime_endpoints(),
+    )
+    .await;
+    assert!(
+        started.is_err(),
+        "another test's server answered /health and was taken for this test's own"
+    );
+
+    // The other possible owner. Its request count is an assertion in the test
+    // it belongs to, so it must not even see the probe.
+    let (port, requests) =
+        spawn_counted_fake_upstream(|_| raw_http_response("application/json", HEALTH_BODY))
+            .expect("bind the counted upstream that owns the port");
+    let started = LegacyServer::try_start(
+        port,
+        "port-lost-to-upstream",
+        base_config(),
+        unreachable_runtime_endpoints(),
+    )
+    .await;
+    assert!(
+        started.is_err(),
+        "another test's fake upstream answered /health and was taken for this test's server"
+    );
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        0,
+        "a readiness probe reached another test's counted upstream"
+    );
 }
 
 // ---------------------------------------------------------------------
