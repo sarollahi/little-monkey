@@ -34,6 +34,8 @@ use crate::m4_runtime::atomic_write_private;
 /// The ID from the Chrome Web Store. It follows from `key` in the extension's
 /// manifest, so a copy that is loaded from a folder has it too.
 const EXTENSION_ID: &str = "fmoedbhkgjpkiooempmnehmeibafimno";
+/// The same extension from Opera's store, which signs it with a key of its own.
+const OPERA_STORE_ID: &str = "kokjfkpbmicpnbobanjgdibbjljncgka";
 /// The name the extension asks Chrome for.
 const HOST: &str = "com.littlemonkey.browser";
 
@@ -375,10 +377,17 @@ pub fn is_started_by_browser(arguments: &[String]) -> bool {
     })
 }
 
+/// What a browser of the Chrome family calls our extension, by where it is from.
+/// Opera looks for this program where Chrome does, too, so each gets them all.
+fn chromium_origins() -> [String; 2] {
+    [EXTENSION_ID, OPERA_STORE_ID].map(|id| format!("chrome-extension://{id}/"))
+}
+
 /// The folder of the extension that started this program.
 fn started_for(arguments: &[String]) -> Option<&'static str> {
     let first = arguments.first()?;
-    if first.trim_end_matches('/') == format!("chrome-extension://{EXTENSION_ID}") {
+    let origin = format!("{}/", first.trim_end_matches('/'));
+    if chromium_origins().contains(&origin) {
         return Some(EXTENSION);
     }
     if *first == format!("safari-web-extension://{SAFARI_ID}") {
@@ -1025,7 +1034,7 @@ fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), 
         if browser.firefox {
             host["allowed_extensions"] = json!([FIREFOX_ID]);
         } else {
-            host["allowed_origins"] = json!([format!("chrome-extension://{EXTENSION_ID}/")]);
+            host["allowed_origins"] = json!(chromium_origins());
         }
         let host = serde_json::to_vec_pretty(&host).map_err(|error| error.to_string())?;
         register(directory, browser, &host)
@@ -1291,8 +1300,10 @@ mod tests {
             let arguments: Vec<_> = arguments.iter().map(ToString::to_string).collect();
             (is_started_by_browser(&arguments), started_for(&arguments))
         };
-        let origin = format!("chrome-extension://{EXTENSION_ID}/");
-        assert_eq!(started(&[&origin]), (true, Some(EXTENSION)));
+        for id in [EXTENSION_ID, OPERA_STORE_ID] {
+            let origin = format!("chrome-extension://{id}/");
+            assert_eq!(started(&[&origin]), (true, Some(EXTENSION)));
+        }
         assert_eq!(started(&["chrome-extension://abc/"]), (true, None));
         let file = format!("/home/a/.mozilla/native-messaging-hosts/{HOST}.json");
         assert_eq!(started(&[&file, FIREFOX_ID]), (true, Some(FIREFOX)));
@@ -1565,7 +1576,10 @@ mod tests {
         assert_eq!(of_chrome.is_dir(), cfg!(target_os = "macos"));
         assert_eq!(
             host["allowed_origins"],
-            json!([format!("chrome-extension://{EXTENSION_ID}/")])
+            json!([
+                format!("chrome-extension://{EXTENSION_ID}/"),
+                format!("chrome-extension://{OPERA_STORE_ID}/")
+            ])
         );
         let host: Value =
             serde_json::from_slice(&fs::read(host_file(&browsers[2])).unwrap()).unwrap();
