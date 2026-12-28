@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { formatPlanNotice } from "../../lib/agentLoop";
+import type { RunApproval } from "../../lib/runApproval";
 import type { ChatSession } from "../../store/sessionStore";
 import type { PermissionRequest } from "../../store/permissionStore";
 import { sessionsAwaitingPermission, sessionStatus } from "./sessionStatus";
@@ -44,13 +45,15 @@ describe("sessionsAwaitingPermission", () => {
     const blocked = sessionsAwaitingPermission(
       [request({ id: "r1", turn_id: "t1" }), request({ id: "r2", turn_id: "t2" })],
       { t1: "s1", t2: "s2" },
+      // Asked for in the background service, which that queue does not have.
+      { s3: {} as RunApproval },
     );
-    expect([...blocked].sort()).toEqual(["s1", "s2"]);
+    expect([...blocked].sort()).toEqual(["s1", "s2", "s3"]);
   });
 
   it("skips a request with no turn, or a turn this window doesn't own", () => {
-    expect(sessionsAwaitingPermission([request()], { t1: "s1" }).size).toBe(0);
-    expect(sessionsAwaitingPermission([request({ turn_id: "gone" })], { t1: "s1" }).size).toBe(0);
+    expect(sessionsAwaitingPermission([request()], { t1: "s1" }, {}).size).toBe(0);
+    expect(sessionsAwaitingPermission([request({ turn_id: "gone" })], { t1: "s1" }, {}).size).toBe(0);
   });
 });
 

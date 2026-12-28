@@ -5,6 +5,9 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 vi.mock("@tauri-apps/api/core", () => ({ invoke: () => Promise.resolve([]), isTauri: () => false }));
 
 import type { ChatMessage } from "../../lib/llamaClient";
+import type { RunApproval } from "../../lib/runApproval";
+import { useRunApprovalStore } from "../../store/runApprovalStore";
+import { useTurnStatusStore } from "../../store/turnStatusStore";
 import { useSettingsStore, type TranscriptView } from "../../store/settingsStore";
 import MessageList from "./MessageList";
 
@@ -84,5 +87,20 @@ describe("a recorded command", () => {
     expect(screen.getByText("Run command")).toBeTruthy();
     expect(screen.queryByText(/unavailable/)).toBeNull();
     expect(screen.getByText("Failed")).toBeTruthy();
+  });
+});
+
+describe("a turn that waits for an approval", () => {
+  it("shows its tool before the first word, and is not said to be thinking", () => {
+    act(() => {
+      useTurnStatusStore.getState().begin("s");
+      useRunApprovalStore.getState().note("s", { requestId: "1" } as RunApproval);
+    });
+    render(<MessageList sessionId="s" messages={[{ role: "user", content: "Go" }, { role: "assistant", content: "", steps: [{ id: "a", name: "remember", args: "{}", at: 0 }] }]} />);
+    expect(screen.getByText(/memor/i)).toBeTruthy();
+    expect(screen.getByText("waits for your permission…")).toBeTruthy();
+    act(() => useRunApprovalStore.getState().note("s", undefined));
+    expect(screen.getByText("thinking…")).toBeTruthy();
+    act(() => useTurnStatusStore.getState().end("s"));
   });
 });

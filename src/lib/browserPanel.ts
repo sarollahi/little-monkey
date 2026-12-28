@@ -7,6 +7,7 @@ import { sessionsAwaitingPermission, sessionStatus } from "../components/Chat/se
 import { useExternalConversationStore } from "../store/externalConversationStore";
 import { useMessageQueueStore } from "../store/messageQueueStore";
 import { usePermissionStore } from "../store/permissionStore";
+import { useRunApprovalStore } from "../store/runApprovalStore";
 import { sessionDisplayTitle, useSessionStore } from "../store/sessionStore";
 import { useTurnStatusStore } from "../store/turnStatusStore";
 import { stopTurn } from "./agentLoop";
@@ -80,7 +81,7 @@ function view(chat: string, room: number): BrowserPanelView | Gone {
     session,
     runningTurns[chat] === true || chat in dispatching,
     turnOutcomes[chat],
-    sessionsAwaitingPermission(usePermissionStore.getState().queue, turnSessions).has(chat),
+    sessionsAwaitingPermission(usePermissionStore.getState().queue, turnSessions, useRunApprovalStore.getState().waiting).has(chat),
   );
   const messages: BrowserPanelView["messages"] = [];
   for (const { role, content } of session.messages) {
@@ -164,7 +165,7 @@ export function useBrowserPanels(showChat: () => void): void {
     const changed = () => {
       if (timer === undefined && (panels.size > 0 || told !== "{}")) timer = window.setTimeout(tell, PAUSE);
     };
-    const stores = [useSessionStore, useMessageQueueStore, usePermissionStore, useTurnStatusStore].map((store) => store.subscribe(changed));
+    const stores = [useSessionStore, useMessageQueueStore, usePermissionStore, useRunApprovalStore, useTurnStatusStore].map((store) => store.subscribe(changed));
 
     void listen<BrowserPanelStep>("chrome://panel", ({ payload }) => {
       // Every window of the app hears this event.

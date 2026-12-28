@@ -1,6 +1,7 @@
 import { parsePlanNotice } from "../../lib/agentLoop";
 import { awaitsAnswer } from "../../lib/questions";
 import type { PermissionRequest } from "../../store/permissionStore";
+import type { RunApproval } from "../../lib/runApproval";
 import type { ChatSession } from "../../store/sessionStore";
 
 /**
@@ -22,12 +23,16 @@ export type SessionStatus = "working" | "attention" | "error" | "finished";
  * turn isn't in the map — one raised outside any turn, or by a turn this
  * window doesn't own — belongs to no row and is simply left out; the modal
  * still shows it.
+ *
+ * `runApprovals` (`runApprovalStore`) are those of turns in the background
+ * service, which never reach that queue.
  */
 export function sessionsAwaitingPermission(
   queue: readonly PermissionRequest[],
   turnSessions: Record<string, string>,
+  runApprovals: Record<string, RunApproval>,
 ): Set<string> {
-  const blocked = new Set<string>();
+  const blocked = new Set(Object.keys(runApprovals));
   for (const request of queue) {
     const sessionId = request.turn_id ? turnSessions[request.turn_id] : undefined;
     if (sessionId) blocked.add(sessionId);

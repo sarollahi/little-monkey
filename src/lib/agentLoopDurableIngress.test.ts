@@ -59,9 +59,12 @@ vi.mock("./ingressClient", async (importOriginal) => ({
 import { isCheckpointNotice, observeRecoveredDesktopTurn, parseCheckpointNotice, runAgentTurn } from "./agentLoop";
 import { recoverDaemonDesktopTurns } from "./daemonTurnRecovery";
 import { providerModelTargetKey } from "./modelTargets";
+import type { RunApproval } from "./runApproval";
+import { onTurnWaiting } from "./turnEnd";
 import { useCostControlStore } from "../store/costControlStore";
 import { useModelStore } from "../store/modelStore";
 import { usePermissionStore } from "../store/permissionStore";
+import { useRunApprovalStore } from "../store/runApprovalStore";
 import { useSessionStore, type ChatSession } from "../store/sessionStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { useUsageStore } from "../store/usageStore";
@@ -413,6 +416,45 @@ describe("long turns and long chats", () => {
     await runAgentTurn("s-1", "go on");
     expect(streamed).toEqual([]);
     expect(submittedRecipe().desktop_turn.context_policy).toMatchObject({ enabled: false });
+  });
+});
+
+describe("a turn that waits for an approval", () => {
+  const approval: RunApproval = {
+    runId: "run-1", requestId: "1", operationSha256: "sha", expiresAtMs: Date.now() + 60_000, tool: "remember", args: "{}", sensitive: false,
+  };
+  const waiting = () => useRunApprovalStore.getState().waiting;
+  const seen: unknown[] = [];
+  const stop = vi.fn();
+  /** Looks at the run twice while it waits, and then the watch ends like this. */
+  const waits = (end: () => Promise<unknown>) =>
+    mocks.watchDaemonDesktopTurn.mockImplementation(async (_link, _signal, { onProjection }) => {
+      const now = { output: "Hm.", steps: [], status: "Waiting for approval: remember", terminal: false, terminalStatus: null, lastSequence: 3, approval };
+      onProjection(now);
+      onProjection({ ...now });
+      seen.push(waiting(), useSessionStore.getState().sessions[0].messages.slice(-1)[0].content);
+      return end();
+    });
+  beforeEach(() => {
+    seen.length = 0;
+    stop.mockReset();
+  });
+
+  it("notifies once, and leaves nothing behind when it ends", async () => {
+    waits(async () => ({ output: "Hm. Done.", steps: [], status: "done", terminal: true, terminalStatus: "succeeded", lastSequence: 4 }));
+    const off = onTurnWaiting(stop);
+    await runAgentTurn("s-1", "remember this");
+    off();
+    expect(seen).toEqual([{ "s-1": approval }, "Hm."]);
+    expect(stop).toHaveBeenCalledExactlyOnceWith("s-1");
+    expect(waiting()).toEqual({});
+  });
+
+  it("leaves nothing behind when the run is lost", async () => {
+    waits(() => Promise.reject(new Error("gone")));
+    await expect(runAgentTurn("s-1", "remember this")).rejects.toThrow("gone");
+    expect(seen[0]).toEqual({ "s-1": approval });
+    expect(waiting()).toEqual({});
   });
 });
 

@@ -23,6 +23,10 @@ interface RunStoreState {
   integrity: RunLedgerIntegrity | null;
   showArchived: boolean;
   refresh: () => Promise<void>;
+  /** Reads the list alone and shows no loading, for a screen that does so
+   * again and again: the background service writes its runs in a process of
+   * its own, so no event tells of them. */
+  lookAgain: () => Promise<void>;
   selectRun: (runId: string | null) => Promise<void>;
   refreshRun: (runId: string) => Promise<void>;
   checkIntegrity: () => Promise<void>;
@@ -69,6 +73,24 @@ export const useRunStore = create<RunStoreState>((set, get) => ({
       if (selectedRunId) await get().refreshRun(selectedRunId);
     } catch (error) {
       if (generation === listGeneration) set({ loading: false, error: errorMessage(error) });
+    }
+  },
+
+  lookAgain: async () => {
+    // One that loads brings the newest anyway.
+    if (get().loading) return;
+    const generation = listGeneration;
+    try {
+      const listed = await listRuns(200, get().showArchived);
+      if (generation !== listGeneration) return;
+      set(({ runs, selectedRunId }) => {
+        // One opened from elsewhere can be older than all that are listed.
+        const chosen = runs.find((run) => run.spec.run_id === selectedRunId);
+        const isListed = listed.some((run) => run.spec.run_id === selectedRunId);
+        return { runs: chosen && !isListed ? [...listed, chosen] : listed };
+      });
+    } catch (error) {
+      if (generation === listGeneration) set({ error: errorMessage(error) });
     }
   },
 
@@ -142,9 +164,15 @@ let unlisten: (() => void) | null = null;
 let subscriptionPromise: Promise<void> | null = null;
 
 /** Installs exactly one cross-window ledger listener and loads initial state.
+ * Each later call, as when a screen opens again, brings the state up to date.
  * Safe to call repeatedly from React StrictMode/HMR. */
 export function initializeRunStore(): Promise<void> {
-  if (subscriptionPromise) return subscriptionPromise;
+  if (subscriptionPromise) {
+    return subscriptionPromise.then(async () => {
+      const { lookAgain, refreshRun, selectedRunId } = useRunStore.getState();
+      await Promise.all([lookAgain(), selectedRunId ? refreshRun(selectedRunId) : undefined]);
+    });
+  }
   subscriptionPromise = (async () => {
     unlisten = await onRunsChanged((payload) => {
       void useRunStore.getState().refreshRun(payload.runId);

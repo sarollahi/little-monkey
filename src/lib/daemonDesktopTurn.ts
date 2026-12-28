@@ -37,6 +37,7 @@ import type { ModelTargetSnapshot } from "./modelTargets";
 import type { PermissionMode } from "../store/permissionStore";
 import type { WorkspaceRootInfo } from "../store/workspaceStore";
 import type { McpServerInfo } from "../store/mcpStore";
+import { stillOpen, withApproval, type RunApproval } from "./runApproval";
 import { closeSteps, withStep, type TurnStep } from "./turnSteps";
 
 export const DAEMON_DESKTOP_TURN_SCHEMA_VERSION = 4 as const;
@@ -217,6 +218,8 @@ export interface ActiveDaemonDesktopTurn {
   steps?: readonly TurnStep[];
   /** The checkpoints of the turn's runs, from the same events. */
   checkpoints?: readonly string[];
+  /** What the run waits for, whose event is before `lastSequence` too. */
+  approval?: RunApproval;
   /** Which of the operator's own surfaces submitted the turn — the origin half
    * of its durable identity, needed to ask the backend about it. Absent on a
    * link stored by an older build, which was always the composer. */
@@ -242,6 +245,8 @@ export interface DaemonTurnProjection {
   usage?: { total: UsageSnapshotWire; atMs: number };
   /** What the run's latest prompt was made of. */
   context?: ContextSnapshotWire;
+  /** What the run waits for, as long as it can be answered. */
+  approval?: RunApproval;
 }
 
 export interface WatchDaemonTurnCallbacks {
@@ -641,6 +646,7 @@ function emptyProjection(link: ActiveDaemonDesktopTurn): DaemonTurnProjection {
     output: link.output,
     steps: link.lastSequence > 0 ? link.steps ?? [] : [],
     checkpoints: link.checkpoints ?? [],
+    approval: stillOpen(link.approval),
     status: "Queued in the resident runner…",
     terminal: false,
     terminalStatus: null,
@@ -665,6 +671,7 @@ export function projectDaemonTurnEvents(
     }
     if (event.type === "usage_recorded" && event.payload.context) next.context = event.payload.context;
     next.steps = withStep(next.steps, event, next.output.length);
+    next.approval = withApproval(next.approval, envelope, next.steps);
     switch (event.type) {
       case "queued": next.status = "Queued in the resident runner…"; break;
       case "started": next.status = "Resident agent is working…"; break;
@@ -675,11 +682,6 @@ export function projectDaemonTurnEvents(
       case "tool_proposed": next.status = `Preparing ${event.payload.tool_name}…`; break;
       case "tool_started": next.status = "Running an approved tool…"; break;
       case "permission_requested": next.status = `Waiting for approval: ${event.payload.tool_name}`; break;
-      case "awaiting_approval":
-        next.status = event.payload.reason
-          ? `Waiting for approval: ${event.payload.reason}`
-          : "Waiting for approval from the authorized operator.";
-        break;
       case "permission_decided":
         next.status = "Permission decision recorded; resident agent continuing…"; break;
       case "verification_finished":
@@ -712,8 +714,10 @@ export function projectDaemonTurnEvents(
   } else if (run?.status === "cancelling") {
     next.status = "Resident agent cancellation requested.";
   }
+  next.approval = run?.status === "cancelling" ? undefined : stillOpen(next.approval);
   if (run?.status && ["succeeded", "failed", "cancelled", "needs_reconciliation"].includes(run.status)) {
     next.terminal = true;
+    next.approval = undefined;
     next.steps = closeSteps(next.steps);
     next.terminalStatus = run.status;
     if (run.status === "needs_reconciliation" && !next.error) {
@@ -884,6 +888,7 @@ export async function watchDaemonDesktopTurn(
         consecutiveReadFailures++;
         projection = {
           ...projection,
+          approval: stillOpen(projection.approval),
           status: `Reconnecting to resident runner (attempt ${consecutiveReadFailures}): ${String(error)}`,
         };
         callbacks.onProjection(projection);
@@ -972,6 +977,7 @@ export async function watchDaemonDesktopTurn(
         output: projection.output,
         steps: projection.steps,
         checkpoints: projection.checkpoints,
+        approval: projection.approval,
       };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
