@@ -183,7 +183,7 @@ test("the workflows agree with the script", () => {
   // A release starts when CI has passed on main, so there CI has to wait.
   assert.match(read("release"), /workflows: \[CI\]\n\s+types: \[completed\]\n\s+branches: \[main\]/);
   assert.match(read("ci"), /wait: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
-  // The qualification merges by itself when its checks have passed.
+  // The qualification says that an update is ready to merge, so it has to wait.
   assert.doesNotMatch(read("sd-runtime-qualification"), /wait:/);
   assert.match(read("helper-checks"), /type: boolean\n\s+default: true/);
 });

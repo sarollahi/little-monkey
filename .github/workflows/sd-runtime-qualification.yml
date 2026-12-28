@@ -14,7 +14,7 @@ on:
   # Future bot PRs are created with GITHUB_TOKEN, whose pull_request event is
   # intentionally suppressed by GitHub. The updater therefore dispatches this
   # workflow explicitly on the generated branch and supplies the exact head SHA
-  # that is allowed to merge.
+  # to qualify.
   workflow_dispatch:
     inputs:
       pr_number:
@@ -241,37 +241,48 @@ jobs:
     secrets:
       MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
 
-  merge:
-    name: Merge exact qualified head
+  # Nothing here merges: develop requires an approval, which this workflow's token
+  # cannot give. The last job only says that the update is ready.
+  ready:
+    name: Ready to merge
     if: github.event_name == 'workflow_dispatch'
     needs: [scope, metadata, supply-chain, core-frontend, native]
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       PR_NUMBER: ${{ inputs.pr_number }}
       EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
-      EXPECTED_BASE_SHA: ${{ needs.scope.outputs.base_sha }}
+      TESTED_BASE_SHA: ${{ needs.scope.outputs.base_sha }}
     steps:
-      - name: Re-check PR identity and merge only the exact qualified head/base pair
+      - name: Re-check PR identity and report the exact qualified head
         shell: bash
         run: |
           set -euo pipefail
-          state="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq .state)"
-          base="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json baseRefName --jq .baseRefName)"
-          base_sha="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json baseRefOid --jq .baseRefOid)"
-          head="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)"
-          sha="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
+          view() { gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json "$1" --jq ".$1"; }
+          state="$(view state)"
+          base="$(view baseRefName)"
+          head="$(view headRefName)"
+          sha="$(view headRefOid)"
           [ "$state" = "OPEN" ] || { echo "PR is no longer open" >&2; exit 1; }
           [ "$base" = "develop" ] || { echo "PR base changed from develop" >&2; exit 1; }
-          [ "$base_sha" = "$EXPECTED_BASE_SHA" ] || { echo "develop moved after qualification" >&2; exit 1; }
           [[ "$head" == automation/sd-runtime-* ]] || { echo "Unexpected PR head: $head" >&2; exit 1; }
           [ "$sha" = "$EXPECTED_HEAD_SHA" ] || { echo "PR head moved after qualification" >&2; exit 1; }
+          develop="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/develop" --jq .object.sha)"
 
-          response="$(gh api -X PUT "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/merge" -f merge_method=squash -f sha="$EXPECTED_HEAD_SHA")"
-          merged="$(node -e 'const v=JSON.parse(process.argv[1]); process.stdout.write(String(v.merged === true))' "$response")"
-          [ "$merged" = "true" ] || { echo "$response" >&2; exit 1; }
-          echo "Merged PR #${PR_NUMBER} after exact-head and exact-base qualification." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "**Ready to merge.** Every qualification check passed for ${EXPECTED_HEAD_SHA} on top of \`develop\` at ${TESTED_BASE_SHA}."
+            echo
+            if [ "$develop" != "$TESTED_BASE_SHA" ]; then
+              echo "\`develop\` has moved since then. Use **Update branch** first and wait for CI, so that the two are tested together."
+              echo
+            fi
+            echo "It is not merged automatically, because \`develop\` requires an approval."
+          } > "$RUNNER_TEMP/ready.md"
+          cat "$RUNNER_TEMP/ready.md" >> "$GITHUB_STEP_SUMMARY"
+          # An update that stays open is qualified again every day. That changes
+          # this comment instead of adding one more.
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/ready.md"
