@@ -68,10 +68,10 @@ That covers pull requests from forks and from Dependabot, because GitHub gives
 them no secrets. To stop using the helper, delete the secret. In every other run
 these jobs show as one skipped check, "backup on this account's runners".
 
-A new push to a pull request replaces the checks of the last one. To run only the
-failed checks again, use **Re-run failed jobs** in the helper run; the status
-follows within 15 minutes. Running **heavy checks** again in `CI` starts all of
-them again.
+A new push to a pull request replaces the checks of the last one, separately for
+each set. To run only the failed checks again, use **Re-run failed jobs** in the
+helper run; the status follows within 15 minutes. Running **heavy checks** again
+in `CI` starts all of them again.
 
 ## Adding a check
 
