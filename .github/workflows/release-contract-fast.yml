@@ -57,6 +57,10 @@ jobs:
             scripts/lib/systemInstall.test.mjs
             scripts/lib/unpackInstaller.mjs
             scripts/system-install.mjs
+            scripts/lib/safariSettings.jxa.js
+            scripts/lib/safariTrial.mjs
+            scripts/lib/safariTrial.test.mjs
+            scripts/try-safari-extension.mjs
             scripts/lib/attack/
             scripts/attack-release.mjs
             scripts/lib/firstRunEventMetrics.mjs
@@ -92,6 +96,7 @@ jobs:
           node --check scripts/autonomous-task-live-eval.mjs
           node --check scripts/install-smoke.mjs
           node --check scripts/system-install.mjs
+          node --check scripts/try-safari-extension.mjs
           node --check scripts/attack-release.mjs
           node --check scripts/release-asset-integrity.mjs
 
@@ -107,6 +112,7 @@ jobs:
             scripts/install-smoke.test.mjs \
             scripts/lib/installSmoke.test.mjs \
             scripts/lib/systemInstall.test.mjs \
+            scripts/lib/safariTrial.test.mjs \
             scripts/lib/attack/attacks.test.mjs \
             scripts/lib/firstRunEventMetrics.test.mjs \
             scripts/release-asset-integrity.test.mjs \

@@ -339,6 +339,9 @@ jobs:
           grep -Eq "^Timestamp=" <<< "$details"
           entitlements="$(codesign -d --entitlements - --xml "$SAFARI" 2>/dev/null)"
           grep -Fq "<key>com.apple.security.app-sandbox</key><true/>" <<< "$entitlements"
+          # Safari's own rule for an extension from outside the App Store.
+          codesign --verify --strict --check-notarization \
+            -R='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and notarized' "$SAFARI"
           echo "Verified macOS Developer ID signature and Gatekeeper approval for ${{ matrix.target }}" >> "$GITHUB_STEP_SUMMARY"
 
       # The updater signature above only covers the .AppImage the in-app
@@ -631,6 +634,40 @@ jobs:
             attack=(scripts/with-fresh-keyring.sh "${attack[@]}")
           fi
           "${attack[@]}"
+
+  # Whether an ordinary Safari takes the extension shows only with the signed and
+  # notarized app, so no pull request can show it. This clicks through Safari's
+  # settings, which another version of Safari may arrange differently: a failure is
+  # reported, and `publish` does not wait for it.
+  safari:
+    needs: release
+    name: try the extension in Safari
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      # GitHub requires write access to discover and download draft releases.
+      contents: write
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          package-manager-cache: false
+          node-version: 24
+
+      - name: Download this release's disk image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          gh release download "$VERSION" --dir artifacts --pattern "*.dmg"
+
+      - name: Install the app and turn its extension on
+        run: node scripts/try-safari-extension.mjs --artifacts artifacts --confirm-disposable
 
   # Publishing is what makes the release real: GitHub serves no draft assets,
   # so until this runs `/releases/latest/download/latest.json` 404s and no

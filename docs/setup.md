@@ -118,7 +118,9 @@ A version gets there by hand, after the release that carries it: take
 on a computer. The store takes each version number only once.
 
 Safari has no download: its extension is a part of the Mac app
-(`Contents/PlugIns/LittleMonkeySafari.appex`), signed with the same Developer ID.
+(`Contents/PlugIns/LittleMonkeySafari.appex`), signed with the same Developer ID
+and notarized with it. Safari shows it only with both, or after **Allow unsigned
+extensions** in its developer settings.
 Choose **Settings → Chrome → Set up**, then **Open Safari's settings**, and turn
 **Little Monkey** on there. `pnpm tauri build` makes it on a Mac;
 `node scripts/build-safari-extension.mjs --test` makes it alone and tries it in its
