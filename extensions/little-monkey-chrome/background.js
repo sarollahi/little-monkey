@@ -262,10 +262,14 @@ const inPage = (func, ...args) => async (tab) => {
 async function step(tab, act) {
   const opened = [];
   // For a link that is cut off from its page, as target="_blank" is, Chrome
-  // names the tab in front instead.
+  // names the tab in front instead. Safari never names one, so there every new
+  // tab in the same window counts.
   const { windowId } = await chrome.tabs.get(tab);
   const [front] = await chrome.tabs.query({ active: true, windowId });
-  const note = ({ id, openerTabId }) => [tab, front?.id].includes(openerTabId) && opened.push(id);
+  const note = (created) => {
+    const ours = IN_SAFARI ? created.windowId === windowId : [tab, front?.id].includes(created.openerTabId);
+    if (ours) opened.push(created.id);
+  };
   chrome.tabs.onCreated.addListener(note);
   try {
     await act(tab);
