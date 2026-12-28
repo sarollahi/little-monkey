@@ -44,6 +44,8 @@ const EXTENSION: &str = "extension";
 const PROGRAM: &str = "program";
 const CONNECTIONS: &str = "connections";
 const QUESTIONS: &str = "questions";
+/// Where a browser looks for the programs that its extensions may start.
+const HOSTS_FOLDER: &str = "NativeMessagingHosts";
 /// The chats that are shown beside a page, while any is.
 const PANELS: &str = "panels.json";
 /// There while the user wants the extension to have `debugger`. In the directory
@@ -755,6 +757,7 @@ fn browsers() -> Vec<Browser> {
         ("Brave", "BraveSoftware/Brave-Browser", ""),
         ("Microsoft Edge", "microsoft-edge", ""),
         ("Vivaldi", "vivaldi", ""),
+        ("Opera", "opera", ""),
     ];
     #[cfg(target_os = "macos")]
     let known = [
@@ -767,6 +770,8 @@ fn browsers() -> Vec<Browser> {
         ("Microsoft Edge", "Microsoft Edge", ""),
         ("Vivaldi", "Vivaldi", ""),
         ("Arc", "Arc/User Data", ""),
+        ("Opera", "com.operasoftware.Opera", ""),
+        ("Opera GX", "com.operasoftware.OperaGX", ""),
     ];
     #[cfg(windows)]
     let known = [
@@ -787,6 +792,13 @@ fn browsers() -> Vec<Browser> {
             r"Microsoft\Edge",
         ),
         ("Vivaldi", r"Vivaldi\User Data", "Vivaldi"),
+        // Opera has no place of its own; see `looks_where_chrome_does`.
+        ("Opera", r"Opera Software\Opera Stable", r"Google\Chrome"),
+        (
+            "Opera GX",
+            r"Opera Software\Opera GX Stable",
+            r"Google\Chrome",
+        ),
     ];
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     let known: [(&str, &str, &str); 0] = [];
@@ -801,13 +813,36 @@ fn browsers() -> Vec<Browser> {
     };
     known
         .into_iter()
-        .map(|(name, data, registry)| Browser {
-            name,
-            data: root.join(data),
-            registry,
+        .map(|(name, data, registry)| {
+            // On Windows, Opera's profiles are among those that roam.
+            let root = match dirs::data_dir() {
+                Some(roaming) if cfg!(windows) && looks_where_chrome_does(name) => roaming,
+                _ => root.clone(),
+            };
+            Browser {
+                name,
+                data: root.join(data),
+                registry,
+            }
         })
-        .filter(|browser| browser.data.is_dir())
+        .filter(|browser| is_installed(&browser.data))
         .collect()
+}
+
+/// Opera reads the files that are meant for Google Chrome, says
+/// <https://help.opera.com/en/extensions/message-passing/>.
+fn looks_where_chrome_does(name: &str) -> bool {
+    name.starts_with("Opera")
+}
+
+/// Whether a browser has been here. Programs like this one leave their file
+/// in the folders of browsers that are not installed, too.
+fn is_installed(data: &Path) -> bool {
+    fs::read_dir(data).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|entry| entry.file_name() != HOSTS_FOLDER)
+    })
 }
 
 fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), String> {
@@ -919,24 +954,37 @@ fn copy_program(bundled: &Path, programs: &Path, version: &str) -> Result<PathBu
 }
 
 #[cfg(not(windows))]
-fn host_file(browser: &Browser) -> PathBuf {
-    browser
-        .data
-        .join("NativeMessagingHosts")
-        .join(format!("{HOST}.json"))
+fn host_files(browser: &Browser) -> Vec<PathBuf> {
+    let mut places = vec![browser.data.clone()];
+    // On Linux, Opera names a folder that only an administrator can write to,
+    // but takes its own as well.
+    if cfg!(target_os = "macos") && looks_where_chrome_does(browser.name) {
+        places.push(browser.data.with_file_name("Google").join("Chrome"));
+    }
+    places
+        .into_iter()
+        .map(|place| place.join(HOSTS_FOLDER).join(format!("{HOST}.json")))
+        .collect()
 }
 
 #[cfg(not(windows))]
 fn register(_: &Path, browser: &Browser, host: &[u8]) -> Result<(), String> {
-    write_if_changed(&host_file(browser), host)
+    host_files(browser)
+        .iter()
+        .try_for_each(|file| write_if_changed(file, host))
 }
 
 #[cfg(not(windows))]
 fn unregister(browser: &Browser) -> Result<(), String> {
-    match fs::remove_file(host_file(browser)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
-        _ => Ok(()),
+    for file in host_files(browser) {
+        match fs::remove_file(file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(error.to_string());
+            }
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -1267,18 +1315,34 @@ mod tests {
     fn setting_up_touches_only_our_own_files() {
         let root = temporary();
         let (directory, data) = (root.join("app"), root.join("browser"));
-        let others = data.join("NativeMessagingHosts").join("com.other.json");
+        let others = data.join(HOSTS_FOLDER).join("com.other.json");
         write_if_changed(&others, b"{}").unwrap();
-        let browsers = [Browser {
-            name: "Google Chrome",
-            data,
+        // Other programs leave such files for browsers that are not there.
+        assert!(!is_installed(&data) && !is_installed(&root.join("none")));
+        write_if_changed(&data.join("Local State"), b"{}").unwrap();
+        assert!(is_installed(&data));
+        let browsers = ["Google Chrome", "Opera"].map(|name| Browser {
+            name,
+            data: match name {
+                "Opera" => root.join("com.operasoftware.Opera"),
+                _ => data.clone(),
+            },
             registry: "",
-        }];
+        });
+        let host_file = |browser: &Browser| host_files(browser).remove(0);
         set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
 
         let host: Value =
             serde_json::from_slice(&fs::read(host_file(&browsers[0])).unwrap()).unwrap();
         assert_eq!(host["path"], "/opt/monkey-cli");
+        for file in host_files(&browsers[1]) {
+            assert_eq!(
+                fs::read(file).unwrap(),
+                fs::read(host_file(&browsers[0])).unwrap()
+            );
+        }
+        let of_chrome = root.join("Google/Chrome").join(HOSTS_FOLDER);
+        assert_eq!(of_chrome.is_dir(), cfg!(target_os = "macos"));
         assert_eq!(
             host["allowed_origins"],
             json!([format!("chrome-extension://{EXTENSION_ID}/")])
@@ -1315,7 +1379,11 @@ mod tests {
         remove(&directory, &browsers).unwrap();
         remove(&directory, &browsers).unwrap();
         assert!(!view(&directory).control);
-        assert!(!host_file(&browsers[0]).exists() && !directory.join(EXTENSION).exists());
+        assert!(!browsers
+            .iter()
+            .flat_map(host_files)
+            .any(|file| file.exists()));
+        assert!(!directory.join(EXTENSION).exists());
         assert!(others.exists());
         let _ = fs::remove_dir_all(&root);
     }
