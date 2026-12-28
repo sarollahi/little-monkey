@@ -8,8 +8,6 @@ import { AudioLines, CornerDownLeft, Radio, Square } from "lucide-react";
 import { compactSessionNow, runAgentTurn, stopTurn } from "../../lib/agentLoop";
 import { syncSessionMailbox } from "../../lib/sessionCollaboration";
 import type { AttachmentRef } from "../../lib/agentLoop";
-import { startComparison } from "../../lib/compareRunner";
-import { startCrew } from "../../lib/crewRunner";
 import type { ModelTargetSnapshot } from "../../lib/modelTargets";
 import { blobAsDataUrl, imageFiles, isFolder, isImagePath, readImageAsDataUrl } from "../../lib/imageAttachment";
 import { textContent } from "../../lib/llamaClient";
@@ -1304,6 +1302,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       setError(null);
       setStartingCrew(true);
       try {
+        const { startCrew } = await import("../../lib/crewRunner");
         await startCrew(sessionId, semanticText, modelAttachments, crewId, skillInvocations);
         setInput("");
         setAttachments([]);
@@ -1322,6 +1321,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       setError(null);
       setStartingComparison(true);
       try {
+        const { startComparison } = await import("../../lib/compareRunner");
         await startComparison(sessionId, semanticText, modelAttachments, compareTargets, skillInvocations);
         setInput("");
         setAttachments([]);

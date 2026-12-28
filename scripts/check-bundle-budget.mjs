@@ -4,8 +4,8 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DEFAULT_LIMITS = Object.freeze({
-  entryRaw: 1_500 * 1024,
-  entryGzip: 450 * 1024,
+  entryRaw: 600 * 1024,
+  entryGzip: 200 * 1024,
   initialRaw: 2_000 * 1024,
   initialGzip: 600 * 1024,
   chunkRaw: 900 * 1024,
@@ -13,6 +13,11 @@ export const DEFAULT_LIMITS = Object.freeze({
   cssRaw: 150 * 1024,
   cssGzip: 30 * 1024,
 });
+
+// The chunk of `src/App.tsx`, which `src/main.tsx` asks for as soon as it runs in
+// the main window. It is apart only for the small windows, so it counts as
+// startup code. Its key in the manifest is not the path of the source.
+const STARTUP_CHUNK = "App";
 
 function assetSize(dist, file) {
   const path = resolve(dist, file);
@@ -57,6 +62,9 @@ export function analyzeBundle({ dist, manifest, limits: limitOverrides = {} }) {
     for (const dependency of item.imports ?? []) visit(dependency);
   }
   visit(entryKey);
+  for (const key of manifest[entryKey].dynamicImports ?? []) {
+    if (manifest[key]?.name === STARTUP_CHUNK) visit(key);
+  }
 
   const entry = assetSize(dist, manifest[entryKey].file);
   const initialJs = [...initialKeys]

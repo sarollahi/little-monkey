@@ -42,7 +42,6 @@ import { LiveSwarmBus } from './swarmLiveBus';
 import {
   MAX_WORKFLOW_PHASES,
   buildPriorReportsBlock,
-  composeSavedWorkflowCatalog,
   parseWorkflowSpec,
   promptHash,
   resolveWorkflowSpec,
@@ -51,6 +50,7 @@ import {
   workflowCorrelationOrigin,
   type WorkflowSpec,
 } from "./workflow";
+import { composeSavedWorkflowCatalog } from "./savedWorkflowCatalog";
 import { useWorkflowStore } from "../store/workflowStore";
 import { selectSavedWorkflowList, useSavedWorkflowStore } from "../store/savedWorkflowStore";
 import { selectSubagentRun, useSubagentStore } from "../store/subagentStore";

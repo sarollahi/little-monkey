@@ -68,6 +68,33 @@ describe("bundle budget analysis", () => {
     expect(result.report.largestChunks[0].file).toBe("assets/lazy.js");
   });
 
+  it("counts the app itself as initial, though the entry imports it dynamically", () => {
+    const dist = fixture({
+      "assets/entry.js": "entry",
+      "assets/app.js": "app".repeat(10),
+      "assets/shared.js": "shared",
+      "assets/lazy.js": "lazy",
+    });
+    const manifest = {
+      "src/main.tsx": {
+        file: "assets/entry.js",
+        isEntry: true,
+        dynamicImports: ["_App-abc.js", "src/lazy.tsx"],
+      },
+      "_App-abc.js": { file: "assets/app.js", name: "App", isDynamicEntry: true, imports: ["_shared.js"] },
+      "_shared.js": { file: "assets/shared.js" },
+      "src/lazy.tsx": { file: "assets/lazy.js", isDynamicEntry: true },
+    };
+
+    const result = analyzeBundle({ dist, manifest, limits: generousLimits });
+
+    expect(result.measurements.initialJs.map(({ file }: { file: string }) => file).sort()).toEqual([
+      "assets/app.js",
+      "assets/entry.js",
+      "assets/shared.js",
+    ]);
+  });
+
   it("enforces async chunk and stylesheet ceilings too", () => {
     const dist = fixture({
       "assets/entry.js": "entry",
