@@ -53,5 +53,46 @@
   },
   "siteHint": {
     "message": "वह वहाँ आपके साइन-इन के साथ आपकी ओर से काम करता है। ऐप फिर भी उसके कदमों के बारे में आपसे पूछता है।"
+  },
+  "openPanel": {
+    "message": "पेज के बगल में खोलें"
+  },
+  "newChat": {
+    "message": "नई चैट"
+  },
+  "openInApp": {
+    "message": "ऐप में खोलें"
+  },
+  "panelEmpty": {
+    "message": "कुछ पूछें, या आपकी अनुमति वाली साइटों पर एजेंट को कोई काम दें। चैट यहाँ और Little Monkey में दिखती है।"
+  },
+  "asksInApp": {
+    "message": "एजेंट आपके जवाब का इंतज़ार कर रहा है। आपकी सुरक्षा के लिए जवाब Little Monkey में दिया जाता है।"
+  },
+  "write": {
+    "message": "Little Monkey को लिखें"
+  },
+  "send": {
+    "message": "भेजें"
+  },
+  "stop": {
+    "message": "रोकें"
+  },
+  "working": {
+    "message": "Little Monkey काम कर रहा है…"
+  },
+  "withPage": {
+    "message": "“$PAGE$” का टेक्स्ट साथ भेजें",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "इस पेज को साथ भेजने के लिए पहले Little Monkey के आइकन पर क्लिक करें।"
+  },
+  "pageChanged": {
+    "message": "पेज बदल गया है। देखें कि साथ में क्या जा रहा है, फिर दोबारा भेजें।"
   }
 }

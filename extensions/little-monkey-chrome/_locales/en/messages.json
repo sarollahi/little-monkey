@@ -53,5 +53,46 @@
   },
   "siteHint": {
     "message": "It acts there as you, with your sign-in. The app still asks you about its steps."
+  },
+  "openPanel": {
+    "message": "Open beside the page"
+  },
+  "newChat": {
+    "message": "New chat"
+  },
+  "openInApp": {
+    "message": "Open in the app"
+  },
+  "panelEmpty": {
+    "message": "Ask something, or give the agent a task on the sites you allowed. You see the chat here and in Little Monkey."
+  },
+  "asksInApp": {
+    "message": "The agent waits for your answer. For your safety, you give it in Little Monkey."
+  },
+  "write": {
+    "message": "Write to Little Monkey"
+  },
+  "send": {
+    "message": "Send"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "working": {
+    "message": "Little Monkey is working…"
+  },
+  "withPage": {
+    "message": "Send the text of “$PAGE$” along",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "To send this page along, click the Little Monkey icon first."
+  },
+  "pageChanged": {
+    "message": "The page changed. Look at what goes along, then send again."
   }
 }

@@ -53,5 +53,46 @@
   },
   "siteHint": {
     "message": "Ele age lá em seu nome, com o seu login. O aplicativo continua perguntando sobre os passos dele."
+  },
+  "openPanel": {
+    "message": "Abrir ao lado da página"
+  },
+  "newChat": {
+    "message": "Novo chat"
+  },
+  "openInApp": {
+    "message": "Abrir no aplicativo"
+  },
+  "panelEmpty": {
+    "message": "Pergunte algo ou dê ao agente uma tarefa nos sites que você permitiu. O chat aparece aqui e no Little Monkey."
+  },
+  "asksInApp": {
+    "message": "O agente espera sua resposta. Para sua segurança, ela é dada no Little Monkey."
+  },
+  "write": {
+    "message": "Escreva para o Little Monkey"
+  },
+  "send": {
+    "message": "Enviar"
+  },
+  "stop": {
+    "message": "Parar"
+  },
+  "working": {
+    "message": "O Little Monkey está trabalhando…"
+  },
+  "withPage": {
+    "message": "Enviar também o texto de “$PAGE$”",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "Para enviar também esta página, clique antes no ícone do Little Monkey."
+  },
+  "pageChanged": {
+    "message": "A página mudou. Veja o que será enviado e envie de novo."
   }
 }

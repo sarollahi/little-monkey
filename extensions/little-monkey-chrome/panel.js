@@ -1,0 +1,218 @@
+/**
+ * A chat beside the page. The app has it and does all the work; this shows
+ * what the app tells, and passes on what the user writes. A question of the
+ * agent is answered only in the app.
+ */
+import { markdown } from "./markdown.js";
+import { pageForQuestion } from "./page.js";
+
+/** The app may be starting, and then has not heard of this panel yet. */
+const ASK_AGAIN = 3000;
+
+const text = (key, ...values) => chrome.i18n.getMessage(key, values);
+const find = (id) => document.getElementById(id);
+
+document.documentElement.lang = chrome.i18n.getUILanguage();
+for (const element of document.querySelectorAll("[data-text]")) element.textContent = text(element.dataset.text);
+find("text").placeholder = text("write");
+find("text").setAttribute("aria-label", text("write"));
+
+const { id: windowId } = await chrome.windows.getCurrent();
+const kept = `chat${windowId}`;
+const panel = crypto.randomUUID();
+let chat = (await chrome.storage.session.get(kept))[kept] ?? null;
+/** The app has told about `chat`, so it follows it. */
+let followed = false;
+let port = null;
+
+async function tell(op, more = {}) {
+  const { error } = await chrome.runtime.sendMessage({ type: "panel", step: { panel, op, chat, ...more } });
+  return error;
+}
+
+async function change(next) {
+  chat = next;
+  followed = false;
+  await (next ? chrome.storage.session.set({ [kept]: next }) : chrome.storage.session.remove(kept));
+}
+
+// ------------------------------------------------------------- what is shown
+
+/** What each message on screen was made from, so that only a new one is made. */
+let drawn = [];
+
+function draw(messages) {
+  const list = find("messages");
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  const next = messages.map(({ role, text }) => `${role} ${text}`);
+  find("empty").hidden = next.length > 0;
+  let same = 0;
+  while (same < next.length && next[same] === drawn[same]) same += 1;
+  if (same === next.length && same === drawn.length) return;
+  const shown = list.querySelectorAll(".message");
+  for (const old of [...shown].slice(same)) old.remove();
+  for (const { role, text } of messages.slice(same)) {
+    const message = document.createElement("article");
+    message.className = `message ${role}`;
+    if (role === "user") message.textContent = text;
+    else message.append(...markdown(text));
+    list.append(message);
+  }
+  drawn = next;
+  if (atEnd) list.scrollTop = list.scrollHeight;
+}
+
+function show(view) {
+  find("title").textContent = view?.title || "Little Monkey";
+  find("newChat").hidden = !chat;
+  find("show").hidden = !view || view.asks;
+  find("asks").hidden = !view?.asks;
+  find("stop").hidden = !view?.working;
+  find("working").textContent = view?.working ? text("working") : "";
+  if (view?.failed) find("wrong").textContent = view.failed;
+  draw(view?.messages ?? []);
+}
+
+async function receive({ view }) {
+  if (!view) {
+    followed = false;
+    return;
+  }
+  // It was deleted in the app.
+  if (view.gone) {
+    if (view.chat !== chat) return;
+    await change(null);
+    await tell("close");
+    show(null);
+    return;
+  }
+  if (view.chat !== chat) {
+    // Told before the app heard that the user turned to another chat.
+    if (!expecting || view.chat === left) return;
+    await change(view.chat);
+  }
+  expecting = false;
+  followed = true;
+  show(view);
+}
+
+/** Something was sent, and the app may have begun a chat with it. */
+let expecting = false;
+/** The chat that the user turned away from last. */
+let left = null;
+
+function connect() {
+  port = chrome.runtime.connect({ name: `panel ${panel}` });
+  port.onMessage.addListener((message) => void receive(message));
+  // Chrome ended the extension's worker, and starts it again for this.
+  port.onDisconnect.addListener(() => setTimeout(connect, 500));
+}
+
+async function follow() {
+  if (chat && !followed) await tell("open");
+}
+
+// ----------------------------------------------------------- the page beside it
+
+/** The address whose text went along already. */
+let sent = "";
+let page = null;
+
+/** Chrome lets the extension read a page after a click on its icon, or on a
+ * site that the user allowed. */
+async function lookAtPage() {
+  const [tab] = await chrome.tabs.query({ active: true, windowId });
+  const [found] = tab
+    ? await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ url: location.href, title: document.title }) }).catch(() => [])
+    : [];
+  const before = page?.url;
+  page = found?.result ? { tab: tab.id, ...found.result } : null;
+  find("withPage").disabled = !page;
+  if (!page) find("withPage").checked = false;
+  else if (page.url !== before) find("withPage").checked = page.url !== sent;
+  find("pageText").textContent = page ? text("withPage", page.title.trim() || page.url) : text("noPage");
+  find("pageText").title = page?.url ?? "";
+}
+
+async function readPage() {
+  if (!page || !find("withPage").checked) return null;
+  const [found] = await chrome.scripting.executeScript({ target: { tabId: page.tab }, func: pageForQuestion }).catch(() => []);
+  // It may show another page by now than the one that is named here.
+  return found?.result?.url === page.url ? found.result : undefined;
+}
+
+// ---------------------------------------------------------- what the user does
+
+let sending = false;
+
+find("text").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  find("write").requestSubmit();
+});
+
+find("write").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const written = find("text").value.trim();
+  if (!written || sending) return;
+  sending = true;
+  find("send").disabled = true;
+  find("wrong").textContent = "";
+  try {
+    const along = await readPage();
+    if (along === undefined) {
+      await lookAtPage();
+      find("wrong").textContent = text("pageChanged");
+      return;
+    }
+    expecting = true;
+    if (await tell("send", { text: written, page: along })) {
+      expecting = false;
+      find("wrong").textContent = text("askFailed");
+      return;
+    }
+    find("text").value = "";
+    if (along) {
+      sent = along.url;
+      find("withPage").checked = false;
+    }
+  } finally {
+    sending = false;
+    find("send").disabled = false;
+  }
+});
+
+const pass = (op) => async () => {
+  find("wrong").textContent = await tell(op) ? text("askFailed") : "";
+};
+find("stop").addEventListener("click", pass("stop"));
+find("show").addEventListener("click", pass("show"));
+find("answerInApp").addEventListener("click", pass("show"));
+find("newChat").addEventListener("click", async () => {
+  left = chat;
+  expecting = false;
+  await tell("close");
+  await change(null);
+  sent = "";
+  find("wrong").textContent = "";
+  show(null);
+  find("withPage").checked = page !== null;
+  find("text").focus();
+});
+
+connect();
+const { connected } = await chrome.runtime.sendMessage({ type: "status" });
+find("missing").hidden = connected;
+show(null);
+await lookAtPage();
+await follow();
+setInterval(() => void follow(), ASK_AGAIN);
+chrome.tabs.onActivated.addListener((info) => info.windowId === windowId && void lookAtPage());
+chrome.tabs.onUpdated.addListener((_, info, tab) => tab.active && tab.windowId === windowId && info.status === "complete" && void lookAtPage());
+chrome.permissions.onAdded.addListener(() => void lookAtPage());
+chrome.permissions.onRemoved.addListener(() => void lookAtPage());
+// The popup asks this when it opens, and a click on the icon is what lets the
+// extension read the page in front.
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id === chrome.runtime.id && message.type === "status") void lookAtPage();
+});

@@ -1,4 +1,5 @@
 import { pageForQuestion } from "./page.js";
+import { siteOf } from "./site.js";
 
 const text = (key, ...values) => chrome.i18n.getMessage(key, values);
 const find = (id) => document.getElementById(id);
@@ -6,18 +7,6 @@ const tell = (message) => chrome.runtime.sendMessage(message);
 
 document.documentElement.lang = chrome.i18n.getUILanguage();
 for (const element of document.querySelectorAll("[data-text]")) element.textContent = text(element.dataset.text);
-
-/** The site of an address, as Chrome's permissions name it. */
-function siteOf(address) {
-  try {
-    const url = new URL(address);
-    return ["http:", "https:"].includes(url.protocol)
-      ? { host: url.hostname, pattern: `${url.protocol}//${url.hostname}/*` }
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const site = tab?.url ? siteOf(tab.url) : null;
@@ -41,6 +30,15 @@ const [page] = site
 const state = await tell({ type: "status" });
 find("state").textContent = text(state.connected ? "connected" : "notConnected");
 find("missing").hidden = state.connected;
+
+// Not every browser with Chrome's extensions has a side panel for them.
+if (state.connected && tab && chrome.sidePanel?.open) {
+  find("beside").hidden = false;
+  find("beside").addEventListener("click", async () => {
+    await chrome.sidePanel.open({ windowId: tab.windowId });
+    window.close();
+  });
+}
 
 if (state.wanted) {
   const { host, pattern } = state.wanted;

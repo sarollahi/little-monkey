@@ -53,5 +53,46 @@
   },
   "siteHint": {
     "message": "サインイン済みのあなたとして操作します。操作の確認は引き続きアプリで行われます。"
+  },
+  "openPanel": {
+    "message": "ページの横に開く"
+  },
+  "newChat": {
+    "message": "新しいチャット"
+  },
+  "openInApp": {
+    "message": "アプリで開く"
+  },
+  "panelEmpty": {
+    "message": "質問するか、許可したサイトでの作業をエージェントに頼んでください。チャットはここと Little Monkey の両方に表示されます。"
+  },
+  "asksInApp": {
+    "message": "エージェントが回答を待っています。安全のため、回答は Little Monkey で行います。"
+  },
+  "write": {
+    "message": "Little Monkey に送るメッセージ"
+  },
+  "send": {
+    "message": "送信"
+  },
+  "stop": {
+    "message": "停止"
+  },
+  "working": {
+    "message": "Little Monkey が作業中です…"
+  },
+  "withPage": {
+    "message": "「$PAGE$」のテキストも送る",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "noPage": {
+    "message": "このページも送るには、先に Little Monkey のアイコンをクリックしてください。"
+  },
+  "pageChanged": {
+    "message": "ページが変わりました。一緒に送る内容を確認して、もう一度送信してください。"
   }
 }
