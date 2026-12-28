@@ -284,7 +284,9 @@ jobs:
             and `little-monkey-jetbrains-1.0.0.zip`.
 
             The browser extension is attached as `little-monkey-chrome-<version>.zip`, for
-            Google Chrome, Chromium, Brave, Microsoft Edge and Vivaldi, and for Arc on macOS.
+            Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on
+            macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which loads it
+            until it closes, because Mozilla has not signed it.
             The app brings the same files along: **Settings → Chrome** sets them up.
 
             Linux installers ship a detached signature. To check one:
@@ -430,6 +432,7 @@ jobs:
             little-monkey-vscode-1.0.0.vsix \
             little-monkey-jetbrains-1.0.0.zip \
             little-monkey-chrome-*.zip \
+            little-monkey-firefox-*.zip \
             --clobber
 
   # Installs what the matrix just built, on the platform it was built for

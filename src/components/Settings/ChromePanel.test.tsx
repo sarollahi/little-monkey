@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { ChromePanel } from "./ChromePanel";
 
-const none = { folder: null, browsers: ["Google Chrome", "Brave"], connected: false, control: false };
+const none = { folder: null, firefox_folder: null, browsers: ["Google Chrome", "Brave"], connected: false, control: false };
 const added = { ...none, folder: "/data/chrome/extension" };
 let answers: Record<string, unknown>;
 
@@ -48,14 +48,31 @@ it("gives the agent mouse and keyboard only when the user asks for it", async ()
   expect(invoke).toHaveBeenCalledWith("chrome_extension_set_control", { on: true });
 });
 
+it("says how to add it to Firefox, with or without a Chrome", async () => {
+  answers.chrome_extension_view = { ...none, browsers: ["Firefox"], firefox_folder: "/data/chrome/firefox" };
+  const { unmount } = render(<ChromePanel />);
+  expect(await screen.findByText("/data/chrome/firefox")).toBeTruthy();
+  expect(screen.getByText("about:debugging#/runtime/this-firefox")).toBeTruthy();
+  expect(screen.queryByText("chrome://extensions")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+  unmount();
+
+  answers.chrome_extension_view = { ...added, firefox_folder: "/data/chrome/firefox" };
+  render(<ChromePanel />);
+  expect(await screen.findByText("/data/chrome/firefox")).toBeTruthy();
+  expect(screen.getByText("chrome://extensions")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1);
+});
+
 it("notices when the browser connects", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   answers.chrome_extension_view = added;
   render(<ChromePanel />);
-  expect(await screen.findByText("Chrome is not connected.")).toBeTruthy();
+  expect(await screen.findByText("The browser is not connected.")).toBeTruthy();
   answers.chrome_extension_view = { ...added, connected: true };
   vi.advanceTimersByTime(2000);
-  expect(await screen.findByText("Chrome is connected.")).toBeTruthy();
+  expect(await screen.findByText("The browser is connected.")).toBeTruthy();
 });
 
 it("says when there is no such browser, or when it could not be set up", async () => {

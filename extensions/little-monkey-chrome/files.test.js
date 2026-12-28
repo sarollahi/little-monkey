@@ -29,6 +29,18 @@ it("has every text it uses, in every language", () => {
   }
 });
 
+it("is the same extension in Firefox, as far as Firefox has it", () => {
+  const [chrome, firefox] = ["manifest.json", "manifest.firefox.json"].map((name) => JSON.parse(read(name)));
+  for (const key of ["name", "description", "version", "default_locale", "optional_host_permissions", "icons"]) {
+    expect(firefox[key], key).toEqual(chrome[key]);
+  }
+  expect(firefox.permissions).toEqual(chrome.permissions.filter((one) => one !== "sidePanel"));
+  expect(firefox.background.scripts).toEqual([chrome.background.service_worker]);
+  expect(firefox.sidebar_action.default_panel).toBe(chrome.side_panel.default_path);
+  expect(firefox.host_permissions).toBeUndefined();
+  expect(bridge).toContain(`"${firefox.browser_specific_settings.gecko.id}"`);
+});
+
 it("asks for no site up front, and can never use one that the user did not allow", () => {
   const manifest = JSON.parse(read("manifest.json"));
   expect(manifest.host_permissions).toBeUndefined();

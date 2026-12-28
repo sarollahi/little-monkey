@@ -8,18 +8,21 @@ import { checkVersionSince, extensionVersion, packageExtension } from "./package
 
 const FOLDER = "extensions/little-monkey-chrome";
 
-/** The names in a zip, read from its central directory. */
-function namesIn(file) {
+/** The files in a zip with their sizes, read from its central directory. */
+function filesIn(file) {
   const zip = readFileSync(file);
   const end = zip.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
   let at = zip.readUInt32LE(end + 16);
   return Array.from({ length: zip.readUInt16LE(end + 10) }, () => {
     const name = zip.readUInt16LE(at + 28);
     const text = zip.toString("utf8", at + 46, at + 46 + name);
+    const size = zip.readUInt32LE(at + 24);
     at += 46 + name + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
-    return text;
-  }).filter((name) => !name.endsWith("/"));
+    return { name: text, size };
+  }).filter(({ name }) => !name.endsWith("/"));
 }
+const namesIn = (file) => filesIn(file).map(({ name }) => name);
+const sizeIn = (file, wanted) => filesIn(file).find(({ name }) => name === wanted).size;
 
 function temporary(context) {
   const folder = mkdtempSync(join(tmpdir(), "lm-chrome-extension-"));
@@ -46,18 +49,33 @@ function repository(context) {
 }
 const manifest = (version) => JSON.stringify({ version });
 
-test("the package holds exactly the files that the app brings along", (context) => {
-  const file = packageExtension(temporary(context));
-  assert.equal(basename(file), `little-monkey-chrome-${extensionVersion()}.zip`);
+test("the packages hold exactly the files that the app brings along", (context) => {
   const bridge = readFileSync(new URL("../src-tauri/src/chrome_bridge.rs", import.meta.url), "utf8");
   const listed = [...bridge.match(/extension_files!\[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map(([, name]) => name);
-  assert.deepEqual(namesIn(file).sort(), listed.sort());
+  const expected = listed.filter((name) => name !== "manifest.firefox.json").sort();
+  for (const browser of ["chrome", "firefox"]) {
+    const file = packageExtension(temporary(context), browser);
+    assert.equal(basename(file), `little-monkey-${browser}-${extensionVersion()}.zip`);
+    assert.deepEqual(namesIn(file).sort(), expected);
+  }
+});
+
+test("each browser gets its own manifest, as manifest.json", (context) => {
+  const { root, commit } = repository(context);
+  const firefox = JSON.stringify({ version: "1.0.0", "of-firefox": 'é "quoted"\n' }, null, 2) + "\n";
+  commit({ "manifest.firefox.json": firefox });
+  // Its contents, which are stored or packed: sizes are enough to tell them apart.
+  for (const [browser, content] of [["chrome", manifest("1.0.0")], ["firefox", firefox]]) {
+    const file = packageExtension(temporary(context), browser, root);
+    assert.deepEqual(namesIn(file).sort(), ["manifest.json", "page.js"]);
+    assert.equal(sizeIn(file, "manifest.json"), Buffer.byteLength(content), browser);
+  }
 });
 
 test("only committed files get into the package", (context) => {
   const { root } = repository(context);
   writeFileSync(join(root, FOLDER, "leftover.js"), "1");
-  assert.deepEqual(namesIn(packageExtension(temporary(context), root)).sort(), ["manifest.json", "page.js"]);
+  assert.deepEqual(namesIn(packageExtension(temporary(context), "chrome", root)).sort(), ["manifest.json", "page.js"]);
 });
 
 test("a changed extension needs a higher version than the last release", (context) => {

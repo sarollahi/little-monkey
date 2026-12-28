@@ -153,7 +153,7 @@ fn parse(args: &Value, means: Means) -> Result<Action, String> {
     let action = args["action"].as_str().unwrap_or_default();
     if !means.control && ["look", "hover", "drag", "press", "console", "network"].contains(&action)
     {
-        return Err("This is turned off, as are pictures, mouse and keyboard. The user can turn them on under Settings → Chrome.".to_string());
+        return Err("This is turned off, as are pictures, mouse and keyboard. The user can turn them on under Settings → Chrome, but not for Firefox.".to_string());
     }
     match action {
         "tabs" => Ok(Action::Tabs),

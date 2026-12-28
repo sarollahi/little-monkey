@@ -10,13 +10,32 @@ import { Button } from "../ui";
 
 const CHECK_AGAIN = 2000;
 
-/** Connects the user's own Chrome, and says how to add the extension to it. */
+/** A folder that the user has to pick in the browser. */
+function Folder({ path, onError }: { path: string; onError: (error: string) => void }) {
+  const { t } = useT();
+  const [copied, setCopied] = useState(false);
+  const failed = (reason: unknown) => onError(errorMessage(reason));
+  return (
+    <>
+      <code className="mt-1 block select-all break-all rounded bg-background px-2 py-1.5">{path}</code>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => void navigator.clipboard.writeText(path).then(() => setCopied(true), failed)}>
+          <Copy size={14} />{t(copied ? "ChromeSettings.copied" : "ChromeSettings.copyPath")}
+        </Button>
+        <Button size="sm" onClick={() => void revealInFileManager(path).catch(failed)}>
+          <FolderOpen size={14} />{t("ChromeSettings.showFolder")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** Connects the user's own browser, and says how to add the extension to it. */
 export function ChromePanel() {
   const { t } = useT();
   const [view, setView] = useState<ChromeExtensionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const busyRef = useRef(false);
 
   // The extension connects while this page is open, right after it was added.
@@ -48,6 +67,7 @@ export function ChromePanel() {
   };
 
   const folder = view?.folder;
+  const firefoxFolder = view?.firefox_folder;
   return (
     <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
@@ -61,7 +81,7 @@ export function ChromePanel() {
             {t(view.connected ? "ChromeSettings.connected" : "ChromeSettings.notConnected")}
           </p>
         )}
-        {view && !folder && (view.browsers.length > 0
+        {view && !folder && !firefoxFolder && (view.browsers.length > 0
           ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button size="sm" variant="primary" disabled={busy} onClick={() => void change(chromeExtension.setUp)}>{t("ChromeSettings.setUp")}</Button>
@@ -79,23 +99,7 @@ export function ChromePanel() {
             <li>{t("ChromeSettings.developerMode")} <code className="select-all rounded bg-background px-1 py-0.5">chrome://extensions</code></li>
             <li>
               {t("ChromeSettings.load")}
-              <code className="mt-1 block select-all break-all rounded bg-background px-2 py-1.5">{folder}</code>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                 
-                  onClick={() => void navigator.clipboard.writeText(folder).then(() => setCopied(true), (reason) => setError(errorMessage(reason)))}
-                >
-                  <Copy size={14} />{t(copied ? "ChromeSettings.copied" : "ChromeSettings.copyPath")}
-                </Button>
-                <Button
-                  size="sm"
-                 
-                  onClick={() => void revealInFileManager(folder).catch((reason) => setError(errorMessage(reason)))}
-                >
-                  <FolderOpen size={14} />{t("ChromeSettings.showFolder")}
-                </Button>
-              </div>
+              <Folder path={folder} onError={setError} />
             </li>
             <li>{t("ChromeSettings.allow")}</li>
           </ol>
@@ -116,10 +120,28 @@ export function ChromePanel() {
               <span id="chrome-control-hint" className="leading-relaxed text-muted">{t("ChromeSettings.controlHint")}</span>
             </span>
           </label>
-          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
-            <Button size="sm" disabled={busy} onClick={() => void change(chromeExtension.remove)}>{t("ChromeSettings.remove")}</Button>
-            <span className="text-xs text-muted">{t("ChromeSettings.removeHint")}</span>
-          </div>
+        </section>
+      )}
+
+      {firefoxFolder && (
+        <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
+          <h3 className="text-sm font-semibold">{t("ChromeSettings.firefoxTitle")}</h3>
+          <ol className="flex list-decimal flex-col gap-2 pl-4 text-xs leading-relaxed text-foreground">
+            <li>{t("ChromeSettings.firefoxPage")} <code className="select-all rounded bg-background px-1 py-0.5">about:debugging#/runtime/this-firefox</code></li>
+            <li>
+              {t("ChromeSettings.firefoxLoad")}
+              <Folder path={firefoxFolder} onError={setError} />
+            </li>
+            <li>{t("ChromeSettings.allow")}</li>
+          </ol>
+          <p className="text-xs leading-relaxed text-muted">{t("ChromeSettings.firefoxHint")}</p>
+        </section>
+      )}
+
+      {(folder || firefoxFolder) && (
+        <section className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-4">
+          <Button size="sm" disabled={busy} onClick={() => void change(chromeExtension.remove)}>{t("ChromeSettings.remove")}</Button>
+          <span className="text-xs text-muted">{t("ChromeSettings.removeHint")}</span>
         </section>
       )}
     </div>
