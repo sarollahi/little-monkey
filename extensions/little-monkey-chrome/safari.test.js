@@ -3,17 +3,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 /** What the app's part in Safari answers, step by step. */
 let answers;
 let asked;
-let inUse;
+/** The ports that keep the extension running, and what each does when it ends. */
+let ports;
 let connectInSafari;
 
 beforeEach(async () => {
   asked = [];
   answers = { open: () => ({}), send: () => ({}), wait: () => new Promise(() => {}) };
-  inUse = { postMessage: vi.fn(), disconnect: vi.fn() };
+  ports = [];
   vi.stubGlobal("chrome", {
     runtime: {
       getURL: () => "safari-web-extension://1234/",
-      connectNative: () => inUse,
+      connectNative: () => {
+        const port = { postMessage: vi.fn(), disconnect: vi.fn(), onDisconnect: { addListener: (tell) => { port.end = tell; } } };
+        ports.push(port);
+        return port;
+      },
       sendNativeMessage: async (_, message) => {
         asked.push(message);
         return answers[message.step]();
@@ -52,7 +57,21 @@ it("hands over what the app says, and waits again", async () => {
   await vi.waitFor(() => expect(steps()).toEqual(["open", "wait", "wait", "wait"]));
   expect(heard).toEqual(["a", "b"]);
   // Every round shows Safari that the extension is not idle.
-  expect(inUse.postMessage).toHaveBeenCalledTimes(3);
+  expect(ports.map(({ postMessage }) => postMessage.mock.calls.length)).toEqual([3]);
+});
+
+it("goes on when Safari ends the port that keeps the extension running", async () => {
+  const waiting = [];
+  answers.wait = () => new Promise((done) => waiting.push(done));
+  const port = connectInSafari("app");
+  const gone = vi.fn();
+  port.onDisconnect.addListener(gone);
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  ports[0].end();
+  waiting[0]({ messages: [] });
+  await vi.waitFor(() => expect(waiting).toHaveLength(2));
+  expect(ports.map(({ postMessage }) => postMessage.mock.calls.length)).toEqual([1, 1]);
+  expect(gone).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -70,5 +89,6 @@ it.each([
   await settle();
   expect(gone).toHaveBeenCalledTimes(1);
   expect(port.problem).toBe(problem);
-  expect(inUse.disconnect).toHaveBeenCalledTimes(1);
+  // Nothing keeps an extension running that has no connection.
+  for (const { disconnect } of ports) expect(disconnect).toHaveBeenCalledTimes(1);
 });

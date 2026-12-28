@@ -11,8 +11,7 @@ export const IN_SAFARI = chrome.runtime.getURL("").startsWith("safari-web-extens
 export function connectInSafari(host) {
   const connection = crypto.randomUUID();
   const listeners = { message: [], disconnect: [] };
-  // Safari unloads an extension that is idle, but not while a port is in use.
-  const inUse = chrome.runtime.connectNative(host);
+  let inUse = null;
   let open = true;
 
   const port = {
@@ -26,7 +25,7 @@ export function connectInSafari(host) {
     if (!open) return;
     open = false;
     port.problem = problem;
-    inUse.disconnect();
+    inUse?.disconnect();
     for (const tell of listeners.disconnect) tell(port);
   }
 
@@ -43,10 +42,21 @@ export function connectInSafari(host) {
     last.catch((error) => end(error.message));
   }
 
+  /** Safari unloads an extension that is idle, but not while a port is in use. */
+  function stay() {
+    if (!inUse) {
+      inUse = chrome.runtime.connectNative(host);
+      inUse.onDisconnect.addListener(() => {
+        inUse = null;
+      });
+    }
+    inUse.postMessage({ connection, step: "stay" });
+  }
+
   async function listen() {
     await last;
     while (open) {
-      inUse.postMessage({ connection, step: "stay" });
+      stay();
       const { messages } = await ask("wait");
       for (const message of messages) for (const tell of listeners.message) tell(JSON.parse(message));
     }
