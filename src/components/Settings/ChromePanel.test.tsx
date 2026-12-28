@@ -6,6 +6,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { ChromePanel } from "./ChromePanel";
+import firefoxManifest from "../../../extensions/little-monkey-chrome/manifest.firefox.json";
 
 const none = { folder: null, firefox_folder: null, safari: false, browsers: ["Google Chrome", "Brave"], connected: false, control: false };
 const added = { ...none, folder: "/data/chrome/extension" };
@@ -52,7 +53,13 @@ it("says how to add it to Firefox, with or without a Chrome", async () => {
   answers.chrome_extension_view = { ...none, browsers: ["Firefox"], firefox_folder: "/data/chrome/firefox" };
   const { unmount } = render(<ChromePanel />);
   expect(await screen.findByText("/data/chrome/firefox")).toBeTruthy();
-  expect(screen.getByText("about:debugging#/runtime/this-firefox")).toBeTruthy();
+  // The store finds the extension by this ID, whatever its page is called.
+  const { id } = firefoxManifest.browser_specific_settings.gecko;
+  expect(screen.getByText(`https://addons.mozilla.org/firefox/addon/${id}/`).closest("details")).toBeNull();
+  // Loading it by hand is for when the store has no such page.
+  const byHand = screen.getByText("about:debugging#/runtime/this-firefox").closest("details");
+  expect(byHand?.open).toBe(false);
+  expect(byHand?.contains(screen.getByText("/data/chrome/firefox"))).toBe(true);
   expect(screen.queryByText("chrome://extensions")).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();

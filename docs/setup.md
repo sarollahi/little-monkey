@@ -107,9 +107,15 @@ Such a copy is not updated together with the app, and the switch for pictures, m
 and keyboard does not reach it. The browsers it works in are
 listed in [Limitations](limitations.md#enforcement-and-isolation).
 
-In Firefox, open `about:debugging#/runtime/this-firefox` instead, choose **Load
-Temporary Add-on…** and open the unpacked `manifest.json`. Firefox forgets it when it
-closes, because Mozilla has not signed it.
+In Firefox, do step 1 and then install it from
+[Mozilla's store](https://addons.mozilla.org/firefox/addon/browser@little-monkey/).
+To use the download, open `about:debugging#/runtime/this-firefox`, choose
+**Load Temporary Add-on…** and open the unpacked `manifest.json`. Firefox forgets it
+when it closes, because Mozilla signs only the copy in the store.
+
+A version gets there by hand, after the release that carries it: take
+`little-monkey-firefox-<version>.zip` and submit it on addons.mozilla.org for Firefox
+on a computer. The store takes each version number only once.
 
 Safari has no download: its extension is a part of the Mac app
 (`Contents/PlugIns/LittleMonkeySafari.appex`), signed with the same Developer ID.

@@ -9,6 +9,9 @@ import { revealInFileManager } from "../../lib/storageUsage";
 import { Button } from "../ui";
 
 const CHECK_AGAIN = 2000;
+/** By the extension's own ID: the store forwards that to its page. Not a link,
+ * because the browser that opens links may be another one than Firefox. */
+const FIREFOX_STORE = "https://addons.mozilla.org/firefox/addon/browser@little-monkey/";
 
 /** A folder that the user has to pick in the browser. */
 function Folder({ path, onError }: { path: string; onError: (error: string) => void }) {
@@ -128,14 +131,22 @@ export function ChromePanel() {
         <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
           <h3 className="text-sm font-semibold">{t("ChromeSettings.firefoxTitle")}</h3>
           <ol className="flex list-decimal flex-col gap-2 pl-4 text-xs leading-relaxed text-foreground">
-            <li>{t("ChromeSettings.firefoxPage")} <code className="select-all rounded bg-background px-1 py-0.5">about:debugging#/runtime/this-firefox</code></li>
-            <li>
-              {t("ChromeSettings.firefoxLoad")}
-              <Folder path={firefoxFolder} onError={setError} />
-            </li>
+            <li>{t("ChromeSettings.firefoxPage")} <code className="mt-1 block select-all break-all rounded bg-background px-2 py-1.5">{FIREFOX_STORE}</code></li>
+            <li>{t("ChromeSettings.firefoxAdd")}</li>
             <li>{t("ChromeSettings.allow")}</li>
           </ol>
           <p className="text-xs leading-relaxed text-muted">{t("ChromeSettings.firefoxHint")}</p>
+          <details className="border-t border-border pt-3 text-xs text-muted">
+            <summary className="cursor-pointer">{t("ChromeSettings.firefoxByHand")}</summary>
+            <ol className="mt-3 flex list-decimal flex-col gap-2 pl-4 leading-relaxed text-foreground">
+              <li>{t("ChromeSettings.firefoxPage")} <code className="select-all rounded bg-background px-1 py-0.5">about:debugging#/runtime/this-firefox</code></li>
+              <li>
+                {t("ChromeSettings.firefoxLoad")}
+                <Folder path={firefoxFolder} onError={setError} />
+              </li>
+            </ol>
+            <p className="mt-3 leading-relaxed">{t("ChromeSettings.firefoxByHandHint")}</p>
+          </details>
         </section>
       )}
 
