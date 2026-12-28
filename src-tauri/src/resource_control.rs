@@ -40,7 +40,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::process_table::{ProcessLimitKind, ProcessLimits};
 use crate::process_tree::{self, ProcessIdentity};
@@ -586,6 +586,85 @@ impl std::fmt::Display for AttachFailure {
 
 impl std::error::Error for AttachFailure {}
 
+/// How long [`ResourceController::attach`] waits for a process that looks
+/// uncontained to turn out to be one that is ending.
+///
+/// Ending is not one step. On its way out a process first loses what `attach`
+/// looks for, and only then becomes something `waitid` or `/proc` reports as
+/// ended: macOS stops identifying it, Linux takes it out of `cgroup.procs`.
+/// Asked in between, a command that has finished looks like one that escaped.
+///
+/// Measured on hosted Macs, that moment is about 0.1 ms for a small command and
+/// up to 20 ms for a large one. The longest, with sixty busy programs on the same
+/// machine, was 272 ms.
+///
+/// Only a process about to be refused is waited for, and one that really is
+/// uncontained keeps running for that long, so the bound is no longer than that
+/// needs.
+const ENDING_PATIENCE: Duration = Duration::from_millis(500);
+
+/// Ask until there is an answer, for `patience` at the most.
+///
+/// The last thing it does is ask, never sleep: a thread that was not scheduled
+/// for longer than `patience` still gets the current answer.
+fn ask_until<T>(patience: Duration, mut ask: impl FnMut() -> Option<T>) -> Option<T> {
+    const PAUSE: Duration = Duration::from_millis(2);
+    let asked_since = Instant::now();
+    loop {
+        if let Some(answer) = ask() {
+            return Some(answer);
+        }
+        if asked_since.elapsed() >= patience {
+            return None;
+        }
+        std::thread::sleep(PAUSE);
+    }
+}
+
+/// The identity of a process that was just spawned, or why there is none.
+fn identify(
+    pid: u32,
+    patience: Duration,
+    mut identity: impl FnMut() -> Option<ProcessIdentity>,
+    mut has_ended: impl FnMut() -> bool,
+) -> Result<ProcessIdentity, AttachFailure> {
+    ask_until(patience, || match identity() {
+        Some(identity) => Some(Ok(identity)),
+        None => has_ended().then_some(Err(AttachFailure::AlreadyExited)),
+    })
+    .unwrap_or_else(|| {
+        Err(AttachFailure::Containment(io::Error::other(format!(
+            "process {pid} is running and the host would not report its start time, so nothing \
+             can prove which process a later sample or signal would reach"
+        ))))
+    })
+}
+
+/// [`identify`], and the end of a process that is refused.
+///
+/// Nothing is recorded about such a process, so the `terminate_tree` that every
+/// caller answers a refusal with finds nothing to end, and the wait gave it time
+/// to start others. Every caller spawns it as the leader of its own group. The
+/// number cannot have passed to another process: the caller has not collected
+/// this one yet.
+fn identify_or_end(
+    pid: u32,
+    patience: Duration,
+    identity: impl FnMut() -> Option<ProcessIdentity>,
+    has_ended: impl FnMut() -> bool,
+) -> Result<ProcessIdentity, AttachFailure> {
+    let found = identify(pid, patience, identity, has_ended);
+    if matches!(found, Err(AttachFailure::Containment(_))) {
+        let _ = crate::os_signal::kill_process_group(pid);
+    }
+    found
+}
+
+/// Whether a process stops running within `patience`.
+fn ends_within(patience: Duration, mut is_running: impl FnMut() -> bool) -> bool {
+    ask_until(patience, || (!is_running()).then_some(())).is_some()
+}
+
 /// Where a supervised controller writes the ownership facts a restart depends on.
 ///
 /// # Why the controller does not just hold a `ProcessProjector`
@@ -1052,26 +1131,22 @@ impl ResourceController {
     /// those is the exact failure K4 exists to prevent, so they are
     /// [`AttachFailure::Containment`] and the caller must fail the spawn.
     pub fn attach(&mut self, pid: u32) -> Result<(), AttachFailure> {
-        let Some(identity) = ProcessIdentity::of(pid) else {
-            // No identity, so either the process is gone or this host will not
-            // say. Only the first is safe to carry on from, and the difference is
-            // whether the pid is still there at all.
-            //
-            // `kill(pid, 0)` alone answers that wrong for a corpse: macOS refuses
-            // `proc_pidinfo` for a zombie, so a child that exited a microsecond
-            // ago has no start time *and* still answers a signal probe — which
-            // read as "running and unidentifiable" and refused the spawn. Asking
-            // whether it is our own unreaped child settles it, and the pid here is
-            // always one this process just spawned.
-            if crate::os_signal::process_is_alive(pid) && !process_tree::child_exited_unreaped(pid)
-            {
-                return Err(AttachFailure::Containment(io::Error::other(format!(
-                    "process {pid} is running and the host would not report its start time, so \
-                     nothing can prove which process a later sample or signal would reach"
-                ))));
-            }
-            return Err(AttachFailure::AlreadyExited);
-        };
+        // No identity means that the process is gone or that this host will not
+        // say. Only the first is safe to carry on from, and the difference is
+        // whether the pid is still there at all.
+        //
+        // `kill(pid, 0)` alone answers that wrong for a corpse: macOS refuses
+        // `proc_pidinfo` for a zombie, so a child that exited a microsecond ago
+        // has no start time *and* still answers a signal probe — which read as
+        // "running and unidentifiable" and refused the spawn. Asking whether it is
+        // our own unreaped child settles it, and the pid here is always one this
+        // process just spawned.
+        let identity = identify_or_end(
+            pid,
+            ENDING_PATIENCE,
+            || ProcessIdentity::of(pid),
+            || !crate::os_signal::process_is_alive(pid) || process_tree::child_exited_unreaped(pid),
+        )?;
         self.root = Some(identity);
         self.started_at = Instant::now();
         self.owned.insert(pid, identity.start_time);
@@ -1135,7 +1210,10 @@ impl ResourceController {
             // Same reasoning the survivor set already applies: an unreaped
             // process holds nothing and cannot fork, so there is no containment
             // question left to answer about it.
-            if !identity.is_running() {
+            //
+            // Asked for a moment, because an ending process leaves its cgroup
+            // before it becomes a zombie.
+            if ends_within(ENDING_PATIENCE, || identity.is_running()) {
                 return Err(AttachFailure::AlreadyExited);
             }
             return Err(AttachFailure::Containment(error));
@@ -3001,6 +3079,111 @@ mod tests {
             ),
         }
         let _ = child.wait();
+    }
+
+    /// The moment the test above can only hit by chance: the process has no
+    /// identity any more and nothing reports it as ended yet.
+    #[test]
+    fn a_process_that_is_still_ending_reads_as_gone_once_it_has_ended() {
+        let mut asked = 0;
+        let found = identify(
+            4242,
+            Duration::from_secs(60),
+            || None,
+            || {
+                asked += 1;
+                asked == 4
+            },
+        );
+        assert!(
+            matches!(found, Err(AttachFailure::AlreadyExited)),
+            "a command that is ending did not escape its containment: {found:?}"
+        );
+        assert_eq!(asked, 4, "asked until it had ended, and not after that");
+    }
+
+    #[test]
+    fn a_process_identified_a_moment_late_is_attached() {
+        let late = ProcessIdentity {
+            pid: 4242,
+            start_time: 7,
+        };
+        let mut answers = [None, None, Some(late)].into_iter();
+        let found = identify(
+            4242,
+            Duration::from_secs(60),
+            || answers.next().flatten(),
+            || false,
+        );
+        assert_eq!(found.expect("it has an identity"), late);
+    }
+
+    /// The other half: waiting must not turn into carrying on.
+    #[test]
+    fn a_running_process_without_an_identity_is_refused_after_the_wait() {
+        let patience = Duration::from_millis(30);
+        let started = Instant::now();
+        let mut asked = 0;
+        let found = identify(
+            4242,
+            patience,
+            || None,
+            || {
+                asked += 1;
+                false
+            },
+        );
+        assert!(
+            matches!(found, Err(AttachFailure::Containment(_))),
+            "nothing can hold a process that has no identity: {found:?}"
+        );
+        assert!(started.elapsed() >= patience);
+        assert!(asked > 1, "asked only once");
+    }
+
+    /// A refused process must not leave behind what it started during the wait.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_refused_without_an_identity_is_ended_with_all_it_started() {
+        use std::io::BufRead;
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 60 & echo $!; wait"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .expect("a shell spawns");
+        let mut line = String::new();
+        io::BufReader::new(child.stdout.take().expect("piped"))
+            .read_line(&mut line)
+            .expect("the shell names what it started");
+        let started = line.trim().parse().expect("a pid");
+        let started = ProcessIdentity::of(started).expect("it is running");
+
+        let found = identify_or_end(child.id(), Duration::from_millis(30), || None, || false);
+        assert!(
+            matches!(found, Err(AttachFailure::Containment(_))),
+            "{found:?}"
+        );
+        assert!(!child.wait().expect("the shell ends").success());
+        assert!(
+            ends_within(Duration::from_secs(20), || started.is_running()),
+            "what the refused process started is still running"
+        );
+    }
+
+    /// Linux takes an ending process out of its cgroup before it is a zombie.
+    #[test]
+    fn only_a_process_that_ends_during_the_wait_counts_as_ended() {
+        let mut running = [true, true, false].into_iter();
+        assert!(ends_within(Duration::from_secs(60), || {
+            running.next().expect("not asked again after it had ended")
+        }));
+        assert!(!ends_within(Duration::from_millis(30), || true));
     }
 
     #[test]
