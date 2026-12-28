@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Little Monkey",
   "description": "__MSG_description__",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "default_locale": "en",
   "browser_specific_settings": { "safari": { "strict_min_version": "18.4" } },
   "permissions": ["nativeMessaging", "scripting", "activeTab", "storage", "alarms"],

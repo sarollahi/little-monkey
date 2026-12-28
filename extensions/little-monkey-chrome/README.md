@@ -26,6 +26,6 @@ A new file must be added to the list in `chrome_bridge.rs`. Raise `version` in a
 
 A release carries the files as `little-monkey-chrome-<version>.zip` and `little-monkey-firefox-<version>.zip`. `node scripts/package-chrome-extension.mjs --out <folder>` makes the same packages from the last commit.
 
-A copy in the Chrome Web Store would get an ID of its own, which has to be added to `allowed_origins` in `chrome_bridge.rs`.
+`key` is the public key that the Chrome Web Store gave the extension (developer dashboard, **Package**, **View public key**). So a copy from the store and one from a folder have the same ID, and the app lets in both. Another key means another ID, which `EXTENSION_ID` in `chrome_bridge.rs` has to follow; a test compares them. A copy in another store for Chromium browsers may get an ID of its own, which has to be added to `allowed_origins` there.
 
 Tests: `npx vitest run extensions/little-monkey-chrome`
