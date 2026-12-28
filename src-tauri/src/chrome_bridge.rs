@@ -43,6 +43,12 @@ const DIRECTORY: &str = "chrome";
 const EXTENSION: &str = "extension";
 const PROGRAM: &str = "program";
 const CONNECTIONS: &str = "connections";
+/// The same for Firefox, with a manifest of its own.
+const FIREFOX: &str = "firefox";
+const MANIFEST: &str = "manifest.json";
+const FIREFOX_MANIFEST: &str = "manifest.firefox.json";
+/// The id that the extension gives itself in Firefox.
+const FIREFOX_ID: &str = "browser@little-monkey";
 const QUESTIONS: &str = "questions";
 /// Where a browser looks for the programs that its extensions may start.
 const HOSTS_FOLDER: &str = "NativeMessagingHosts";
@@ -77,6 +83,7 @@ macro_rules! extension_files {
 
 const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.json",
+    "manifest.firefox.json",
     "background.js",
     "control.js",
     "inspect.js",
@@ -348,21 +355,36 @@ fn connections(directory: &Path) -> Vec<PathBuf> {
 
 // ------------------------------------------------------------- the go-between
 
-/// Whether Chrome started this program, which is what it passes then.
-pub fn is_started_by_chrome(first_argument: Option<&str>) -> bool {
-    first_argument.is_some_and(|argument| argument.starts_with("chrome-extension://"))
+/// Whether a browser started this program. Chrome passes the extension then,
+/// and Firefox the file that names this program, and the extension after it.
+pub fn is_started_by_browser(arguments: &[String]) -> bool {
+    arguments.first().is_some_and(|first| {
+        first.starts_with("chrome-extension://")
+            || first.ends_with(".json") && first.contains(HOST) && arguments.len() > 1
+    })
 }
 
-/// Passes messages on until Chrome closes the connection.
-pub fn go_between(origin: &str) -> Result<(), String> {
-    if origin.trim_end_matches('/') != format!("chrome-extension://{EXTENSION_ID}") {
-        return Err("Only the Little Monkey extension can use this program".to_string());
+/// The folder of the extension that started this program.
+fn started_for(arguments: &[String]) -> Option<&'static str> {
+    let first = arguments.first()?;
+    if first.trim_end_matches('/') == format!("chrome-extension://{EXTENSION_ID}") {
+        return Some(EXTENSION);
     }
-    pass_on(&directory()?, std::io::stdin(), std::io::stdout())
+    let firefox = is_started_by_browser(arguments) && arguments.get(1)? == FIREFOX_ID;
+    firefox.then_some(FIREFOX)
 }
 
+/// Passes messages on until the browser closes the connection.
+pub fn go_between(arguments: &[String]) -> Result<(), String> {
+    let folder =
+        started_for(arguments).ok_or("Only the Little Monkey extension can use this program")?;
+    pass_on(&directory()?, folder, std::io::stdin(), std::io::stdout())
+}
+
+/// `folder` is where the app keeps the extension for this browser.
 fn pass_on(
     directory: &Path,
+    folder: &str,
     mut input: impl Read + Send + 'static,
     output: impl Write + Send + 'static,
 ) -> Result<(), String> {
@@ -425,7 +447,7 @@ fn pass_on(
         if let Some(running) = running.filter(|_| due) {
             looked = Some(Instant::now());
             // The extension reloads once for each, so it may hear of it again.
-            if let Some(version) = other_edition(directory, &running) {
+            if let Some(version) = other_edition(&directory.join(folder), &running) {
                 let _ = chrome.send(&json!({ "type": "reload", "version": version }));
             }
         }
@@ -554,8 +576,8 @@ fn receive<W: Write + Send + 'static>(
 }
 
 /// The extension that waits on the disk, when Chrome still runs another one.
-fn other_edition(directory: &Path, running: &str) -> Option<String> {
-    let manifest = fs::read(directory.join(EXTENSION).join("manifest.json")).ok()?;
+fn other_edition(extension: &Path, running: &str) -> Option<String> {
+    let manifest = fs::read(extension.join(MANIFEST)).ok()?;
     let manifest: Value = serde_json::from_slice(&manifest).ok()?;
     let control = manifest["permissions"]
         .as_array()
@@ -721,7 +743,10 @@ pub(crate) fn start(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let refreshed = directory().and_then(|directory| {
-            if !directory.join(EXTENSION).is_dir() {
+            if ![EXTENSION, FIREFOX]
+                .iter()
+                .any(|folder| directory.join(folder).is_dir())
+            {
                 return Ok(());
             }
             // From before this start: nobody follows those chats any more.
@@ -744,6 +769,11 @@ struct Browser {
     /// Its place in the registry, on Windows.
     #[cfg_attr(not(windows), allow(dead_code))]
     registry: &'static str,
+    /// The folders where it looks for this program, elsewhere.
+    #[cfg_attr(windows, allow(dead_code))]
+    hosts: Vec<PathBuf>,
+    /// Firefox, which takes manifests of its own.
+    firefox: bool,
 }
 
 /// The browsers that this extension runs in, as far as they are installed.
@@ -819,14 +849,63 @@ fn browsers() -> Vec<Browser> {
                 Some(roaming) if cfg!(windows) && looks_where_chrome_does(name) => roaming,
                 _ => root.clone(),
             };
+            let data = root.join(data);
             Browser {
                 name,
-                data: root.join(data),
+                hosts: hosts_folders(name, &data),
+                data,
                 registry,
+                firefox: false,
             }
         })
+        .chain(firefox())
         .filter(|browser| is_installed(&browser.data))
         .collect()
+}
+
+fn hosts_folders(name: &str, data: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![data.join(HOSTS_FOLDER)];
+    // On Linux, Opera names a folder that only an administrator can write to,
+    // but takes its own as well.
+    if cfg!(target_os = "macos") && looks_where_chrome_does(name) {
+        folders.push(
+            data.with_file_name("Google")
+                .join("Chrome")
+                .join(HOSTS_FOLDER),
+        );
+    }
+    folders
+}
+
+fn firefox() -> Option<Browser> {
+    let (data, hosts) = if cfg!(target_os = "linux") {
+        // Profiles of a newer Firefox are in the second place, and it still
+        // looks for programs in the first.
+        let old = dirs::home_dir()?.join(".mozilla");
+        let new = dirs::config_dir()?.join("mozilla").join("firefox");
+        let data = [old.join("firefox"), new]
+            .into_iter()
+            .find(|data| data.is_dir())?;
+        (data, old.join("native-messaging-hosts"))
+    } else if cfg!(windows) {
+        (
+            dirs::data_dir()?.join("Mozilla").join("Firefox"),
+            PathBuf::new(),
+        )
+    } else {
+        let root = dirs::data_dir()?;
+        (
+            root.join("Firefox"),
+            root.join("Mozilla").join(HOSTS_FOLDER),
+        )
+    };
+    Some(Browser {
+        name: "Firefox",
+        data,
+        registry: "Mozilla",
+        hosts: vec![hosts],
+        firefox: true,
+    })
 }
 
 /// Opera reads the files that are meant for Google Chrome, says
@@ -846,28 +925,50 @@ fn is_installed(data: &Path) -> bool {
 }
 
 fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), String> {
-    // The manifest last: once it is there, a running extension reloads.
-    for (name, content) in FILES.iter().rev() {
-        let path = directory.join(EXTENSION).join(name);
-        if *name == "manifest.json" && directory.join(CONTROL).is_file() {
-            write_if_changed(&path, &with_control(content)?)?;
-        } else {
-            write_if_changed(&path, content)?;
+    for (folder, manifest, firefox) in [
+        (EXTENSION, MANIFEST, false),
+        (FIREFOX, FIREFOX_MANIFEST, true),
+    ] {
+        let folder = directory.join(folder);
+        if folder.is_dir() || browsers.iter().any(|browser| browser.firefox == firefox) {
+            let control = !firefox && directory.join(CONTROL).is_file();
+            write_extension(&folder, manifest, control)?;
         }
     }
-    let host = json!({
-        "name": HOST,
-        "description": "Little Monkey",
-        "path": program,
-        "type": "stdio",
-        "allowed_origins": [format!("chrome-extension://{EXTENSION_ID}/")],
-    });
-    let host = serde_json::to_vec_pretty(&host).map_err(|error| error.to_string())?;
     for browser in browsers {
+        let mut host = json!({
+            "name": HOST,
+            "description": "Little Monkey",
+            "path": program,
+            "type": "stdio",
+        });
+        if browser.firefox {
+            host["allowed_extensions"] = json!([FIREFOX_ID]);
+        } else {
+            host["allowed_origins"] = json!([format!("chrome-extension://{EXTENSION_ID}/")]);
+        }
+        let host = serde_json::to_vec_pretty(&host).map_err(|error| error.to_string())?;
         register(directory, browser, &host)
             .map_err(|error| format!("{} could not be set up: {error}", browser.name))?;
     }
     Ok(())
+}
+
+/// Writes the extension with the manifest of this name.
+fn write_extension(folder: &Path, manifest: &str, control: bool) -> Result<(), String> {
+    let mut last = Vec::new();
+    for (name, content) in FILES {
+        if *name == manifest {
+            last = content.to_vec();
+        } else if ![MANIFEST, FIREFOX_MANIFEST].contains(name) {
+            write_if_changed(&folder.join(name), content)?;
+        }
+    }
+    if control {
+        last = with_control(&last)?;
+    }
+    // Once this is there, a running extension reloads.
+    write_if_changed(&folder.join(MANIFEST), &last)
 }
 
 fn with_control(manifest: &[u8]) -> Result<Vec<u8>, String> {
@@ -897,7 +998,7 @@ fn remove(directory: &Path, browsers: &[Browser]) -> Result<(), String> {
             .map_err(|error| format!("{} could not be changed: {error}", browser.name))?;
     }
     // Not the questions, which the app goes on listening for until it ends.
-    for part in [EXTENSION, CONNECTIONS, PROGRAM] {
+    for part in [EXTENSION, FIREFOX, CONNECTIONS, PROGRAM] {
         match fs::remove_dir_all(directory.join(part)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound && part != PROGRAM => {
                 return Err(error.to_string());
@@ -955,15 +1056,10 @@ fn copy_program(bundled: &Path, programs: &Path, version: &str) -> Result<PathBu
 
 #[cfg(not(windows))]
 fn host_files(browser: &Browser) -> Vec<PathBuf> {
-    let mut places = vec![browser.data.clone()];
-    // On Linux, Opera names a folder that only an administrator can write to,
-    // but takes its own as well.
-    if cfg!(target_os = "macos") && looks_where_chrome_does(browser.name) {
-        places.push(browser.data.with_file_name("Google").join("Chrome"));
-    }
-    places
-        .into_iter()
-        .map(|place| place.join(HOSTS_FOLDER).join(format!("{HOST}.json")))
+    browser
+        .hosts
+        .iter()
+        .map(|folder| folder.join(format!("{HOST}.json")))
         .collect()
 }
 
@@ -994,7 +1090,8 @@ fn host_key(browser: &Browser) -> String {
 
 #[cfg(windows)]
 fn register(directory: &Path, browser: &Browser, host: &[u8]) -> Result<(), String> {
-    let file = directory.join(format!("{HOST}.json"));
+    let of_firefox = if browser.firefox { ".firefox" } else { "" };
+    let file = directory.join(format!("{HOST}{of_firefox}.json"));
     write_if_changed(&file, host)?;
     winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .create_subkey(host_key(browser))
@@ -1015,6 +1112,8 @@ fn unregister(browser: &Browser) -> Result<(), String> {
 pub struct ChromeExtensionView {
     /// The folder to load into Chrome, once it is set up.
     folder: Option<String>,
+    /// The same for Firefox.
+    firefox_folder: Option<String>,
     browsers: Vec<&'static str>,
     connected: bool,
     /// Whether the user wants pictures, mouse and keyboard.
@@ -1022,11 +1121,15 @@ pub struct ChromeExtensionView {
 }
 
 fn view(directory: &Path) -> ChromeExtensionView {
-    let folder = directory.join(EXTENSION);
-    ChromeExtensionView {
-        folder: folder
+    let folder = |name: &str| {
+        let folder = directory.join(name);
+        folder
             .is_dir()
-            .then(|| folder.to_string_lossy().into_owned()),
+            .then(|| folder.to_string_lossy().into_owned())
+    };
+    ChromeExtensionView {
+        folder: folder(EXTENSION),
+        firefox_folder: folder(FIREFOX),
         browsers: browsers().iter().map(|browser| browser.name).collect(),
         connected: connection(directory).is_some(),
         control: directory.join(CONTROL).is_file(),
@@ -1086,9 +1189,23 @@ mod tests {
             .map(|half| char::from(b'a' + half))
             .collect();
         assert_eq!(id, EXTENSION_ID);
-        assert!(is_started_by_chrome(Some("chrome-extension://abc/")));
-        assert!(!is_started_by_chrome(Some("chat")) && !is_started_by_chrome(None));
-        assert!(go_between("chrome-extension://abc/").is_err());
+    }
+
+    #[test]
+    fn only_our_extension_gets_through() {
+        let started = |arguments: &[&str]| {
+            let arguments: Vec<_> = arguments.iter().map(ToString::to_string).collect();
+            (is_started_by_browser(&arguments), started_for(&arguments))
+        };
+        let origin = format!("chrome-extension://{EXTENSION_ID}/");
+        assert_eq!(started(&[&origin]), (true, Some(EXTENSION)));
+        assert_eq!(started(&["chrome-extension://abc/"]), (true, None));
+        let file = format!("/home/a/.mozilla/native-messaging-hosts/{HOST}.json");
+        assert_eq!(started(&[&file, FIREFOX_ID]), (true, Some(FIREFOX)));
+        assert_eq!(started(&[&file, "other@example.com"]), (true, None));
+        for other in [&[][..], &["chat"], &["chat", FIREFOX_ID], &["notes.json"]] {
+            assert_eq!(started(other), (false, None));
+        }
     }
 
     /// What the extension does, on the other end of the program's input and output.
@@ -1140,7 +1257,7 @@ mod tests {
         let mut extension = Extension { to_us, from_us };
         let program = std::thread::spawn({
             let directory = directory.clone();
-            move || pass_on(&directory, input, output)
+            move || pass_on(&directory, EXTENSION, input, output)
         });
 
         extension.send(json!({ "type": "hello", "version": "1.0" }));
@@ -1321,13 +1438,18 @@ mod tests {
         assert!(!is_installed(&data) && !is_installed(&root.join("none")));
         write_if_changed(&data.join("Local State"), b"{}").unwrap();
         assert!(is_installed(&data));
-        let browsers = ["Google Chrome", "Opera"].map(|name| Browser {
-            name,
-            data: match name {
-                "Opera" => root.join("com.operasoftware.Opera"),
-                _ => data.clone(),
-            },
-            registry: "",
+        let browsers = ["Google Chrome", "Opera", "Firefox"].map(|name| {
+            let data = match name {
+                "Google Chrome" => data.clone(),
+                _ => root.join(name),
+            };
+            Browser {
+                name,
+                hosts: hosts_folders(name, &data),
+                data,
+                registry: "",
+                firefox: name == "Firefox",
+            }
         });
         let host_file = |browser: &Browser| host_files(browser).remove(0);
         set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
@@ -1347,11 +1469,20 @@ mod tests {
             host["allowed_origins"],
             json!([format!("chrome-extension://{EXTENSION_ID}/")])
         );
-        for (name, content) in FILES {
-            assert_eq!(
-                &fs::read(directory.join(EXTENSION).join(name)).unwrap(),
-                content
-            );
+        let host: Value =
+            serde_json::from_slice(&fs::read(host_file(&browsers[2])).unwrap()).unwrap();
+        assert_eq!(host["allowed_extensions"], json!([FIREFOX_ID]));
+        assert!(host.get("allowed_origins").is_none());
+        for (folder, manifest) in [(EXTENSION, MANIFEST), (FIREFOX, FIREFOX_MANIFEST)] {
+            for (name, content) in FILES {
+                let there = fs::read(directory.join(folder).join(name)).ok();
+                let expected = FILES.iter().find(|(name, _)| *name == manifest);
+                match *name {
+                    MANIFEST => assert_eq!(there.as_deref(), expected.map(|(_, content)| *content)),
+                    FIREFOX_MANIFEST => assert_eq!(there, None),
+                    _ => assert_eq!(there.as_deref(), Some(*content)),
+                }
+            }
         }
 
         // Mouse and keyboard only while the user wants them, also after an update.
@@ -1367,9 +1498,12 @@ mod tests {
             set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
             assert!(has_permission() && view(&directory).control);
         }
-        let there = other_edition(&directory, "").unwrap();
+        let there = other_edition(&directory.join(EXTENSION), "").unwrap();
         assert!(there.ends_with(" with control"));
-        assert_eq!(other_edition(&directory, &there), None);
+        assert_eq!(other_edition(&directory.join(EXTENSION), &there), None);
+        // Firefox has no such permission, and would not take the extension with it.
+        let there = other_edition(&directory.join(FIREFOX), "").unwrap();
+        assert!(!there.ends_with(" with control"));
         want_control(&directory, false).unwrap();
         want_control(&directory, false).unwrap();
         set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
@@ -1383,8 +1517,12 @@ mod tests {
             .iter()
             .flat_map(host_files)
             .any(|file| file.exists()));
-        assert!(!directory.join(EXTENSION).exists());
+        assert!(!directory.join(EXTENSION).exists() && !directory.join(FIREFOX).exists());
         assert!(others.exists());
+
+        // Only for the browsers that are there.
+        set_up(&directory, &browsers[2..], Path::new("/opt/monkey-cli")).unwrap();
+        assert!(!directory.join(EXTENSION).exists() && directory.join(FIREFOX).is_dir());
         let _ = fs::remove_dir_all(&root);
     }
 

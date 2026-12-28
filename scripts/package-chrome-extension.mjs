@@ -38,11 +38,18 @@ export function extensionVersion(root = ROOT, commit = "HEAD") {
   return version;
 }
 
-/** Packs what is committed, so that a leftover file cannot get into a release. */
-export function packageExtension(out, root = ROOT) {
+/**
+ * Packs what is committed, so that a leftover file cannot get into a release.
+ * Firefox gets the same files with a manifest of its own.
+ */
+export function packageExtension(out, browser = "chrome", root = ROOT) {
   mkdirSync(out, { recursive: true });
-  const file = join(resolve(out), `little-monkey-chrome-${extensionVersion(root)}.zip`);
-  git(root, "archive", "--format=zip", "--output", file, `HEAD:${FOLDER}`, "--", ".", ...LEFT_OUT);
+  const file = join(resolve(out), `little-monkey-${browser}-${extensionVersion(root)}.zip`);
+  const own = browser === "firefox"
+    ? [`--add-virtual-file=manifest.json:${git(root, "show", `HEAD:${FOLDER}/manifest.firefox.json`)}`]
+    : [];
+  const others = [":(exclude)manifest.firefox.json", ...(own.length ? [":(exclude)manifest.json"] : [])];
+  git(root, "archive", "--format=zip", "--output", file, ...own, `HEAD:${FOLDER}`, "--", ".", ...others, ...LEFT_OUT);
   return file;
 }
 
@@ -68,7 +75,7 @@ export function checkVersionSince(tag, root = ROOT) {
 
 function main() {
   const [option, value] = argv.slice(2);
-  if (option === "--out" && value) console.log(packageExtension(value));
+  if (option === "--out" && value) for (const browser of ["chrome", "firefox"]) console.log(packageExtension(value, browser));
   else if (option === "--check-since" && value) console.log(checkVersionSince(value));
   else throw new Error("Usage: node scripts/package-chrome-extension.mjs --out <folder> | --check-since <tag>");
 }

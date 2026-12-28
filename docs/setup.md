@@ -90,7 +90,8 @@ gradle test buildPlugin --no-daemon
 
 The browser extension has a version of its own too, the one in its
 `manifest.json`. Desktop GitHub releases carry it as
-`little-monkey-chrome-<version>.zip`.
+`little-monkey-chrome-<version>.zip`, and for Firefox as
+`little-monkey-firefox-<version>.zip`.
 
 Most people don't need the download: **Settings → Chrome → Set up** writes the
 same files to a folder and shows where to load it. To use the download instead:
@@ -106,7 +107,11 @@ Such a copy is not updated together with the app, and the switch for pictures, m
 and keyboard does not reach it. The browsers it works in are
 listed in [Limitations](limitations.md#enforcement-and-isolation).
 
-`node scripts/package-chrome-extension.mjs --out <folder>` makes the package from
+In Firefox, open `about:debugging#/runtime/this-firefox` instead, choose **Load
+Temporary Add-on…** and open the unpacked `manifest.json`. Firefox forgets it when it
+closes, because Mozilla has not signed it.
+
+`node scripts/package-chrome-extension.mjs --out <folder>` makes both packages from
 the last commit. A release stops before anything is built when the extension
 changed since the last release and its version did not go up.
 

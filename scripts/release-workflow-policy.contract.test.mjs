@@ -58,7 +58,7 @@ test("the browser extension is released under a version of its own", () => {
   const job = (name) => workflow.split(`\n  ${name}:\n`)[1]?.split(/\n  \w[\w-]*:\n/)[0] ?? "";
   // Before anything is built, because a release can only be stopped cheaply there.
   assert.match(job("preflight"), /releases\/latest[^]*package-chrome-extension\.mjs --check-since "\$PREVIOUS"/);
-  assert.match(job("ide-extensions"), /package-chrome-extension\.mjs --out[^]*gh release upload[^]*little-monkey-chrome-\*\.zip/);
+  assert.match(job("ide-extensions"), /package-chrome-extension\.mjs --out[^]*gh release upload[^]*little-monkey-chrome-\*\.zip[^]*little-monkey-firefox-\*\.zip/);
   assert.match(workflow.split("releaseBody: |")[1].split("generateReleaseNotes")[0], /little-monkey-chrome-<version>\.zip/);
 });
 

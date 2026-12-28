@@ -1545,10 +1545,14 @@ fn cli_environment_overrides(cli: &Cli) -> Vec<(&'static str, &OsStr)> {
 }
 
 fn main() {
-    // Chrome starts this program for the extension, with arguments of its own.
-    let first_argument = std::env::args().nth(1);
-    if chrome_bridge::is_started_by_chrome(first_argument.as_deref()) {
-        if let Err(error) = chrome_bridge::go_between(&first_argument.unwrap_or_default()) {
+    // A browser starts this program for the extension, with arguments of its own.
+    let first_arguments: Vec<String> = std::env::args_os()
+        .skip(1)
+        .take(2)
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
+    if chrome_bridge::is_started_by_browser(&first_arguments) {
+        if let Err(error) = chrome_bridge::go_between(&first_arguments) {
             fail(&error);
         }
         return;

@@ -90,7 +90,7 @@ export function typeText(number, text, submit) {
  * Puts files, as `{ name, type, data }` with the data in base64, into a file
  * field, or drops them on an element that takes them. Returns what is wrong.
  */
-export function putFiles(number, files) {
+export function putFiles(number, files, drops = true) {
   const element = document.querySelector(`[data-little-monkey="${number}"]`);
   if (!element) return `There is no element ${number} any more. Read the page again.`;
   const isFile = (one) => one?.localName === "input" && one.type === "file";
@@ -107,6 +107,7 @@ export function putFiles(number, files) {
     field.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     return "";
   }
+  if (!drops) return "drop";
   element.scrollIntoView({ block: "center" });
   const box = element.getBoundingClientRect();
   const drop = (type) => element.dispatchEvent(new DragEvent(type, {

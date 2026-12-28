@@ -10,6 +10,7 @@ const base = [
   "little-monkey-vscode-1.0.0.vsix",
   "little-monkey-jetbrains-1.0.0.zip",
   "little-monkey-chrome-1.0.0.zip",
+  "little-monkey-firefox-1.0.0.zip",
   "Little.Monkey_1.12.0_aarch64.dmg",
   "Little.Monkey_aarch64.app.tar.gz",
   "Little.Monkey_1.12.0_arm64-setup.exe",

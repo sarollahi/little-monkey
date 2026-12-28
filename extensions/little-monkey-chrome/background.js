@@ -32,6 +32,8 @@ const panels = new Map();
 /** What the app shows in them, by the same ids. */
 let views = {};
 
+const IN_FIREFOX = chrome.runtime.getURL("").startsWith("moz-extension:");
+
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // ------------------------------------------------------------ the connection
@@ -144,7 +146,7 @@ async function carryOut(action) {
       : inPage(typeText, action.element, action.text, action.submit === true));
     case "upload": {
       const taken = action.files.map(takeFile);
-      return step(await usable(action.tab), inPage(putFiles, action.element, taken));
+      return step(await usable(action.tab), (tab) => upload(tab, action.element, taken));
     }
     case "scroll": return step(await usable(action.tab), inPage(scrollPage, action.up === true));
     case "console": return readConsole(await settled(action.tab), action);
@@ -216,9 +218,19 @@ async function loaded(tab) {
   }
 }
 
-async function run(tab, func, args) {
-  const [answer] = await chrome.scripting.executeScript({ target: { tabId: tab }, func, args });
+async function run(tab, func, args, world = "ISOLATED") {
+  const [answer] = await chrome.scripting.executeScript({ target: { tabId: tab }, func, args, world });
   return answer?.result;
+}
+
+async function upload(tab, element, files) {
+  let wrong = await run(tab, putFiles, [element, files, !IN_FIREFOX]);
+  if (wrong === "drop") {
+    // Firefox shows a page only the dropped files that come from its own side.
+    // What is said there is the page's word, so it is not passed on.
+    wrong = await run(tab, putFiles, [element, files], "MAIN") && `Element ${element} takes no files.`;
+  }
+  if (wrong) throw new Error(wrong);
 }
 
 /** The page of `tab` once it has loaded. It may have led to another site. */

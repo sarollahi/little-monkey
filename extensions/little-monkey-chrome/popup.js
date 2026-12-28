@@ -35,8 +35,9 @@ if (state.connected && tab) {
   const { windowId } = tab;
   find("beside").hidden = false;
   find("beside").addEventListener("click", async () => {
-    // Opera has Chrome's extensions, but not its side panel for them.
+    // Firefox has a sidebar for it, and Opera has neither.
     if (chrome.sidePanel?.open) await chrome.sidePanel.open({ windowId });
+    else if (chrome.sidebarAction?.open) await chrome.sidebarAction.open();
     else await chrome.windows.create({ url: `panel.html?beside=${windowId}`, type: "popup", width: 400, height: 720 });
     window.close();
   });
