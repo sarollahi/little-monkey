@@ -37,7 +37,9 @@ runs:
     - name: Stage managed SD runtime
       env:
         MANAGED_RUNTIME_TARGET: ${{ inputs.target }}
-        CMAKE_BUILD_PARALLEL_LEVEL: "2"
+        # The Linux and Windows on ARM runners, which compile it, have four cores.
+        # With two jobs a slow runner needed more than the 45 minutes of this check.
+        CMAKE_BUILD_PARALLEL_LEVEL: "4"
       shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
       run: node scripts/stage-managed-runtime.mjs sd
 

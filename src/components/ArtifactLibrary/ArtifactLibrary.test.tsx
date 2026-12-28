@@ -13,7 +13,8 @@ vi.mock("../../lib/artifacts", async (importOriginal) => ({
 
 const fence = (lang: string, body: string) => `\`\`\`${lang}\n${body}\n\`\`\``;
 
-let see: (visible: boolean) => void;
+const watching = new Set<(entries: { isIntersecting: boolean }[]) => void>();
+const see = (visible: boolean) => watching.forEach((callback) => callback([{ isIntersecting: visible }]));
 
 function chats() {
   const { sessions } = useSessionStore.getState();
@@ -37,8 +38,7 @@ const names = () => screen.queryAllByRole("listitem").map((item) => item.querySe
 
 describe("artifact library", () => {
   beforeEach(() => {
-    const watching = new Set<(entries: { isIntersecting: boolean }[]) => void>();
-    see = (visible) => watching.forEach((callback) => callback([{ isIntersecting: visible }]));
+    watching.clear();
     vi.stubGlobal(
       "IntersectionObserver",
       class {
@@ -97,6 +97,8 @@ describe("artifact library", () => {
     const frames = () => [...container.querySelectorAll("iframe")];
     expect(frames()).toHaveLength(0);
 
+    // The names are there before the pictures start to watch.
+    await waitFor(() => expect(watching.size).toBe(3));
     see(true);
     await waitFor(() => expect(frames()).toHaveLength(2));
     expect(frames().map((frame) => frame.getAttribute("sandbox"))).toEqual(["", ""]);
