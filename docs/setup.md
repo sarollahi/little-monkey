@@ -111,6 +111,13 @@ In Firefox, open `about:debugging#/runtime/this-firefox` instead, choose **Load
 Temporary Add-on…** and open the unpacked `manifest.json`. Firefox forgets it when it
 closes, because Mozilla has not signed it.
 
+Safari has no download: its extension is a part of the Mac app
+(`Contents/PlugIns/LittleMonkeySafari.appex`), signed with the same Developer ID.
+Choose **Settings → Chrome → Set up**, then **Open Safari's settings**, and turn
+**Little Monkey** on there. `pnpm tauri build` makes it on a Mac;
+`node scripts/build-safari-extension.mjs --test` makes it alone and tries it in its
+sandbox. It needs no provisioning profile and no app group.
+
 `node scripts/package-chrome-extension.mjs --out <folder>` makes both packages from
 the last commit. A release stops before anything is built when the extension
 changed since the last release and its version did not go up.

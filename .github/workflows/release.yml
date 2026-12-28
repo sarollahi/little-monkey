@@ -287,7 +287,8 @@ jobs:
             Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on
             macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which loads it
             until it closes, because Mozilla has not signed it.
-            The app brings the same files along: **Settings → Chrome** sets them up.
+            The app brings the same files along: **Settings → Chrome** sets them up. Safari has
+            its extension from the app, so there is no download for it.
 
             Linux installers ship a detached signature. To check one:
 
@@ -324,6 +325,19 @@ jobs:
           grep -Fq "Authority=Developer ID Application:" <<< "$details"
           grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<< "$details"
           spctl --assess --type execute --verbose=4 "$APP"
+
+          # Tauri puts the extension for Safari into the app as it finds it. One
+          # that is not signed by the same team would not show up in Safari, and
+          # Safari starts none outside the sandbox.
+          SAFARI="$APP/Contents/PlugIns/LittleMonkeySafari.appex"
+          codesign --verify --strict --verbose=2 "$SAFARI"
+          details="$(codesign -dv --verbose=4 "$SAFARI" 2>&1)"
+          grep -Fq "Authority=Developer ID Application:" <<< "$details"
+          grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<< "$details"
+          grep -Eq "^CodeDirectory .*flags=.*runtime" <<< "$details"
+          grep -Eq "^Timestamp=" <<< "$details"
+          entitlements="$(codesign -d --entitlements - --xml "$SAFARI" 2>/dev/null)"
+          grep -Fq "<key>com.apple.security.app-sandbox</key><true/>" <<< "$entitlements"
           echo "Verified macOS Developer ID signature and Gatekeeper approval for ${{ matrix.target }}" >> "$GITHUB_STEP_SUMMARY"
 
       # The updater signature above only covers the .AppImage the in-app

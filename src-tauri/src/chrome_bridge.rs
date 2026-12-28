@@ -49,6 +49,13 @@ const MANIFEST: &str = "manifest.json";
 const FIREFOX_MANIFEST: &str = "manifest.firefox.json";
 /// The id that the extension gives itself in Firefox.
 const FIREFOX_ID: &str = "browser@little-monkey";
+/// Safari finds its extension in the app itself, where a small part of ours
+/// (`src-tauri/safari`) starts this program. The folder only says that the user
+/// has set it up.
+const SAFARI: &str = "safari";
+const SAFARI_ID: &str = "com.littlemonkey.app.safari";
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const SAFARI_PART: &str = "PlugIns/LittleMonkeySafari.appex";
 const QUESTIONS: &str = "questions";
 /// Where a browser looks for the programs that its extensions may start.
 const HOSTS_FOLDER: &str = "NativeMessagingHosts";
@@ -95,6 +102,7 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "popup.html",
     "popup.css",
     "popup.js",
+    "safari.js",
     "site.js",
     "icons/32.png",
     "icons/128.png",
@@ -355,11 +363,13 @@ fn connections(directory: &Path) -> Vec<PathBuf> {
 
 // ------------------------------------------------------------- the go-between
 
-/// Whether a browser started this program. Chrome passes the extension then,
-/// and Firefox the file that names this program, and the extension after it.
+/// Whether a browser started this program. Chrome passes the extension then, as
+/// our part in Safari does, and Firefox the file that names this program, and the
+/// extension after it.
 pub fn is_started_by_browser(arguments: &[String]) -> bool {
     arguments.first().is_some_and(|first| {
         first.starts_with("chrome-extension://")
+            || first.starts_with("safari-web-extension://")
             || first.ends_with(".json") && first.contains(HOST) && arguments.len() > 1
     })
 }
@@ -370,6 +380,9 @@ fn started_for(arguments: &[String]) -> Option<&'static str> {
     if first.trim_end_matches('/') == format!("chrome-extension://{EXTENSION_ID}") {
         return Some(EXTENSION);
     }
+    if *first == format!("safari-web-extension://{SAFARI_ID}") {
+        return Some(SAFARI);
+    }
     let firefox = is_started_by_browser(arguments) && arguments.get(1)? == FIREFOX_ID;
     firefox.then_some(FIREFOX)
 }
@@ -378,7 +391,12 @@ fn started_for(arguments: &[String]) -> Option<&'static str> {
 pub fn go_between(arguments: &[String]) -> Result<(), String> {
     let folder =
         started_for(arguments).ok_or("Only the Little Monkey extension can use this program")?;
-    pass_on(&directory()?, folder, std::io::stdin(), std::io::stdout())
+    let directory = directory()?;
+    // Our part in Safari comes with the app, whether the user set it up or not.
+    if folder == SAFARI && !directory.join(folder).is_dir() {
+        return Err("The extension has not been set up in Little Monkey".to_string());
+    }
+    pass_on(&directory, folder, std::io::stdin(), std::io::stdout())
 }
 
 /// `folder` is where the app keeps the extension for this browser.
@@ -743,7 +761,7 @@ pub(crate) fn start(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let refreshed = directory().and_then(|directory| {
-            if ![EXTENSION, FIREFOX]
+            if ![EXTENSION, FIREFOX, SAFARI]
                 .iter()
                 .any(|folder| directory.join(folder).is_dir())
             {
@@ -752,7 +770,7 @@ pub(crate) fn start(app: &tauri::AppHandle) {
             // From before this start: nobody follows those chats any more.
             show_panels(&directory, &Value::Null)?;
             answer_questions(&app, &directory);
-            set_up(&directory, &browsers(), &lasting_program(&directory)?)
+            set_up_all(&directory)
         });
         if let Err(error) = refreshed {
             eprintln!("chrome: the extension could not be brought up to date: {error}");
@@ -924,6 +942,67 @@ fn is_installed(data: &Path) -> bool {
     })
 }
 
+/// Whether this app has its part in Safari: not in a development run.
+fn is_in_safari() -> bool {
+    #[cfg(target_os = "macos")]
+    return std::env::current_exe().is_ok_and(|program| {
+        // …/Little Monkey.app/Contents/MacOS/little-monkey
+        let contents = program.parent().and_then(Path::parent);
+        contents.is_some_and(|contents| contents.join(SAFARI_PART).is_dir())
+    });
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+fn set_up_all(directory: &Path) -> Result<(), String> {
+    if is_in_safari() {
+        fs::create_dir_all(directory.join(SAFARI)).map_err(|error| error.to_string())?;
+    }
+    set_up(directory, &browsers(), &lasting_program(directory)?)
+}
+
+/// Opens Safari's settings at our extension. Only the user can turn it on there.
+#[cfg(target_os = "macos")]
+fn show_in_safari() -> Result<(), String> {
+    use objc2::runtime::AnyClass;
+    use objc2_foundation::{NSBundle, NSError, NSString};
+
+    const NOT_THERE: &str = "This Mac has no Safari that takes extensions";
+    let framework = NSString::from_str("/System/Library/Frameworks/SafariServices.framework");
+    let framework = NSBundle::bundleWithPath(&framework).ok_or(NOT_THERE)?;
+    // Safe: a framework of the system, which has no code of ours to run.
+    if !unsafe { framework.load() } {
+        return Err(NOT_THERE.to_string());
+    }
+    let safari = AnyClass::get(c"SFSafariApplication").ok_or(NOT_THERE)?;
+    let (answer, answered) = std::sync::mpsc::channel();
+    let done = block2::RcBlock::new(move |error: *mut NSError| {
+        // Safe: nothing, or an error that lives as long as this call.
+        let error = unsafe { error.as_ref() };
+        let _ = answer.send(error.map(|error| error.localizedDescription().to_string()));
+    });
+    let extension = NSString::from_str(SAFARI_ID);
+    // Safe: the method takes a string and a block with one error, and returns
+    // nothing. It copies the block.
+    let () = unsafe {
+        objc2::msg_send![
+            safari,
+            showPreferencesForExtensionWithIdentifier: &*extension,
+            completionHandler: &*done
+        ]
+    };
+    match answered.recv_timeout(Duration::from_secs(10)) {
+        Ok(None) => Ok(()),
+        Ok(Some(error)) => Err(error),
+        Err(_) => Err("Safari did not answer".to_string()),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_in_safari() -> Result<(), String> {
+    Err("Safari is only on a Mac".to_string())
+}
+
 fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), String> {
     for (folder, manifest, firefox) in [
         (EXTENSION, MANIFEST, false),
@@ -998,7 +1077,7 @@ fn remove(directory: &Path, browsers: &[Browser]) -> Result<(), String> {
             .map_err(|error| format!("{} could not be changed: {error}", browser.name))?;
     }
     // Not the questions, which the app goes on listening for until it ends.
-    for part in [EXTENSION, FIREFOX, CONNECTIONS, PROGRAM] {
+    for part in [EXTENSION, FIREFOX, SAFARI, CONNECTIONS, PROGRAM] {
         match fs::remove_dir_all(directory.join(part)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound && part != PROGRAM => {
                 return Err(error.to_string());
@@ -1114,6 +1193,8 @@ pub struct ChromeExtensionView {
     folder: Option<String>,
     /// The same for Firefox.
     firefox_folder: Option<String>,
+    /// Whether it is set up for Safari, which has it from the app.
+    safari: bool,
     browsers: Vec<&'static str>,
     connected: bool,
     /// Whether the user wants pictures, mouse and keyboard.
@@ -1130,7 +1211,12 @@ fn view(directory: &Path) -> ChromeExtensionView {
     ChromeExtensionView {
         folder: folder(EXTENSION),
         firefox_folder: folder(FIREFOX),
-        browsers: browsers().iter().map(|browser| browser.name).collect(),
+        safari: directory.join(SAFARI).is_dir(),
+        browsers: browsers()
+            .iter()
+            .map(|browser| browser.name)
+            .chain(is_in_safari().then_some("Safari"))
+            .collect(),
         connected: connection(directory).is_some(),
         control: directory.join(CONTROL).is_file(),
     }
@@ -1144,7 +1230,7 @@ pub async fn chrome_extension_view() -> Result<ChromeExtensionView, String> {
 #[tauri::command]
 pub async fn chrome_extension_set_up(app: tauri::AppHandle) -> Result<ChromeExtensionView, String> {
     let directory = directory()?;
-    set_up(&directory, &browsers(), &lasting_program(&directory)?)?;
+    set_up_all(&directory)?;
     answer_questions(&app, &directory);
     Ok(view(&directory))
 }
@@ -1156,8 +1242,15 @@ pub async fn chrome_extension_set_control(on: bool) -> Result<ChromeExtensionVie
         return Err("Set the extension up first".to_string());
     }
     want_control(&directory, on)?;
-    set_up(&directory, &browsers(), &lasting_program(&directory)?)?;
+    set_up_all(&directory)?;
     Ok(view(&directory))
+}
+
+#[tauri::command]
+pub async fn chrome_extension_show_in_safari() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(show_in_safari)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -1203,6 +1296,10 @@ mod tests {
         let file = format!("/home/a/.mozilla/native-messaging-hosts/{HOST}.json");
         assert_eq!(started(&[&file, FIREFOX_ID]), (true, Some(FIREFOX)));
         assert_eq!(started(&[&file, "other@example.com"]), (true, None));
+        let origin = format!("safari-web-extension://{SAFARI_ID}");
+        assert_eq!(started(&[&origin]), (true, Some(SAFARI)));
+        let other = format!("{origin}.other");
+        assert_eq!(started(&[&other]), (true, None));
         for other in [&[][..], &["chat"], &["chat", FIREFOX_ID], &["notes.json"]] {
             assert_eq!(started(other), (false, None));
         }
@@ -1509,10 +1606,13 @@ mod tests {
         set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
         assert!(!has_permission());
 
+        assert!(!view(&directory).safari);
+        fs::create_dir(directory.join(SAFARI)).unwrap();
+        assert!(view(&directory).safari);
         want_control(&directory, true).unwrap();
         remove(&directory, &browsers).unwrap();
         remove(&directory, &browsers).unwrap();
-        assert!(!view(&directory).control);
+        assert!(!view(&directory).control && !view(&directory).safari);
         assert!(!browsers
             .iter()
             .flat_map(host_files)

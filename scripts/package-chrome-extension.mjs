@@ -40,7 +40,8 @@ export function extensionVersion(root = ROOT, commit = "HEAD") {
 
 /**
  * Packs what is committed, so that a leftover file cannot get into a release.
- * Firefox gets the same files with a manifest of its own.
+ * Firefox gets the same files with a manifest of its own. Safari gets them only
+ * inside the app (build-safari-extension.mjs).
  */
 export function packageExtension(out, browser = "chrome", root = ROOT) {
   mkdirSync(out, { recursive: true });
@@ -48,7 +49,7 @@ export function packageExtension(out, browser = "chrome", root = ROOT) {
   const own = browser === "firefox"
     ? [`--add-virtual-file=manifest.json:${git(root, "show", `HEAD:${FOLDER}/manifest.firefox.json`)}`]
     : [];
-  const others = [":(exclude)manifest.firefox.json", ...(own.length ? [":(exclude)manifest.json"] : [])];
+  const others = [":(exclude)manifest.firefox.json", ":(exclude)manifest.safari.json", ...(own.length ? [":(exclude)manifest.json"] : [])];
   git(root, "archive", "--format=zip", "--output", file, ...own, `HEAD:${FOLDER}`, "--", ".", ...others, ...LEFT_OUT);
   return file;
 }

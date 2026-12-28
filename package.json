@@ -86,6 +86,7 @@
     "codesign:runtime": "node scripts/codesign-managed-runtime.mjs",
     "codesign:runtime:tts": "node scripts/codesign-managed-runtime.mjs llama-tts",
     "codesign:runtime:sd": "node scripts/codesign-managed-runtime.mjs sd",
+    "stage:safari": "node scripts/build-safari-extension.mjs",
     "stage:whisper": "node scripts/stage-whisper-model.mjs",
     "stage:sherpa-runtime": "node scripts/stage-sherpa-runtime.mjs",
     "stage:wake-word": "node scripts/stage-wake-word-model.mjs",
@@ -102,7 +103,7 @@
     "test:first-run:live": "node scripts/first-run-live-e2e.mjs",
     "test:release-integrity:contract": "node --check scripts/release-asset-integrity.mjs && node --test scripts/release-asset-integrity.test.mjs",
     "test:release-policy:contract": "node --test scripts/release-workflow-policy.contract.test.mjs && node scripts/check-canonical-links.mjs && pnpm test:release-manifest:contract",
-    "test:release-manifest:contract": "node --test scripts/release-manifest-gate.test.mjs scripts/package-chrome-extension.test.mjs"
+    "test:release-manifest:contract": "node --test scripts/release-manifest-gate.test.mjs scripts/package-chrome-extension.test.mjs scripts/build-safari-extension.test.mjs"
   },
   "dependencies": {
     "@babel/parser": "^7.29.7",

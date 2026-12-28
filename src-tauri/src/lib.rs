@@ -1481,6 +1481,7 @@ pub fn run() {
             chrome_bridge::chrome_extension_view,
             chrome_bridge::chrome_extension_set_up,
             chrome_bridge::chrome_extension_set_control,
+            chrome_bridge::chrome_extension_show_in_safari,
             chrome_bridge::chrome_panels_show,
             chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,

@@ -136,6 +136,13 @@ runs:
         mkdir -p "$mount"
         hdiutil attach "$image" -nobrowse -readonly -noverify -mountpoint "$mount"
         find "$mount" > "$RUNNER_TEMP/packaged.txt"
+        # Tauri copies the extension for Safari as it finds it. It has to arrive
+        # whole, with the sandbox that Safari asks for, and the app around it too.
+        app="$mount/Little Monkey.app"
+        safari="$app/Contents/PlugIns/LittleMonkeySafari.appex"
+        codesign --verify --strict --verbose=2 "$safari"
+        codesign -d --entitlements - --xml "$safari" 2>/dev/null | grep -F "com.apple.security.app-sandbox"
+        codesign --verify --deep --strict --verbose=2 "$app"
         # The listing is already written; a stubborn unmount on a throwaway
         # runner is not a packaging failure.
         hdiutil detach "$mount" || true

@@ -68,6 +68,7 @@ export function ChromePanel() {
 
   const folder = view?.folder;
   const firefoxFolder = view?.firefox_folder;
+  const isSetUp = Boolean(folder || firefoxFolder || view?.safari);
   return (
     <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
@@ -81,7 +82,7 @@ export function ChromePanel() {
             {t(view.connected ? "ChromeSettings.connected" : "ChromeSettings.notConnected")}
           </p>
         )}
-        {view && !folder && !firefoxFolder && (view.browsers.length > 0
+        {view && !isSetUp && (view.browsers.length > 0
           ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button size="sm" variant="primary" disabled={busy} onClick={() => void change(chromeExtension.setUp)}>{t("ChromeSettings.setUp")}</Button>
@@ -138,7 +139,25 @@ export function ChromePanel() {
         </section>
       )}
 
-      {(folder || firefoxFolder) && (
+      {view?.safari && (
+        <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
+          <h3 className="text-sm font-semibold">{t("ChromeSettings.safariTitle")}</h3>
+          <ol className="flex list-decimal flex-col gap-2 pl-4 text-xs leading-relaxed text-foreground">
+            <li>
+              {t("ChromeSettings.safariTurnOn")}
+              <div className="mt-2">
+                <Button size="sm" onClick={() => void chromeExtension.showInSafari().catch((reason: unknown) => setError(errorMessage(reason)))}>
+                  {t("ChromeSettings.safariOpen")}
+                </Button>
+              </div>
+            </li>
+            <li>{t("ChromeSettings.allow")}</li>
+          </ol>
+          <p className="text-xs leading-relaxed text-muted">{t("ChromeSettings.safariHint")}</p>
+        </section>
+      )}
+
+      {isSetUp && (
         <section className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-4">
           <Button size="sm" disabled={busy} onClick={() => void change(chromeExtension.remove)}>{t("ChromeSettings.remove")}</Button>
           <span className="text-xs text-muted">{t("ChromeSettings.removeHint")}</span>

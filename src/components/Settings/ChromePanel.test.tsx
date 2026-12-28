@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 import { ChromePanel } from "./ChromePanel";
 
-const none = { folder: null, firefox_folder: null, browsers: ["Google Chrome", "Brave"], connected: false, control: false };
+const none = { folder: null, firefox_folder: null, safari: false, browsers: ["Google Chrome", "Brave"], connected: false, control: false };
 const added = { ...none, folder: "/data/chrome/extension" };
 let answers: Record<string, unknown>;
 
@@ -63,6 +63,21 @@ it("says how to add it to Firefox, with or without a Chrome", async () => {
   expect(await screen.findByText("/data/chrome/firefox")).toBeTruthy();
   expect(screen.getByText("chrome://extensions")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1);
+});
+
+it("opens Safari's settings, where the user turns it on", async () => {
+  answers.chrome_extension_view = { ...none, browsers: ["Safari"], safari: true };
+  answers.chrome_extension_show_in_safari = null;
+  render(<ChromePanel />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open Safari’s settings" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("chrome_extension_show_in_safari"));
+  expect(screen.queryByText("chrome://extensions")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+
+  answers.chrome_extension_show_in_safari = new Error("Safari did not answer");
+  fireEvent.click(screen.getByRole("button", { name: "Open Safari’s settings" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("did not answer");
 });
 
 it("notices when the browser connects", async () => {

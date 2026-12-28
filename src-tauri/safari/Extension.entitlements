@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <!--
+      Safari loads only extensions that run in the sandbox. The app's program,
+      which this one starts, is in the same sandbox then.
+    -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- Where the agent's steps and the answers wait (chrome_bridge.rs). -->
+    <key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
+    <array>
+      <string>/Library/Application Support/com.littlemonkey.app/chrome/</string>
+    </array>
+    <!--
+      The sandbox can start programs of /Applications. This is for an app that
+      the user keeps in the Applications folder of their own.
+    -->
+    <key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
+    <array>
+      <string>/Applications/</string>
+    </array>
+  </dict>
+</plist>

@@ -8,6 +8,7 @@
 import { clickAt, drag, hover, pressKeys, release, takePicture, target, typeAtCursor } from "./control.js";
 import { readConsole, readNetwork } from "./inspect.js";
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
+import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { siteOf } from "./site.js";
 
 const HOST = "com.littlemonkey.browser";
@@ -40,12 +41,12 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function connect() {
   if (port) return;
-  const opened = chrome.runtime.connectNative(HOST);
+  const opened = IN_SAFARI ? connectInSafari(HOST) : chrome.runtime.connectNative(HOST);
   port = opened;
   problem = "";
   opened.onMessage.addListener((message) => void receive(message));
   opened.onDisconnect.addListener(() => {
-    problem = chrome.runtime.lastError?.message ?? "";
+    problem = chrome.runtime.lastError?.message ?? opened.problem ?? "";
     if (port === opened) port = null;
     for (const answer of questions.values()) answer({ error: "disconnected" });
     questions.clear();
@@ -261,10 +262,14 @@ const inPage = (func, ...args) => async (tab) => {
 async function step(tab, act) {
   const opened = [];
   // For a link that is cut off from its page, as target="_blank" is, Chrome
-  // names the tab in front instead.
+  // names the tab in front instead. Safari never names one, so there every new
+  // tab in the same window counts.
   const { windowId } = await chrome.tabs.get(tab);
   const [front] = await chrome.tabs.query({ active: true, windowId });
-  const note = ({ id, openerTabId }) => [tab, front?.id].includes(openerTabId) && opened.push(id);
+  const note = (created) => {
+    const ours = IN_SAFARI ? created.windowId === windowId : [tab, front?.id].includes(created.openerTabId);
+    if (ours) opened.push(created.id);
+  };
   chrome.tabs.onCreated.addListener(note);
   try {
     await act(tab);
