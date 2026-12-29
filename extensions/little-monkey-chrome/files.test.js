@@ -35,11 +35,23 @@ it("is the same extension in Firefox, as far as Firefox has it", () => {
   for (const key of ["name", "description", "version", "default_locale", "optional_host_permissions", "icons"]) {
     expect(firefox[key], key).toEqual(chrome[key]);
   }
+  expect(firefox.browser_specific_settings.gecko.strict_min_version).toBe("140.0");
+  expect(firefox.browser_specific_settings.gecko_android.strict_min_version).toBe("142.0");
+  expect(firefox.browser_specific_settings.gecko.data_collection_permissions.required)
+    .toEqual(["websiteContent", "browsingActivity"]);
   expect(firefox.permissions).toEqual(chrome.permissions.filter((one) => one !== "sidePanel"));
   expect(firefox.background.scripts).toEqual([chrome.background.service_worker]);
   expect(firefox.sidebar_action.default_panel).toBe(chrome.side_panel.default_path);
   expect(firefox.host_permissions).toBeUndefined();
   expect(bridge).toContain(`"${firefox.browser_specific_settings.gecko.id}"`);
+});
+
+it("keeps Chrome debugger and side panel calls out of Firefox scripts", () => {
+  const chromeOnly = new Set(["control.js", "inspect.js", "tools.js", "open-panel.js"]);
+  for (const name of fs.readdirSync(here)) {
+    if (!name.endsWith(".js") || name.endsWith(".test.js") || chromeOnly.has(name)) continue;
+    expect(read(name), name).not.toMatch(/\b(?:chrome|browser)\.(?:debugger|sidePanel)\b/);
+  }
 });
 
 it("is the same extension in Safari, as far as Safari has it", () => {

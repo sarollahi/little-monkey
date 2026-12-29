@@ -5,8 +5,9 @@
  * Chrome itself refuses this extension every other page, and hides its address.
  * Only control.js could get past that, and checks for it itself.
  */
-import { clickAt, drag, hover, pressKeys, release, takePicture, target, typeAtCursor } from "./control.js";
-import { readConsole, readNetwork } from "./inspect.js";
+import {
+  clickAt, drag, hasControl, hover, pressKeys, readConsole, readNetwork, release, takePicture, target, typeAtCursor,
+} from "./tools.js";
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { siteOf } from "./site.js";
@@ -51,7 +52,7 @@ function connect() {
     for (const answer of questions.values()) answer({ error: "disconnected" });
     questions.clear();
   });
-  opened.postMessage({ type: "hello", version: chrome.runtime.getManifest().version, control: Boolean(chrome.debugger) });
+  opened.postMessage({ type: "hello", version: chrome.runtime.getManifest().version, control: hasControl });
 }
 
 async function receive(message) {
@@ -94,7 +95,7 @@ function takeFile({ file, name, type }) {
 }
 
 /** As the app names it: with and without the permission are two. */
-const EDITION = `${chrome.runtime.getManifest().version}${chrome.debugger ? " with control" : ""}`;
+const EDITION = `${chrome.runtime.getManifest().version}${hasControl ? " with control" : ""}`;
 
 /** Once per edition: a copy from another folder never becomes the app's one. */
 async function reload(version) {

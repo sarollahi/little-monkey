@@ -1,3 +1,4 @@
+import { openPanel } from "./open-panel.js";
 import { pageForQuestion } from "./page.js";
 import { siteOf } from "./site.js";
 
@@ -35,10 +36,7 @@ if (state.connected && tab) {
   const { windowId } = tab;
   find("beside").hidden = false;
   find("beside").addEventListener("click", async () => {
-    // Firefox has a sidebar for it, and Opera and Safari have neither.
-    if (chrome.sidePanel?.open) await chrome.sidePanel.open({ windowId });
-    else if (chrome.sidebarAction?.open) await chrome.sidebarAction.open();
-    else await chrome.windows.create({ url: `panel.html?beside=${windowId}`, type: "popup", width: 400, height: 720 });
+    await openPanel(windowId);
     window.close();
   });
 }

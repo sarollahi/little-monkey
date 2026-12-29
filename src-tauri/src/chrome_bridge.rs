@@ -95,6 +95,10 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.json",
     "manifest.firefox.json",
     "background.js",
+    "tools.js",
+    "tools.firefox.js",
+    "open-panel.js",
+    "open-panel.firefox.js",
     "control.js",
     "inspect.js",
     "page.js",
@@ -1045,13 +1049,31 @@ fn set_up(directory: &Path, browsers: &[Browser], program: &Path) -> Result<(), 
 
 /// Writes the extension with the manifest of this name.
 fn write_extension(folder: &Path, manifest: &str, control: bool) -> Result<(), String> {
+    let firefox = manifest == FIREFOX_MANIFEST;
     let mut last = Vec::new();
-    for (name, content) in FILES {
-        if *name == manifest {
-            last = content.to_vec();
-        } else if ![MANIFEST, FIREFOX_MANIFEST].contains(name) {
-            write_if_changed(&folder.join(name), content)?;
-        }
+    for &(name, content) in FILES {
+        let destination = match name {
+            _ if name == manifest => {
+                last = content.to_vec();
+                continue;
+            }
+            MANIFEST | FIREFOX_MANIFEST => continue,
+            "tools.firefox.js" if firefox => "tools.js",
+            "open-panel.firefox.js" if firefox => "open-panel.js",
+            "tools.firefox.js" | "open-panel.firefox.js" => continue,
+            "tools.js" | "open-panel.js" if firefox => continue,
+            "control.js" | "inspect.js" if firefox => {
+                // Older versions wrote these Chrome-only scripts to both folders.
+                if let Err(error) = fs::remove_file(folder.join(name)) {
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        return Err(error.to_string());
+                    }
+                }
+                continue;
+            }
+            _ => name,
+        };
+        write_if_changed(&folder.join(destination), content)?;
     }
     if control {
         last = with_control(&last)?;
@@ -1560,6 +1582,10 @@ mod tests {
                 firefox: name == "Firefox",
             }
         });
+        // An upgrade must also clear the scripts installed by 1.7.1.
+        for name in ["control.js", "inspect.js"] {
+            write_if_changed(&directory.join(FIREFOX).join(name), b"old").unwrap();
+        }
         let host_file = |browser: &Browser| host_files(browser).remove(0);
         set_up(&directory, &browsers, Path::new("/opt/monkey-cli")).unwrap();
 
@@ -1585,15 +1611,23 @@ mod tests {
             serde_json::from_slice(&fs::read(host_file(&browsers[2])).unwrap()).unwrap();
         assert_eq!(host["allowed_extensions"], json!([FIREFOX_ID]));
         assert!(host.get("allowed_origins").is_none());
-        for (folder, manifest) in [(EXTENSION, MANIFEST), (FIREFOX, FIREFOX_MANIFEST)] {
-            for (name, content) in FILES {
+        for folder in [EXTENSION, FIREFOX] {
+            for &(name, _) in FILES {
                 let there = fs::read(directory.join(folder).join(name)).ok();
-                let expected = FILES.iter().find(|(name, _)| *name == manifest);
-                match *name {
-                    MANIFEST => assert_eq!(there.as_deref(), expected.map(|(_, content)| *content)),
-                    FIREFOX_MANIFEST => assert_eq!(there, None),
-                    _ => assert_eq!(there.as_deref(), Some(*content)),
+                if name.contains(".firefox.")
+                    || (folder == FIREFOX && matches!(name, "control.js" | "inspect.js"))
+                {
+                    assert!(there.is_none(), "{folder}/{name}");
+                    continue;
                 }
+                let source = match (folder, name) {
+                    (FIREFOX, MANIFEST) => FIREFOX_MANIFEST,
+                    (FIREFOX, "tools.js") => "tools.firefox.js",
+                    (FIREFOX, "open-panel.js") => "open-panel.firefox.js",
+                    _ => name,
+                };
+                let expected = FILES.iter().find(|(file, _)| *file == source).unwrap();
+                assert_eq!(there.as_deref(), Some(expected.1), "{folder}/{name}");
             }
         }
 
