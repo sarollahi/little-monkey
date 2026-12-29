@@ -179,10 +179,10 @@ struct TokenRateWindow {
 /// the other keeps the bug. `server.rs` and `compatibility_hub.rs` each had a
 /// byte-identical private version; they now both call this.
 ///
-/// Every caller compares fixed-length SHA-256 hex digests, so the length-based
-/// early return leaks nothing a caller could not compute itself. What would
-/// matter for real is if this ever compared *unhashed* tokens directly — it must
-/// not start doing that.
+/// Every caller compares values whose length is fixed and public — SHA-256
+/// digests, HMAC tags, a 256-bit token this process made — so the length-based
+/// early return leaks nothing a caller could not compute itself. It must not
+/// start comparing secrets whose length says something about them.
 pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;

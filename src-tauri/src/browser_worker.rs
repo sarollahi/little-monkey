@@ -2707,7 +2707,7 @@ fn validate_viewport(viewport: &BrowserViewport) -> Result<(), String> {
 
 fn reserve_quota(counter: &AtomicU64, limit: u64, bytes: u64) -> Result<(), String> {
     counter
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
             current.checked_add(bytes).filter(|next| *next <= limit)
         })
         .map(|_| ())

@@ -226,6 +226,7 @@ struct TerminalProcess {
     writer: Mutex<Box<dyn Write + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
+    #[cfg(unix)]
     shell_process_id: Option<u32>,
     history_input: Mutex<HistoryInputTracker>,
 }
@@ -713,6 +714,7 @@ fn spawn_session<R: tauri::Runtime>(
         .slave
         .spawn_command(command)
         .map_err(|error| format!("Failed to spawn shell '{}': {error}", shell.display()))?;
+    #[cfg(unix)]
     let shell_process_id = child.process_id();
     drop(pair.slave);
     let reader = pair
@@ -740,6 +742,7 @@ fn spawn_session<R: tauri::Runtime>(
         writer: Mutex::new(writer),
         child: Mutex::new(child),
         master: Mutex::new(pair.master),
+        #[cfg(unix)]
         shell_process_id,
         history_input: Mutex::new(HistoryInputTracker::default()),
     });

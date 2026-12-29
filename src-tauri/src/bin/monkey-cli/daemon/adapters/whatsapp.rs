@@ -145,10 +145,6 @@ impl WhatsAppAdapter {
 }
 
 impl WebhookChannelAdapter for WhatsAppAdapter {
-    fn kind(&self) -> ChannelKind {
-        ChannelKind::WhatsApp
-    }
-
     fn account_id(&self) -> &str {
         &self.account_id
     }

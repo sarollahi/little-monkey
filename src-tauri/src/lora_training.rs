@@ -168,6 +168,8 @@ impl LoraTrainingState {
 struct Folders {
     data: PathBuf,
     models: PathBuf,
+    // The trainer of macOS comes with the MLX package.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pytorch: PathBuf,
 }
 

@@ -42,7 +42,7 @@ pub(crate) fn available_memory_bytes() -> u64 {
     // read only after a success status.
     let status = unsafe {
         libc::host_statistics64(
-            libc::mach_host_self(),
+            mach2::mach_init::mach_host_self(),
             libc::HOST_VM_INFO64,
             stats.as_mut_ptr().cast(),
             &mut count,

@@ -830,10 +830,7 @@ enum SocketFrameResult {
     /// Intentionally not ingested — a control frame, an event type outside
     /// this adapter's support. Acknowledge now: redelivery would change
     /// nothing.
-    IgnoredAckSafe {
-        envelope_id: Option<String>,
-        reason: &'static str,
-    },
+    IgnoredAckSafe { envelope_id: Option<String> },
     /// A frame this adapter claims to support but could not validate into a
     /// durable identity. Never acknowledged: an ACK here would tell Slack the
     /// event was handled when it was actually lost.
@@ -897,10 +894,7 @@ fn classify_socket_frame(
                 };
             };
             if event.get("type").and_then(Value::as_str) != Some("message") {
-                return SocketFrameResult::IgnoredAckSafe {
-                    envelope_id,
-                    reason: "not a message event",
-                };
+                return SocketFrameResult::IgnoredAckSafe { envelope_id };
             }
             // From here on this is an event Little Monkey claims to support,
             // so every missing piece is a failure to surface, not a shrug.
@@ -922,10 +916,7 @@ fn classify_socket_frame(
                 },
             }
         }
-        _ => SocketFrameResult::IgnoredAckSafe {
-            envelope_id,
-            reason: "an unsupported frame type",
-        },
+        _ => SocketFrameResult::IgnoredAckSafe { envelope_id },
     }
 }
 
@@ -1354,7 +1345,7 @@ async fn run_one_connection(
                                 }
                                 let _ = tx.send(*envelope).await;
                             }
-                            SocketFrameResult::IgnoredAckSafe { envelope_id, reason: _ } => {
+                            SocketFrameResult::IgnoredAckSafe { envelope_id } => {
                                 if let Some(envelope_id) = envelope_id {
                                     let payload = serde_json::json!({ "envelope_id": envelope_id });
                                     let _ = ws.send(Message::Text(payload.to_string().into())).await;

@@ -16,18 +16,17 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use little_monkey_lib::http_listener;
+use little_monkey_lib::http_policy::constant_time_eq;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 
 use crate::daemon::store::{restrict_file, DaemonPaths};
 
-use super::api::{RemoteApi, TalkSocketAuthorization};
+use super::api::RemoteApi;
 use super::protocol::validate_id;
 
 pub const REALTIME_PCM_MEDIA_TYPE: &str = "audio/pcm16;rate=24000";
-pub const REALTIME_PCM_SAMPLE_RATE_HZ: u32 = 24_000;
-pub const REALTIME_PCM_CHANNELS: u8 = 1;
 pub const MAX_REALTIME_PCM_CHUNK_BYTES: usize = 64 * 1024;
 const MAX_REALTIME_PCM_QUEUE_BYTES: usize = 1024 * 1024;
 const MAX_REALTIME_PCM_QUEUE_CHUNKS: usize = 128;
@@ -316,9 +315,7 @@ async fn handle_host_media(
         .get(HOST_MEDIA_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    if ring::constant_time::verify_slices_are_equal(supplied.as_bytes(), expected_token.as_bytes())
-        .is_err()
-    {
+    if !constant_time_eq(supplied.as_bytes(), expected_token.as_bytes()) {
         return Ok(host_response(StatusCode::UNAUTHORIZED, Bytes::new()));
     }
     let Some(direction) = parse_direction(request.uri().path()) else {

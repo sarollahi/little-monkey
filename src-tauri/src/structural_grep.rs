@@ -134,9 +134,9 @@ fn grammar_ast_declaration(path:&Path,source:&str,line_number:usize)->Option<Val
           "function_declaration"|"generator_function_declaration"|
           "class_declaration"|"method_definition"|
           "interface_declaration"|"type_alias_declaration"|"enum_declaration"|
-          "abstract_class_declaration"|"function_definition"|
+          "abstract_class_declaration"|
           "method_declaration"|"class_specifier"|"struct_specifier"|
-          "interface_declaration"|"type_spec"|"struct_declaration"|
+          "type_spec"|"struct_declaration"|
           "enum_specifier"|"namespace_definition"|
           "protocol_declaration"|"extension_declaration"|
           "property_declaration"|"object_declaration");

@@ -725,57 +725,6 @@ fn consume_autonomous_placement_boundary(
     }
 }
 
-fn autonomous_execution_target_lost(error: impl std::fmt::Display) -> String {
-    format!("EXECUTION_TARGET_LOST: {error}")
-}
-
-fn normalize_autonomous_placement_result(mut result: Value) -> Value {
-    if let Some(object) = result.as_object_mut() {
-        let target_lost = object
-            .get("status")
-            .and_then(Value::as_str)
-            .is_some_and(|status| status == "execution_target_lost")
-            || object
-                .get("failureCode")
-                .and_then(Value::as_str)
-                .is_some_and(|code| code == "EXECUTION_TARGET_LOST")
-            || object
-                .get("failureKind")
-                .and_then(Value::as_str)
-                .is_some_and(|kind| kind == "EXECUTION_TARGET_LOST")
-            || object
-                .get("final_message")
-                .or_else(|| object.get("finalMessage"))
-                .and_then(Value::as_str)
-                .is_some_and(|message| message.trim_start().starts_with("EXECUTION_TARGET_LOST:"));
-        if target_lost {
-            object.insert(
-                "failureCode".to_string(),
-                Value::String("EXECUTION_TARGET_LOST".to_string()),
-            );
-            object.insert(
-                "failureKind".to_string(),
-                Value::String("EXECUTION_TARGET_LOST".to_string()),
-            );
-            if !object.contains_key("summary") {
-                if let Some(message) = object
-                    .get("final_message")
-                    .or_else(|| object.get("finalMessage"))
-                    .cloned()
-                {
-                    object.insert("summary".to_string(), message);
-                }
-            }
-        }
-        let ok = object
-            .get("ok")
-            .and_then(Value::as_bool)
-            .unwrap_or_else(|| object.get("status").and_then(Value::as_str) == Some("ok"));
-        object.insert("ok".to_string(), Value::Bool(ok));
-    }
-    result
-}
-
 fn parse_typed_json<T: DeserializeOwned>(output: &str) -> Result<T, String> {
     serde_json::from_str(output.trim())
         .map_err(|error| format!("Invalid daemon JSON output: {error}"))
@@ -3234,24 +3183,6 @@ mod tests {
         let mut granted_mobile = valid;
         granted_mobile.mobile_capabilities = vec!["view-sessions".to_string(), "chat".to_string()];
         assert!(validate_remote_pair_request(&granted_mobile).is_ok());
-    }
-
-    #[test]
-    fn autonomous_placement_normalizes_target_loss_before_backend_specific_processing() {
-        let result = normalize_autonomous_placement_result(serde_json::json!({
-            "status": "execution_target_lost",
-            "final_message": "EXECUTION_TARGET_LOST: Docker daemon unavailable"
-        }));
-        assert_eq!(result["ok"], false);
-        assert_eq!(result["failureCode"], "EXECUTION_TARGET_LOST");
-        assert_eq!(result["failureKind"], "EXECUTION_TARGET_LOST");
-        assert_eq!(result["summary"], result["final_message"]);
-
-        let result = normalize_autonomous_placement_result(serde_json::json!({
-            "status": "ok"
-        }));
-        assert_eq!(result["ok"], true);
-        assert!(result.get("failureCode").is_none());
     }
 
     /// A verbatim `monkey daemon status --json` payload, as a string.

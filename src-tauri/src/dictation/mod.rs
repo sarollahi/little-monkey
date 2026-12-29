@@ -70,6 +70,7 @@ impl DictationPermissionStatus {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn from_str(value: &str) -> Option<Self> {
         match value {
             "granted" => Some(Self::Granted),
@@ -82,6 +83,7 @@ impl DictationPermissionStatus {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn code(&self) -> u8 {
         match self {
             Self::Granted => 1,
@@ -360,6 +362,8 @@ fn start_platform(
     }
     #[cfg(target_os = "windows")]
     {
+        // The settings offer it on macOS only.
+        let _ = require_on_device;
         return windows::start(session_id, language, callback).map(PlatformSession::Windows);
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]

@@ -655,8 +655,6 @@ impl VerifiedWebhookDelivery {
 /// this purpose — those are attacker-controlled — and passes the configured
 /// public base URL instead when a provider's signature covers it.
 pub trait WebhookChannelAdapter: Send + Sync {
-    fn kind(&self) -> ChannelKind;
-
     /// The account this adapter was built for.
     ///
     /// Not read from the request: the adapter is constructed from the stored
@@ -1188,12 +1186,14 @@ impl ChannelSecrets for KeyringChannelSecrets {
     }
 }
 
-/// An in-memory secret store for tests and for a build with no keychain.
+/// An in-memory secret store for tests.
+#[cfg(test)]
 #[derive(Default)]
 pub struct MemoryChannelSecrets {
     entries: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
 }
 
+#[cfg(test)]
 impl ChannelSecrets for MemoryChannelSecrets {
     fn put(&self, credential_ref: &str, secret: &str) -> Result<(), String> {
         self.entries

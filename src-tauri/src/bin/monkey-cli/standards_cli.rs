@@ -6,7 +6,7 @@
 //! starts as an unapproved candidate.
 
 use clap::{Subcommand, ValueEnum};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

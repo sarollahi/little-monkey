@@ -284,6 +284,7 @@ pub trait ProcessAdapter: Send + Sync {
     fn terminate_orphan(&self, process_id: u32) -> Result<(), String>;
     /// Only an attested original process may be adopted. A test/fake or
     /// unsupported platform must NEVER pretend a worker survived.
+    #[cfg(target_os="linux")]
     fn adopt(
         &self, _job: &DaemonJob, _paths: &DaemonPaths,
     ) -> Result<Option<Box<dyn ManagedProcess>>, String> { Ok(None) }
@@ -492,6 +493,7 @@ impl ProcessAdapter for RealProcessAdapter {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
+        #[cfg_attr(not(target_os="linux"), allow(unused_mut))]
         let mut child = command
             .spawn()
             .map_err(|error| format!("Failed to launch daemon task child: {error}"))?;
@@ -511,18 +513,14 @@ impl ProcessAdapter for RealProcessAdapter {
     fn terminate_orphan(&self, process_id: u32) -> Result<(), String> {
         terminate_process_group(process_id)
     }
+    #[cfg(target_os="linux")]
     fn adopt(&self,job:&DaemonJob,paths:&DaemonPaths)
         ->Result<Option<Box<dyn ManagedProcess>>,String>{
-        #[cfg(target_os="linux")]
-        {
-            if let Some((pid,ticks))=attested_worker(paths,job)?{
-                // Reuse only the birth identity that matched the marker;
-                // never adopt a PID using a second, potentially reused birth.
-                return Ok(Some(Box::new(AdoptedProcess{pid,start_ticks:ticks})));
-            }
+        if let Some((pid,ticks))=attested_worker(paths,job)?{
+            // Reuse only the birth identity that matched the marker;
+            // never adopt a PID using a second, potentially reused birth.
+            return Ok(Some(Box::new(AdoptedProcess{pid,start_ticks:ticks})));
         }
-        #[cfg(not(target_os="linux"))]
-        let _=(job,paths);
         Ok(None)
     }
 }
@@ -738,6 +736,7 @@ fn kill_process_group(process_id: u32) -> Result<(), String> {
 ///
 /// `None` when the group has no rows at all — it has exited, which is not the same
 /// answer as "using zero bytes" and must not read as a budget satisfied.
+#[cfg(any(unix, test))]
 fn sum_group_rss_kib(ps_output: &str, process_group_id: u32) -> Option<u64> {
     let mut total: Option<u64> = None;
     for line in ps_output.lines() {

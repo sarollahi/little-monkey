@@ -71,7 +71,7 @@ mod workflow_cli;
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::io::{IsTerminal, Read};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand};

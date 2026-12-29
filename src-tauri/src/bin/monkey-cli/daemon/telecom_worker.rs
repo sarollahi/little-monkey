@@ -11,7 +11,7 @@
 //! the `place_call` tool's job, behind the normal approval policy.
 
 use little_monkey_lib::channels::policy::{AccessPolicy, ChannelAccessPolicy, GroupActivation};
-use little_monkey_lib::channels::types::{ChannelEnvelope, ChannelHealth, ChannelKind};
+use little_monkey_lib::channels::types::{ChannelHealth, ChannelKind};
 
 use super::channel_store::ChannelAccountRecord;
 use super::channel_worker::{ingest_batch, RunQueue};
@@ -466,7 +466,9 @@ mod tests {
     use super::*;
     use little_monkey_lib::channels::ingress::ConversationIngress;
     use little_monkey_lib::channels::routing::{ChannelRoute, RouteScope, RouteTarget};
-    use little_monkey_lib::channels::types::{ChannelConversation, ChannelSender, HealthState};
+    use little_monkey_lib::channels::types::{
+        ChannelConversation, ChannelEnvelope, ChannelSender, HealthState,
+    };
     use std::sync::Mutex;
 
     use super::super::telecom_store::{CallLimits, OutboundCallApproval, TelecomAccountRecord};

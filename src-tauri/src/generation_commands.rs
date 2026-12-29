@@ -243,7 +243,9 @@ pub(crate) fn publish_timeline_export(
         return Ok(existing.clone());
     }
     let blob = artifacts(app)?.put(media).map_err(|error| error.to_string())?;
-    let first = clips.first().ok_or("Timeline has no published segments")?;
+    if clips.is_empty() {
+        return Err("Timeline has no published segments".to_string());
+    }
     // FFprobe measured this final file. Imported ComfyUI gallery clips may
     // have no source duration in their metadata, so summing those would lie.
     let entry = GenerationEntry {
@@ -2039,9 +2041,11 @@ pub fn studio_tool_stop(
 
 #[cfg(test)]
 mod tests {
+    use super::{binary_starts, merge_tool_catalog, Uuid};
+    #[cfg(unix)]
+    use super::{Duration, SystemTime};
     #[cfg(target_os = "macos")]
-    use super::MLX_VIDEO_SERVICE_ENTRY;
-    use super::{binary_starts, merge_tool_catalog, Duration, Path, SystemTime, Uuid};
+    use super::{Path, MLX_VIDEO_SERVICE_ENTRY};
     use crate::m3_runtime_hub::{M3ComponentCatalogEntry, M3ComponentChannel, M3ComponentKind};
 
     fn entry(id: &str, version: &str, kind: M3ComponentKind) -> M3ComponentCatalogEntry {

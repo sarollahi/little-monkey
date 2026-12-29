@@ -97,6 +97,7 @@ pub fn resume_process_group(pid: u32) -> Result<(), String> {
 /// So the grace is a flat wait sized for the thing it protects — a build flushing
 /// output and removing temp files takes milliseconds, not seconds — and anything
 /// still alive after it was ignoring TERM anyway.
+#[cfg(unix)]
 const TERMINATE_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Ends a whole process tree: TERM, a grace period, then KILL.
