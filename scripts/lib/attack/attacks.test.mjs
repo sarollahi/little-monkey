@@ -95,6 +95,23 @@ test("nothing is attacked while something still starts, and one that does not st
   assert.deepEqual(results.map(({ surface: name, verdict }) => `${name} ${verdict}`), ["a HELD", "b BROKEN", "c HELD"]);
 });
 
+test("Linux finishes each check and its cleanup before the next uses the shared keyring", { skip: process.platform !== "linux" }, async () => {
+  const events = [];
+  const surfaces = ["a", "b"].map((name) => ({
+    name,
+    start: () => ({}),
+    control() {},
+    attacks: [{ name: "check", run: () => void events.push(`check ${name}`) }],
+    async stop() {
+      await Promise.resolve();
+      events.push(`stopped ${name}`);
+    },
+  }));
+  const results = await attackSurfaces(surfaces);
+  assert.deepEqual(events, ["check a", "stopped a", "check b", "stopped b"]);
+  assert.deepEqual(results.map(({ verdict }) => verdict), [VERDICT.held, VERDICT.held]);
+});
+
 test("an attack that takes the service away is a breach, and nothing after it counts", async () => {
   let running = true;
   const surface = {

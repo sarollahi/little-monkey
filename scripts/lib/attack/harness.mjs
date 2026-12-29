@@ -230,12 +230,19 @@ export class Installation {
  *
  * They start one after the other. A service gives up when its own start takes
  * too long, and on a machine that starts four at once, while the first attacks
- * already run, that says nothing about the service. The attacks go side by side,
- * because each surface has its own installation and mostly waits.
+ * already run, that says nothing about the service.
  */
 export async function attackSurfaces(surfaces, report) {
   const attacks = [];
   for (const surface of surfaces) attacks.push(await startSurface(surface, report));
+  // The Linux installations share one unlocked GNOME keyring. As in the Rust
+  // test job, concurrent Secret Service sessions can bring down that daemon.
+  // Finish each suite, including its cleanup, before the next one uses it.
+  if (process.platform === "linux") {
+    const results = [];
+    for (const attack of attacks) results.push(...(await attack()));
+    return results;
+  }
   return (await Promise.all(attacks.map((attack) => attack()))).flat();
 }
 
