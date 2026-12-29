@@ -188,6 +188,10 @@ monkey daemon remote push-configure --project-id <id> --service-account <file> [
 monkey daemon remote push-status [--json] | push-disable | push-test <device-id>
 ```
 
+`monkey api-serve` allows up to 60 seconds on Windows and 15 seconds on
+macOS and Linux to initialize the runtime hub. If that times out, the CLI
+reports which step it was waiting for and exits without opening a listener.
+
 Conversations the daemon holds outside the desktop — a paired phone's chat, a
 messaging conversation the agent is answering — and who may start one:
 

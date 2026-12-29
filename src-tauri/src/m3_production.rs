@@ -4712,7 +4712,16 @@ fn build_ollama_driver(platform: PlatformCapabilities) -> M3HubResult<Arc<dyn M3
 /// root, installed runtime artifacts, and the initial reconciled inventory so
 /// a corrupt dependency fails closed before any command is exposed.
 pub fn build_m3_command_state(app_data_dir: impl AsRef<Path>) -> M3HubResult<M3CommandState> {
-    let app_data_dir = app_data_dir.as_ref();
+    build_m3_command_state_with_progress(app_data_dir.as_ref(), &|_| {})
+}
+
+/// Let the headless server name the unfinished step if a platform call stalls.
+/// Only static descriptions cross the thread boundary, never paths or credentials.
+pub(crate) fn build_m3_command_state_with_progress(
+    app_data_dir: &Path,
+    progress: &dyn Fn(&'static str),
+) -> M3HubResult<M3CommandState> {
+    progress("preparing the data directory");
     if !app_data_dir.is_absolute() {
         return Err(M3HubError::State(
             "Tauri app-data directory must be absolute".to_string(),
@@ -4724,14 +4733,18 @@ pub fn build_m3_command_state(app_data_dir: impl AsRef<Path>) -> M3HubResult<M3C
     let config = M3HubConfig::default();
     let clock: Arc<dyn M3Clock> = Arc::new(SystemM3Clock);
     let hardware: Arc<dyn M3HardwareProbe> = Arc::new(SystemM3HardwareProbe);
+    progress("probing hardware");
     let hardware_snapshot = hardware.snapshot()?;
+    progress("loading catalog sources");
     let download = Arc::new(ReqwestM3DownloadTransport::new()?);
     let catalogs = load_catalog_sources(&root)?;
+    progress("opening the LAN keychain");
     let protector = Arc::new(KeychainLanStateProtector::load_or_create()?);
     let lan_factory = Arc::new(DefaultM3LanAccessFactory::new(
         Arc::new(OsLanEntropy),
         protector,
     ));
+    progress("loading the model inventory");
     let ollama = build_ollama_driver(hardware_snapshot.platform.clone())?;
 
     // First load validates the durable store and exposes its exact active
@@ -4761,7 +4774,11 @@ pub fn build_m3_command_state(app_data_dir: impl AsRef<Path>) -> M3HubResult<M3C
         clock: clock.clone(),
         process_controller: process.clone(),
     });
-    let runtimes = factory.build_all(&installed)?;
+    // The index already needed an Ollama driver and a hardware snapshot.
+    // Only later reconciliations need to probe the machine again.
+    progress("verifying and loading managed runtimes");
+    let mut runtimes = vec![ollama];
+    runtimes.extend(factory.build_managed(&installed, hardware_snapshot.platform)?);
     let reconciler = Arc::new(ProductionRuntimeReconciler::new(
         factory, &installed, &runtimes,
     ));
@@ -4770,6 +4787,7 @@ pub fn build_m3_command_state(app_data_dir: impl AsRef<Path>) -> M3HubResult<M3C
     // are a distinct system from installed models, so they get their own
     // storage root, config, and hub instance rather than sharing the model
     // hub's state.
+    progress("loading the component registry");
     let component_root = app_data_dir.join(M3_COMPONENTS_DIRECTORY);
     ensure_private_directory(&component_root)?;
     let component_sources = load_component_sources(&component_root)?;
@@ -4793,6 +4811,7 @@ pub fn build_m3_command_state(app_data_dir: impl AsRef<Path>) -> M3HubResult<M3C
         },
     )?;
 
+    progress("opening the runtime hub");
     let hub = M3RuntimeHub::new(
         root,
         config,
