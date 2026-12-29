@@ -2,7 +2,6 @@ import React from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import ReactDOM from "react-dom/client";
-import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
 import { applyAppearance, subscribeToSystemTheme } from "./lib/theme";
@@ -71,6 +70,9 @@ installStatusAnnouncer();
 const page = new URLSearchParams(window.location.search);
 const isDictation = page.get("dictate") === "1";
 const isSmallWindow = page.get("overlay") === "1" || isDictation;
+// The small windows do without it. Asked for here, so that it loads while the
+// stores below hydrate.
+const appReady = isSmallWindow ? null : import("./App");
 const localeReady = loadLocaleTranslations(useLocaleStore.getState().locale);
 const isFullProductE2e = !isSmallWindow && import.meta.env.VITE_COMPUTER_USE_FULL_PRODUCT_E2E === "1";
 // The realtime-voice acceptance run needs a hydrated session store and a live
@@ -114,7 +116,7 @@ if (isSmallWindow) {
       </React.StrictMode>,
     );
   });
-} else void Promise.all([hydrateSessions(), hydratePrompts(), useSkillActivationPolicyStore.getState().hydrate(), localeReady]).finally(() => {
+} else void Promise.all([hydrateSessions(), hydratePrompts(), useSkillActivationPolicyStore.getState().hydrate(), localeReady]).finally(async () => {
   // Secondary windows opened by the session menu's "Open in > Split view/New
   // window" (see src-tauri/src/system.rs `open_session_window`) load this
   // same entry point with `?session=<id>` — switch to it before the first
@@ -158,6 +160,7 @@ if (isSmallWindow) {
     });
   }
 
+  const { default: App } = await appReady!;
   // Top-level boundary: without it a render error anywhere unmounts the
   // entire tree and the window goes blank with no way back but a restart.
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
