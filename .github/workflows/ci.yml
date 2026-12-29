@@ -271,6 +271,10 @@ jobs:
         # them. Keep the platform-specific selector covered before release.
         run: pnpm test:runtime-archive
 
+      - name: Face Swap package script
+        # The package itself is only built after a merge, and takes 20 minutes.
+        run: pnpm test:face-swap-package
+
       - name: Signed updater dependency and release contract
         run: pnpm test:updater-security
 
