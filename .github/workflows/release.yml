@@ -470,8 +470,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            label: macOS
           - platform: ubuntu-22.04
             label: Linux
           - platform: windows-latest
@@ -635,39 +633,28 @@ jobs:
           fi
           "${attack[@]}"
 
-  # Whether an ordinary Safari takes the extension shows only with the signed and
-  # notarized app, so no pull request can show it. This clicks through Safari's
-  # settings, which another version of Safari may arrange differently: a failure is
-  # reported, and `publish` does not wait for it.
-  safari:
+  install-macos:
+    name: install smoke (macOS)
     needs: release
-    name: try the extension in Safari
-    runs-on: macos-latest
-    timeout-minutes: 20
+    uses: ./.github/workflows/macos-release-check.yml
     permissions:
-      # GitHub requires write access to discover and download draft releases.
       contents: write
+    with:
+      mode: install
+    secrets:
+      MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
 
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          package-manager-cache: false
-          node-version: 24
-
-      - name: Download this release's disk image
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          gh release download "$VERSION" --dir artifacts --pattern "*.dmg"
-
-      - name: Install the app and turn its extension on
-        run: node scripts/try-safari-extension.mjs --artifacts artifacts --confirm-disposable
+  # The Safari trial stays visible, but does not gate publication.
+  safari:
+    name: try the extension in Safari
+    needs: release
+    uses: ./.github/workflows/macos-release-check.yml
+    permissions:
+      contents: write
+    with:
+      mode: safari
+    secrets:
+      MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
 
   # Publishing is what makes the release real: GitHub serves no draft assets,
   # so until this runs `/releases/latest/download/latest.json` 404s and no
@@ -677,7 +664,7 @@ jobs:
     # A platform missing its required clean-install artifact now fails closed.
     # Skipped optional upgrade or platform-unsupported legs stay visible, not passes.
     # Physical upgrades, code-signing and rollback still need manual evidence.
-    needs: [release, install-smoke, attack, ide-extensions]
+    needs: [release, install-smoke, install-macos, attack, ide-extensions]
     runs-on: ubuntu-22.04
 
     steps:

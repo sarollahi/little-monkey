@@ -21,7 +21,7 @@ test("preflight accepts only main and binds automatic releases to their CI revis
   assert.match(guard, /github\.event\.workflow_run\.head_sha == github\.sha/);
 });
 test("publication is downstream of installer smoke and guarded preflight", () => {
-  assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, attack, ide-extensions\]/);
+  assert.match(workflow, /publish:\s*\n[\s\S]*?needs: \[release, install-smoke, install-macos, attack, ide-extensions\]/);
   assert.match(workflow, /install-smoke:[\s\S]*?--require-clean/);
   assert.match(workflow, /install-smoke:[\s\S]*?scripts\/system-install\.mjs --confirm-disposable/);
   assert.match(workflow, /Refuse overwriting an already published release/);
@@ -85,10 +85,12 @@ test("the extension for Safari is released only with the app's own signature", (
 test("every release tries its extension in an ordinary Safari, and does not wait for the result", () => {
   const job = workflow.split("\n  safari:\n")[1]?.split(/\n  \w[\w-]*:\n/)[0];
   assert.ok(job, "release.yml has no safari job");
-  assert.match(job, /runs-on: macos-/);
-  assert.match(job, /try-safari-extension\.mjs --artifacts artifacts --confirm-disposable/);
+  assert.match(job, /macos-release-check\.yml/);
+  assert.match(job, /mode: safari/);
+  const mac = readFileSync(new URL("../.github/actions/release-macos/action.yml", import.meta.url), "utf8");
+  assert.match(mac, /try-safari-extension\.mjs --artifacts artifacts --confirm-disposable/);
   // A failure has to be seen.
-  assert.doesNotMatch(job, /continue-on-error|\|\| true/);
+  assert.doesNotMatch(job + mac, /continue-on-error|\|\| true/);
   assert.doesNotMatch(workflow.match(/\n  publish:\n[^]*?needs: \[(.*)\]/)[1], /safari/);
 });
 

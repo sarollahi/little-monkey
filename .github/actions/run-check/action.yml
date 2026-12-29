@@ -31,7 +31,7 @@ runs:
         "extension-host-runtime", "extension-sdk-guests", "graphics-cards",
         "hnsw-acceptance", "imessage-harness", "local-whisper", "lora-training",
         "lora-training-gguf",
-        "messaging-harnesses", "mlx-hardware", "rust-tests", "safari-extension", "sd-runtime", "sd-rust-compile",
+        "messaging-harnesses", "mlx-hardware", "release-macos", "rust-tests", "safari-extension", "sd-runtime", "sd-rust-compile",
         "service-email", "service-home-assistant", "service-matrix",
         "service-mattermost", "service-webchat", "wake-word-bundle",
         "wake-word-runtime", "whisper-bundle", "whisper-transcription"]'), inputs.check)
@@ -159,6 +159,11 @@ runs:
 
     - if: inputs.check == 'mlx-hardware'
       uses: ./.github/actions/mlx-hardware
+
+    - if: inputs.check == 'release-macos'
+      uses: ./.github/actions/release-macos
+      with:
+        request: ${{ github.event.inputs.group }}
 
     - if: inputs.check == 'rust-tests'
       uses: ./.github/actions/rust-tests
