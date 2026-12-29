@@ -2,8 +2,8 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, sign as cryptoSign } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { canonicalJson } from "./lib/mlxPackage.mjs";
@@ -41,8 +41,25 @@ function requiredFile(name, value) {
   return file;
 }
 
+/** Read in pieces: Node refuses to read a file of 2 GiB or more at once. */
 function sha256File(file) {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
+  const hash = createHash("sha256");
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const descriptor = openSync(file, "r");
+  try {
+    for (let read; (read = readSync(descriptor, buffer)) > 0; ) hash.update(buffer.subarray(0, read));
+  } finally {
+    closeSync(descriptor);
+  }
+  return hash.digest("hex");
+}
+
+/** PyInstaller takes a folder as the target, and the file keeps its own name in it. */
+function addFile(file, target) {
+  if (basename(file) !== basename(target)) {
+    throw new Error(`${file} must be named ${basename(target)} to be bundled as ${target}`);
+  }
+  return ["--add-data", `${file}${DATA_SEPARATOR}${dirname(target)}`];
 }
 
 function signCatalogEntry(entry, privateKeyPem) {
@@ -146,12 +163,9 @@ function run() {
       "insightface",
       "--add-data",
       `${join(modelRoot, "models", packName)}${DATA_SEPARATOR}face-swap-models/models/${packName}`,
-      "--add-data",
-      `${ghostModel}${DATA_SEPARATOR}face-swap-models/models/ghost_3_256.onnx`,
-      "--add-data",
-      `${embeddingConverter}${DATA_SEPARATOR}face-swap-models/models/crossface_ghost.onnx`,
-      "--add-data",
-      `${modelLicense}${DATA_SEPARATOR}licenses/model-license.txt`,
+      ...addFile(ghostModel, "face-swap-models/models/ghost_3_256.onnx"),
+      ...addFile(embeddingConverter, "face-swap-models/models/crossface_ghost.onnx"),
+      ...addFile(modelLicense, "licenses/model-license.txt"),
       ...(codeformerHome
         ? [
             "--paths",
@@ -174,19 +188,15 @@ function run() {
             `${codeformerHome}${DATA_SEPARATOR}codeformer-source`,
           ]
         : []),
-      ...(codeformerLicense
-        ? ["--add-data", `${codeformerLicense}${DATA_SEPARATOR}licenses/codeformer-license.txt`]
-        : []),
-      ...(codeformerModel
-        ? ["--add-data", `${codeformerModel}${DATA_SEPARATOR}face-swap-models/models/codeformer.pth`]
-        : []),
+      ...(codeformerLicense ? addFile(codeformerLicense, "licenses/codeformer-license.txt") : []),
+      ...(codeformerModel ? addFile(codeformerModel, "face-swap-models/models/codeformer.pth") : []),
       join(ROOT, "studio-tools/face-swap/studio-tool-face-swap.py"),
     ],
     { stdio: "inherit" },
   );
 
   if (!existsSync(BINARY)) throw new Error(`PyInstaller did not produce ${BINARY}`);
-  const bytes = readFileSync(BINARY);
+  const sizeBytes = statSync(BINARY).size;
   let catalog = [
     {
       schemaVersion: 1,
@@ -198,8 +208,8 @@ function run() {
       version: VERSION,
       channel: "pinned",
       downloadUrl: downloadUrl ?? "",
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-      sizeBytes: bytes.length,
+      sha256: sha256File(BINARY),
+      sizeBytes,
       publishedAtMs: Number(process.env.SOURCE_DATE_EPOCH ?? 0) * 1000,
       compatibilityNote: "NON-COMMERCIAL USE ONLY: public InsightFace weights are licensed for non-commercial academic research. Separate permission is required for commercial use.",
       metadata: {
@@ -229,7 +239,7 @@ function run() {
     mkdirSync(dirname(catalogPath), { recursive: true });
     writeFileSync(catalogPath, `${JSON.stringify(catalog, null, 2)}\n`);
   }
-  console.log(`binary: ${BINARY} (${(bytes.length / 1e6).toFixed(0)} MB)`);
+  console.log(`binary: ${BINARY} (${(sizeBytes / 1e6).toFixed(0)} MB)`);
   console.log(downloadUrl ? `catalog: ${catalogPath}` : "catalog: skipped (set FACE_SWAP_DOWNLOAD_URL to publish)");
 }
 
