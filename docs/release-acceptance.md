@@ -118,8 +118,10 @@ app-signed updater artifact.
 
 
 - [Linux candidate installer E2E](../.github/workflows/linux-candidate-package-e2e.yml)
-  builds a real unsigned x64 `.deb` on a temporary Ubuntu runner, checks
-  runtime manifests, runs installer payload and CLI smoke checks, downloads
+  builds a real unsigned x64 `.deb` on a temporary Ubuntu runner. It always
+  compiles the app and the CLI from the commit; other crates and the image
+  runtime may come from a cache that `develop` saved for the same versions. It
+  checks runtime manifests, runs installer payload and CLI smoke checks, downloads
   and SHA-256-checks the newest published *older* x64 Debian installer,
   installs that version through `apt`, upgrades through the same package
   manager to the candidate, and downgrades through `apt` as a rollback

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { extensionFiles, infoPlist, signing } from "./build-safari-extension.mjs";
+import { checkPrograms, OUTCOME } from "./lib/installSmoke.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const config = JSON.parse(read("src-tauri/tauri.conf.json"));
@@ -19,6 +20,17 @@ test("the app has it at the place where macOS looks for it", () => {
   assert.equal(config.bundle.macOS.files["PlugIns/LittleMonkeySafari.appex"], "resources/safari/LittleMonkeySafari.appex");
   assert.match(config.build.beforeBuildCommand, /pnpm stage:safari && [^]*pnpm build$/);
   assert.equal(JSON.parse(read("package.json")).scripts["stage:safari"], "node scripts/build-safari-extension.mjs");
+});
+
+test("the install smoke test accepts the Safari executable and rejects extra programs beside it", () => {
+  const [, executable] = infoPlist("1.2.3").match(/<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/);
+  const bundle = `PlugIns/${executable}.appex`;
+  assert.ok(config.bundle.macOS.files[bundle]);
+  const folder = `${config.productName}.app/Contents/${bundle}/Contents/MacOS`;
+  const program = `${folder}/${executable}`;
+  const result = checkPrograms([program]);
+  assert.equal(result.outcome, OUTCOME.Pass, result.reason);
+  assert.equal(checkPrograms([program, `${folder}/extra-helper`]).outcome, OUTCOME.Fail);
 });
 
 test("app, extension and program agree on their names", () => {

@@ -13,6 +13,7 @@ on:
       - "ROADMAP.md"
       - "src-tauri/Cargo.toml"
       - "src-tauri/tauri.conf.json"
+      - "src-tauri/safari/**"
       - "src-tauri/src/m3_runtime_hub.rs"
   workflow_dispatch: {}
 

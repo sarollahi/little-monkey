@@ -13,6 +13,9 @@ import { Installation, connect, freePort, raw, request, sleep, until } from "./h
 const MORE_THAN_ALL_CONNECTIONS = 160;
 /** How long a rightful request may wait while someone holds connections open. */
 const PATIENCE_MS = 45_000;
+// Allow 15 s for process startup, binding and the first health response on top
+// of CLI_M3_INIT_TIMEOUT in server.rs. This applies only before the first use.
+const API_STARTUP_MS = process.platform === "win32" ? 75_000 : 30_000;
 
 /** What anybody may ask: that it runs, and what its interface is. */
 const PUBLIC = ["/health", "/v1/contract"];
@@ -278,9 +281,11 @@ export function apiServer(cli, { patienceMs } = {}) {
       });
       const everything = ["chat", "models", "embeddings", "knowledge", "workflow_run", "artifact_read"];
       const servers = [];
-      for (const required of [true, false]) {
-        const installation = new Installation(cli);
+      const startOne = async (required) => {
         const port = await freePort();
+        const installation = new Installation(cli);
+        const server = { port, answers: [], installation, patienceMs };
+        servers.push(server);
         writeFileSync(
           join(installation.data, "api_server.json"),
           JSON.stringify({
@@ -300,16 +305,27 @@ export function apiServer(cli, { patienceMs } = {}) {
           { mode: 0o600 },
         );
         const child = installation.start(["api-serve", "--port", String(port)]);
-        const server = { port, answers: [], installation, patienceMs };
-        servers.push(server);
-        await until("The API server's start", async () => {
-          if (child.exitCode !== null) throw new Error(child.log);
-          return got(await request(server, { path: "/health" }));
-        });
+        const exited = () => child.exitCode !== null || child.signalCode !== null;
+        // `until` retries exceptions. Stop polling as soon as the CLI exits
+        // and surface its startup error outside the retry loop.
+        await until(
+          "The API server's start",
+          async () => exited() || got(await request(server, { path: "/health" })),
+          API_STARTUP_MS,
+        );
+        if (exited()) throw new Error(child.log.trim() || `api-serve exited (${child.signalCode ?? child.exitCode})`);
+      };
+      try {
+        await startOne(true);
+        await startOne(false);
+        const [target, open] = servers;
+        const routes = target.installation.json(["contract", "emit"]).http_routes;
+        return Object.assign(target, { open, tokens, many, routes, home: target.installation.root });
+      } catch (error) {
+        // The first instance may already be serving when the second fails.
+        await Promise.all(servers.map(({ installation }) => installation.remove()));
+        throw error;
       }
-      const [target, open] = servers;
-      const routes = target.installation.json(["contract", "emit"]).http_routes;
-      return Object.assign(target, { open, tokens, many, routes, home: target.installation.root });
     },
     async stop(target) {
       await target.installation.remove();

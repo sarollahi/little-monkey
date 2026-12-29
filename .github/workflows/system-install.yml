@@ -17,7 +17,10 @@ on:
       - "scripts/lib/systemInstall.mjs"
       - "scripts/lib/installSmoke.mjs"
       - "scripts/lib/unpackInstaller.mjs"
+      - "scripts/lib/attack/apiServer.mjs"
       - "src-tauri/src/global_keys.rs"
+      - "src-tauri/src/server.rs"
+      - "src-tauri/src/m3_production.rs"
       - "src-tauri/tauri.conf.json"
       - "src-tauri/windows/**"
   workflow_dispatch: {}
@@ -129,5 +132,5 @@ jobs:
             --previous previous --previous-version "$PREVIOUS"
 
       # After the step above, which needs a computer without an install.
-      - name: Check the contents of the setup
-        run: node scripts/install-smoke.mjs --artifacts artifacts --require-clean
+      - name: Check the contents and start the packaged API server
+        run: node scripts/install-smoke.mjs --artifacts artifacts --require-clean --check-api-startup --confirm-disposable
