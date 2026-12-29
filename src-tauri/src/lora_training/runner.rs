@@ -434,6 +434,7 @@ pub(crate) mod tests {
     }
 
     /// A model that is switched to an adapter, for the tests of the runtime.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) struct ActiveAdapter {
         pub(crate) store: Store,
         pub(crate) base: PathBuf,

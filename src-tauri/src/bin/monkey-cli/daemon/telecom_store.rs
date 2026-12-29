@@ -645,27 +645,6 @@ impl DaemonStore {
         Ok(())
     }
 
-    pub fn live_calls(&self, account_id: &str) -> Result<Vec<TelecomCallRecord>, String> {
-        let mut statement = self
-            .connection
-            .prepare(
-                "SELECT call_id, account_id, provider_call_id, direction, peer_number, state,
-                        session_key, job_id, idempotency_key, last_error, started_at_ms,
-                        ended_at_ms, created_at_ms, updated_at_ms, opening_line
-                 FROM telecom_calls
-                 WHERE account_id=?1 AND state NOT IN ('completed','failed','needs_reconciliation')
-                 ORDER BY created_at_ms ASC",
-            )
-            .map_err(|error| error.to_string())?;
-        let rows = statement
-            .query_map([account_id], read_telecom_call)
-            .map_err(|error| error.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .collect()
-    }
-
     pub fn recent_calls(
         &self,
         account_id: &str,
@@ -689,24 +668,6 @@ impl DaemonStore {
             .map_err(|error| error.to_string())?
             .into_iter()
             .collect()
-    }
-
-    /// Anything a crashed daemon left in `queued`, `ringing`, or
-    /// `in_progress` moves to `needs_reconciliation` — never back to a
-    /// retryable state. The call may already have connected at the carrier
-    /// and be running up a bill; only an operator (or a reconciliation pass
-    /// that can ask the carrier directly) may resolve that, so the automatic
-    /// path stops here.
-    pub fn reconcile_stuck_calls(&mut self, now_ms: i64) -> Result<u32, String> {
-        self.connection
-            .execute(
-                "UPDATE telecom_calls
-                 SET state='needs_reconciliation', updated_at_ms=?1
-                 WHERE state IN ('queued','ringing','in_progress')",
-                [now_ms],
-            )
-            .map(|changed| u32::try_from(changed).unwrap_or(u32::MAX))
-            .map_err(|error| error.to_string())
     }
 
     /// Calls that have outlived a limit, with the limit they broke.
@@ -1475,49 +1436,6 @@ mod tests {
         let ended = store.telecom_call("call-1").expect("get").expect("present");
         assert_eq!(ended.state, CallState::Completed);
         assert_eq!(ended.ended_at_ms, Some(1_500));
-    }
-
-    #[test]
-    fn reconcile_stuck_calls_moves_live_and_leaves_terminal_alone() {
-        let mut store = seeded();
-        store
-            .start_call(&call("call-1", "acct-1", "idem-1", CallState::Queued))
-            .expect("start 1");
-        store
-            .start_call(&call("call-2", "acct-1", "idem-2", CallState::InProgress))
-            .expect("start 2");
-        store
-            .start_call(&call("call-3", "acct-1", "idem-3", CallState::Completed))
-            .expect("start 3");
-
-        let moved = store.reconcile_stuck_calls(5_000).expect("reconcile");
-        assert_eq!(moved, 2);
-
-        assert_eq!(
-            store
-                .telecom_call("call-1")
-                .expect("get")
-                .expect("present")
-                .state,
-            CallState::NeedsReconciliation
-        );
-        assert_eq!(
-            store
-                .telecom_call("call-2")
-                .expect("get")
-                .expect("present")
-                .state,
-            CallState::NeedsReconciliation
-        );
-        assert_eq!(
-            store
-                .telecom_call("call-3")
-                .expect("get")
-                .expect("present")
-                .state,
-            CallState::Completed
-        );
-        assert_eq!(store.live_calls("acct-1").expect("live").len(), 0);
     }
 
     #[test]

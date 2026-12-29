@@ -6,7 +6,9 @@
 //! knowledge and the rest are managed on their own pages, which know what is in
 //! use.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+#[cfg(unix)]
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -103,6 +105,7 @@ pub struct StorageReport {
 #[derive(Default)]
 struct Meter {
     /// Files with more than one name take their space only once.
+    #[cfg(unix)]
     linked: HashSet<(u64, u64)>,
     unreadable: u64,
 }

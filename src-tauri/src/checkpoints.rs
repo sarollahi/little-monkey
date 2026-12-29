@@ -3906,7 +3906,7 @@ mod tests {
         let state = AppState::default();
         let base = TempDir::new("base");
         let ws = TempDir::new("ws");
-        let mut begin = || {
+        let begin = || {
             begin_impl(
                 &state,
                 &base.path,

@@ -35,7 +35,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::ExitStatus;
+#[cfg(not(target_os = "windows"))]
+use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::AsyncRead;
@@ -45,6 +47,7 @@ use crate::resource_control::{EffectiveLimits, LimitLayer, LimitSource, Resource
 
 const PRIVATE_HOME: &str = "home";
 const PRIVATE_TMP: &str = "tmp";
+#[cfg(target_os = "macos")]
 const SEATBELT_PROFILE: &str = "shell.sb";
 
 pub(crate) type AsyncShellReader = Box<dyn AsyncRead + Unpin + Send>;
@@ -416,27 +419,17 @@ impl ForegroundShell {
     /// under no limit at all. This exists for the confinement tests, which assert
     /// what happens to the *tree* after the leader exits and would be muddied by a
     /// second reason the tree could disappear.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) async fn wait(&mut self) -> io::Result<ExitStatus> {
-        #[cfg(not(target_os = "windows"))]
-        {
-            while !child_exited_unreaped(self.pgid)? {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            let _ = crate::os_signal::kill_process_group(self.pgid);
-            let status = self.child.wait().await;
-            if status.is_ok() {
-                self.reaped = true;
-            }
-            status
-        }
-        #[cfg(target_os = "windows")]
-        loop {
-            if let Some(status) = self.child.try_wait()? {
-                return Ok(status);
-            }
+        while !child_exited_unreaped(self.pgid)? {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        let _ = crate::os_signal::kill_process_group(self.pgid);
+        let status = self.child.wait().await;
+        if status.is_ok() {
+            self.reaped = true;
+        }
+        status
     }
 
     pub(crate) fn terminate_tree(&mut self) {
@@ -1322,6 +1315,7 @@ mod tests {
     /// The two spawn entry points with no caller override, which is what every
     /// boundary test wants: these assert the *confinement*, and a limit set here
     /// would only add a second reason a command could end.
+    #[cfg(unix)]
     fn spawn_foreground_for_test(
         workspace_root: &Path,
         cwd: &Path,
@@ -1330,6 +1324,7 @@ mod tests {
         spawn_foreground(workspace_root, cwd, shell_command, ProcessLimits::default())
     }
 
+    #[cfg(unix)]
     fn spawn_background_for_test(
         workspace_root: &Path,
         cwd: &Path,
@@ -1784,7 +1779,9 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
     ///   this budget firing — a working enforcement path reported as a plain
     ///   failure. Halving the peak keeps the test out of that role on a loaded
     ///   machine.
+    #[cfg(unix)]
     const MEMORY_CEILING: u64 = 128 * 1024 * 1024;
+    #[cfg(unix)]
     const HOG_MIB: usize = 256;
 
     /// Allocates and touches `LITTLE_MONKEY_MEMORY_HOG_MIB` mebibytes, then

@@ -2463,10 +2463,6 @@ fn select_ollama_layers(manifest: &OciManifest) -> Result<(&OciLayer, Option<&Oc
     }
 }
 
-fn select_ollama_model_layer(manifest: &OciManifest) -> Result<&OciLayer, String> {
-    select_ollama_layers(manifest).map(|(model, _)| model)
-}
-
 fn is_projector_candidate(file_name: &str) -> bool {
     let lower = file_name.to_ascii_lowercase();
     is_gguf_file(file_name)
@@ -5695,7 +5691,7 @@ mod tests {
             media_type: Some(OCI_MANIFEST_MEDIA_TYPE.to_string()),
             layers: vec![layer.clone()],
         };
-        assert_eq!(select_ollama_model_layer(&one).unwrap().size, 123);
+        assert_eq!(select_ollama_layers(&one).unwrap().0.size, 123);
 
         let dependent = OciManifest {
             schema_version: 2,
@@ -5718,7 +5714,7 @@ mod tests {
             media_type: None,
             layers: vec![],
         };
-        assert!(select_ollama_model_layer(&none)
+        assert!(select_ollama_layers(&none)
             .unwrap_err()
             .contains("does not contain"));
 
@@ -5727,7 +5723,7 @@ mod tests {
             media_type: None,
             layers: vec![layer.clone(), layer],
         };
-        assert!(select_ollama_model_layer(&many)
+        assert!(select_ollama_layers(&many)
             .unwrap_err()
             .contains("multiple"));
     }

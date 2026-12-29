@@ -58,7 +58,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 /// Bounded per-runtime max for the runtime log tails a support bundle can
 /// embed — mirrors `M3RuntimeHub::runtime_logs`'s own cap on a single
@@ -259,7 +258,7 @@ pub(crate) async fn unload_mlx_for_studio_locked(state: &M3CommandState) -> Resu
         return Ok(());
     }
 
-    let operation_id = format!("studio-mlx-handoff-{}", Uuid::new_v4());
+    let operation_id = format!("studio-mlx-handoff-{}", uuid::Uuid::new_v4());
     let context = state.begin_operation(&operation_id, Some(30_000))?;
     let result = async {
         match state.hub.runtime_status("mlx", &context).await? {
@@ -1891,7 +1890,6 @@ where
                 "Apple Silicon image runtime components require macOS".to_string(),
             ));
         }
-        #[cfg(target_os = "macos")]
         if matches!(
             request.entry.kind,
             M3ComponentKind::MlxRuntime | M3ComponentKind::MfluxImageRuntime

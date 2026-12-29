@@ -44,10 +44,7 @@ use little_monkey_lib::channels::types::{
 };
 
 use super::super::telecom_store::CallDirection;
-use super::{
-    AnswerDocument, CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomKind,
-    TelecomProvider,
-};
+use super::{AnswerDocument, CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomProvider};
 
 const API_BASE: &str = "https://api.twilio.com/2010-04-01";
 
@@ -167,10 +164,6 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
 
 #[async_trait]
 impl TelecomProvider for TwilioProvider {
-    fn kind(&self) -> TelecomKind {
-        TelecomKind::Twilio
-    }
-
     /// Twilio serves inbound MMS media from its own API behind the account's
     /// HTTP credential -- the same Account SID and Auth Token every other
     /// request here uses. An unauthenticated GET of a `MediaUrl` returns a
@@ -683,6 +676,7 @@ struct TwilioCallResponse {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TelecomKind;
     use super::*;
 
     /// The path a carrier's answer request arrives on, which is what its

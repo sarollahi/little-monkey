@@ -280,10 +280,6 @@ impl GoogleChatAdapter {
 }
 
 impl WebhookChannelAdapter for GoogleChatAdapter {
-    fn kind(&self) -> ChannelKind {
-        ChannelKind::GoogleChat
-    }
-
     fn account_id(&self) -> &str {
         &self.account_id
     }

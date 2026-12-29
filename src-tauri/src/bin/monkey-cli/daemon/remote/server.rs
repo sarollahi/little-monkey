@@ -307,7 +307,7 @@ pub(super) async fn handle_http(
     if let Some(route) = super::webchat::target(&method, &path_and_query) {
         let visitor = request
             .headers()
-            .get("x-webchat-visitor")
+            .get(super::webchat::VISITOR_HEADER)
             .and_then(|value| value.to_str().ok())
             .map(str::to_string);
         // The one header a cross-site form cannot set, so the route that

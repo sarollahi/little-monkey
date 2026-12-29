@@ -8,7 +8,7 @@
 //! re-execution recovery bridge, NOT transparent replicated-log failover.
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -363,6 +363,7 @@ pub fn import_read_only(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use super::super::swarm_coordinator::ResidentSwarmNode;
 
     fn setup(root:&Path)->(DaemonPaths,PathBuf){

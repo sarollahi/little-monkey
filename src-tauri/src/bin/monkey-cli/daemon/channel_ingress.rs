@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use little_monkey_lib::channels::ingress::{
     ContinuationKind, ConversationIngress, ConversationSource,
 };
-use little_monkey_lib::channels::policy::EchoCorrelation;
+use little_monkey_lib::channels::policy::{EchoCorrelation, MAX_PENDING_PAIRING_PER_ACCOUNT};
 use little_monkey_lib::channels::policy::{
     decide_access, generate_pairing_code, pairing_challenge_reply, AccessContext, AccessDecision,
     IgnoreReason, SenderAuthorization, SenderState,
@@ -241,10 +241,19 @@ pub(crate) fn accept_channel_envelope_with(
     // and stops being able to loop; Security Doctor is what says the stored
     // setting is not the effective one.
     let effective_policy = account.access_policy.clamped_for(correlation);
+    // A request whose code ran out stays on the operator's list, where it can
+    // still be approved, until somebody new needs its place. Without this, the
+    // first strangers to fill the queue would keep everybody else out for good.
+    let mut pending_pairings = store.count_pending_channel_senders(&envelope.account_id)?;
+    if pending_pairings >= MAX_PENDING_PAIRING_PER_ACCOUNT
+        && store.expire_channel_senders(&envelope.account_id, now_ms)? > 0
+    {
+        pending_pairings = store.count_pending_channel_senders(&envelope.account_id)?;
+    }
     let context = AccessContext {
         policy: &effective_policy,
         sender: stored_sender.as_ref().map(sender_authorization),
-        pending_pairings: store.count_pending_channel_senders(&envelope.account_id)?,
+        pending_pairings,
         automated_reply_depth: depth,
         consecutive_machine_messages: machine_streak,
         own_outbound_echo,
@@ -1305,7 +1314,7 @@ mod tests {
     use super::*;
     use little_monkey_lib::channels::policy::{
         pairing_code_digest, AccessPolicy, ChannelAccessPolicy, GroupActivation,
-        MAX_PENDING_PAIRING_PER_ACCOUNT,
+        PAIRING_CODE_TTL_MS,
     };
     use little_monkey_lib::channels::routing::{ChannelRoute, RouteScope};
     use little_monkey_lib::channels::types::{
@@ -1380,11 +1389,19 @@ mod tests {
     }
 
     fn plan(store: &mut DaemonStore, envelope: &ChannelEnvelope) -> ChannelAcceptance {
+        plan_at(store, envelope, NOW)
+    }
+
+    fn plan_at(
+        store: &mut DaemonStore,
+        envelope: &ChannelEnvelope,
+        now_ms: i64,
+    ) -> ChannelAcceptance {
         accept_channel_envelope_with(
             store,
             &FakeQueue::default(),
             envelope,
-            NOW,
+            now_ms,
             "PAIR1234".to_string(),
         )
         .expect("accept")
@@ -1954,6 +1971,29 @@ mod tests {
             ignored_reason(&plan(&mut store, &overflow)),
             IgnoreReason::PairingQueueFull
         );
+    }
+
+    #[test]
+    fn requests_that_ran_out_make_room_for_new_ones() {
+        let mut store = store_with_account(ChannelAccessPolicy::default());
+        let from = |sender: &str, id: &str| {
+            let mut envelope = dm("let me in", id);
+            envelope.sender = ChannelSender::new(sender);
+            envelope
+        };
+        for index in 0..MAX_PENDING_PAIRING_PER_ACCOUNT {
+            plan(&mut store, &from(&format!("user-{index}"), &format!("e{index}")));
+        }
+        let ran_out = NOW + PAIRING_CODE_TTL_MS;
+        assert_eq!(
+            ignored_reason(&plan_at(&mut store, &from("early", "early"), ran_out - 1)),
+            IgnoreReason::PairingQueueFull
+        );
+        assert!(matches!(
+            plan_at(&mut store, &from("late", "late"), ran_out),
+            ChannelAcceptance::Challenge { .. }
+        ));
+        assert_eq!(store.count_pending_channel_senders("acct-1").unwrap(), 1);
     }
 
     #[test]

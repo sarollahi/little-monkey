@@ -6712,6 +6712,8 @@ fn sync_directory(path: &Path) -> M3HubResult<()> {
     File::open(path)
         .and_then(|directory| directory.sync_all())
         .map_err(|source| io_at("sync M3 directory", path, source))?;
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
@@ -7439,7 +7441,9 @@ pub(crate) fn canonical_component_catalog_payload(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CatalogEnvelope {
-    entries: Vec<M3ComponentCatalogEntry>,
+    // Only parsed for the error it gives, never read.
+    #[serde(rename = "entries")]
+    _entries: Vec<M3ComponentCatalogEntry>,
 }
 
 fn parse_component_catalog(bytes: &[u8]) -> M3HubResult<Vec<M3ComponentCatalogEntry>> {

@@ -48,7 +48,6 @@ import { useSessionStore } from '../store/sessionStore';
 import { usePermissionStore } from '../store/permissionStore';
 import { runSubagentTask } from './subagent';
 import { listCollaboratingSessions, sendSessionMessage, broadcastSessionMessage, noteSessionFileActivity } from './sessionCollaboration';
-import { resolveWorkflowSpec, runWorkflow } from './workflow';
 import { protocolToolCallId } from './durableRun';
 import { formatSkillSearchResults, formatSkillToolResult, type SkillRankingSignals, type SlashSkill } from './skills';
 import { rasterizeSvgToPng, type RasterizedPng } from './imageGeneration';
@@ -1214,6 +1213,8 @@ async function executeToolCallInner(
       if (!subagent) {
         return stringifyToolError(new Error('The workflow tool has no subagent execution context configured for this turn.'));
       }
+      // Loaded with the first workflow, not with the app.
+      const { resolveWorkflowSpec, runWorkflow } = await import('./workflow');
       const spec = resolveWorkflowSpec(args, subagent.sessionId);
       return await runWorkflow({
         sessionId: subagent.sessionId,

@@ -13,6 +13,8 @@
 /// One notification. `key` says what it is about: a newer notice with the same
 /// key takes the place of the older one, where the system supports that.
 pub struct Notice {
+    // Not supported on macOS.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub key: String,
     pub title: String,
     /// Fixed text only. Some Linux desktops read markup in it.

@@ -185,10 +185,6 @@ impl ChannelAdapter for WebChatAdapter {
 }
 
 impl WebhookChannelAdapter for WebChatAdapter {
-    fn kind(&self) -> ChannelKind {
-        ChannelKind::WebChat
-    }
-
     fn account_id(&self) -> &str {
         &self.account_id
     }

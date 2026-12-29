@@ -576,7 +576,7 @@ impl NativeSkillManager {
         }))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     fn with_git_binary(mut self, git_binary: impl Into<PathBuf>) -> Self {
         self.git_binary = git_binary.into();
         self
@@ -3171,6 +3171,8 @@ fn sync_directory(path: &Path) -> Result<(), SkillError> {
             .and_then(|file| file.sync_all())
             .map_err(|error| io_at("sync directory", path, error))?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
@@ -3181,6 +3183,8 @@ fn set_private_directory_permissions(path: &Path) -> Result<(), SkillError> {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))
             .map_err(|error| io_at("secure directory", path, error))?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
@@ -3191,6 +3195,8 @@ fn set_private_file_permissions(path: &Path) -> Result<(), SkillError> {
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))
             .map_err(|error| io_at("secure file", path, error))?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 

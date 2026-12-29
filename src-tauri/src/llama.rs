@@ -711,7 +711,6 @@ async fn reap_recorded_chat_server(app: &AppHandle) -> Option<u16> {
             let _ = std::fs::remove_file(&path);
             None
         }
-        RecordDisposition::Keep => None,
     }
 }
 
@@ -767,9 +766,6 @@ enum RecordDisposition {
     /// (so the number says nothing about whatever owns it now) or the file is
     /// not a pid at all.
     Forget,
-    /// Something holds the port and the record still describes it, but this
-    /// start could not act. Keep the record so the next one can.
-    Keep,
 }
 
 /// Which recorded pid, if any, this start should kill — and whether the record

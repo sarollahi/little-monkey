@@ -237,6 +237,7 @@ fn read_ready(plan: &Plan, root: &Path) -> Option<Ready> {
 }
 
 /// The trainer that is set up here, or what is missing.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn installed(root: &Path) -> Outcome<Trainer> {
     let Some(processor) = Plan::here(Flavor::Cpu) else {
         return Err(Problem::new(ProblemCode::PlatformWithoutTrainer));

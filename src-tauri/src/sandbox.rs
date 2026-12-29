@@ -43,6 +43,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "windows"))]
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -1306,6 +1307,7 @@ pub fn build_seatbelt_profile(
 /// the selected workspace and one private runtime root holding HOME/TMP. Mach
 /// service lookup is omitted here: unlike the disposable compatibility path,
 /// a live shell must not use launchd/XPC to reach authority outside those roots.
+#[cfg(target_os = "macos")]
 pub(crate) fn build_seatbelt_profile_for_roots(
     writable_roots: &[PathBuf],
     readable_roots: &[PathBuf],
@@ -1316,6 +1318,7 @@ pub(crate) fn build_seatbelt_profile_for_roots(
 
 /// Added to the profile of a live shell that may accept connections: from this
 /// computer only, and still without making any. The last matching rule wins.
+#[cfg(target_os = "macos")]
 pub(crate) const SEATBELT_LISTEN_ONLY: &str = "(allow network-bind (local ip \"localhost:*\"))\n\
      (allow network-inbound (local ip \"localhost:*\"))\n";
 

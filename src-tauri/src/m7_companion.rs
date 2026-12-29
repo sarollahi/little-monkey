@@ -1726,6 +1726,7 @@ pub async fn m7_capture_screen(
         &grant_id,
         &BTreeSet::from([CaptureKind::Screen, CaptureKind::Window]),
     )?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let output = state
         .root
         .join("tmp")

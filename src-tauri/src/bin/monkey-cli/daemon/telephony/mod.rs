@@ -18,6 +18,7 @@
 
 use async_trait::async_trait;
 use little_monkey_lib::channels::types::{ChannelEnvelope, ChannelHealth, SendOutcome};
+use little_monkey_lib::http_policy::constant_time_eq;
 use serde::{Deserialize, Serialize};
 
 use super::telecom_store::CallDirection;
@@ -396,8 +397,7 @@ pub fn verify_media_stream_token(
     }
     let expected = media_stream_token(secret, account_id, call_id, expires_at_ms);
     if expected.len() != token.len()
-        || ring::constant_time::verify_slices_are_equal(expected.as_bytes(), token.as_bytes())
-            .is_err()
+        || !constant_time_eq(expected.as_bytes(), token.as_bytes())
     {
         return Err("This media stream token is not valid for that call".to_string());
     }
@@ -451,8 +451,6 @@ pub fn verify_media_file_token(
 /// line.
 #[async_trait]
 pub trait TelecomProvider: Send + Sync + super::call_media::MediaFrameCodec {
-    fn kind(&self) -> TelecomKind;
-
     /// Ask the carrier whether the credential works. The only thing that may
     /// report an account as connected.
     async fn probe(&self) -> ChannelHealth;
@@ -665,8 +663,6 @@ mod tests {
 
     #[test]
     fn each_carrier_spells_an_outbound_frame_its_own_way() {
-        use crate::daemon::call_media::MediaFrameCodec;
-
         let twilio = build_provider(config(TelecomKind::Twilio)).expect("twilio");
         let frame: serde_json::Value =
             serde_json::from_str(&twilio.encode_media_frame("QUJD", "MZ-stream")).expect("json");

@@ -15,7 +15,7 @@ use little_monkey_lib::channels::routing::{ChannelRoute, RouteScope, RouteTarget
 use little_monkey_lib::channels::types::{ChannelHealth, ChannelKind, HealthState};
 
 use crate::daemon::channel_adapter::{
-    credential_required, AdapterConfig, ChannelSecrets, KeyringChannelSecrets, MemoryChannelSecrets,
+    credential_required, AdapterConfig, ChannelSecrets, KeyringChannelSecrets,
 };
 use crate::daemon::channel_store::{ChannelAccountRecord, StoredSenderAuthorization};
 use crate::daemon::store::{DaemonPaths, DaemonStore};
@@ -1400,6 +1400,7 @@ pub fn remove(account_id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::daemon::channel_adapter::MemoryChannelSecrets;
 
     /// The starter task has to be a task the daemon can actually run: an
     /// invalid mode, or a `message` it forgets to declare, fails every message
