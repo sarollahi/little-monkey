@@ -125,6 +125,7 @@ export function checkPayload(found, expected) {
 const PACKAGED_PROGRAMS = [
   "little-monkey",
   "little-monkey-imessage-helper",
+  "LittleMonkeySafari",
   "monkey-cli",
   // The engines, in `resources/managed-runtime`.
   "llama-server",
