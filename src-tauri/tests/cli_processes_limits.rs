@@ -43,15 +43,14 @@ use std::process::Command;
 /// it was checking. The directories are created here so the isolation stays real
 /// and the command still has somewhere to resolve.
 fn isolated_home() -> PathBuf {
+    // Parallel tests share a PID and can read the same clock tick. A second
+    // CLI can then see the first one's agent home before it has mode 0700,
+    // or lose it to the first test's cleanup.
     let root = std::env::temp_dir().join(format!(
-        "little-monkey-cli-limits-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|since| since.as_nanos())
-            .unwrap_or(0)
+        "little-monkey-cli-limits-{}",
+        uuid::Uuid::new_v4().simple()
     ));
-    std::fs::create_dir_all(&root).expect("a temp home");
+    std::fs::create_dir(&root).expect("a new, unshared temp home");
     #[cfg(windows)]
     for leaf in ["AppData/Roaming", "AppData/Local"] {
         std::fs::create_dir_all(root.join(leaf)).expect("a temp profile");
@@ -68,6 +67,7 @@ fn run_limits(extra: &[&str]) -> std::process::Output {
     command.env("APPDATA", home.join("AppData/Roaming"));
     command.env("LOCALAPPDATA", home.join("AppData/Local"));
     command.env("XDG_DATA_HOME", home.join("data"));
+    command.env_remove(little_monkey_lib::profiles::PROFILE_ENV_VAR);
     // The authored home is resolved from `FOLDERID_Profile` on Windows, which is
     // the registry's real profile path and not the variable above — so without
     // this the test would still create `.littlemonkey` in the developer's actual
@@ -78,6 +78,13 @@ fn run_limits(extra: &[&str]) -> std::process::Output {
     );
     let output = command.output().expect("the CLI binary runs");
     let _ = std::fs::remove_dir_all(&home);
+    assert!(
+        output.status.success(),
+        "`monkey processes limits` with {extra:?} failed: status {:?}\nstdout:\n{}\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
     output
 }
 
@@ -89,14 +96,7 @@ fn run_limits(extra: &[&str]) -> std::process::Output {
 /// looking at the formatter.
 #[test]
 fn the_limits_command_exits_successfully_rather_than_overflowing_its_stack() {
-    let output = run_limits(&[]);
-    assert!(
-        output.status.success(),
-        "`monkey processes limits` failed: status {:?}\nstdout:\n{}\nstderr:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
+    run_limits(&[]);
 }
 
 /// Both halves of what the command is for: the static contract, and this host.
@@ -108,7 +108,6 @@ fn the_limits_command_exits_successfully_rather_than_overflowing_its_stack() {
 #[test]
 fn the_limits_command_prints_the_static_matrix_and_this_host_s_real_backend() {
     let output = run_limits(&[]);
-    assert!(output.status.success(), "the command must run");
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     // The static half: every kind against every limit.
@@ -144,12 +143,6 @@ fn the_limits_command_prints_the_static_matrix_and_this_host_s_real_backend() {
 #[test]
 fn the_limits_command_emits_parseable_json() {
     let output = run_limits(&["--json"]);
-    assert!(
-        output.status.success(),
-        "`monkey processes limits --json` failed: {:?}\nstderr:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr),
-    );
     let parsed: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("the --json form is JSON");
     let rows = parsed.as_array().expect("an array of kind/limit rows");
