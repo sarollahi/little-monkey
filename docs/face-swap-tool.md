@@ -131,6 +131,11 @@ executable to `packaging/face-swap/dist/`. The production workflow publishes
 platform binaries plus a rolling signed catalog; Studio refreshes that catalog
 automatically after the app release contains the signed-key verifier.
 
+The published builds run on the processor on every system. The Linux build
+installs the CPU build of PyTorch for that reason: the default one carries CUDA,
+which the tool cannot use without the GPU build of ONNX Runtime, and with it the
+file is over the 2 GiB that GitHub allows for a release file.
+
 References: [GHOST](https://github.com/ai-forever/ghost), [FaceFusion GHOST
 definitions](https://github.com/facefusion/facefusion/blob/master/facefusion/processors/modules/face_swapper/core.py),
 [CodeFormer license](https://github.com/sczhou/CodeFormer/blob/master/LICENSE),

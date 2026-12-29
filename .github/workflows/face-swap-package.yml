@@ -33,7 +33,7 @@ jobs:
             target_os: windows
             target_arch: x86_64
             extension: .exe
-          - runner: macos-14
+          - runner: macos-15
             target: macos-aarch64
             target_os: macos
             target_arch: aarch64
@@ -62,6 +62,15 @@ jobs:
         shell: bash
         run: |
           python -m pip install --disable-pip-version-check --upgrade pip
+          # PyPI's torch for Linux carries CUDA. The tool never used it, because
+          # it follows onnxruntime, which is the CPU build here, and it made the
+          # file 4 GB: a release file has to be under 2 GiB.
+          if [ "$RUNNER_OS" = Linux ]; then
+            python -m pip install --disable-pip-version-check \
+              --index-url https://download.pytorch.org/whl/cpu \
+              --constraint studio-tools/face-swap/studio-tool-face-swap-codeformer-requirements.txt \
+              torch torchvision
+          fi
           python -m pip install --disable-pip-version-check \
             -r studio-tools/face-swap/studio-tool-face-swap-requirements.txt \
             -r studio-tools/face-swap/studio-tool-face-swap-codeformer-requirements.txt
@@ -90,6 +99,23 @@ jobs:
           cp packaging/face-swap/face-swap-catalog.json \
             "packaging/face-swap/publish/$ASSET_NAME.catalog.json"
 
+      # The app asks for the manifest first, and the tool answers only once it has
+      # loaded its models. Without downloads, those have to be the bundled ones.
+      - name: Try the tool before anyone gets it
+        shell: bash
+        env:
+          FACE_SWAP_DISABLE_AUTO_DOWNLOAD: "1"
+        run: |
+          set -euo pipefail
+          "packaging/face-swap/publish/$ASSET_NAME" --port 9099 &
+          for _ in {1..60}; do
+            if curl --silent --output /dev/null http://127.0.0.1:9099/; then break; fi
+            sleep 5
+          done
+          curl --silent --show-error --fail-with-body http://127.0.0.1:9099/tool/v1/manifest \
+            | grep ghost-face-swap-local
+          kill "$!"
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: face-swap-${{ matrix.target }}
@@ -101,6 +127,8 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       RELEASE_TAG: face-swap-ghost-3_256-${{ github.sha }}
+      # This job has no checkout for gh to read the repository from.
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
