@@ -4,7 +4,7 @@
   "description": "ACP coding agent and explicit local FIM completions for Little Monkey.",
   "version": "1.0.0",
   "publisher": "little-monkey",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.95.0"
   },
