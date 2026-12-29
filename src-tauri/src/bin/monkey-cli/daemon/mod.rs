@@ -947,8 +947,11 @@ fn status(json: bool) -> Result<(), String> {
     let mut heartbeat = None;
     let mut pid = None;
     let mut managed_run_ids = Vec::new();
+    #[cfg_attr(not(target_os="linux"), allow(unused_mut))]
     let mut handoff_candidates = 0u32;
+    #[cfg_attr(not(target_os="linux"), allow(unused_mut))]
     let mut handoff_attested = 0u32;
+    #[cfg_attr(not(target_os="linux"), allow(unused_mut))]
     let mut handoff_worker_ids = Vec::new();
     let mut handoff_adopted_count = 0u32;
     let mut handoff_adopted_daemon_pid = None;

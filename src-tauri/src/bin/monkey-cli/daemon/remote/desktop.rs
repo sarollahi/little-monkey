@@ -61,7 +61,9 @@ const CONSENT_TIMEOUT_SECONDS: u64 = 60;
 /// to equal the label we actually passed to `--extra-button`).
 const CONSENT_DIALOG_TITLE_SESSION: &str = "Little Monkey — Remote Desktop Control";
 const CONSENT_DIALOG_TITLE_ACTION: &str = "Little Monkey — Approve Action";
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
 const CONSENT_ALLOW_BATCH_LABEL: &str = "Allow (batch)";
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
 const CONSENT_ALLOW_PER_ACTION_LABEL: &str = "Allow (per-action)";
 
 /// The local operator's answer to the session consent prompt.
@@ -501,9 +503,8 @@ impl DesktopControlRuntime {
         })
     }
 
-    /// `POST /v1/remote/desktop-control/start`. Runs the local consent prompt
-    /// **before touching `DesktopControlState`**, then starts a session whose
-    /// batch mode is granted only if the operator chose "Allow (batch)".
+    /// A session with none of the options.
+    #[cfg(test)]
     pub fn start(
         &self,
         device_id: &str,
@@ -525,6 +526,9 @@ impl DesktopControlRuntime {
         )
     }
 
+    /// `POST /v1/remote/desktop-control/start`. Runs the local consent prompt
+    /// **before touching `DesktopControlState`**, then starts a session whose
+    /// batch mode is granted only if the operator chose "Allow (batch)".
     pub fn start_with_options(
         &self,
         device_id: &str,

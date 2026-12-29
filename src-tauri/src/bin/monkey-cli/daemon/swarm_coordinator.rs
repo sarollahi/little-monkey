@@ -508,6 +508,7 @@ fn reattach_durable_job_stage(
     }
     Ok(true)
 }
+#[cfg(test)]
 fn reattach_durable_job(
     store: &DaemonStore, graph_id: &str, node_id: &str, job_id: &str,
 ) -> Result<bool, String> {

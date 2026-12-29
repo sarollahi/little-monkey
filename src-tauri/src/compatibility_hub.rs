@@ -9,7 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -4305,6 +4307,8 @@ fn sync_directory(path: &Path) -> CompatibilityResult<()> {
     File::open(path)
         .and_then(|directory| directory.sync_all())
         .map_err(|source| io_at("sync LAN state directory", path, source))?;
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 

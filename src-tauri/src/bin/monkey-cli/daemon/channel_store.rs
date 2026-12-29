@@ -870,12 +870,19 @@ impl DaemonStore {
             .map_err(|error| error.to_string())
     }
 
-    pub fn expire_channel_senders(&mut self, now_ms: i64) -> Result<u32, String> {
+    /// Forget the requests of this account whose code ran out, so that they stop
+    /// taking the places of new ones.
+    pub fn expire_channel_senders(
+        &mut self,
+        account_id: &str,
+        now_ms: i64,
+    ) -> Result<u32, String> {
         self.connection
             .execute(
                 "DELETE FROM channel_sender_authorizations
-                 WHERE state='pending' AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?1",
-                [now_ms],
+                 WHERE account_id=?1 AND state='pending'
+                   AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?2",
+                params![account_id, now_ms],
             )
             .map(|changed| u32::try_from(changed).unwrap_or(u32::MAX))
             .map_err(|error| error.to_string())
@@ -1071,6 +1078,7 @@ impl DaemonStore {
 
     // -- Session map -----------------------------------------------------
 
+    #[cfg(test)]
     pub fn channel_session(&self, session_key: &str) -> Result<Option<String>, String> {
         self.connection
             .query_row(
@@ -1082,6 +1090,7 @@ impl DaemonStore {
             .map_err(|error| error.to_string())
     }
 
+    #[cfg(test)]
     pub fn bind_channel_session(
         &mut self,
         session_key: &str,
@@ -1682,17 +1691,6 @@ impl DaemonStore {
             return Err(format!("Unknown or unclaimed outbox message '{outbox_id}'"));
         }
         Ok(())
-    }
-
-    pub fn cancel_outbox_message(&mut self, outbox_id: &str, now_ms: i64) -> Result<bool, String> {
-        self.connection
-            .execute(
-                "UPDATE channel_outbox SET state='cancelled', updated_at_ms=?2
-                 WHERE outbox_id=?1 AND state='queued'",
-                params![outbox_id, now_ms],
-            )
-            .map(|changed| changed == 1)
-            .map_err(|error| error.to_string())
     }
 
     /// Rows left in `sending` by a daemon that crashed mid-send go to
@@ -3098,7 +3096,7 @@ mod tests {
             2
         );
 
-        let removed = store.expire_channel_senders(10_000).expect("expire");
+        let removed = store.expire_channel_senders("acct-1", 10_000).expect("expire");
         assert_eq!(removed, 1);
         assert_eq!(
             store
@@ -4173,31 +4171,5 @@ mod tests {
         let events = store.recent_channel_events("acct-1", 10).expect("events");
         assert_eq!(events[0].disposition, EventDisposition::Ignored);
         assert_eq!(events[0].ignore_reason.as_deref(), Some("not_mentioned"));
-    }
-
-    #[test]
-    fn cancel_outbox_message_only_works_from_queued() {
-        let mut store = seeded();
-        store
-            .enqueue_channel_message(&new_outbox("acct-1", "idem-1"))
-            .expect("enqueue");
-        let claimed = store.claim_outbox_batch(1_000, 10).expect("claim");
-        let outbox_id = claimed[0].outbox_id.clone();
-
-        // Already 'sending', not 'queued' — cancel must refuse.
-        assert!(!store
-            .cancel_outbox_message(&outbox_id, 2_000)
-            .expect("cancel sending"));
-
-        let second = new_outbox("acct-1", "idem-2");
-        let OutboxEnqueue::Queued {
-            outbox_id: queued_id,
-        } = store.enqueue_channel_message(&second).expect("enqueue 2")
-        else {
-            panic!("expected Queued");
-        };
-        assert!(store
-            .cancel_outbox_message(&queued_id, 2_000)
-            .expect("cancel queued"));
     }
 }

@@ -344,14 +344,6 @@ pub enum OsPermission {
     Unsupported,
 }
 
-impl OsPermission {
-    /// Whether this state is permission to act. `Undetermined`/`Promptable` are
-    /// deliberately not: "the OS has not been asked" is never a yes.
-    pub fn is_sufficient(self) -> bool {
-        matches!(self, Self::Granted | Self::NotRequired)
-    }
-}
-
 /// Whether the device could act *right now*, given everything the OS permission
 /// does not cover.
 ///
@@ -385,6 +377,7 @@ pub enum DeviceReadiness {
 /// [`PHYSICAL_DEVICE_CAPABILITIES`] without someone deciding what its
 /// permission means — the failure this whole model exists to stop was exactly a
 /// capability advertised with an imaginary permission it could never satisfy.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionRequirement {
     /// The device must hold a real OS permission.
@@ -393,6 +386,7 @@ pub enum PermissionRequirement {
     None,
 }
 
+#[cfg(test)]
 pub const PHYSICAL_CAPABILITY_SEMANTICS: &[(DeviceCapability, PermissionRequirement)] = &[
     (DeviceCapability::DeviceInfo, PermissionRequirement::None),
     (
@@ -426,6 +420,7 @@ pub const PHYSICAL_CAPABILITY_SEMANTICS: &[(DeviceCapability, PermissionRequirem
 
 /// What a physical capability's permission means, or `None` for a capability
 /// that is not physical at all.
+#[cfg(test)]
 pub fn permission_requirement(capability: DeviceCapability) -> Option<PermissionRequirement> {
     PHYSICAL_CAPABILITY_SEMANTICS
         .iter()
@@ -927,6 +922,7 @@ pub struct PairingBootstrap {
 /// What a normal compact QR must stay under, so it scans from a phone at arm's
 /// length. Enforced by a regression test rather than at runtime: an unusually
 /// long operator-chosen URL should still pair, just from a denser code.
+#[cfg(test)]
 pub const QR_BYTE_TARGET: usize = 900;
 
 /// URI scheme for the compact code. A scheme rather than bare JSON so a phone's
@@ -946,6 +942,8 @@ impl PairingBootstrap {
         ))
     }
 
+    /// What the phone does with a scanned code.
+    #[cfg(test)]
     pub fn from_uri(value: &str) -> Result<Self, String> {
         let encoded = value
             .trim()
@@ -960,6 +958,7 @@ impl PairingBootstrap {
         serde_json::from_slice(&json).map_err(|error| format!("Pairing code is invalid: {error}"))
     }
 
+    #[cfg(test)]
     pub fn validate(&self, now_ms: u64) -> Result<(), String> {
         if self.protocol_version != REMOTE_PROTOCOL_VERSION {
             return Err(format!(
@@ -2134,10 +2133,12 @@ impl TalkSequenceTracker {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn last_frame_sequence(&self) -> u64 {
         self.last_frame_sequence
     }
 
+    #[cfg(test)]
     pub fn last_audio_sequence(&self) -> u64 {
         self.last_audio_sequence
     }

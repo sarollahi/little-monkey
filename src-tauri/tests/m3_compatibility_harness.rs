@@ -1911,6 +1911,8 @@ async fn real_ollama_completion_lands_on_a_detected_accelerator() {
         .runtime_status(REAL_OLLAMA_RUNTIME_ID, &M3OperationContext::new(30_000))
         .await
         .expect("real ollama runtime status");
+    // Elsewhere it is the only view there is.
+    #[cfg_attr(not(target_os = "macos"), allow(irrefutable_let_patterns))]
     let M3RuntimeStatusView::Adapter {
         running_models: resident,
         ..

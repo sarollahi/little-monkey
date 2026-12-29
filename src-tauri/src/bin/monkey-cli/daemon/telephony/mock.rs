@@ -36,7 +36,7 @@ use little_monkey_lib::channels::types::{
 };
 
 use super::super::telecom_store::CallDirection;
-use super::{CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomKind, TelecomProvider};
+use super::{CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomProvider};
 
 pub struct MockProvider {
     account_id: String,
@@ -90,7 +90,11 @@ impl MockProvider {
             state: Mutex::new(MockState::default()),
         }
     }
+}
 
+/// What the tests script, read back and sign.
+#[cfg(test)]
+impl MockProvider {
     /// Scripts the outcome of the next `send_sms` call. Consumed
     /// front-to-back; once the queue is empty, `send_sms` falls back to a
     /// deterministic `Sent`.
@@ -322,10 +326,6 @@ impl crate::daemon::call_media::MediaFrameCodec for MockProvider {
 
 #[async_trait]
 impl TelecomProvider for MockProvider {
-    fn kind(&self) -> TelecomKind {
-        TelecomKind::Mock
-    }
-
     /// The fixture carrier serves its media from a loopback test server, so the
     /// production download path is what runs -- cap, redirect policy and all.
     async fn fetch_media(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
@@ -520,6 +520,7 @@ impl TelecomProvider for MockProvider {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TelecomKind;
     use super::*;
 
     /// The path a carrier's answer request arrives on, which is what its

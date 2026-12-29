@@ -11,8 +11,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::AppHandle;
@@ -30,6 +31,7 @@ const MAX_IMPORT_DOC_BYTES: usize = 5 * 1024 * 1024;
 const MAX_IMPORT_TOTAL_BYTES: usize = 256 * 1024 * 1024;
 const MAX_WORKFLOW_BYTES: usize = 4 * 1024 * 1024;
 const MAX_WORKFLOW_MEDIA_BYTES: usize = 256 * 1024 * 1024;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const MAX_TRAINING_IMAGES: usize = 128;
 const WORKFLOW_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
@@ -523,6 +525,7 @@ pub struct CharacterTrainingResult {
     pub log_tail: String,
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn tail_text(path: &Path, max: usize) -> String {
     let Ok(bytes) = fs::read(path) else {
         return String::new();
@@ -531,6 +534,7 @@ fn tail_text(path: &Path, max: usize) -> String {
     String::from_utf8_lossy(&bytes[start..]).into_owned()
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn newest_safetensors(root: &Path) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     for entry in walkdir::WalkDir::new(root)

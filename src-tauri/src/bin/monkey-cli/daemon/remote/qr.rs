@@ -194,6 +194,7 @@ fn total_data_codewords(version: usize) -> usize {
     g1 * d1 + g2 * d2
 }
 
+#[cfg(test)]
 fn total_blocks(version: usize) -> usize {
     let (g1, _, g2, _) = BLOCKS[version - 1];
     g1 + g2

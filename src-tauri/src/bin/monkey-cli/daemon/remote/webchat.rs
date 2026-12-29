@@ -64,6 +64,7 @@ use crate::daemon::channel_adapter::AdapterConfig;
 use crate::daemon::store::{restrict_file, DaemonPaths, DaemonStore};
 use crate::daemon::webhook::{accept_webhook_delivery, DeliveryOutcome, WebhookDelivery};
 use little_monkey_lib::channels::types::ChannelKind;
+use little_monkey_lib::http_policy::constant_time_eq;
 
 const PAGE_HTML: &str = include_str!("ui/webchat.html");
 const PAGE_JS: &str = include_str!("ui/webchat.js");
@@ -293,8 +294,7 @@ pub(crate) fn visitor_is_ours(key: &ring::hmac::Key, account_id: &str, visitor: 
     if raw.len() != 32 {
         return false;
     }
-    ring::constant_time::verify_slices_are_equal(&raw[16..], &tag(key, account_id, &raw[..16]))
-        .is_ok()
+    constant_time_eq(&raw[16..], &tag(key, account_id, &raw[..16]))
 }
 
 // --- Responses --------------------------------------------------------------

@@ -908,7 +908,7 @@ impl M3RuntimeDriver for MockRuntimeDriver {
                     "managed runtime controller failed during wait for managed llama.cpp readiness: process exited before readiness: missing model file".into(),
                 ));
             }
-            let before = self.state.injected_oom_remaining.fetch_update(
+            let before = self.state.injected_oom_remaining.try_update(
                 Ordering::SeqCst, Ordering::SeqCst, |value| value.checked_sub(1),
             );
             if before.is_ok() {

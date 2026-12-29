@@ -5367,23 +5367,6 @@ struct AutonomousExecutorResult {
     final_message: Option<String>,
 }
 
-fn autonomous_phase_completed(snapshot: &recipes::AutonomousTaskSnapshot, phase: &str) -> bool {
-    let completed = |id: &str| snapshot.completed_nodes.iter().any(|item| item == id);
-    if completed(phase) {
-        return true;
-    }
-    match (phase, snapshot.next_node_id.as_deref()) {
-        ("plan", Some("implement" | "integrate" | "verify" | "review" | "delivery"))
-        | ("implement", Some("verify" | "review" | "delivery"))
-        | ("verify", Some("review" | "delivery"))
-        | ("review", Some("delivery")) => true,
-        ("plan", _) => completed("investigate") || completed("planner"),
-        ("implement", _) => completed("integration") || completed("implementation"),
-        ("verify", _) => completed("verification"),
-        _ => false,
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn run_inner(
     cli: &crate::Cli,
@@ -6254,19 +6237,6 @@ mod tests {
         assert!(compacts(RunKind::Workflow));
         assert!(!compacts(RunKind::AutonomousTask));
         assert!(!compacts(RunKind::Scheduled));
-    }
-
-    #[test]
-    fn autonomous_handoff_resumes_at_the_frozen_node_boundary() {
-        let snapshot = recipes::AutonomousTaskSnapshot {
-            completed_nodes: vec!["plan".to_string(), "implement".to_string()],
-            next_node_id: Some("verify".to_string()),
-            ..Default::default()
-        };
-        assert!(autonomous_phase_completed(&snapshot, "plan"));
-        assert!(autonomous_phase_completed(&snapshot, "implement"));
-        assert!(!autonomous_phase_completed(&snapshot, "verify"));
-        assert!(!autonomous_phase_completed(&snapshot, "review"));
     }
 
     #[test]

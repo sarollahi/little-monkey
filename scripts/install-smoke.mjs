@@ -12,6 +12,10 @@
  * (when a previous release's artifacts are supplied) that installing over it
  * keeps the user's data directory intact.
  *
+ * `--check-api-startup --confirm-disposable` also starts the packaged API
+ * server in fresh profiles. Only use it on a disposable account, because the
+ * real CLI uses the system keychain.
+ *
  * # The contract, and it is the whole point
  *
  * **Every leg reports `PASS`, `FAIL`, or `SKIPPED(reason)`. There is no silent
@@ -80,7 +84,11 @@ function report(name, result) {
   }
 }
 
-function main() {
+async function main() {
+  const checkApi = process.argv.includes("--check-api-startup");
+  if (checkApi && !process.argv.includes("--confirm-disposable")) {
+    throw new Error("--check-api-startup requires --confirm-disposable");
+  }
   const releaseVersion = JSON.parse(
     readFileSync(resolve("src-tauri/tauri.conf.json"), "utf8"),
   ).version;
@@ -154,6 +162,23 @@ function main() {
       }
     }
 
+    if (checkApi && cli) {
+      // Exercise the same fresh profiles and readiness check as the release.
+      const { apiServer } = await import("./lib/attack/apiServer.mjs");
+      const server = apiServer(cli);
+      const started = Date.now();
+      let target;
+      try {
+        target = await server.start();
+        await server.control(target);
+        report("API startup", { outcome: OUTCOME.Pass, reason: `both profiles answered in ${Date.now() - started} ms` });
+      } catch (error) {
+        report("API startup", { outcome: OUTCOME.Fail, reason: error.message });
+      } finally {
+        if (target) await server.stop(target);
+      }
+    }
+
     // --- upgrade -------------------------------------------------------
     const previousAssets = previousDir && existsSync(previousDir) ? readdirSync(previousDir) : [];
     const previousPlan = previousAssets.length ? installPlanFor(platform, previousAssets) : null;
@@ -209,4 +234,4 @@ function main() {
     return;
 }
 
-main();
+await main();

@@ -37,10 +37,7 @@ use little_monkey_lib::channels::types::{
 };
 
 use super::super::telecom_store::CallDirection;
-use super::{
-    AnswerDocument, CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomKind,
-    TelecomProvider,
-};
+use super::{AnswerDocument, CallHandle, CallState, TelecomConfig, TelecomEvent, TelecomProvider};
 
 const API_BASE: &str = "https://api.plivo.com/v1";
 
@@ -137,10 +134,6 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
 
 #[async_trait]
 impl TelecomProvider for PlivoProvider {
-    fn kind(&self) -> TelecomKind {
-        TelecomKind::Plivo
-    }
-
     /// Plivo, like Twilio, serves inbound media from its own API behind the
     /// account's HTTP credential.
     async fn fetch_media(&self, url: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
@@ -633,6 +626,7 @@ struct PlivoCallResponse {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TelecomKind;
     /// The path a carrier's answer request arrives on, which is what its
     /// signature covers.
     const ANSWER_PATH: &str = "/v1/telecom/acct-1";

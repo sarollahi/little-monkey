@@ -15,7 +15,6 @@
 //! is a scheduler nobody can test.
 
 use super::admission::{DeviceClaim, Resource};
-use little_monkey_lib::run_protocol::RunKind;
 // `ProcessClass` and `classify` live in the lib beside `RunKind`, which is what
 // decides a class — the desktop and the ledger need the same answer this
 // scheduler uses, and two copies of a four-arm enum drift.
@@ -513,6 +512,7 @@ pub fn backpressure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use little_monkey_lib::run_protocol::RunKind;
 
     fn candidate(job_id: &str, class: ProcessClass, created_at_ms: u64) -> Candidate {
         Candidate {

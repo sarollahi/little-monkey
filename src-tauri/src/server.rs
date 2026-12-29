@@ -3384,11 +3384,14 @@ impl Default for CliRuntimeEndpoints {
     }
 }
 
-/// Runs the local API server as a blocking, headless accept loop — never
-/// returns on success (Ctrl+C/SIGINT ends the process the same way `ollama
-/// serve`'s passthrough does); returns `Err` only for a bind failure, so
-/// `monkey-cli`'s `main` can print it and exit non-zero exactly like every other
-/// subcommand's error path (`fail()`).
+// A cold Windows install can exceed 15 s before the hub is ready. This budget
+// includes Authenticode and runtime verification. Leave the shorter keychain
+// bound on other platforms and allow time for binding in the release probe.
+const CLI_M3_INIT_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(if cfg!(windows) { 60 } else { 15 });
+
+/// Runs the local API server as a blocking, headless accept loop. Startup and
+/// bind failures return `Err` to the CLI before it announces a listener.
 ///
 /// `load_custom_providers` is re-invoked on every request (not
 /// cached once at startup) for the same "never stale" reasoning
@@ -3406,9 +3409,9 @@ pub async fn run_cli_server(
         .to_path_buf();
     let m3_hub = bounded_thread_initialization(
         "unified M3 HTTP service",
-        std::time::Duration::from_secs(15),
-        move || {
-            crate::m3_production::build_m3_command_state(&app_data_dir)
+        CLI_M3_INIT_TIMEOUT,
+        move |progress| {
+            crate::m3_production::build_m3_command_state_with_progress(&app_data_dir, progress)
                 .map(|state| state.hub.clone())
                 .map_err(|error| error.to_string())
         },
@@ -3431,17 +3434,22 @@ async fn bounded_thread_initialization<T, F>(
 ) -> Result<T, String>
 where
     T: Send + 'static,
-    F: FnOnce() -> Result<T, String> + Send + 'static,
+    F: FnOnce(&dyn Fn(&'static str)) -> Result<T, String> + Send + 'static,
 {
     let (sender, receiver) = tokio::sync::oneshot::channel();
+    let (progress, stage) = tokio::sync::watch::channel("starting the initializer");
     std::thread::Builder::new()
         .name(format!("little-monkey-{label}"))
         .spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(initialize))
-                .map_err(|_| format!("Could not initialize the {label}: initializer panicked"))
-                .and_then(|result| {
-                    result.map_err(|error| format!("Could not initialize the {label}: {error}"))
-                });
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                initialize(&|step| {
+                    progress.send_replace(step);
+                })
+            }))
+            .map_err(|_| format!("Could not initialize the {label}: initializer panicked"))
+            .and_then(|result| {
+                result.map_err(|error| format!("Could not initialize the {label}: {error}"))
+            });
             let _ = sender.send(result);
         })
         .map_err(|error| format!("Could not start the {label} initializer: {error}"))?;
@@ -3452,8 +3460,9 @@ where
             "Could not initialize the {label}: initializer thread exited without a result"
         )),
         Err(_) => Err(format!(
-            "Could not initialize the {label} within {} seconds; no HTTP listener was opened",
-            budget.as_secs()
+            "Could not initialize the {label} within {} seconds while {}; no HTTP listener was opened",
+            budget.as_secs(),
+            *stage.borrow()
         )),
     }
 }
@@ -5230,22 +5239,40 @@ mod tests {
 
     #[tokio::test]
     async fn cli_m3_initialization_timeout_does_not_wait_for_a_stuck_platform_thread() {
-        let started = std::time::Instant::now();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
         let error = bounded_thread_initialization(
             "test keychain",
-            std::time::Duration::from_millis(20),
-            || {
-                std::thread::sleep(std::time::Duration::from_millis(250));
+            std::time::Duration::from_millis(250),
+            move |progress| {
+                progress("probing hardware");
+                progress("opening the test keychain");
+                let _ = blocked.recv_timeout(std::time::Duration::from_secs(5));
                 Ok::<_, String>(())
             },
         )
         .await
         .expect_err("initializer must time out");
+        assert!(error.contains("while opening the test keychain"), "{error}");
         assert!(error.contains("no HTTP listener was opened"), "{error}");
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(150),
-            "the detached platform thread must not hold async startup"
-        );
+        release
+            .send(())
+            .expect("startup must return before the worker");
+    }
+
+    #[tokio::test]
+    async fn cli_m3_initialization_preserves_the_result_and_real_errors() {
+        let ready = bounded_thread_initialization("test hub", CLI_M3_INIT_TIMEOUT, |progress| {
+            progress("opening the runtime hub");
+            Ok(42)
+        })
+        .await;
+        assert_eq!(ready, Ok(42));
+        let error = bounded_thread_initialization("test hub", CLI_M3_INIT_TIMEOUT, |_| {
+            Err::<(), _>("invalid state".to_string())
+        })
+        .await
+        .expect_err("initialization must fail");
+        assert_eq!(error, "Could not initialize the test hub: invalid state");
     }
 
     #[tokio::test]

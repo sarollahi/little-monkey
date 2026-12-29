@@ -82,7 +82,7 @@ import { currentSystemPrompt, ULTRACODE_SYSTEM_SECTION, type AttachedStackPrompt
 import { EMPTY_FROZEN_STANDARDS_CONTEXT, freezeStandardsForTask } from './standardsExecution';
 import { planVerificationCommands } from './verificationPlan';
 import { composeSkillCatalog, composeSkillSystemPrompt, skillRankingSignalsFor, MAX_MODEL_SKILLS, MAX_SKILLS_PER_TURN, type SkillInvocationSnapshot, type SlashSkill } from './skills';
-import { composeSavedWorkflowCatalog } from './workflow';
+import { composeSavedWorkflowCatalog } from './savedWorkflowCatalog';
 import { selectSavedWorkflowList, useSavedWorkflowStore } from '../store/savedWorkflowStore';
 import { composeCustomAgentCatalog } from './customAgents';
 import { selectCustomAgentList, useCustomAgentStore } from '../store/customAgentStore';

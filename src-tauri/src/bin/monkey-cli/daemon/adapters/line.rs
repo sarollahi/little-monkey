@@ -104,10 +104,6 @@ impl LineAdapter {
 }
 
 impl WebhookChannelAdapter for LineAdapter {
-    fn kind(&self) -> ChannelKind {
-        ChannelKind::Line
-    }
-
     fn account_id(&self) -> &str {
         &self.account_id
     }

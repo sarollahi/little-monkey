@@ -360,6 +360,7 @@ impl DaemonStore {
     }
 
     /// How many refusals are stored for one pairing. The bound, observable.
+    #[cfg(test)]
     pub fn peer_rejection_event_count(&self, peer_device_id: Option<&str>) -> Result<u32, String> {
         self.connection
             .query_row(

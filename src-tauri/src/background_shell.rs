@@ -23,7 +23,7 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
