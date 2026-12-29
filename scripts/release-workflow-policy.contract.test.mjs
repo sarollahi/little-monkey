@@ -105,6 +105,22 @@ test("fast release gate actually executes source-commit and signing-key tests", 
   assert.match(execution, /scripts\/lib\/attack\/attacks\.test\.mjs/);
 });
 
+test("workflows and composite actions select Node 24 and pin external actions", () => {
+  for (const kind of ["workflows", "actions"]) {
+    const root = new URL("../.github/" + kind + "/", import.meta.url);
+    for (const file of readdirSync(root, { recursive: true })) {
+      if (!/\.ya?ml$/.test(file)) continue;
+      const source = readFileSync(new URL(file, root), "utf8");
+      for (const [, version] of source.matchAll(/^\s*node-version:\s*['"]?([^'"\s#]+)/gm)) {
+        assert.equal(version, "24", file);
+      }
+      for (const [, action] of source.matchAll(/^\s*(?:-\s+)?uses:\s*['"]?([^'"\s#]+)/gm)) {
+        if (!action.startsWith("./")) assert.match(action, /@[a-f0-9]{40}$/, file + ": " + action);
+      }
+    }
+  }
+});
+
 test("no workflow builds for Intel Macs", () => {
   const folder = new URL("../.github/workflows/", import.meta.url);
   const files = readdirSync(folder).filter((name) => /\.ya?ml$/.test(name));
