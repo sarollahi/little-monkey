@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release-contract-fast.yml"
+      - ".github/workflows/macos-release-check.yml"
+      - ".github/actions/release-macos/**"
       - ".github/workflows/release.yml"
       - "scripts/**"
       - "extensions/little-monkey-chrome/**"

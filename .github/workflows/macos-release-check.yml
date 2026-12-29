@@ -30,7 +30,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      - name: Verify the disk image against the draft
+      - name: Verify the disk image against GitHub release metadata
         env:
           GH_TOKEN: ${{ github.token }}
           REHEARSAL: ${{ inputs.rehearsal }}

@@ -82,6 +82,20 @@ test("the extension for Safari is released only with the app's own signature", (
   assert.match(workflow.split("uses: tauri-apps/tauri-action@")[1].split("with:")[0], /APPLE_SIGNING_IDENTITY: /);
 });
 
+test("the release sends the verified DMG to AA-Box without giving the Mac draft access", () => {
+  const job = workflow.split("\n  install-macos:\n")[1]?.split(/\n  \w[\w-]*:\n/)[0];
+  assert.match(job, /macos-release-check\.yml/);
+  assert.match(job, /mode: install/);
+  const coordinator = readFileSync(new URL("../.github/workflows/macos-release-check.yml", import.meta.url), "utf8");
+  const mac = readFileSync(new URL("../.github/actions/release-macos/action.yml", import.meta.url), "utf8");
+  assert.match(coordinator, /path: .*runner\.temp.*\/image\.cms/);
+  assert.match(mac, /path: .*runner\.temp.*\/recipient\.pem/);
+  assert.doesNotMatch(mac, /secrets\.|MACOS_HELPER_TOKEN|contents: write/);
+  assert.doesNotMatch(job + coordinator + mac, /continue-on-error|\|\| true/);
+  assert.match(mac, /macos-release-check\.sh receive[^]*system-install\.mjs --confirm-disposable[^]*install-smoke\.mjs --require-clean/);
+  assert.equal((mac.match(/--previous-version "\$PREVIOUS_VERSION"/g) ?? []).length, 2);
+});
+
 test("every release tries its extension in an ordinary Safari, and does not wait for the result", () => {
   const job = workflow.split("\n  safari:\n")[1]?.split(/\n  \w[\w-]*:\n/)[0];
   assert.ok(job, "release.yml has no safari job");

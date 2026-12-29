@@ -98,9 +98,13 @@ JS
       if [[ "$state" == completed ]]; then break; fi
       sleep 15
     done
-    gh api "repos/$helper/actions/runs/$HELPER_RUN" --jq .conclusion | grep -x success
-    gh api "repos/$helper/actions/runs/$HELPER_RUN/jobs" --jq \
-      '.jobs[] | select(.name=="release-macos (macos-latest)") | .conclusion' | grep -x success
+    result=$(gh api "repos/$helper/actions/runs/$HELPER_RUN" --jq .conclusion)
+    mac=$(gh api "repos/$helper/actions/runs/$HELPER_RUN/jobs" --jq \
+      '.jobs[] | select(.name=="release-macos (macos-latest)") | .conclusion')
+    if [[ "$result" != success || "$mac" != success ]]; then
+      echo "::error::macOS $MODE check: ${mac:-missing}, workflow: $result. See https://github.com/$helper/actions/runs/$HELPER_RUN"
+      exit 1
+    fi
     ;;
   *) exit 2 ;;
 esac

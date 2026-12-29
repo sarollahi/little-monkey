@@ -30,6 +30,39 @@ account's runners. So do the runs a person starts by hand with a real mailbox
 (`email-installed-service-e2e.yml`) or on a public IRC server
 (`irc-installed-service-e2e.yml`).
 
+## macOS release checks
+
+The macOS install check and the Safari trial each use a fresh AA-Box Mac.
+`release.yml` calls `macos-release-check.yml` once for each. Publication
+requires the install check. The Safari trial has its own result and does
+not hold up publication. The release build, signing and publication stay
+in the main repository.
+
+1. An Ubuntu job in the main repository downloads just the signed disk
+   image and checks the size and SHA-256 against the draft. It dispatches
+   `release-macos` for the release commit. The group identifies the mode,
+   source run and attempt, expected digest and optional upgrade version.
+2. The helper creates a one-use certificate and uploads only the public
+   certificate. The private key stays in the Mac's temporary directory.
+3. The Ubuntu job takes that certificate from the exact run returned by
+   GitHub. It encrypts the disk image with OpenSSL CMS and uploads only the
+   encrypted image, named for that helper run. Both artifacts expire in a day.
+4. The Mac downloads the image from the specified run, decrypts it, checks
+   the digest before mounting it, and removes the private key. The install
+   check also downloads the previous public DMG for the upgrade. The parent
+   requires both a successful workflow and a successful Mac job.
+
+The release checks use the existing `MACOS_HELPER_TOKEN` on Ubuntu. The
+helper receives no release token or signing secrets. If a runner cannot
+start, rerun the affected job in the **main repository** so the new Mac
+gets a new key and its own encrypted image.
+
+To rehearse the transfer without starting a release, run **Release contract
+fast gate** manually with `macos_rehearsal` selected on a revision whose app
+version has already been published. This workflow has read-only access and
+rejects drafts. It exercises the same handoff, install, upgrade and Safari
+checks on the public image.
+
 ## Why
 
 This account may run 20 jobs at the same time, five of them on macOS. The
