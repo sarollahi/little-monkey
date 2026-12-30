@@ -1393,3 +1393,51 @@ describe('P0 actual subagent tool loop', () => {
       String(message.content).includes('Recipient must be another agent'))).toBe(true);
   });
 });
+
+describe("runSubagentTask / background completion barrier", () => {
+  beforeEach(() => {
+    attemptStreamMock.mockReset();
+    executeToolCallMock.mockReset();
+  });
+
+  function prepare(persistent = false) {
+    const call = toolCall("run_shell");
+    call.function.arguments = JSON.stringify({ command: "build", run_in_background: true, persistent });
+    attemptStreamMock
+      .mockResolvedValueOnce({ content: "", toolCalls: [call], streamError: null, contentStarted: true })
+      .mockResolvedValueOnce({ content: "done", toolCalls: [], streamError: null, contentStarted: true });
+    executeToolCallMock.mockResolvedValueOnce(JSON.stringify({ id: "job-1", status: "running" }));
+  }
+
+  it("waits for successful exit without draining output", async () => {
+    prepare();
+    executeToolCallMock
+      .mockResolvedValueOnce(JSON.stringify({ status: "running" }))
+      .mockResolvedValueOnce(JSON.stringify({ status: "exited", exit_code: 0 }));
+    expect(await runSubagentTask(baseParams({ profile: "code" }))).toBe("done");
+    expect(executeToolCallMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(executeToolCallMock.mock.calls[1][0].function.arguments)).toEqual({ id: "job-1", drain: false });
+  });
+
+  it("does not report success for a failed required job", async () => {
+    prepare();
+    executeToolCallMock.mockResolvedValueOnce(JSON.stringify({ status: "error", exit_code: 1 }));
+    expect(JSON.parse(await runSubagentTask(baseParams({ profile: "code" }))).error).toContain("job-1");
+  });
+
+  it("does not wait for explicitly persistent jobs", async () => {
+    prepare(true);
+    expect(await runSubagentTask(baseParams({ profile: "code" }))).toBe("done");
+    expect(executeToolCallMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports cancellation during the barrier", async () => {
+    prepare();
+    const controller = new AbortController();
+    executeToolCallMock.mockImplementationOnce(async () => {
+      controller.abort();
+      return JSON.stringify({ status: "running" });
+    });
+    expect(JSON.parse(await runSubagentTask(baseParams({ profile: "code", parentSignal: controller.signal }))).error).toContain("Cancelled");
+  });
+});
