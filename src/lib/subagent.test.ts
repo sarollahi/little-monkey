@@ -1431,13 +1431,37 @@ describe("runSubagentTask / background completion barrier", () => {
     expect(executeToolCallMock).toHaveBeenCalledTimes(1);
   });
 
-  it("reports cancellation during the barrier", async () => {
+  it("reports cancellation during the barrier and reclaims the owned job", async () => {
     prepare();
     const controller = new AbortController();
     executeToolCallMock.mockImplementationOnce(async () => {
       controller.abort();
       return JSON.stringify({ status: "running" });
     });
+    executeToolCallMock.mockResolvedValueOnce(JSON.stringify({ status: "killed" }));
     expect(JSON.parse(await runSubagentTask(baseParams({ profile: "code", parentSignal: controller.signal }))).error).toContain("Cancelled");
+    expect(executeToolCallMock.mock.calls[2][0].function.name).toBe("shell_kill");
+    expect(JSON.parse(executeToolCallMock.mock.calls[2][0].function.arguments)).toEqual({ id: "job-1" });
+  });
+
+  it("times out and reclaims a required job that never finishes", async () => {
+    prepare();
+    const clock = vi.spyOn(Date, "now");
+    let now = 1000000;
+    clock.mockImplementation(() => now);
+    executeToolCallMock.mockImplementation(async (call: ToolCall) => {
+      if (call.function.name === "shell_output") {
+        now += 121000;
+        return JSON.stringify({ status: "running" });
+      }
+      return JSON.stringify({ status: "killed" });
+    });
+    try {
+      const result = await runSubagentTask(baseParams({ profile: "code" }));
+      expect(JSON.parse(result).error).toContain("timed out");
+      expect(executeToolCallMock.mock.calls.some(args => args[0].function.name === "shell_kill")).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });
