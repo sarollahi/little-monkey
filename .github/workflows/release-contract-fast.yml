@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release-contract-fast.yml"
+      - ".github/workflows/macos-release-check.yml"
+      - ".github/actions/release-macos/**"
       - ".github/workflows/release.yml"
       - "scripts/**"
       - "extensions/little-monkey-chrome/**"
@@ -15,7 +17,12 @@ on:
       - "src-tauri/tauri.conf.json"
       - "src-tauri/safari/**"
       - "src-tauri/src/m3_runtime_hub.rs"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      macos_rehearsal:
+        type: boolean
+        description: Run both AA-Box checks against an already published version
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +32,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  macos-rehearsal:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_rehearsal
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [install, safari]
+    uses: ./.github/workflows/macos-release-check.yml
+    with:
+      mode: ${{ matrix.mode }}
+      rehearsal: true
+    secrets:
+      MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
+
   contract:
     runs-on: ubuntu-22.04
     timeout-minutes: 15

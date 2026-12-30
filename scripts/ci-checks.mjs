@@ -228,6 +228,8 @@ export const CHECKS = {
     ...on("macos-15", "lora-training", 90, LORA_TRAINING),
     ...on([LINUX, WINDOWS], "lora-training-gguf", 90, LORA_TRAINING_GGUF),
   ],
+  // Only release jobs have a signed disk image. Never select this for a PR.
+  "release-macos": on(MAC, "release-macos", 45, "always"),
   // `sd-runtime-qualification.yml`, which decides by itself when to run.
   "sd-qualification": [
     ...on([LINUX, WINDOWS, MAC], "sd-rust-compile", 45, "always"),

@@ -1,0 +1,58 @@
+name: Check the release disk image on AA-Box
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+      rehearsal:
+        type: boolean
+        default: false
+    secrets:
+      MACOS_HELPER_TOKEN:
+        required: true
+
+# Only this job can read the draft. The Mac gets one encrypted DMG and no
+# credentials for this repository. Each invocation gets its own fresh runner.
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify the disk image against GitHub release metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: bash scripts/macos-release-check.sh prepare
+
+      - name: Start the check and encrypt for that Mac
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
+        run: bash scripts/macos-release-check.sh dispatch
+
+      - name: Send only the encrypted disk image
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: macos-image-${{ steps.dispatch.outputs.run }}
+          path: ${{ runner.temp }}/image.cms
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Require this check to pass on the helper
+        env:
+          GH_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
+          HELPER_RUN: ${{ steps.dispatch.outputs.run }}
+        run: bash scripts/macos-release-check.sh wait
