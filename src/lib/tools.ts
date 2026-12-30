@@ -315,6 +315,10 @@ export const TOOLS: ToolDef[] = [
             description:
               "Optional working directory, relative to the primary workspace folder. Defaults to the primary folder's root. If a secondary folder is attached, prefix the path with its label to run inside it instead, e.g. 'other-folder'.",
           },
+          persistent: {
+            type: 'boolean',
+            description: 'For background commands only: explicitly allow a long-lived service to outlive subagent completion. Otherwise subagents wait for successful exit.',
+          },
           run_in_background: {
             type: 'boolean',
             description:
