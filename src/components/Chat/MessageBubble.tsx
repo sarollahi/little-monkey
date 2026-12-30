@@ -36,6 +36,7 @@ import type { MessageTranslation } from "../../store/sessionStore";
 import { errorMessage } from "../../lib/errors";
 
 export interface MessageBubbleProps {
+  liveStatus?: ReactNode;
   message: ChatMessage;
   /** This message's index in the transcript, passed back to `onEditMessage`
    * and used to build an assistant message's fenced-code-block `ArtifactRef`s
@@ -425,6 +426,7 @@ function UserBubble({
 }
 
 function AssistantMessage({
+  liveStatus,
   content,
   steps,
   sessionId,
@@ -434,6 +436,7 @@ function AssistantMessage({
   translationControls,
   onStartSideTask,
 }: {
+  liveStatus?: ReactNode;
   content: string;
   steps: readonly TurnStep[];
   sessionId: string;
@@ -448,33 +451,36 @@ function AssistantMessage({
   return (
     <div className="group w-full min-w-0">
       <AssistantReply content={content} steps={steps} sessionId={sessionId} messageIndex={index} />
-      <div className="mt-1 flex items-center gap-0.5">
-        {translationControls}
-        <div
-          className={`flex items-center gap-0.5 transition-opacity duration-150 ${pinned ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
-        >
-          <MessageActions
-            text={content}
-            at={at}
-            chapter={chapter}
-            onToggleChapter={(title) =>
-              useSessionStore.getState().updateMessageAt(sessionId, index, { chapter: title })
-            }
-          />
+      <div className="mt-1 flex flex-wrap items-center gap-x-2">
+        {liveStatus}
+        <div className="flex items-center gap-0.5">
+          {translationControls}
+          <div
+            className={`flex items-center gap-0.5 transition-opacity duration-150 ${pinned ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
+          >
+            <MessageActions
+              text={content}
+              at={at}
+              chapter={chapter}
+              onToggleChapter={(title) =>
+                useSessionStore.getState().updateMessageAt(sessionId, index, { chapter: title })
+              }
+            />
+          </div>
+          {onStartSideTask && (
+            <span className="group/action relative">
+              <button
+                type="button"
+                onClick={onStartSideTask}
+                aria-label={t("MessageBubble.startSideTask")}
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-faint opacity-0 transition-all duration-150 hover:bg-surface-2 hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100"
+              >
+                <Split size={13} />
+              </button>
+              <Tooltip text={t("MessageBubble.startSideTask")} hint={t("MessageBubble.startSideTaskHint")} />
+            </span>
+          )}
         </div>
-        {onStartSideTask && (
-          <span className="group/action relative">
-            <button
-              type="button"
-              onClick={onStartSideTask}
-              aria-label={t("MessageBubble.startSideTask")}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-faint opacity-0 transition-all duration-150 hover:bg-surface-2 hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
-            >
-              <Split size={13} />
-            </button>
-            <Tooltip text={t("MessageBubble.startSideTask")} hint={t("MessageBubble.startSideTaskHint")} />
-          </span>
-        )}
       </div>
     </div>
   );
@@ -681,6 +687,7 @@ function TranslationControls({
 const NO_TRANSLATIONS: readonly MessageTranslation[] = [];
 
 function MessageBubble({
+  liveStatus,
   message,
   index,
   sessionId,
@@ -720,6 +727,7 @@ function MessageBubble({
   if (message.role === "assistant") {
     return (
       <AssistantMessage
+        liveStatus={liveStatus}
         content={displayedTranslation?.translatedText ?? textContent(message.content)}
         // Their places are in the original text, not in a translation.
         steps={(!displayedTranslation && message.steps) || NO_STEPS}
