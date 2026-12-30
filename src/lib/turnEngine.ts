@@ -1393,6 +1393,7 @@ async function executeToolCallInner(
     const background = args.run_in_background === true;
     const passthrough = { ...args };
     delete passthrough.run_in_background;
+    delete passthrough.persistent;
     const invocation = invoke(background ? 'tool_run_shell_background' : 'tool_run_shell', passthrough).then(
       stringifyToolResult,
       stringifyToolError,
