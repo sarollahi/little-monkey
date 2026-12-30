@@ -549,6 +549,13 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
          argv is built here",
     ),
     (
+        "daemon/lock.rs",
+        Class::HostUtility,
+        "macOS runs /usr/sbin/lsof with fixed flags, the numeric PID from the old \
+         daemon marker and the profile lock path. The exit test runs only its own \
+         test binary with an exact test name. Neither accepts model-authored arguments.",
+    ),
+    (
         "daemon/mod.rs",
         Class::ManagedService,
         "daemon service lifecycle",
