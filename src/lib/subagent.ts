@@ -633,7 +633,17 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
    * `ChatSession.subagentRunMeta` alongside the transcript, so the
    * Background-tasks drawer and `SubagentRow` keep tokens/timing/status
    * after a restart wipes the transient store. */
-  const finish = (status: 'done' | 'error' | 'cancelled', result: string): string => {
+  const requiredBackgroundJobs = new Set<string>();
+  const finish = async (status: 'done' | 'error' | 'cancelled', result: string): Promise<string> => {
+    // Only reclaim jobs started by this run, never explicitly persistent jobs.
+    if (status !== 'done') {
+      await Promise.allSettled([...requiredBackgroundJobs].map(id =>
+        executeToolCall(
+          { id: crypto.randomUUID(), type: 'function', function: { name: 'shell_kill', arguments: JSON.stringify({ id }) } },
+          parentCheckpointId, runId ?? taskId, emptyMcpRegistry(), undefined,
+        )
+      ));
+    }
     for (const childId of team.children(taskId)) cancelSubagentRun(childId);
     team.finish(taskId);
     activeSubagentControllers.delete(taskId);
@@ -781,7 +791,7 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
     // to signal "explicitly override the def" separately from "inherited".
     const childEffort = resolvedProfile.kind === 'custom' ? (resolvedProfile.def.effort ?? effort) : effort;
     const mcpRegistry = emptyMcpRegistry();
-    const requiredBackgroundJobs = new Set<string>();
+
     // Resolved once, up front — not re-checked every iteration — for the
     // same "never split-brain mid-run" reason `target` itself is passed down
     // rather than re-resolved (see `RunSubagentTaskParams.target`'s doc
@@ -880,7 +890,10 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
             );
             if (signal.aborted) return finish('cancelled', CANCELLED_TOOL_RESULT);
             const state = JSON.parse(result) as { status?: string; exit_code?: number };
-            if (state.status === 'exited' && state.exit_code === 0) break;
+            if (state.status === 'exited' && state.exit_code === 0) {
+              requiredBackgroundJobs.delete(id);
+              break;
+            }
             if (state.status !== 'running') return finish('error', stringifyToolError(new Error(`Required background job ${id} did not succeed: ${state.status ?? 'unknown'}`)));
             await new Promise<void>(resolve => setTimeout(resolve, 250));
           }
@@ -1088,6 +1101,6 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
       )
     );
   } catch (err) {
-    return finish('error', stringifyToolError(err));
+    return finish(signal.aborted ? 'cancelled' : 'error', signal.aborted ? CANCELLED_TOOL_RESULT : stringifyToolError(err));
   }
 }
