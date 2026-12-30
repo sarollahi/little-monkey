@@ -115,7 +115,7 @@ function shape(parameters: JsonSchema) {
 const DESKTOP_ONLY_PARAMETERS: Record<string, string[]> = {
   // Backgrounding a shell needs `shell_output`/`shell_kill` and a panel that
   // shows what runs, so only the desktop's own chats offer it.
-  run_shell: ['run_in_background'],
+  run_shell: ['run_in_background', 'persistent'],
 };
 
 describe('published contract vs the desktop tool definitions', () => {
