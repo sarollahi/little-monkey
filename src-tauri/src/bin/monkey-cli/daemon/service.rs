@@ -1,4 +1,4 @@
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -1788,53 +1788,6 @@ fn windows_quote(value: &str) -> String {
     out
 }
 
-pub struct DaemonLock {
-    path: PathBuf,
-    file: File,
-}
-
-impl DaemonLock {
-    pub fn acquire(path: &Path) -> Result<Self, String> {
-        for _ in 0..2 {
-            match OpenOptions::new().write(true).create_new(true).open(path) {
-                Ok(mut file) => {
-                    writeln!(file, "{}", std::process::id())
-                        .map_err(|error| format!("Failed to write daemon lock: {error}"))?;
-                    file.sync_all()
-                        .map_err(|error| format!("Failed to sync daemon lock: {error}"))?;
-                    restrict_file(path)?;
-                    return Ok(Self {
-                        path: path.to_path_buf(),
-                        file,
-                    });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let pid = std::fs::read_to_string(path)
-                        .ok()
-                        .and_then(|value| value.trim().parse::<u32>().ok());
-                    if pid.is_some_and(process_alive) {
-                        return Err(format!(
-                            "Daemon is already running with pid {}",
-                            pid.unwrap_or_default()
-                        ));
-                    }
-                    std::fs::remove_file(path)
-                        .map_err(|error| format!("Failed to clear stale daemon lock: {error}"))?;
-                }
-                Err(error) => return Err(format!("Failed to create daemon lock: {error}")),
-            }
-        }
-        Err("Could not acquire daemon lock after clearing stale state".to_string())
-    }
-}
-
-impl Drop for DaemonLock {
-    fn drop(&mut self) {
-        let _ = self.file.sync_all();
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
 pub fn process_alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
@@ -1847,14 +1800,8 @@ pub fn process_alive(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
-        Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-            .output()
-            .map(|output| {
-                output.status.success()
-                    && String::from_utf8_lossy(&output.stdout).contains(&pid.to_string())
-            })
-            .unwrap_or(false)
+        // A substring of tasklist output can also match an unrelated PID.
+        little_monkey_lib::process_tree::ProcessIdentity::of(pid).is_some()
     }
 }
 

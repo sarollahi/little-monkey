@@ -35,6 +35,7 @@ pub(crate) mod ingress_store;
 mod interrupted_turns;
 mod issue_to_pr_monitor;
 mod ledger;
+mod lock;
 /// The whole path against a real provider account, agent included.
 #[cfg(test)]
 mod live_agent_e2e;
@@ -94,7 +95,8 @@ use crate::durable_run::{bounded_text, CliRunEventSink, DurableRunRecorder};
 
 use self::engine::{DaemonEngine, OsNotificationAdapter, RealProcessAdapter, SystemClock};
 use self::ledger::SharedLedger;
-use self::service::{DaemonLock, ServiceManager};
+use self::lock::DaemonLock;
+use self::service::ServiceManager;
 use self::store::{
     DaemonConfig, DaemonPaths, DaemonStore, JobState, NewDaemonJob, PendingDelivery,
 };
