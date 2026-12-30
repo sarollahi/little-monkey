@@ -29,3 +29,13 @@ A release carries the files as `little-monkey-chrome-<version>.zip` and `little-
 `key` is the public key that the Chrome Web Store gave the extension (developer dashboard, **Package**, **View public key**). So a copy from the store and one from a folder have the same ID, and the app lets in both. Another key means another ID, which `EXTENSION_ID` in `chrome_bridge.rs` has to follow; a test compares them. Opera's store signs the extension with a key of its own, so the copy from there has another ID, `OPERA_STORE_ID`. The ID of a copy in one more store for Chromium browsers belongs in `chromium_origins`, too.
 
 Tests: `npx vitest run extensions/little-monkey-chrome`
+
+## Live chats
+
+Open the panel, allow the site and choose **Connect tab**. Each turn starts with a
+fresh, permission-checked `chrome_browser` read of the attached tab. Page data
+is untrusted. When Web tools are disabled, the connection is unavailable, or a
+read fails, the turn stops before inference. A connected chat stays scoped to
+that browser even if a different browser starts later. Disconnect starts a fresh
+chat and revokes the old tab binding. Quick questions in the popup remain
+one-time text snapshots.

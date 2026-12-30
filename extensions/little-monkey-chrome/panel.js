@@ -124,6 +124,7 @@ let page = null;
 /** Chrome lets the extension read a page after a click on its icon, or on a
  * site that the user allowed. */
 async function lookAtPage() {
+  if (binding.connected()) return;
   const [tab] = await chrome.tabs.query({ active: true, windowId }).catch(() => []);
   const [found] = tab
     ? await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ url: location.href, title: document.title }) }).catch(() => [])
@@ -163,6 +164,10 @@ find("write").addEventListener("submit", async (event) => {
   find("wrong").textContent = "";
   try {
     const scope = await binding.scope();
+    if (!scope && !find("withPage").checked && !chat) {
+      find("wrong").textContent = "Connect a tab or include the page text before starting a browser chat.";
+      return;
+    }
     const along = scope ? null : await readPage();
     if (along === undefined) {
       await lookAtPage();
@@ -196,6 +201,7 @@ find("show").addEventListener("click", pass("show"));
 find("answerInApp").addEventListener("click", pass("show"));
 find("newChat").addEventListener("click", async () => {
   await binding.detach();
+  await lookAtPage();
   left = chat;
   expecting = false;
   await tell("close");
@@ -207,6 +213,7 @@ find("newChat").addEventListener("click", async () => {
   find("text").focus();
 });
 
+find("detach").onclick = () => find("newChat").click();
 connect();
 const { connected } = await chrome.runtime.sendMessage({ type: "status" });
 find("missing").hidden = connected;
