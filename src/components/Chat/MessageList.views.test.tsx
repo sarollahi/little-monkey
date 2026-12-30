@@ -104,3 +104,18 @@ describe("a turn that waits for an approval", () => {
     act(() => useTurnStatusStore.getState().end("s"));
   });
 });
+
+it("keeps the live timer in the last assistant footer and removes it when finished", () => {
+  act(() => useTurnStatusStore.getState().begin("s"));
+  render(<MessageList sessionId="s" onStartSideTask={vi.fn()} messages={[
+    { role: "user", content: "Go" },
+    { role: "assistant", at: Date.now(), content: "⏳ Resident agent is working…" },
+  ]} />);
+  const reply = screen.getByText(/Resident agent is working/).closest(".group")!;
+  expect(reply.contains(screen.getByText("thinking…"))).toBe(true);
+  expect(reply.querySelector("time")).toBeTruthy();
+  expect(reply.querySelectorAll("button").length).toBeGreaterThanOrEqual(4);
+  act(() => useTurnStatusStore.getState().end("s"));
+  expect(screen.queryByText("thinking…")).toBeNull();
+  expect(reply.querySelector("button")).toBeTruthy();
+});
