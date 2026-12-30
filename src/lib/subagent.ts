@@ -781,6 +781,7 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
     // to signal "explicitly override the def" separately from "inherited".
     const childEffort = resolvedProfile.kind === 'custom' ? (resolvedProfile.def.effort ?? effort) : effort;
     const mcpRegistry = emptyMcpRegistry();
+    const requiredBackgroundJobs = new Set<string>();
     // Resolved once, up front — not re-checked every iteration — for the
     // same "never split-brain mid-run" reason `target` itself is passed down
     // rather than re-resolved (see `RunSubagentTaskParams.target`'s doc
@@ -868,6 +869,22 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
 
       if (attempt.toolCalls.length === 0) {
         if (signal.aborted && attempt.content.length === 0) return finish('cancelled', CANCELLED_TOOL_RESULT);
+        const deadline = Date.now() + 120_000;
+        for (const id of requiredBackgroundJobs) {
+          while (true) {
+            if (signal.aborted) return finish('cancelled', CANCELLED_TOOL_RESULT);
+            if (Date.now() >= deadline) return finish('error', stringifyToolError(new Error(`Background job completion timed out: ${id}`)));
+            const result = await executeToolCall(
+              { id: crypto.randomUUID(), type: 'function', function: { name: 'shell_output', arguments: JSON.stringify({ id, drain: false }) } },
+              parentCheckpointId, runId ?? taskId, mcpRegistry, signal,
+            );
+            if (signal.aborted) return finish('cancelled', CANCELLED_TOOL_RESULT);
+            const state = JSON.parse(result) as { status?: string; exit_code?: number };
+            if (state.status === 'exited' && state.exit_code === 0) break;
+            if (state.status !== 'running') return finish('error', stringifyToolError(new Error(`Required background job ${id} did not succeed: ${state.status ?? 'unknown'}`)));
+            await new Promise<void>(resolve => setTimeout(resolve, 250));
+          }
+        }
         const finalMessage: ChatMessage = { role: 'assistant', content: attempt.content };
         messages = [...messages, finalMessage];
         useSubagentStore.getState().appendMessage(storeKey, finalMessage);
@@ -1004,6 +1021,15 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
             !resultContent.startsWith('{"error"')) {
           const path = toolCallPathArg(toolCall);
           if (path) await params.liveBus.observeReadDurable(storeKey, path);
+        }
+        if (!aborted && allowed && toolCall.function.name === 'run_shell') {
+          try {
+            const args = JSON.parse(toolCall.function.arguments || '{}') as { run_in_background?: boolean; persistent?: boolean };
+            if (args.run_in_background === true && args.persistent !== true) {
+              const job = JSON.parse(resultContent) as { id?: string };
+              if (typeof job.id === 'string') requiredBackgroundJobs.add(job.id);
+            }
+          } catch { /* Invalid tool arguments/results are reported by the tool itself. */ }
         }
         const toolMessage: ChatMessage = {
           role: 'tool',
