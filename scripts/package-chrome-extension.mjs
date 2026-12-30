@@ -40,16 +40,23 @@ export function extensionVersion(root = ROOT, commit = "HEAD") {
 
 /**
  * Packs what is committed, so that a leftover file cannot get into a release.
- * Firefox gets the same files with a manifest of its own. Safari gets them only
- * inside the app (build-safari-extension.mjs).
+ * Match write_extension in chrome_bridge.rs. Firefox has its own manifest,
+ * tools and sidebar. Safari is bundled by build-safari-extension.mjs.
  */
 export function packageExtension(out, browser = "chrome", root = ROOT) {
   mkdirSync(out, { recursive: true });
   const file = join(resolve(out), `little-monkey-${browser}-${extensionVersion(root)}.zip`);
-  const own = browser === "firefox"
-    ? [`--add-virtual-file=manifest.json:${git(root, "show", `HEAD:${FOLDER}/manifest.firefox.json`)}`]
-    : [];
-  const others = [":(exclude)manifest.firefox.json", ":(exclude)manifest.safari.json", ...(own.length ? [":(exclude)manifest.json"] : [])];
+  const own = [];
+  const exclude = ["manifest.safari.json", "manifest.firefox.json", "tools.firefox.js", "open-panel.firefox.js"];
+  if (browser === "firefox") {
+    exclude.push("control.js", "inspect.js");
+    for (const name of ["manifest.json", "tools.js", "open-panel.js"]) {
+      const source = name.replace(".", ".firefox.");
+      own.push(`--add-virtual-file=${name}:${git(root, "show", `HEAD:${FOLDER}/${source}`)}`);
+      exclude.push(name);
+    }
+  }
+  const others = exclude.map((name) => `:(exclude)${name}`);
   git(root, "archive", "--format=zip", "--output", file, ...own, `HEAD:${FOLDER}`, "--", ".", ...others, ...LEFT_OUT);
   return file;
 }

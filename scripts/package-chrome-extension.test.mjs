@@ -52,22 +52,32 @@ const manifest = (version) => JSON.stringify({ version });
 test("the packages hold exactly the files that the app brings along", (context) => {
   const bridge = readFileSync(new URL("../src-tauri/src/chrome_bridge.rs", import.meta.url), "utf8");
   const listed = [...bridge.match(/extension_files!\[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map(([, name]) => name);
-  const expected = listed.filter((name) => name !== "manifest.firefox.json").sort();
   for (const browser of ["chrome", "firefox"]) {
     const file = packageExtension(temporary(context), browser);
     assert.equal(basename(file), `little-monkey-${browser}-${extensionVersion()}.zip`);
-    assert.deepEqual(namesIn(file).sort(), expected);
+    const expected = listed.filter((name) => !name.includes(".firefox.")
+      && (browser !== "firefox" || !["control.js", "inspect.js"].includes(name)));
+    assert.deepEqual(namesIn(file).sort(), expected.sort(), browser);
   }
 });
 
-test("each browser gets its own manifest, as manifest.json", (context) => {
+test("each browser gets its own manifest, tools and panel opener under the shared names", (context) => {
   const { root, commit } = repository(context);
   const firefox = JSON.stringify({ version: "1.0.0", "of-firefox": 'é "quoted"\n' }, null, 2) + "\n";
-  commit({ "manifest.firefox.json": firefox, "manifest.safari.json": manifest("1.0.0") });
+  commit({
+    "manifest.firefox.json": firefox, "manifest.safari.json": manifest("1.0.0"),
+    "tools.js": "chrome", "tools.firefox.js": "firefox",
+    "open-panel.js": "sidePanel", "open-panel.firefox.js": "sidebarAction",
+    "control.js": "debugger", "inspect.js": "debugger",
+  });
   // Its contents, which are stored or packed: sizes are enough to tell them apart.
   for (const [browser, content] of [["chrome", manifest("1.0.0")], ["firefox", firefox]]) {
     const file = packageExtension(temporary(context), browser, root);
-    assert.deepEqual(namesIn(file).sort(), ["manifest.json", "page.js"]);
+    const isFirefox = browser === "firefox";
+    const shared = ["manifest.json", "open-panel.js", "page.js", "tools.js"];
+    assert.deepEqual(namesIn(file).sort(), isFirefox ? shared : [...shared, "control.js", "inspect.js"].sort());
+    assert.equal(sizeIn(file, "tools.js"), (isFirefox ? "firefox" : "chrome").length);
+    assert.equal(sizeIn(file, "open-panel.js"), (isFirefox ? "sidebarAction" : "sidePanel").length);
     assert.equal(sizeIn(file, "manifest.json"), Buffer.byteLength(content), browser);
   }
 });

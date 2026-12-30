@@ -12,7 +12,7 @@ test("Safari gets the files of the other browsers with a manifest of its own", (
   const files = extensionFiles();
   const bridge = read("src-tauri/src/chrome_bridge.rs");
   const listed = [...bridge.match(/extension_files!\[([^\]]+)\]/)[1].matchAll(/"([^"]+)"/g)].map(([, name]) => name);
-  assert.deepEqual(files.map(([, to]) => to).sort(), listed.filter((name) => name !== "manifest.firefox.json").sort());
+  assert.deepEqual(files.map(([, to]) => to).sort(), listed.filter((name) => !name.includes(".firefox.")).sort());
   assert.deepEqual(files.filter(([from, to]) => from !== to), [["manifest.safari.json", "manifest.json"]]);
 });
 

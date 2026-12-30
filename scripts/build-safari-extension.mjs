@@ -32,7 +32,7 @@ const run = (program, ...args) => execFileSync(program, args, { stdio: "inherit"
 /** What Safari gets, by the name it has there. */
 export function extensionFiles(folder = EXTENSION) {
   const names = readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && !/\.test\.js$|\.md$|^manifest(\.firefox)?\.json$/.test(entry.name))
+    .filter((entry) => entry.isFile() && !/\.test\.js$|\.md$|^manifest\.json$|\.firefox\.(js|json)$/.test(entry.name))
     .map((entry) => relative(folder, join(entry.parentPath, entry.name)).split(sep).join("/"));
   return names.map((name) => [name, name === "manifest.safari.json" ? "manifest.json" : name]).sort();
 }
