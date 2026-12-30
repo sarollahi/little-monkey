@@ -77,7 +77,10 @@ fn slots_idle(bytes: &[u8]) -> bool {
 
 async fn idle(port: u16) -> bool {
     let url = format!("http://127.0.0.1:{port}/slots");
-    bounded_response(&reqwest::Client::new(), &url)
+    let Ok(client) = crate::server::bounded_loopback_client() else {
+        return false;
+    };
+    bounded_response(&client, &url)
         .await
         .is_some_and(|body| slots_idle(&body))
 }
@@ -126,7 +129,7 @@ impl ChatPool {
             let server = &entries[index].server;
             (index, server.port, server.alias.clone()?)
         };
-        let client = reqwest::Client::new();
+        let client = crate::server::bounded_loopback_client().ok()?;
         if !server_reports_alias(&client, port, &alias).await {
             return None;
         }

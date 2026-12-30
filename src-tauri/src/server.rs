@@ -2624,7 +2624,7 @@ pub(crate) fn provider_sources_enabled(
         })
 }
 
-fn bounded_loopback_client() -> Result<reqwest::Client, String> {
+pub(crate) fn bounded_loopback_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .no_proxy()
         .connect_timeout(std::time::Duration::from_secs(5))
