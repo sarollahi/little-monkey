@@ -95,6 +95,7 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.json",
     "manifest.firefox.json",
     "background.js",
+    "tab-session.js",
     "tools.js",
     "tools.firefox.js",
     "open-panel.js",
@@ -306,6 +307,77 @@ pub fn has_control() -> bool {
     })
 }
 
+/// A session is a routing hint only. The worker checks its own per-tab grants,
+/// and the runner still prompts for actions. Scope names never come from the model.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BrowserScope {
+    pub id: String,
+    pub tab: u32,
+}
+
+fn scope_path(directory: &Path, chat: &str) -> PathBuf {
+    use sha2::Digest;
+    let key = sha2::Sha256::digest(chat.as_bytes());
+    directory.join(format!("chat-{key:x}.json"))
+}
+
+fn scope_name(scope: &BrowserScope) -> Result<String, String> {
+    let id = uuid::Uuid::parse_str(&scope.id).map_err(|_| "Invalid browser session")?;
+    if scope.tab == 0 {
+        return Err("Invalid tab".into());
+    }
+    Ok(format!("session-{id}"))
+}
+
+fn owner(directory: &Path, scope: &BrowserScope) -> Result<PathBuf, String> {
+    let name = scope_name(scope)?;
+    connections(directory)
+        .into_iter()
+        .filter_map(|path| {
+            if !path.join(&name).is_file() {
+                return None;
+            }
+            Some((helper_requests::helper_since(&path)?, path))
+        })
+        .max()
+        .map(|(_, path)| path)
+        .ok_or_else(|| "Browser session disconnected. Reconnect in the extension.".into())
+}
+
+#[tauri::command]
+pub async fn chrome_bind_chat(chat: String, scope: BrowserScope) -> Result<(), String> {
+    let directory = directory()?;
+    owner(&directory, &scope)?;
+    let bytes = serde_json::to_vec(&scope).map_err(|error| error.to_string())?;
+    atomic_write_private(&scope_path(&directory, &chat), &bytes, true)
+}
+
+pub fn chat_scope(chat: &str) -> Result<Option<BrowserScope>, String> {
+    let directory = directory()?;
+    match fs::read(scope_path(&directory, chat)) {
+        Ok(data) => serde_json::from_slice(&data).map(Some).map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+pub fn scoped_control(scope: &BrowserScope) -> bool {
+    directory()
+        .and_then(|directory| owner(&directory, scope))
+        .is_ok_and(|connection| connection.join(CONTROL).is_file())
+}
+
+pub fn scoped_request(scope: &BrowserScope, action: &Action, contents: &[Vec<u8>]) -> Answer {
+    let connection = owner(&directory()?, scope)?;
+    let mut value = serde_json::to_value(action).map_err(|error| error.to_string())?;
+    value["scope"] = json!(scope);
+    let send = || helper_requests::request(&connection, &value, ANSWER_TIMEOUT, "Chrome");
+    if matches!(action, Action::Upload { .. }) {
+        return with_files(&connection, action, contents, send);
+    }
+    send()
+}
+
 /// Has the extension carry out `action`. Blocks until then.
 pub fn request(action: &Action) -> Answer {
     request_in(&directory()?, action)
@@ -318,20 +390,30 @@ pub fn upload(action: &Action, contents: &[Vec<u8>]) -> Answer {
 }
 
 fn upload_in(directory: &Path, action: &Action, contents: &[Vec<u8>]) -> Answer {
+    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
+    with_files(&connection, action, contents, || {
+        helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome")
+    })
+}
+
+fn with_files(
+    connection: &Path,
+    action: &Action,
+    contents: &[Vec<u8>],
+    send: impl FnOnce() -> Answer,
+) -> Answer {
     let Action::Upload { files, .. } = action else {
         return Err("This step has no files".to_string());
     };
-    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
     let waiting: Vec<PathBuf> = files
         .iter()
-        .filter_map(|note| waiting_file(&connection, &note.file))
+        .filter_map(|note| waiting_file(connection, &note.file))
         .collect();
     let put = waiting
         .iter()
         .zip(contents)
         .try_for_each(|(path, content)| atomic_write_private(path, content, false));
-    let answer =
-        put.and_then(|()| helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome"));
+    let answer = put.and_then(|()| send());
     for path in waiting {
         let _ = fs::remove_file(path);
     }
@@ -588,6 +670,16 @@ fn receive<W: Write + Send + 'static>(
     match message["type"].as_str() {
         // On its own, because the app may take a moment, and answers must not wait.
         Some("ask" | "panel") => {
+            if let Some(scope) = message.get("scope").filter(|value| !value.is_null()) {
+                let registered = serde_json::from_value::<BrowserScope>(scope.clone())
+                    .map_err(|error| error.to_string())
+                    .and_then(|scope| scope_name(&scope))
+                    .and_then(|name| fs::write(own.join(name), []).map_err(|e| e.to_string()));
+                if let Err(error) = registered {
+                    let _ = chrome.send(&json!({ "type": "asked", "id": id, "error": error }));
+                    return;
+                }
+            }
             let (directory, chrome) = (directory.join(QUESTIONS), chrome.clone());
             std::thread::spawn(move || {
                 let mut answer = json!({ "type": "asked", "id": id });
@@ -655,6 +747,8 @@ enum PanelOp {
 struct PanelStep {
     panel: String,
     op: PanelOp,
+    #[serde(default)]
+    scope: Option<BrowserScope>,
     #[serde(default)]
     chat: Option<String>,
     #[serde(default)]
@@ -1686,5 +1780,25 @@ mod tests {
         assert_eq!(fs::read(&new).unwrap(), b"three");
         assert!(!old.exists());
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_registered_connection_can_serve_bound_actions() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let scope = BrowserScope { id: uuid::Uuid::new_v4().to_string(), tab: 4 };
+        assert!(owner(&root, &scope).is_err());
+        let path = root.join(CONNECTIONS).join("test");
+        helper_requests::open(&path).unwrap();
+        assert!(owner(&root, &scope).is_err());
+        fs::write(path.join(scope_name(&scope).unwrap()), []).unwrap();
+        assert_eq!(owner(&root, &scope).unwrap(), path);
+        assert!(scope_name(&BrowserScope { id: "../invalid".into(), tab: 4 }).is_err());
+        assert_eq!(scope_path(&root, "../chat").parent(), Some(root.as_path()));
+        fs::remove_dir_all(root).unwrap();
     }
 }

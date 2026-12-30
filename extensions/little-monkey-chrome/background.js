@@ -1,3 +1,4 @@
+import { resolveSession } from "./tab-session.js";
 /**
  * Connects Chrome with the Little Monkey app on this computer. Chrome starts the
  * app's own small program for it (native messaging), so nothing listens on the
@@ -136,6 +137,11 @@ async function stopWaiting(site) {
 // ------------------------------------------------------------ the agent's steps
 
 async function carryOut(action) {
+  if (action.scope) {
+    const scoped = await resolveSession(action.scope, action);
+    if (action.action === "tabs") return scoped;
+    action = scoped;
+  }
   switch (action.action) {
     case "tabs": return tabs();
     case "open": return open(action);

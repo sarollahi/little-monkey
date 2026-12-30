@@ -1622,7 +1622,7 @@ async fn execute_tool_call(
         }
         chrome_tool::NAME if options.beside_the_app => {
             let files = options.remote_workspace.is_none();
-            chrome_tool::run(state, perms, &args, options.pictures, files).await
+            chrome_tool::run(state, perms, &args, options.pictures, files, &options.chat_id).await
         }
         simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {
@@ -2314,6 +2314,7 @@ async fn run_tool_loop(
         }
         tools_vec.extend(browser_panel_tool::definition(options.pictures));
         tools_vec.extend(chrome_tool::definition(
+            &options.chat_id,
             perms,
             options.pictures,
             options.remote_workspace.is_none(),

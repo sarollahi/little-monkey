@@ -1,3 +1,4 @@
+import { mountBinding } from "./tab-session.js";
 /**
  * A chat beside the page. The app has it and does all the work; this shows
  * what the app tells, and passes on what the user writes. A question of the
@@ -19,6 +20,7 @@ find("text").setAttribute("aria-label", text("write"));
 
 /** The window with the page. This may be a window of its own; see popup.js. */
 const windowId = Number(new URLSearchParams(location.search).get("beside")) || (await chrome.windows.getCurrent()).id;
+const binding = await mountBinding(windowId);
 const kept = `chat${windowId}`;
 const panel = crypto.randomUUID();
 let chat = (await chrome.storage.session.get(kept))[kept] ?? null;
@@ -160,14 +162,15 @@ find("write").addEventListener("submit", async (event) => {
   find("send").disabled = true;
   find("wrong").textContent = "";
   try {
-    const along = await readPage();
+    const scope = await binding.scope();
+    const along = scope ? null : await readPage();
     if (along === undefined) {
       await lookAtPage();
       find("wrong").textContent = text("pageChanged");
       return;
     }
     expecting = true;
-    if (await tell("send", { text: written, page: along })) {
+    if (await tell("send", { text: written, page: along, scope })) {
       expecting = false;
       find("wrong").textContent = text("askFailed");
       return;
@@ -177,6 +180,8 @@ find("write").addEventListener("submit", async (event) => {
       sent = along.url;
       find("withPage").checked = false;
     }
+  } catch (error) {
+    find("wrong").textContent = error.message;
   } finally {
     sending = false;
     find("send").disabled = false;
@@ -190,6 +195,7 @@ find("stop").addEventListener("click", pass("stop"));
 find("show").addEventListener("click", pass("show"));
 find("answerInApp").addEventListener("click", pass("show"));
 find("newChat").addEventListener("click", async () => {
+  await binding.detach();
   left = chat;
   expecting = false;
   await tell("close");
