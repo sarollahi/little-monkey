@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { lazy } from "../../app/lazy";
-import { Check, ChevronDown, Plus, Search, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Loader2, Plus, Search, TriangleAlert } from "lucide-react";
 
 import { providerIsConnected, useModelStore, type CloudModelRetirementWarning } from "../../store/modelStore";
 import type { ModelInfo, OllamaModelInfo } from "../../store/modelStore";
@@ -48,7 +48,8 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
   const active = useModelStore((s) => s.active);
   const activeProvider = useModelStore((s) => s.activeProvider);
   const activeOllamaModel = useModelStore((s) => s.activeOllamaModel);
-  const start = useModelStore((s) => s.start);
+  const selectLocal = useModelStore((s) => s.selectLocal);
+  const starting = useModelStore((s) => s.activeProvider === "local" && s.llamaStatus === "starting");
   const useOllamaModel = useModelStore((s) => s.useOllamaModel);
   const providers = useModelStore((s) => s.providers);
   const providerModels = useModelStore((s) => s.providerModels);
@@ -153,7 +154,7 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
   }
 
   function handleSelectLocal(model: ModelInfo) {
-    start(model).catch((error) => {
+    selectLocal(model).catch((error) => {
       console.error("Failed to start local model", error);
     });
     closePicker();
@@ -183,8 +184,10 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
           onClick={() => setOpen((prev) => !prev)}
           aria-haspopup="true"
           aria-expanded={open}
+          aria-busy={starting}
           className="flex w-full cursor-pointer items-center gap-1 text-xs font-mono text-muted hover:text-foreground"
         >
+          {starting && <Loader2 size={12} className="shrink-0 animate-spin" aria-label={t("ModelCard.statusStarting")} />}
           {label ? <span className="truncate">{label}</span> : <span className="truncate text-faint">{t("ModelSwitcher.noModel")}</span>}
           {activeRetirement && (
             <span className="shrink-0" title={retirementTooltip(t, activeRetirement)}>

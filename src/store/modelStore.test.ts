@@ -550,7 +550,9 @@ describe("start", () => {
         : Promise.resolve(undefined),
     );
 
-    await useModelStore.getState().start(mlxModel);
+    const starting = useModelStore.getState().start(mlxModel);
+    expect(useModelStore.getState()).toMatchObject({ active: mlxModel, llamaStatus: "starting" });
+    await starting;
 
     expect(invokeMock).toHaveBeenCalledWith("mlx_chat_start", { modelPath: mlxModel.path });
     // llama-server loads GGUF files; it must never be handed a directory.

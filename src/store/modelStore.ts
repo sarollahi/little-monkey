@@ -398,7 +398,9 @@ export interface ModelStore {
     expectedSha256: string,
     expectedProjectorSha256?: string,
   ) => Promise<ModelInfo>;
-  /** Start llama-server on the given (installed) model. */
+  localContextLimit: number | null;
+  selectLocal: (model: ModelInfo) => Promise<void>;
+  /** Explicitly start or restart the local engine. */
   start: (model: ModelInfo) => Promise<void>;
   /** Stop the running llama-server process. */
   stop: () => Promise<void>;
@@ -540,18 +542,19 @@ async function fetchProviderModelRetirements(
  * write what it says back so the mirror converges instead of drifting.
  */
 async function currentMlxChat(
-  set: (partial: Partial<ModelStore>) => void,
+  set?: (partial: Partial<ModelStore>) => void,
+  fallback: MlxChatStatus | null = null,
 ): Promise<MlxChatStatus | null> {
   try {
     const status = await invoke<MlxChatStatus>("mlx_chat_status");
     const resolved = status.running ? status : null;
-    set({ mlxChat: resolved });
+    set?.({ mlxChat: resolved });
     return resolved;
   } catch (error) {
     // An unreachable runtime is not evidence that nothing is loaded, so leave
     // the mirror alone and let the caller fall back to it.
     console.error("Failed to read MLX chat status", error);
-    return null;
+    return fallback;
   }
 }
 
@@ -602,6 +605,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
       invoke<ModelInfo[]>("models_list_installed"),
     ]);
     set({ curated, installed });
+    if (get().llamaStatus === "starting") return;
 
     // Best-effort sync of the live llama-server status, so the UI reflects
     // reality (e.g. after a fresh app launch) without requiring a separate
@@ -623,6 +627,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     if (get().active?.runtime === "mlx") return;
     try {
       const status = await invoke<LlamaStatusEvent>("llama_status");
+      if (get().llamaStatus === "starting" || get().active?.runtime === "mlx") return;
       set((state) => ({
         llamaStatus: status.status,
         llamaVisionEnabled: status.vision_enabled === true,
@@ -688,6 +693,24 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     return model;
   },
 
+  localContextLimit: null,
+  // Provider changes leave the local engine resident. A picker selection can
+  // reuse it, while explicit starts still apply changed runtime settings.
+  selectLocal: async (model) => {
+    const state = get();
+    if (model.path && state.active?.path === model.path &&
+        (state.llamaStatus === "starting" || state.llamaStatus === "ready") &&
+        (state.llamaStatus === "starting" || (model.components?.projector?.path ?? null) === state.llamaProjectorPath) &&
+        !model.components?.projector?.missing) {
+      if (state.activeProvider !== "local") {
+        set({ activeProvider: "local" });
+        useUsageStore.getState().setContextLimit(state.localContextLimit);
+      }
+      return;
+    }
+    await state.start(model);
+  },
+
   start: async (model) => {
     if (!model.path) {
       throw new Error(`Model "${model.name}" has not been downloaded yet`);
@@ -697,11 +720,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     // later step — `resolveBaseUrl`, streaming, tools — reads that endpoint
     // exactly the way it reads llama-server's, so only the start differs.
     if (model.runtime === "mlx") {
-      // The MLX runtime serves one fixed port, so starting a second model
-      // while the first still holds it fails with `ModelAlreadyRunning`
-      // instead of switching models. Read the running endpoint before the
-      // optimistic `set` below clears it.
-      const runningMlx = (await currentMlxChat(set)) ?? get().mlxChat;
+      const previousMlx = get().mlxChat;
       set({
         active: model,
         llamaStatus: "starting",
@@ -712,6 +731,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         mlxChat: null,
       });
       try {
+        const runningMlx = await currentMlxChat(undefined, previousMlx);
         if (runningMlx?.running && runningMlx.modelPath !== model.path) {
           await invoke("mlx_chat_stop");
         }
@@ -727,7 +747,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         // which is more use than the installer's.
         await useRuntimeHubStore.getState().ensureMlxRuntime().catch(() => {});
         const status = await invoke<MlxChatStatus>("mlx_chat_start", { modelPath: model.path });
-        set({ mlxChat: status, llamaStatus: "ready", llamaVisionEnabled: status.vision });
+        set({ mlxChat: status, localContextLimit: null, llamaStatus: "ready", llamaVisionEnabled: status.vision });
       } catch (err) {
         set({ llamaStatus: "error", llamaError: errorMessage(err), mlxChat: null });
         throw err;
@@ -776,7 +796,8 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     }
     // The context limit for a local model is exactly the ctx_size it was
     // started with.
-    useUsageStore.getState().setContextLimit(resolvedCtxSize);
+    set({ localContextLimit: resolvedCtxSize });
+    if (get().activeProvider === "local") useUsageStore.getState().setContextLimit(resolvedCtxSize);
   },
 
   stop: async () => {

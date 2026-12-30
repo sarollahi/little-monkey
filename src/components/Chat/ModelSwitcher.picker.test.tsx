@@ -27,6 +27,8 @@ function seed(overrides: Record<string, unknown> = {}) {
   useModelStore.setState({
     installed: [localModel, { ...localModel, id: "embed", name: "Embed Model", kind: "embedding" as const }],
     active: null,
+    llamaStatus: "stopped",
+    start: useModelStore.getInitialState().start,
     activeProvider: "local",
     activeOllamaModel: null,
     activeProviderId: null,
@@ -61,6 +63,17 @@ const searchBox = () => screen.queryByPlaceholderText("ComparePicker.searchPlace
 describe("ModelSwitcher dropdown", () => {
   beforeEach(() => seed());
   afterEach(cleanup);
+
+  it.each(["ready", "starting"])("reuses a %s local model when returning from another provider", (llamaStatus) => {
+    const start = vi.fn();
+    seed({ active: localModel, activeProvider: "ollama", activeOllamaModel: "llama3:8b", llamaStatus, start });
+    render(<ModelSwitcher />);
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByText("Qwen Local"));
+    expect(useModelStore.getState().activeProvider).toBe("local");
+    expect(start).not.toHaveBeenCalled();
+    expect(trigger().getAttribute("aria-busy")).toBe(String(llamaStatus === "starting"));
+  });
 
   it("offers local chat models and never embedding-only ones", () => {
     render(<ModelSwitcher />);

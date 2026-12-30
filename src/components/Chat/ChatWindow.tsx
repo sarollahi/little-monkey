@@ -280,7 +280,7 @@ export async function switchModelFromSlash(selector: string): Promise<string> {
     candidates.push({
       canonical: `local:${model.id}`,
       aliases: [model.id, model.name].map((value) => value.toLowerCase()),
-      activate: async () => state.start(model),
+      activate: async () => state.selectLocal(model),
     });
   }
   for (const model of state.ollamaModels) {
@@ -1252,21 +1252,29 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       });
       return;
     }
-    if (startingComparison || startingCrew || preparingTurnRef.current || localModelStarting) return;
+    if (startingComparison || startingCrew || preparingTurnRef.current) return;
 
     const modelAttachments = attachments.filter((attachment) => !isPastedTextPath(attachment.path));
 
     // Read now rather than from this render: a turn that ended in between
     // would never pick the message up.
-    if (turnBusy(sessionId)) {
+    const model = useModelStore.getState();
+    const starting = model.activeProvider === "local" && model.llamaStatus === "starting";
+    const busy = turnBusy(sessionId);
+    if (busy || starting) {
+      if (starting && !model.active?.path) return;
       // These start a run of their own and need the chat to be idle.
       if (crewId || compareTargets.length >= 2) return;
-      useMessageQueueStore.getState().add(sessionId, {
+      const queue = useMessageQueueStore.getState();
+      const first = !queue.queues[sessionId]?.length;
+      queue.add(sessionId, {
+        localModelPath: starting ? model.active?.path ?? undefined : undefined,
         text: semanticText,
         attachments: modelAttachments,
         ultracode: ultracodeMode,
         draft: { input: settledInput, attachments, pastedPlacements: settledPlacements },
       });
+      if (first && !busy) void sendNextQueued(sessionId);
       setInput("");
       setAttachments([]);
       setPastedPlacements([]);
@@ -1349,7 +1357,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       ultracodeMode,
       { input: settledInput, attachments: pendingAttachments, pastedPlacements: settledPlacements },
     );
-  }, [input, startingComparison, startingCrew, ultracodeMode, attachments, pastedPlacements, crewId, compareTargets, resizeTextarea, sendTurn, sessionId, prepareTurnInstructions, executeBuiltIn, appendCommandNotice, localModelStarting, setInput, recoveryOnly]);
+  }, [input, startingComparison, startingCrew, ultracodeMode, attachments, pastedPlacements, crewId, compareTargets, resizeTextarea, sendTurn, sessionId, prepareTurnInstructions, executeBuiltIn, appendCommandNotice, setInput, recoveryOnly]);
 
   useEffect(() => {
     if (!sendDraft) return;
@@ -1882,6 +1890,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
         <QueuedMessages
           sessionId={sessionId}
           running={sending}
+          starting={localModelStarting}
           canEdit={!input.trim() && attachments.length === 0}
           onEdit={handleEditQueued}
         />
@@ -2195,7 +2204,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
                 <button
                   type="button"
                   onClick={talkActive ? stopTalk : sending ? handleStop : showTalkButton ? startTalk : handleSend}
-                  disabled={!talkActive && ((!sending && recoveryOnly) || preparingTurn || startingComparison || startingCrew || localModelStarting || (!sending && !showTalkButton && !input.trim() && !hasPastedTextDraft))}
+                  disabled={!talkActive && ((!sending && recoveryOnly) || preparingTurn || startingComparison || startingCrew || (!sending && localModelStarting && (showTalkButton || Boolean(crewId) || compareTargets.length >= 2)) || (!sending && !showTalkButton && !input.trim() && !hasPastedTextDraft))}
                   aria-label={talkActive
                     ? t("ChatWindow.talkStopAriaLabel")
                     : sending

@@ -7,6 +7,7 @@
  * answer. After a stop, an error, or a question to the user it waits, because
  * what was queued was written for a different outcome.
  */
+import { useModelStore } from "../store/modelStore";
 import { useMessageQueueStore } from "../store/messageQueueStore";
 import { sessionMessages, useSessionStore } from "../store/sessionStore";
 import { awaitsPlanApproval } from "../components/Chat/sessionStatus";
@@ -45,6 +46,27 @@ export async function sendNextQueued(sessionId: string): Promise<void> {
   const next = queue.queues[sessionId]?.[0];
   if (!next) return;
 
+  // Bind automatic delivery to the local selection at submission. A failed
+  // start or a provider change leaves the draft available for explicit retry.
+  const path = next.localModelPath;
+  const localStatus = () => {
+    const model = useModelStore.getState();
+    return model.activeProvider === "local" && model.active?.path === path
+      ? model.llamaStatus : null;
+  };
+  if (path && localStatus() === "starting") {
+    const unsubscribe = useModelStore.subscribe(() => {
+      if (localStatus() === "starting") return;
+      unsubscribe();
+      const head = useMessageQueueStore.getState().queues[sessionId]?.[0];
+      if (localStatus() === "ready" && head?.localModelPath === path) {
+        void sendNextQueued(sessionId);
+      }
+    });
+    return;
+  }
+  if (path && localStatus() !== "ready") return;
+
   queue.setDispatching(sessionId, next.id);
   queue.setFailure(sessionId, null);
   const messagesBefore = sessionMessages(sessionId).length;
@@ -52,7 +74,7 @@ export async function sendNextQueued(sessionId: string): Promise<void> {
     await startInWorktree(sessionId, next.text);
     const { invocations, availableSkills } = await prepareTurnInstructions(next.text);
     // It may have been taken back for editing in the meantime.
-    if (!queue.remove(sessionId, next.id)) {
+    if ((path && localStatus() !== "ready") || !queue.remove(sessionId, next.id)) {
       queue.setDispatching(sessionId, null);
       return;
     }
@@ -73,7 +95,7 @@ export function sendQueuedNow(sessionId: string, id: string): void {
   const queue = useMessageQueueStore.getState();
   const message = queue.queues[sessionId]?.find((candidate) => candidate.id === id);
   if (!message) return;
-  queue.putFirst(sessionId, message);
+  queue.putFirst(sessionId, { ...message, localModelPath: undefined });
   if (useSessionStore.getState().runningTurns[sessionId]) {
     replacing.add(sessionId);
     stopTurn(sessionId);

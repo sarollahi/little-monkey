@@ -512,7 +512,8 @@ async fn spawn_and_wait_healthy(
     // exits early, or we hit the 60s timeout.
     let client = reqwest::Client::new();
     let health_url = format!("http://127.0.0.1:{port}/health");
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(60);
     let mut ready = false;
     let mut failure: Option<String> = None;
 
@@ -540,7 +541,13 @@ async fn spawn_and_wait_healthy(
             }
         }
 
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        // Detect quick starts promptly, then back off for larger models.
+        let delay_ms = match started.elapsed().as_millis() {
+            0..=500 => 50,
+            501..=5000 => 150,
+            _ => 500,
+        };
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
     }
 
     if ready {
@@ -817,17 +824,18 @@ pub async fn llama_start(
             .refuse_during_training()?;
     }
     let verification_path = PathBuf::from(&model_path);
-    tokio::task::spawn_blocking(move || {
-        crate::model_sources::verify_managed_model_for_runtime(&verification_path)
-    })
-    .await
-    .map_err(|error| format!("Managed model verification task failed: {error}"))??;
+    let (verification, cards) = tokio::join!(
+        tokio::task::spawn_blocking(move || {
+            crate::model_sources::verify_managed_model_for_runtime(&verification_path)
+        }),
+        crate::graphics_cards::placement_for_start(app.path().resource_dir().ok()),
+    );
+    verification.map_err(|error| format!("Managed model verification task failed: {error}"))??;
     if let Some(projector_path) = projector_path.as_deref() {
         crate::models::verify_projector_for_runtime(&app, &model_path, projector_path)?;
     }
 
-    let cards =
-        crate::graphics_cards::placement_for_start(app.path().resource_dir().ok()).await?;
+    let cards = cards?;
     let binary = match cards.as_ref() {
         Some(cards) => cards.binary.to_string_lossy().into_owned(),
         None => find_llama_server_binary_for_app(&app)?,
