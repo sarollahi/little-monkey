@@ -6,8 +6,13 @@ const invokeMock = vi.fn();
 // normal `let`/`var` closed over by a hoisted `vi.mock` factory is a
 // *different* binding than the one this file's test bodies read later.
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args), isTauri: () => true }));
+const events = vi.hoisted(() => new Map<string, (event: unknown) => void>());
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: () => Promise.resolve(() => {}),
+  listen: (name: string, handler: (event: unknown) => void) => {
+    // Later storage tests reload the module. Keep the listener for the original store.
+    if (!events.has(name)) events.set(name, handler);
+    return Promise.resolve(() => {});
+  },
 }));
 
 import {
@@ -714,4 +719,17 @@ describe("start", () => {
     expect(useModelStore.getState().mlxChat).toBeNull();
     expect(useModelStore.getState().llamaStatus).toBe("stopped");
   });
+});
+
+it("keeps the most recent selection while an earlier local start finishes", () => {
+  const first = makeModel();
+  const next = makeModel({ path: "/models/next.gguf" });
+  useModelStore.setState({ installed: [first, next], active: next, llamaStatus: "starting" });
+  const ready = (model: ModelInfo) => events.get("llama://status")!({
+    payload: { status: "ready", model_path: model.path },
+  });
+  ready(first);
+  expect(useModelStore.getState()).toMatchObject({ active: next, llamaStatus: "starting" });
+  ready(next);
+  expect(useModelStore.getState()).toMatchObject({ active: next, llamaStatus: "ready" });
 });

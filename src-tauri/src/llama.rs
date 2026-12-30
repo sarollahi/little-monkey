@@ -18,6 +18,8 @@
 //! never has to fight the chat model for the same server slot, and so
 //! stopping/restarting one never interrupts the other.
 
+pub mod pool;
+
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -164,6 +166,10 @@ pub fn embed_server_args(model_path: &str, alias: &str) -> Vec<String> {
 
 /// In-memory state for a managed `llama-server` child process.
 pub struct LlamaState {
+    estimated_bytes: u64,
+    pid_record: Option<String>,
+    alias: Option<String>,
+    launch: Option<pool::Launch>,
     pub process: Option<std::process::Child>,
     stderr_tail: Option<Arc<Mutex<String>>>,
     pub port: u16,
@@ -183,6 +189,10 @@ pub struct LlamaState {
 impl Default for LlamaState {
     fn default() -> Self {
         LlamaState {
+            estimated_bytes: 0,
+            pid_record: None,
+            alias: None,
+            launch: None,
             process: None,
             stderr_tail: None,
             port: CHAT_PORT,
@@ -330,16 +340,22 @@ pub async fn server_reports_alias(
     expected_alias: &str,
 ) -> bool {
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
+    bounded_response(client, &models_url)
+        .await
+        .is_some_and(|bytes| models_payload_reports_alias(&bytes, expected_alias))
+}
+
+async fn bounded_response(client: &reqwest::Client, models_url: &str) -> Option<Vec<u8>> {
     let mut response =
         match crate::egress::send(client.get(models_url).timeout(Duration::from_secs(2))).await {
             Ok(response) if response.status().is_success() => response,
-            _ => return false,
+            _ => return None,
         };
     if response
         .content_length()
         .is_some_and(|length| length > MAX_MODELS_RESPONSE_BYTES as u64)
     {
-        return false;
+        return None;
     }
 
     let mut bytes = Vec::new();
@@ -347,14 +363,14 @@ pub async fn server_reports_alias(
         let chunk = match response.chunk().await {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
-            Err(_) => return false,
+            Err(_) => return None,
         };
         if bytes.len().saturating_add(chunk.len()) > MAX_MODELS_RESPONSE_BYTES {
-            return false;
+            return None;
         }
         bytes.extend_from_slice(&chunk);
     }
-    models_payload_reports_alias(&bytes, expected_alias)
+    Some(bytes)
 }
 
 /// Reports a startup failure when the child exited or disappeared from the
@@ -598,13 +614,6 @@ async fn spawn_and_wait_healthy(
     }
 }
 
-/// Start the chat `llama-server` process for the given model, waiting for it
-/// to report healthy (or fail/time out). `ctx_size` is optional — omit it
-/// (as every normal "Start" click does) to auto-size the context window from
-/// the model's own GGUF metadata via [`resolve_ctx_size`] instead of one
-/// fixed number for every model. Returns the context size it actually
-/// launched with, so the caller can reflect the real limit (not a guess) in
-/// its own UI.
 /// Where the managed chat server's process id is recorded between runs.
 ///
 /// Profile-scoped like everything else the app owns, so two profiles never reap
@@ -615,21 +624,23 @@ fn chat_server_pid_path(app: &AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join("llama-chat-server.pid"))
 }
 
-/// Writes down the server this start launched, as `pid port start_time`.
-///
-/// The port is in the record because the port is no longer fixed: a later start
-/// that only knew to look at [`CHAT_PORT`] would call a fallback-port orphan's
-/// record stale and drop it, stranding the process it named. The start time is
-/// in the record because a pid alone is not an identity — after a reboot the
-/// same number belongs to something else entirely, and the reap kills a process
-/// group.
-fn record_chat_server_pid(app: &AppHandle, pid: u32, port: u16) {
+fn pid_record(server: &LlamaState) -> Option<String> {
+    let pid = server.process.as_ref()?.id();
+    let port = server.port;
+    Some(match crate::process_tree::ProcessIdentity::of(pid) {
+        Some(identity) => format!("{pid} {port} {}", identity.start_time),
+        None => format!("{pid} {port}"),
+    })
+}
+
+// One line per owned child, including parked servers on fallback ports.
+fn record_chat_servers(app: &AppHandle, state: &AppState) {
     if let Some(path) = chat_server_pid_path(app) {
-        let record = match crate::process_tree::ProcessIdentity::of(pid) {
-            Some(identity) => format!("{pid} {port} {}", identity.start_time),
-            None => format!("{pid} {port}"),
-        };
-        let _ = std::fs::write(path, record);
+        let mut records = state.chat_pool.records();
+        if let Ok(server) = state.llama.lock() {
+            records.extend(server.pid_record.clone());
+        }
+        let _ = crate::m4_runtime::atomic_write_private(&path, records.join("\n").as_bytes(), true);
     }
 }
 
@@ -684,14 +695,31 @@ fn forget_chat_server_pid(app: &AppHandle) {
 /// that record names — a recorded pid that has since been recycled onto an
 /// unrelated process is left alone.
 ///
-/// Returns the port it signalled a process on, so the caller can wait for that
-/// port to actually come free.
-async fn reap_recorded_chat_server(app: &AppHandle) -> Option<u16> {
-    let path = chat_server_pid_path(app)?;
-    let recorded = std::fs::read_to_string(&path).ok()?;
+/// Wait briefly for each signalled process to release its listening port.
+async fn reap_recorded_chat_servers(app: &AppHandle) {
+    let Some(path) = chat_server_pid_path(app) else {
+        return;
+    };
+    let Ok(records) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    for recorded in records.lines() {
+        let Some(port) = reap_record(recorded).await else {
+            continue;
+        };
+        for _ in 0..20 {
+            if !port_occupied(port).await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+async fn reap_record(recorded: &str) -> Option<u16> {
     // The port comes out of the record, not out of this start: the orphan may be
     // sitting on a fallback port this start would never think to look at.
-    let parsed = parse_pid_record(&recorded);
+    let parsed = parse_pid_record(recorded);
     let occupied = match parsed {
         Some((_, recorded_port, _)) => port_occupied(recorded_port).await,
         None => false,
@@ -703,7 +731,7 @@ async fn reap_recorded_chat_server(app: &AppHandle) -> Option<u16> {
             .is_some_and(|identity| identity.start_time == start_time),
         _ => true,
     };
-    match record_disposition(&recorded, occupied, still_the_recorded_process) {
+    match record_disposition(recorded, occupied, still_the_recorded_process) {
         RecordDisposition::Kill(pid) => {
             if crate::os_signal::kill_process_group(pid).is_err() {
                 // Left on disk deliberately: the signal did not land, so the
@@ -711,13 +739,9 @@ async fn reap_recorded_chat_server(app: &AppHandle) -> Option<u16> {
                 // start should get the same chance at it.
                 return None;
             }
-            let _ = std::fs::remove_file(&path);
             parsed.map(|(_, recorded_port, _)| recorded_port)
         }
-        RecordDisposition::Forget => {
-            let _ = std::fs::remove_file(&path);
-            None
-        }
+        RecordDisposition::Forget => None,
     }
 }
 
@@ -804,6 +828,13 @@ fn record_disposition(
     RecordDisposition::Kill(pid)
 }
 
+/// Start the chat `llama-server` process for the given model, waiting for it
+/// to report healthy (or fail/time out). `ctx_size` is optional — omit it
+/// (as every normal "Start" click does) to auto-size the context window from
+/// the model's own GGUF metadata via [`resolve_ctx_size`] instead of one
+/// fixed number for every model. Returns the context size it actually
+/// launched with, so the caller can reflect the real limit (not a guess) in
+/// its own UI.
 #[tauri::command]
 pub async fn llama_start(
     app: AppHandle,
@@ -817,70 +848,125 @@ pub async fn llama_start(
     if embeddings && projector_path.is_some() {
         return Err("A multimodal projector cannot be used when the chat server is started in embedding mode".to_string());
     }
+    let pool = &state.chat_pool;
+    let _gate = pool.gate.lock().await;
     // On a Mac the trainer and `llama.cpp` fit next to each other.
     if !cfg!(target_os = "macos") {
         app.state::<crate::m3_commands::M3CommandState>()
             .mlx_ownership
             .refuse_during_training()?;
     }
-    let verification_path = PathBuf::from(&model_path);
-    let (verification, cards) = tokio::join!(
+    if pool.first_start() {
+        reap_recorded_chat_servers(&app).await;
+    }
+    let resolved_ctx_size = resolve_ctx_size(ctx_size, Path::new(&model_path));
+    let adapter = {
+        let data = app.profile_data_dir().map_err(|error| error.to_string())?;
+        let model = PathBuf::from(&model_path);
+        tokio::task::spawn_blocking(move || crate::lora_training::llama_arguments(&data, &model))
+            .await
+            .map_err(|error| error.to_string())??
+    };
+    // A warm switch only changes routing to an existing verified child.
+    // Every new process must verify the payload before it can be spawned.
+    let verify = || async {
+        let path = PathBuf::from(&model_path);
         tokio::task::spawn_blocking(move || {
-            crate::model_sources::verify_managed_model_for_runtime(&verification_path)
-        }),
-        crate::graphics_cards::placement_for_start(app.path().resource_dir().ok()),
+            crate::model_sources::verify_managed_model_for_runtime(&path)
+        })
+        .await
+        .map_err(|error| format!("Managed model verification task failed: {error}"))??;
+        if let Some(projector) = projector_path.as_deref() {
+            crate::models::verify_projector_for_runtime(&app, &model_path, projector)?;
+        }
+        Ok::<(), String>(())
+    };
+    let placement = crate::graphics_cards::placement_for_start(app.path().resource_dir().ok());
+    let candidate = pool.has_candidate(&model_path) && adapter.is_empty();
+    let cards = if candidate {
+        placement.await?
+    } else {
+        let (verified, cards) = tokio::join!(verify(), placement);
+        verified?;
+        cards?
+    };
+    let args = chat_server_args(
+        &model_path,
+        projector_path.as_deref(),
+        0,
+        resolved_ctx_size,
+        gpu_layers,
+        embeddings,
+        "",
+        cards.as_ref(),
     );
-    verification.map_err(|error| format!("Managed model verification task failed: {error}"))??;
-    if let Some(projector_path) = projector_path.as_deref() {
-        crate::models::verify_projector_for_runtime(&app, &model_path, projector_path)?;
+    let mut files = vec![model_path.as_str()];
+    files.extend(projector_path.as_deref());
+    // An adapter may have changed in place. Start a newly verified process
+    // for adapted models instead of reusing an old adapter.
+    let launch = if adapter.is_empty() {
+        pool::Launch::new(args, &files)
+    } else {
+        None
+    };
+    if let Some(key) = &launch {
+        if let Some(server) = pool.take_ready(key).await {
+            let port = server.port;
+            pool.park(&app, &state, server);
+            record_chat_servers(&app, &state);
+            emit_status(
+                &app,
+                "llama://status",
+                "ready",
+                port,
+                &Some(model_path),
+                &projector_path,
+                projector_path.is_some(),
+            );
+            return Ok(resolved_ctx_size);
+        }
     }
 
-    let cards = cards?;
+    if candidate {
+        verify().await?;
+    }
     let binary = match cards.as_ref() {
         Some(cards) => cards.binary.to_string_lossy().into_owned(),
         None => find_llama_server_binary_for_app(&app)?,
     };
 
-    {
-        // A server this app is still running holds the port until it is killed,
-        // and `spawn_and_wait_healthy` only kills it once the port is already
-        // chosen — so retire it here, or every restart would find the default
-        // port busy and wander onto a fallback for no reason. `status` moves
-        // with the process: leaving it "ready" would have `llama_status`,
-        // `server.rs`'s routing and the model card all advertising a live server
-        // for the whole reap-probe-and-sniff window below, at a port nothing is
-        // listening on.
-        let mut guard = state.llama.lock().map_err(|e| e.to_string())?;
-        if let Some(mut child) = guard.process.take() {
-            let _ = child.kill();
-            // Reaps the child, so its listening socket is closed by the time
-            // this returns — unlike the bare signal an orphan gets below.
-            let _ = child.wait();
-        }
-        guard.status = "starting".to_string();
-        guard.stderr_tail = None;
-        guard.embeddings_enabled = embeddings;
+    let starting = LlamaState {
+        status: "starting".into(),
+        embeddings_enabled: embeddings,
+        ..Default::default()
+    };
+    pool.park(&app, &state, starting);
+    let incoming = pool::estimate(&model_path, projector_path.as_deref(), resolved_ctx_size);
+    let fits = pool
+        .trim(
+            &app,
+            incoming,
+            pool::free_vram(cards.as_ref()),
+            Some(&model_path),
+        )
+        .await;
+    record_chat_servers(&app, &state);
+    if !fits {
+        state.llama.lock().map_err(|e| e.to_string())?.status = "error".into();
+        emit_status(
+            &app,
+            "llama://status",
+            "error",
+            CHAT_PORT,
+            &Some(model_path),
+            &None,
+            false,
+        );
+        return Err("Another local model is still processing a request. Wait for it to finish before loading this model.".into());
     }
 
-    if let Some(reaped_port) = reap_recorded_chat_server(&app).await {
-        // `kill_process_group` returns as soon as the signal is queued, while
-        // the orphan still holds its listening socket until the kernel has torn
-        // down an address space with the whole model resident in it — tens of
-        // milliseconds and up. Probing straight away would find the port busy
-        // and send this start to a fallback for no reason, losing the default
-        // port on exactly the crash-recovery path the reap exists for.
-        for _ in 0..20 {
-            if !port_occupied(reaped_port).await {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    }
-
-    // Prefer the fixed port — a predictable 8090 is worth far more than a random
-    // port every launch — and move only when something we are not allowed to
-    // kill is still holding it (a foreign process, or one of ours whose pid
-    // record was lost).
+    // A parked model may intentionally hold the default port.
+    // Prefer 8090 when available, otherwise ask the OS for a free port.
     // ponytail: nothing holds the port between this probe and llama-server's own
     // bind, so a racing process can take it in between. That race already
     // existed on the fixed port; the single retry further down is the whole
@@ -894,14 +980,6 @@ pub async fn llama_start(
         port = free_loopback_port()?;
     }
 
-    let resolved_ctx_size = resolve_ctx_size(ctx_size, Path::new(&model_path));
-    let adapter = {
-        let data = app.profile_data_dir().map_err(|error| error.to_string())?;
-        let model = PathBuf::from(&model_path);
-        tokio::task::spawn_blocking(move || crate::lora_training::llama_arguments(&data, &model))
-            .await
-            .map_err(|error| error.to_string())??
-    };
     let startup_alias = fresh_server_alias();
 
     // At most two attempts: the only start failure another port can fix is a
@@ -959,21 +1037,23 @@ pub async fn llama_start(
         }
     }
 
-    if let Some(pid) = state
-        .llama
-        .lock()
-        .ok()
-        .and_then(|guard| guard.process.as_ref().map(|child| child.id()))
     {
-        record_chat_server_pid(&app, pid, port);
+        let mut server = state.llama.lock().map_err(|e| e.to_string())?;
+        server.estimated_bytes = incoming;
+        server.pid_record = pid_record(&server);
+        server.alias = Some(startup_alias);
+        server.launch = launch;
     }
+    record_chat_servers(&app, &state);
 
     Ok(resolved_ctx_size)
 }
 
-/// Kill the managed chat `llama-server` process, if any, and mark it stopped.
+/// Explicit Stop releases both selected and parked chat models.
 #[tauri::command]
 pub async fn llama_stop(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let _gate = state.chat_pool.gate.lock().await;
+    state.chat_pool.clear();
     forget_chat_server_pid(&app);
     let mut llama = state.llama.lock().map_err(|e| e.to_string())?;
     if let Some(mut child) = llama.process.take() {
@@ -982,6 +1062,9 @@ pub async fn llama_stop(app: AppHandle, state: State<'_, AppState>) -> Result<()
             .map_err(|e| format!("Failed to kill llama-server process: {e}"))?;
         let _ = child.wait();
     }
+    llama.pid_record = None;
+    llama.launch = None;
+    llama.alias = None;
     llama.status = "stopped".to_string();
     llama.stderr_tail = None;
     llama.model_path = None;
@@ -1134,6 +1217,7 @@ pub fn embed_server_status(state: State<'_, AppState>) -> Result<serde_json::Val
 /// before the process exits, and a plain `std::process::Child::kill` needs
 /// neither.
 pub fn stop_all_blocking(state: &AppState) {
+    state.chat_pool.clear();
     if let Ok(mut guard) = state.llama.lock() {
         if let Some(mut child) = guard.process.take() {
             let _ = child.kill();

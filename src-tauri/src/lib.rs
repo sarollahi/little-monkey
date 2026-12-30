@@ -595,6 +595,7 @@ pub struct AppState {
     /// speaking `studio_tools`' small HTTP contract.
     pub studio_tool: studio_tools::StudioToolState,
     pub llama: std::sync::Mutex<llama::LlamaState>,
+    pub chat_pool: llama::pool::ChatPool,
     /// The loopback OpenAI endpoint in front of the MLX runtime, when an MLX
     /// model is the active chat model. See `mlx_chat`.
     pub mlx_chat: mlx_chat::MlxChatState,
@@ -883,6 +884,7 @@ impl Default for AppState {
             mlx_chat: Default::default(),
             studio_tool: Default::default(),
             llama: Default::default(),
+            chat_pool: Default::default(),
             embed_llama: std::sync::Mutex::new(llama::LlamaState::for_embeddings()),
             ollama: Default::default(),
             ollama_pulls: Default::default(),

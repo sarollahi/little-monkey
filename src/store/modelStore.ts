@@ -661,8 +661,8 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     await get().refresh();
 
     // Pulling a model is a request to use it, so don't make the user click
-    // Start too. Skipped when a model is already loaded: `llama_start` kills
-    // the running process, and nothing about a background pull should yank a
+    // Start too. Skipped when a model is already loaded: `llama_start`
+    // changes the selected server, and a background pull should never yank a
     // live chat's model out from under it. `start` records its own failure in
     // `llamaError`, and the pull itself succeeded, so don't reject here.
     if (get().llamaStatus === "stopped") {
@@ -791,11 +791,14 @@ export const useModelStore = create<ModelStore>((set, get) => ({
       // paths never emit a `llama://status` event, so without this the
       // optimistic "starting" set above would never be corrected and the
       // UI would be stuck showing "Starting..." indefinitely.
-      set({ llamaStatus: "error", llamaError: errorMessage(err) });
+      if (get().active?.path === model.path) {
+        set({ llamaStatus: "error", llamaError: errorMessage(err) });
+      }
       throw err;
     }
     // The context limit for a local model is exactly the ctx_size it was
     // started with.
+    if (get().active?.path !== model.path) return;
     set({ localContextLimit: resolvedCtxSize });
     if (get().activeProvider === "local") useUsageStore.getState().setContextLimit(resolvedCtxSize);
   },
@@ -1107,6 +1110,11 @@ export const useModelStore = create<ModelStore>((set, get) => ({
 // dev (`vite` without it) `listen` itself throws, so don't subscribe at all.
 if (isTauri()) {
   void listen<LlamaStatusEvent>("llama://status", (event) => {
+    // Native switches run in order. An earlier load can finish while the
+    // composer is already waiting for the next selection.
+    const current = useModelStore.getState();
+    if (current.llamaStatus === "starting" && current.active?.path &&
+        event.payload.model_path && current.active.path !== event.payload.model_path) return;
     useModelStore.setState((state) => ({
       llamaStatus: event.payload.status,
       llamaVisionEnabled: event.payload.vision_enabled === true,
