@@ -37,7 +37,7 @@ pub fn definition(pictures: bool) -> Option<Value> {
                 "type": "object",
                 "properties": {
                     "action": { "type": "string", "enum": actions },
-                    "url": { "type": "string", "description": "For open: the full address, such as http://localhost:5173/cart." },
+                    "url": { "type": "string", "description": "For open: the full address, from the user or from a result. Never guess one." },
                     "element": { "type": "integer", "description": "For click and type: the element's number from the last result." },
                     "text": { "type": "string", "description": "For type: what the field should contain, or the option to choose in a list." },
                     "submit": { "type": "boolean", "description": "For type: press Enter afterwards." }
@@ -176,6 +176,12 @@ pub async fn run(
         }
     }
     let changes = matches!(action, Action::Click { .. } | Action::Type { .. });
+    if let (Action::Open { url }, true) = (&action, kind == "local") {
+        let url = url.clone();
+        tokio::task::spawn_blocking(move || agent_browser::require_server(&url))
+            .await
+            .map_err(|error| error.to_string())??;
+    }
     if changes && last.is_null() {
         return Err("Read the page first, to see its elements and their numbers".to_string());
     }

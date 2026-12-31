@@ -6062,12 +6062,16 @@ async fn run_inner(
 
     if iterations_capped {
         recorder.emit(RunEvent::Failed {
-            code: if final_message.as_deref().is_some_and(|message| {
-                message.starts_with(crate::turn_limits::REPEAT_MESSAGE_PREFIX)
-            }) {
-                "repeated_tool_calls"
-            } else {
-                "iteration_limit"
+            code: match final_message.as_deref().unwrap_or_default() {
+                message if message.starts_with(crate::turn_limits::REPEAT_MESSAGE_PREFIX) => {
+                    "repeated_tool_calls"
+                }
+                message
+                    if message.starts_with(crate::turn_limits::REPEATED_TEXT_MESSAGE_PREFIX) =>
+                {
+                    "repeated_text"
+                }
+                _ => "iteration_limit",
             }
             .to_string(),
             message: final_message

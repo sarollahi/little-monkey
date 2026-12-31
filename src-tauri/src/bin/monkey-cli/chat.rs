@@ -14,7 +14,8 @@ use little_monkey_lib::egress;
 use little_monkey_lib::providers::Utf8ChunkAccumulator;
 
 use crate::ollama_api::{self, ChatEvent, ChatMetrics, NativeChatReq};
-use crate::sse::{SseParser, StreamEvent, ToolCallEvent};
+use crate::sse::{CallFilter, SseParser, StreamEvent, ToolCallEvent};
+use crate::turn_limits;
 
 pub enum Target {
     Local {
@@ -233,9 +234,85 @@ pub struct TurnResult {
     pub metrics: Option<ChatMetrics>,
     /// Wall-clock seconds the turn took, for `--verbose`'s tok/s.
     pub elapsed_secs: f64,
+    /// The model only went on with the same passage, so it was stopped there.
+    /// `content` has that passage once.
+    pub stuck: bool,
 }
 
 type DeltaObserver<'a> = &'a mut dyn FnMut(&str) -> Result<(), String>;
+
+fn show(text: &str, quiet: bool, observer: &mut Option<DeltaObserver<'_>>) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    if let Some(callback) = observer.as_deref_mut() {
+        callback(text)?;
+    }
+    if !quiet {
+        print!("{text}");
+        std::io::stdout().flush().ok();
+    }
+    Ok(())
+}
+
+/// Watches an answer for a passage without an end, see [`turn_limits::stuck_at`].
+#[derive(Default)]
+struct StuckGuard {
+    looked_at: usize,
+    end: Option<usize>,
+}
+
+impl StuckGuard {
+    fn look(&mut self, content: &str, filter: &CallFilter) -> bool {
+        const EVERY: usize = 200;
+        if self.end.is_none() && content.len() >= self.looked_at + EVERY {
+            self.looked_at = content.len();
+            self.end = turn_limits::stuck_at(content, filter.is_call());
+        }
+        self.end.is_some()
+    }
+}
+
+/// Ends an answer: what it had to say too often goes, and a tool call that the
+/// model wrote as prose instead of emitting it on the wire becomes the call it
+/// meant, without its JSON. See `sse::recover_text_tool_calls`.
+///
+/// The last `held` bytes of `content` have not been shown. Returns what of them
+/// is for the user.
+fn settle(
+    content: &mut String,
+    tool_calls: &mut Vec<ToolCallEvent>,
+    held: usize,
+    tools: &[serde_json::Value],
+    answer_only: bool,
+    stuck: Option<usize>,
+) -> String {
+    let mut shown = content.len() - held;
+    if let Some(end) = stuck {
+        content.truncate(end);
+        shown = shown.min(end);
+    }
+    if tool_calls.is_empty() {
+        let (without_calls, calls) = crate::sse::recover_text_tool_calls(content, tools);
+        if !calls.is_empty() {
+            // Around a call that comes again and again there is only debris.
+            let rest = if stuck.is_some() {
+                content.truncate(shown);
+                *content = content.trim().to_string();
+                String::new()
+            } else {
+                let rest = crate::sse::recover_text_tool_calls(&content[shown..], tools).0;
+                *content = without_calls;
+                rest
+            };
+            if !answer_only {
+                *tool_calls = calls;
+            }
+            return rest;
+        }
+    }
+    content[shown..].to_string()
+}
 
 /// Declares the tools of an OpenAI-shaped request. An empty list is left out
 /// altogether: the API rejects both `"tools": []` and a `tool_choice` with no
@@ -399,59 +476,55 @@ pub async fn stream_turn_observed(
     let mut content = String::new();
     let mut tool_calls = Vec::new();
     let mut usage = None;
-
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Stream error: {e}"))?;
-        let text = acc.push(&chunk);
-        if !text.is_empty() {
-            for event in parser.feed(&text) {
-                apply_event(
-                    event,
-                    &mut content,
-                    &mut tool_calls,
-                    &mut usage,
-                    options.quiet,
-                    &mut observer,
-                )?;
-            }
-        }
-    }
-    if let Some(tail) = acc.finish() {
-        for event in parser.feed(&tail) {
-            apply_event(
-                event,
-                &mut content,
-                &mut tool_calls,
-                &mut usage,
-                options.quiet,
-                &mut observer,
-            )?;
-        }
-    }
-    for event in parser.flush() {
+    let mut filter = CallFilter::new(tools);
+    let mut guard = StuckGuard::default();
+    let mut apply = |event| {
         apply_event(
             event,
             &mut content,
             &mut tool_calls,
             &mut usage,
             options.quiet,
+            &mut filter,
             &mut observer,
         )?;
-    }
+        Ok::<_, String>(guard.look(&content, &filter))
+    };
 
-    // A model that wrote its tool call as prose rather than emitting it on the
-    // wire leaves this turn looking like a plain answer that happens to
-    // contain wire JSON. Turn it back into the call the model meant, and take
-    // the JSON out of the answer the user sees. See
-    // `sse::recover_text_tool_calls`.
-    if tool_calls.is_empty() && !options.answer_only {
-        let (recovered_content, recovered_calls) =
-            crate::sse::recover_text_tool_calls(&content, tools);
-        if !recovered_calls.is_empty() {
-            content = recovered_content;
-            tool_calls = recovered_calls;
+    // Leaving the stream closes the connection, and that is what stops a local
+    // server when the model is stuck.
+    'answer: {
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| format!("Stream error: {e}"))?;
+            let text = acc.push(&chunk);
+            if !text.is_empty() {
+                for event in parser.feed(&text) {
+                    if apply(event)? {
+                        break 'answer;
+                    }
+                }
+            }
+        }
+        if let Some(tail) = acc.finish() {
+            for event in parser.feed(&tail) {
+                apply(event)?;
+            }
+        }
+        for event in parser.flush() {
+            apply(event)?;
         }
     }
+    drop(stream);
+
+    let rest = settle(
+        &mut content,
+        &mut tool_calls,
+        filter.held(),
+        tools,
+        options.answer_only,
+        guard.end,
+    );
+    show(&rest, options.quiet, &mut observer)?;
 
     Ok(TurnResult {
         content,
@@ -459,6 +532,7 @@ pub async fn stream_turn_observed(
         usage,
         metrics: None,
         elapsed_secs: started.elapsed().as_secs_f64(),
+        stuck: guard.end.is_some(),
     })
 }
 
@@ -524,8 +598,10 @@ async fn stream_turn_native(
     // a leaked block), `Some(false)` = normal streaming.
     let mut suppress: Option<bool> = None;
     let mut pending = String::new();
+    let mut filter = CallFilter::new(tools);
+    let mut guard = StuckGuard::default();
 
-    ollama_api::chat_stream(client, &req, |event| {
+    let ended = ollama_api::chat_stream(client, &req, |event| {
         match event {
             ChatEvent::Thinking(text) => {
                 if !options.hide_thinking && !options.quiet {
@@ -538,14 +614,22 @@ async fn stream_turn_native(
                 }
             }
             ChatEvent::Content(text) => {
-                if let Some(callback) = observer.as_deref_mut() {
-                    callback(&text)?;
-                }
                 if thinking_open {
                     print!("\n...done thinking.\n\n");
                     thinking_open = false;
                 }
                 content.push_str(&text);
+                let text = filter.push(&text);
+                if guard.look(&content, &filter) {
+                    // An error is the only way out of the stream.
+                    return Err(turn_limits::repeated_text_message());
+                }
+                if text.is_empty() {
+                    return Ok(());
+                }
+                if let Some(callback) = observer.as_deref_mut() {
+                    callback(&text)?;
+                }
                 match suppress {
                     Some(false) => {
                         if !options.quiet {
@@ -589,7 +673,10 @@ async fn stream_turn_native(
         }
         Ok(())
     })
-    .await?;
+    .await;
+    if guard.end.is_none() {
+        ended?;
+    }
     if thinking_open {
         print!("\n...done thinking.\n\n");
         std::io::stdout().flush().ok();
@@ -600,7 +687,7 @@ async fn stream_turn_native(
     // out-of-memory compute error) — the daemon reports HTTP 200 and an
     // empty `done: false` line in that case, so silence here would look
     // like success.
-    if metrics.is_none() {
+    if metrics.is_none() && guard.end.is_none() {
         return Err(format!(
             "chat stream for '{model}' ended without completing{} — the model runner likely \
              failed mid-turn (check the Ollama server log, e.g. out of memory)",
@@ -619,6 +706,7 @@ async fn stream_turn_native(
     // structured calls arrived, parse it ourselves; the withheld text is
     // never printed, matching a properly parsed call. Anything else that
     // was held back gets flushed here so no output is lost.
+    let mut held = filter.held();
     if suppress == Some(true) && tool_calls.is_empty() {
         if let Some(leaked) = parse_leaked_tool_calls(&content) {
             for call in leaked {
@@ -630,12 +718,13 @@ async fn stream_turn_native(
                 });
             }
             content.clear();
+            held = 0;
         }
     }
     if !options.quiet && !content.is_empty() && suppress != Some(false) {
         // Undecided (reply shorter than the marker) or suppressed-but-not-
         // parseable: print what was withheld.
-        print!("{content}");
+        print!("{}", &content[..content.len() - held]);
         std::io::stdout().flush().ok();
     }
 
@@ -648,19 +737,18 @@ async fn stream_turn_native(
             total_tokens: prompt_tokens + completion_tokens,
         }
     });
-    // Same rescue the OpenAI-compat path above does, for the same reason. This
-    // path already recovers the qwen3-coder XML block Ollama's own parser can
-    // miss (`parse_leaked_tool_calls` below); a model that leaks the OpenAI
-    // JSON shape into `content` instead is the same failure with different
+    // The same rescue as on the OpenAI-compat path above. What this path recovers
+    // by itself, the qwen3-coder XML block, is the same failure with different
     // syntax.
-    if tool_calls.is_empty() && !options.answer_only {
-        let (recovered_content, recovered_calls) =
-            crate::sse::recover_text_tool_calls(&content, tools);
-        if !recovered_calls.is_empty() {
-            content = recovered_content;
-            tool_calls = recovered_calls;
-        }
-    }
+    let rest = settle(
+        &mut content,
+        &mut tool_calls,
+        held,
+        tools,
+        options.answer_only,
+        guard.end,
+    );
+    show(&rest, options.quiet, &mut observer)?;
 
     Ok(TurnResult {
         content,
@@ -668,6 +756,7 @@ async fn stream_turn_native(
         usage,
         metrics,
         elapsed_secs: started.elapsed().as_secs_f64(),
+        stuck: guard.end.is_some(),
     })
 }
 
@@ -875,17 +964,12 @@ fn apply_event(
     tool_calls: &mut Vec<ToolCallEvent>,
     usage: &mut Option<TurnUsage>,
     quiet: bool,
+    filter: &mut CallFilter,
     observer: &mut Option<DeltaObserver<'_>>,
 ) -> Result<(), String> {
     match event {
         StreamEvent::Delta(text) => {
-            if let Some(callback) = observer.as_deref_mut() {
-                callback(&text)?;
-            }
-            if !quiet {
-                print!("{text}");
-                std::io::stdout().flush().ok();
-            }
+            show(&filter.push(&text), quiet, observer)?;
             content.push_str(&text);
         }
         StreamEvent::ToolCall(call) => tool_calls.push(call),
@@ -926,11 +1010,77 @@ mod tests {
             &mut calls,
             &mut usage,
             true,
+            &mut CallFilter::default(),
             &mut observer,
         )
         .unwrap();
         assert_eq!(observed, "live");
         assert_eq!(content, "live");
+    }
+
+    /// How an answer ends: what is shown at last, the answer, and the calls.
+    fn settled(content: &str, answer_only: bool) -> (String, String, usize) {
+        let tools = [serde_json::json!({ "function": { "name": "run_shell" } })];
+        let mut filter = CallFilter::new(&tools);
+        let mut guard = StuckGuard::default();
+        let (mut written, mut shown) = (String::new(), String::new());
+        for letter in content.chars() {
+            written.push(letter);
+            shown.push_str(&filter.push(&letter.to_string()));
+            if guard.look(&written, &filter) {
+                break;
+            }
+        }
+        let mut calls = Vec::new();
+        let held = filter.held();
+        shown.push_str(&settle(
+            &mut written,
+            &mut calls,
+            held,
+            &tools,
+            answer_only,
+            guard.end,
+        ));
+        (shown, written, calls.len())
+    }
+
+    #[test]
+    fn a_call_written_as_text_is_made_and_never_shown() {
+        let call = r#"{"name": "run_shell", "arguments": {"command": "ls"}}"#;
+        let fenced = format!("Looking.\n\n```json\n{call}\n```\n");
+        let looking = "Looking.".to_string();
+        assert_eq!(
+            settled(&fenced, false),
+            ("Looking.\n\n".into(), looking.clone(), 1)
+        );
+        // Asked for words alone, the model gets no call, and the user no JSON.
+        assert_eq!(
+            settled(&fenced, true),
+            ("Looking.\n\n".into(), looking.clone(), 0)
+        );
+        let endless = format!(
+            "Looking.\n\n{}",
+            format!("{call}\n\n```{{\"name\":\n\n```\n\n").repeat(90)
+        );
+        assert_eq!(
+            settled(&endless, false),
+            ("Looking.\n\n".into(), looking, 1)
+        );
+        // It only began like one.
+        let example = r#"{"name": "run_shell", "note": "an example"}"#.to_string();
+        assert_eq!(
+            settled(&example, false),
+            (example.clone(), example.clone(), 0)
+        );
+    }
+
+    #[test]
+    fn an_endless_passage_is_in_the_answer_once() {
+        let passage = "I will open the page again and look at what it shows.\n";
+        let (shown, answer, calls) = settled(&passage.repeat(900), false);
+        assert!(shown.len() < 9_000, "{}", shown.len());
+        assert!(answer.len() < 2 * passage.len() && answer.contains(passage));
+        assert_eq!(calls, 0);
     }
 
     #[test]
@@ -1138,6 +1288,7 @@ mod tests {
             &mut tool_calls,
             &mut usage,
             true,
+            &mut CallFilter::default(),
             &mut observer,
         )
         .unwrap();

@@ -13,6 +13,8 @@ enum Reply {
     Call(&'static str, Value),
     Text(&'static str),
     Refuse(&'static str),
+    /// Writes this again and again until the reader hangs up.
+    Endless(&'static str),
 }
 
 struct Server {
@@ -78,6 +80,17 @@ async fn serve(
                     Reply::Text(text) => json!({ "content": text }),
                     Reply::Refuse(message) => {
                         respond(&mut socket, "400 Bad Request", message).await;
+                        continue;
+                    }
+                    Reply::Endless(text) => {
+                        let delta = json!({ "content": text });
+                        let event = json!({ "choices": [{ "index": 0, "delta": delta }] });
+                        let event = format!("data: {event}\n\n");
+                        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+                        let mut sent = socket.write_all(head.as_bytes()).await;
+                        while sent.is_ok() {
+                            sent = socket.write_all(event.as_bytes()).await;
+                        }
                         continue;
                     }
                 };
@@ -399,4 +412,75 @@ async fn a_model_going_in_circles_is_told_and_then_stopped() {
         .map(|(index, _)| index)
         .collect();
     assert_eq!(warned, [7], "once, on the third result");
+}
+
+/// A model that opens a page that nobody serves, again and again, with small
+/// changes. That once went on for minutes and ended with nothing said.
+#[tokio::test]
+async fn a_page_that_nobody_serves_ends_the_turn_with_the_reason() {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let workspace = Workspace::with_files(1, 100);
+    let server = serve(None, move |_, index| {
+        let url = format!("https://localhost:{port}/cart");
+        Reply::Call(
+            "browser_panel",
+            json!({ "action": "open", "url": url, "element": index }),
+        )
+    })
+    .await;
+    let options = chat::ChatOptions {
+        beside_the_app: true,
+        ..Default::default()
+    };
+    let (result, history, _) = run(&server, &workspace, options).await;
+    result.unwrap();
+    let said = history.last().unwrap()["content"].as_str().unwrap();
+    assert!(
+        said.starts_with(turn_limits::REPEAT_MESSAGE_PREFIX),
+        "{said}"
+    );
+    let reason = format!("Nothing answers at localhost:{port}");
+    assert!(said.contains(&reason), "{said}");
+    let rounds = server.requests.lock().unwrap().len();
+    assert!(rounds <= 4, "{rounds} requests");
+}
+
+/// The same model then wrote the same lines for twenty minutes.
+#[tokio::test]
+async fn an_answer_without_an_end_is_cut_off_and_kept_once() {
+    for (passage, is_call) in [
+        ("Could not connect to localhost. ", false),
+        (
+            "{\"name\": \"read_file\", \"arguments\": {\"path\": ",
+            false,
+        ),
+        (
+            "{\"name\": \"read_file\", \"arguments\": {\"path\": \"0.txt\"}}\n",
+            true,
+        ),
+    ] {
+        let workspace = Workspace::with_files(1, 100);
+        let server = serve(None, move |_, _| Reply::Endless(passage)).await;
+        let turn = run(&server, &workspace, Default::default());
+        let (result, history, _) = tokio::time::timeout(std::time::Duration::from_secs(30), turn)
+            .await
+            .expect("the turn has to end by itself");
+        result.unwrap();
+        let said = history.last().unwrap()["content"].as_str().unwrap();
+        // A complete call is made. It only ends the turn once it is made again and again.
+        let prefix = if is_call {
+            turn_limits::REPEAT_MESSAGE_PREFIX
+        } else {
+            turn_limits::REPEATED_TEXT_MESSAGE_PREFIX
+        };
+        assert!(said.starts_with(prefix), "{said}");
+        assert!(said.matches(passage.trim()).count() <= 1, "{said}");
+        assert_eq!(
+            history.iter().any(|message| message["role"] == "tool"),
+            is_call
+        );
+    }
 }
