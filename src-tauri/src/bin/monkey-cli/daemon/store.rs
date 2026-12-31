@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use little_monkey_lib::run_ledger::RunLedger;
 use little_monkey_lib::run_protocol::RunStatus;
 use little_monkey_lib::runtime_adapter::AcceleratorKind;
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use little_monkey_lib::sqlite_start::{finish_interrupted_update, use_wal};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::admission::DeviceClaim;
@@ -310,8 +311,8 @@ impl DaemonStore {
         connection
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|error| error.to_string())?;
-        connection
-            .execute_batch(DAEMON_PRAGMAS)
+        use_wal(&connection)
+            .and_then(|()| connection.execute_batch(DAEMON_PRAGMAS))
             .map_err(|error| format!("Failed to configure daemon state: {error}"))?;
         apply_daemon_migrations(&connection)?;
         restrict_file(&paths.state_db)?;
@@ -1471,7 +1472,6 @@ pub fn map_run_status(status: RunStatus) -> JobState {
 }
 
 const DAEMON_PRAGMAS: &str = r#"
-PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 "#;
 
@@ -2533,6 +2533,9 @@ CREATE INDEX IF NOT EXISTS ingress_turns_session_attachment_idx
 ON ingress_turns(source, source_account_id, created_at_ms DESC, ingress_id DESC);
 "#;
 
+/// Version, checksum and statements.
+type DaemonMigration = (i64, &'static str, &'static str);
+
 /// Every migration in order, so applying them is a loop rather than a stanza per
 /// version. Mirrors the shape `denial_sink` and the run ledger already use, and
 /// pays off the debt `DaemonEngine::recover`'s comment flagged: before this,
@@ -2543,7 +2546,7 @@ ON ingress_turns(source, source_account_id, created_at_ms DESC, ingress_id DESC)
 /// already has those tables because every statement in it is
 /// `CREATE ... IF NOT EXISTS`, so the first run against an old file writes the
 /// version row and changes nothing else.
-const DAEMON_MIGRATIONS: &[(i64, &str, &str)] = &[
+const DAEMON_MIGRATIONS: &[DaemonMigration] = &[
     (DAEMON_V1, DAEMON_V1_CHECKSUM, DAEMON_V1_SQL),
     (DAEMON_V2, DAEMON_V2_CHECKSUM, DAEMON_V2_SQL),
     (DAEMON_V3, DAEMON_V3_CHECKSUM, DAEMON_V3_SQL),
@@ -2572,11 +2575,21 @@ const DAEMON_MIGRATIONS: &[(i64, &str, &str)] = &[
 /// there.
 const DAEMON_LATEST: i64 = DAEMON_V21;
 
+/// The newest version that was released before updates ran in a transaction, so the
+/// newest one that an older build may have left halfway. Stays as it is when a
+/// version is added.
+const DAEMON_LAST_UNPROTECTED: i64 = DAEMON_V21;
+
 /// Active states, spelled once. A reservation is held for exactly as long as the
 /// job is in one of them, which is what releases it on any exit path — clean,
 /// crashed, or reconciled — without each of those paths having to remember to.
 const DAEMON_ACTIVE_STATES: &str = "('running','waiting_approval','paused','cancelling')";
 
+/// Brings the file to the latest version: all that is missing, or nothing of it.
+///
+/// Up to 1.14.0 each statement was saved on its own. When the app was closed at the
+/// wrong moment of its first start, the background service never started again; see
+/// `sqlite_start` and [`restore_v10_peer_tables`].
 fn apply_daemon_migrations(connection: &Connection) -> Result<(), String> {
     connection
         .execute_batch(
@@ -2587,7 +2600,110 @@ fn apply_daemon_migrations(connection: &Connection) -> Result<(), String> {
              ) STRICT;",
         )
         .map_err(|error| format!("Failed to open daemon migrations: {error}"))?;
+    // Almost every start ends here, without waiting for whoever is writing.
+    if pending_daemon_migrations(connection)?.is_empty() {
+        return Ok(());
+    }
 
+    let transaction = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)
+        .map_err(|error| format!("Failed to start updating daemon state: {error}"))?;
+    // Asked again, because another program may have done it in the meantime.
+    for (version, checksum, sql) in pending_daemon_migrations(&transaction)? {
+        let updated = if version == DAEMON_V16 {
+            restore_v10_peer_tables(&transaction)
+                .and_then(|()| finish_interrupted_update(&transaction, sql))
+        } else if version <= DAEMON_LAST_UNPROTECTED {
+            finish_interrupted_update(&transaction, sql)
+        } else {
+            transaction.execute_batch(sql)
+        };
+        updated
+            .map_err(|error| format!("Failed to migrate daemon state to v{version}: {error}"))?;
+        transaction
+            .execute(
+                "INSERT INTO daemon_migrations (version, checksum, applied_at_ms)
+                 VALUES (?1, ?2, ?3)",
+                params![version, checksum, 1_i64],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    transaction
+        .commit()
+        .map_err(|error| format!("Failed to save the update of daemon state: {error}"))
+}
+
+/// Puts the peer tables back to where V16 begins, if an older build ended inside it.
+///
+/// V16 moves two tables aside, fills new ones from them and removes the old ones. So
+/// a thread or message can be in the table with its own name, in the one that was
+/// moved aside, or in both, and after another try the one that was moved aside can
+/// be the new one already. The columns have the same names in all of them, and no
+/// build used the file in between, so all rows together are what was there before.
+fn restore_v10_peer_tables(connection: &Connection) -> rusqlite::Result<()> {
+    let existing = |name: &'static str| -> rusqlite::Result<Option<&'static str>> {
+        connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [name],
+                |_| Ok(name),
+            )
+            .optional()
+    };
+    let threads = [existing("peer_threads")?, existing("peer_threads_v10")?];
+    let messages = [existing("peer_messages")?, existing("peer_messages_v10")?];
+    if matches!((threads, messages), ([Some(_), None], [Some(_), None])) {
+        return Ok(());
+    }
+
+    let tables = [
+        (
+            "peer_threads",
+            threads,
+            "thread_id, peer_device_id, peer_instance_id, session_key, created_at_ms,
+             last_activity_at_ms",
+        ),
+        (
+            "peer_messages",
+            messages,
+            "row_id, thread_id, peer_device_id, sender_instance_id, message_id, direction,
+             kind, correlation_id, disposition, rejection, envelope_json, ingress_id, job_id,
+             created_at_ms",
+        ),
+    ];
+    for (name, sources, columns) in &tables {
+        let rows: Vec<String> = sources
+            .iter()
+            .flatten()
+            .map(|source| format!("SELECT {columns} FROM {source}"))
+            .collect();
+        if !rows.is_empty() {
+            connection.execute_batch(&format!(
+                "CREATE TEMP TABLE saved_{name} AS {}",
+                rows.join(" UNION ")
+            ))?;
+        }
+    }
+    // Messages first: removing a thread removes the messages that belong to it.
+    connection.execute_batch(
+        "DROP TABLE IF EXISTS peer_messages;
+         DROP TABLE IF EXISTS peer_messages_v10;
+         DROP TABLE IF EXISTS peer_threads;
+         DROP TABLE IF EXISTS peer_threads_v10;",
+    )?;
+    connection.execute_batch(DAEMON_V10_SQL)?;
+    for (name, sources, columns) in &tables {
+        if sources.iter().any(Option::is_some) {
+            connection.execute_batch(&format!(
+                "INSERT INTO {name} ({columns}) SELECT {columns} FROM saved_{name};
+                 DROP TABLE saved_{name};"
+            ))?;
+        }
+    }
+    Ok(())
+}
+
+/// The migrations that this file does not have yet. Only reads.
+fn pending_daemon_migrations(connection: &Connection) -> Result<Vec<DaemonMigration>, String> {
     if let Some(version) = connection
         .query_row("SELECT MAX(version) FROM daemon_migrations", [], |row| {
             row.get::<_, Option<i64>>(0)
@@ -2603,6 +2719,7 @@ fn apply_daemon_migrations(connection: &Connection) -> Result<(), String> {
         }
     }
 
+    let mut pending = Vec::new();
     for &(version, checksum, sql) in DAEMON_MIGRATIONS {
         if let Some(recorded) = connection
             .query_row(
@@ -2623,23 +2740,260 @@ fn apply_daemon_migrations(connection: &Connection) -> Result<(), String> {
             }
             continue;
         }
-        connection
-            .execute_batch(sql)
-            .map_err(|error| format!("Failed to migrate daemon state to v{version}: {error}"))?;
-        connection
-            .execute(
-                "INSERT INTO daemon_migrations (version, checksum, applied_at_ms)
-                 VALUES (?1, ?2, ?3)",
-                params![version, checksum, 1_i64],
-            )
-            .map_err(|error| error.to_string())?;
+        pending.push((version, checksum, sql));
     }
-    Ok(())
+    Ok(pending)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How 1.14.0 and older updated the file: every statement saved on its own, and
+    /// the version recorded after the last one. Stops before version `end`.
+    fn update_as_before(connection: &Connection, end: i64) -> rusqlite::Result<()> {
+        connection.execute_batch(
+            "CREATE TABLE IF NOT EXISTS daemon_migrations (
+                version INTEGER PRIMARY KEY,
+                checksum TEXT NOT NULL,
+                applied_at_ms INTEGER NOT NULL
+             ) STRICT;",
+        )?;
+        for &(version, checksum, sql) in DAEMON_MIGRATIONS {
+            let recorded: bool = connection.query_row(
+                "SELECT EXISTS (SELECT 1 FROM daemon_migrations WHERE version = ?1)",
+                [version],
+                |row| row.get(0),
+            )?;
+            if version < end && !recorded {
+                connection.execute_batch(sql)?;
+                connection.execute(
+                    "INSERT INTO daemon_migrations VALUES (?1, ?2, 1)",
+                    params![version, checksum],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A file right before `version`, with two peers' threads and messages once the
+    /// tables for them exist.
+    fn file_before(version: i64) -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(DAEMON_PRAGMAS).unwrap();
+        update_as_before(&connection, version).unwrap();
+        if version > DAEMON_V10 {
+            connection
+                .execute_batch(
+                    "INSERT INTO peer_threads (thread_id, peer_device_id, peer_instance_id,
+                        session_key, created_at_ms, last_activity_at_ms)
+                     VALUES ('t1','d1','i1','peer:d1:t1',1,2), ('t2','d2','i2','peer:d2:t2',3,4);
+                     INSERT INTO peer_messages (row_id, thread_id, peer_device_id,
+                        sender_instance_id, message_id, direction, kind, disposition,
+                        envelope_json, job_id, created_at_ms)
+                     VALUES ('r1','t1','d1','i1','m1','inbound','message','accepted','{\"n\":1}',NULL,1),
+                            ('r2','t1','d1','me','m2','outbound','result','delivered','{}','job',2),
+                            ('r3','t2','d2','i2','m1','inbound','message','accepted','{}',NULL,3);",
+                )
+                .unwrap();
+        }
+        connection
+    }
+
+    fn copy_of(file: &Connection) -> Connection {
+        let mut copy = Connection::open_in_memory().unwrap();
+        copy.execute_batch(DAEMON_PRAGMAS).unwrap();
+        rusqlite::backup::Backup::new(file, &mut copy)
+            .unwrap()
+            .run_to_completion(1_000, std::time::Duration::ZERO, None)
+            .unwrap();
+        copy
+    }
+
+    fn rows(connection: &Connection, sql: &str) -> Vec<String> {
+        let mut statement = connection.prepare(sql).unwrap();
+        let count = statement.column_count();
+        let read = |row: &rusqlite::Row<'_>| {
+            (0..count)
+                .map(|column| row.get_ref(column).map(|value| format!("{value:?}")))
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map(|values| values.join(" "))
+        };
+        let found = statement.query_map([], read).unwrap();
+        found.map(Result::unwrap).collect()
+    }
+
+    fn schema(connection: &Connection) -> Vec<String> {
+        rows(
+            connection,
+            "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name",
+        )
+    }
+
+    /// Tables, versions and peer traffic: all of what an update may change.
+    fn contents(connection: &Connection) -> Vec<Vec<String>> {
+        vec![
+            schema(connection),
+            rows(
+                connection,
+                "SELECT version, checksum FROM daemon_migrations ORDER BY 1",
+            ),
+            rows(
+                connection,
+                "SELECT thread_id, peer_device_id, peer_instance_id, session_key,
+                        created_at_ms, last_activity_at_ms FROM peer_threads ORDER BY 1",
+            ),
+            rows(
+                connection,
+                "SELECT row_id, thread_id, peer_device_id, sender_instance_id, message_id,
+                        direction, kind, correlation_id, disposition, rejection, envelope_json,
+                        ingress_id, job_id, created_at_ms FROM peer_messages ORDER BY 1",
+            ),
+            rows(connection, "PRAGMA foreign_key_check"),
+        ]
+    }
+
+    fn statements(sql: &str) -> Vec<&str> {
+        sql.split(';')
+            .filter(|text| !text.trim().is_empty())
+            .collect()
+    }
+
+    /// The app was closed between two statements of an update, and people may have
+    /// tried to start the old version again since. Seen in an install test on
+    /// Windows, where the service then failed with "no such table: peer_messages".
+    #[test]
+    fn an_update_that_was_interrupted_anywhere_is_finished_and_keeps_all_rows() {
+        let mut stuck = 0;
+        for &(version, _, sql) in DAEMON_MIGRATIONS {
+            let before = file_before(version);
+            let expected = copy_of(&before);
+            update_as_before(&expected, i64::MAX).unwrap();
+            let expected = contents(&expected);
+            let statements = statements(sql);
+            for done in 1..=statements.len() {
+                for old_starts in 0..3 {
+                    let connection = copy_of(&before);
+                    for statement in &statements[..done] {
+                        connection.execute_batch(statement).unwrap();
+                    }
+                    let failed = (0..old_starts)
+                        .filter(|_| update_as_before(&connection, i64::MAX).is_err())
+                        .count();
+                    stuck += usize::from(failed == 2);
+
+                    let at = format!("v{version} after {done} statements, {old_starts} old starts");
+                    apply_daemon_migrations(&connection)
+                        .unwrap_or_else(|error| panic!("{at}: {error}"));
+                    assert_eq!(contents(&connection), expected, "{at}");
+                }
+            }
+        }
+        assert!(
+            stuck > 30,
+            "the old way has to get stuck here, or this tests nothing"
+        );
+    }
+
+    /// Two old programs updated the same file at once, statement by statement, until
+    /// each of them met something that the other one had done. The three versions have
+    /// every kind of statement: columns, moved tables, and tables with indexes.
+    #[test]
+    fn a_file_that_two_old_programs_updated_at_once_is_finished_and_keeps_all_rows() {
+        let mut stuck = 0;
+        let mixed = [DAEMON_V2, DAEMON_V16, DAEMON_V18];
+        for &(version, _, sql) in DAEMON_MIGRATIONS.iter().filter(|(v, ..)| mixed.contains(v)) {
+            let before = file_before(version);
+            let expected = copy_of(&before);
+            update_as_before(&expected, i64::MAX).unwrap();
+            let expected = contents(&expected);
+            let statements = statements(sql);
+            for first in 0..=statements.len() {
+                for second in 0..=statements.len() {
+                    let connection = copy_of(&before);
+                    let run = |part: &[&str]| {
+                        part.iter()
+                            .all(|text| connection.execute_batch(text).is_ok())
+                    };
+                    let one = run(&statements[..first]);
+                    let two = run(&statements[..second]);
+                    let one = one && run(&statements[first..]);
+                    let two = two && run(&statements[second..]);
+                    stuck += usize::from(!one && !two);
+
+                    let at = format!("v{version}, {first} statements, then {second} of the other");
+                    apply_daemon_migrations(&connection)
+                        .unwrap_or_else(|error| panic!("{at}: {error}"));
+                    assert_eq!(contents(&connection), expected, "{at}");
+                }
+            }
+        }
+        assert!(
+            stuck > 0,
+            "both programs have to fail in some order, or this tests nothing"
+        );
+    }
+
+    #[test]
+    fn an_update_that_fails_changes_nothing_and_works_once_the_cause_is_gone() {
+        let connection = file_before(DAEMON_V15);
+        // V18 cannot make its index on this. V15, V16 and V17 come before it.
+        connection
+            .execute_batch("CREATE TABLE peer_outbound_messages (other TEXT) STRICT;")
+            .unwrap();
+        let before = contents(&connection);
+
+        let error = apply_daemon_migrations(&connection).unwrap_err();
+        assert!(error.contains("to v18"), "{error}");
+        assert_eq!(contents(&connection), before);
+
+        connection
+            .execute_batch("DROP TABLE peer_outbound_messages;")
+            .unwrap();
+        apply_daemon_migrations(&connection).unwrap();
+        let expected = file_before(DAEMON_V15);
+        update_as_before(&expected, i64::MAX).unwrap();
+        assert_eq!(contents(&connection), contents(&expected));
+    }
+
+    /// The first start of the app opens the file from several programs at once.
+    #[test]
+    fn several_programs_can_open_a_new_file_at_the_same_moment() {
+        let expected = schema(&DaemonStore::open_in_memory().unwrap().connection);
+        for _ in 0..8 {
+            let root = std::env::temp_dir()
+                .join(format!("lm-daemon-store-{}", uuid::Uuid::new_v4().simple()));
+            let paths = DaemonPaths::under(&root);
+            let start = std::sync::Barrier::new(6);
+            std::thread::scope(|scope| {
+                for _ in 0..6 {
+                    scope.spawn(|| {
+                        start.wait();
+                        let store = DaemonStore::open(&paths).expect("opens");
+                        assert_eq!(schema(&store.connection), expected);
+                    });
+                }
+            });
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    /// A program that only opens a file that is up to date must not wait for one that
+    /// is writing.
+    #[test]
+    fn opening_a_current_file_does_not_wait_for_a_writer() {
+        let root =
+            std::env::temp_dir().join(format!("lm-daemon-store-{}", uuid::Uuid::new_v4().simple()));
+        let paths = DaemonPaths::under(&root);
+        let writer = DaemonStore::open(&paths).unwrap();
+        writer.connection.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        let started = std::time::Instant::now();
+        DaemonStore::open(&paths).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(4));
+        writer.connection.execute_batch("ROLLBACK;").unwrap();
+        drop(writer);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     /// A queue written by a build that predates the migration table must upgrade
     /// in place and keep its rows. This is the case the daemon store had no way

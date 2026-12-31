@@ -59,24 +59,7 @@ fn open(path:&Path)->Result<Connection,String>{
     std::fs::create_dir_all(folder).map_err(|e|e.to_string())?;
     let db=Connection::open(path).map_err(|e|e.to_string())?;
     db.busy_timeout(Duration::from_secs(8)).map_err(|e|e.to_string())?;
-    // Fresh multi-process startup can race on the WAL journal transition.
-    // SQLite's busy_timeout alone does not guarantee PRAGMA journal_mode
-    // succeeds on Windows; retry ONLY a busy/locked schema race with an
-    // independently bounded deadline, never syntax or I/O failures.
-    let deadline=std::time::Instant::now()+Duration::from_secs(12);
-    loop {
-        match db.execute_batch("PRAGMA journal_mode=WAL;") {
-            Ok(())=>break,
-            Err(rusqlite::Error::SqliteFailure(ref cause,_))
-                if matches!(cause.code,
-                    rusqlite::ErrorCode::DatabaseBusy |
-                    rusqlite::ErrorCode::DatabaseLocked)
-                    && std::time::Instant::now()<deadline => {
-                std::thread::sleep(Duration::from_millis(45));
-            }
-            Err(error)=>return Err(format!("Mailbox WAL startup: {error}")),
-        }
-    }
+    crate::sqlite_start::use_wal(&db).map_err(|error|format!("Mailbox WAL startup: {error}"))?;
     db.execute_batch(
         "PRAGMA synchronous=FULL;
          PRAGMA synchronous=FULL;

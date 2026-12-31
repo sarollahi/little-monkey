@@ -70,6 +70,8 @@ const DESCRIBE_EDIT: &str = "describe_edit";
 const LOCATE: &str = "locate";
 /// Does something with the files of an earlier turn.
 const EARLIER_TURN: &str = "earlier_turn";
+/// Reads a file for a program, without line numbers.
+const READ_PLAIN: &str = "read_plain";
 /// Shows files and changes to the person. It changes nothing.
 const LOOK: &str = "look";
 
@@ -360,6 +362,14 @@ pub async fn run(
         }
     }
     Ok(send(remote, tool, args).await?.0)
+}
+
+/// Reads a file there for a program, see [`tools_cli::read_plain`].
+pub async fn read_plain(remote: &Arc<RemoteWorkspace>, args: &Value) -> Result<String, String> {
+    match send(remote, READ_PLAIN, args).await?.0 {
+        Value::String(text) => Ok(text),
+        _ => Err("The other computer did not answer with a file".to_string()),
+    }
 }
 
 /// Writes or edits a file. That it changes is noted here before it does, so that
@@ -663,6 +673,12 @@ async fn carry_out(
     let text = |name: &str| args[name].as_str().unwrap_or_default();
     match tool.as_str() {
         "read_file" => tools_cli::read_file(state, &args).map(Value::String),
+        READ_PLAIN => tools_cli::read_plain(
+            state,
+            &args,
+            little_monkey_lib::program_runtime::MAX_RESULT_BYTES,
+        )
+        .map(Value::String),
         "list_dir" => tools_cli::list_dir(state, text("path")).map(Value::Array),
         "glob" => {
             tools_cli::glob(state, text("pattern"), args["path"].as_str()).map(|paths| json!(paths))
@@ -812,13 +828,12 @@ mod tests {
             std::fs::read_to_string(folder.join("a.txt")).unwrap(),
             "two\n"
         );
-        assert!(carry_out(
-            &state,
-            None,
-            &call("read_file", json!({ "path": "../../etc/passwd" }))
-        )
-        .await
-        .is_err());
+        let plain = carry_out(&state, None, &call(READ_PLAIN, json!({ "path": "a.txt" }))).await;
+        assert_eq!(plain, Ok(json!("two\n")));
+        for read in ["read_file", READ_PLAIN] {
+            let outside = call(read, json!({ "path": "../../etc/passwd" }));
+            assert!(carry_out(&state, None, &outside).await.is_err(), "{read}");
+        }
         assert!(
             carry_out(&state, None, &call("remember", json!({ "text": "x" })))
                 .await

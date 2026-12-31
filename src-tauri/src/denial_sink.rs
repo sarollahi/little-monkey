@@ -90,9 +90,10 @@
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::egress::EgressDenial;
+use crate::sqlite_start::finish_interrupted_update;
 
 /// Filename under the app data directory.
 ///
@@ -175,16 +176,23 @@ const SINK_V2_CHECKSUM: &str = "egress-denials-v2";
 /// construction one layer up rather than being re-checked here.
 const SINK_V2_SQL: &str = "ALTER TABLE egress_denials ADD COLUMN unattributed_reason TEXT;";
 
+/// Version, checksum and statements.
+type SinkMigration = (i64, &'static str, &'static str);
+
 /// Every migration in order, so applying them is a loop rather than a stanza per
 /// version.
 ///
 /// Each entry keeps its own checksum, and the check is per version: editing V1's SQL
 /// in place still fails, which is the property the single-version form had and the
 /// reason it is preserved here rather than replaced by "compare the latest".
-const SINK_MIGRATIONS: &[(i64, &str, &str)] = &[
+const SINK_MIGRATIONS: &[SinkMigration] = &[
     (SINK_V1, SINK_V1_CHECKSUM, SINK_V1_SQL),
     (SINK_V2, SINK_V2_CHECKSUM, SINK_V2_SQL),
 ];
+
+/// The newest version that was released before updates ran in a transaction, so the
+/// newest one that an older build may have left halfway.
+const SINK_LAST_UNPROTECTED: i64 = SINK_V2;
 
 /// One recorded refusal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,9 +225,9 @@ impl DenialSink {
     }
 
     fn from_connection(connection: Connection) -> rusqlite::Result<Self> {
+        crate::sqlite_start::use_wal(&connection)?;
         connection.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+            "PRAGMA synchronous = NORMAL;
              PRAGMA trusted_schema = OFF;",
         )?;
         // `NORMAL` rather than the ledger's `FULL`: losing the last few denial
@@ -230,6 +238,8 @@ impl DenialSink {
         Ok(sink)
     }
 
+    /// All that is missing, or nothing of it. See `sqlite_start` for what happened
+    /// when each statement was saved on its own.
     fn apply_migrations(&self) -> rusqlite::Result<()> {
         self.connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS sink_migrations (
@@ -238,7 +248,29 @@ impl DenialSink {
                 applied_at_ms INTEGER NOT NULL
              ) STRICT;",
         )?;
+        if self.pending_migrations()?.is_empty() {
+            return Ok(());
+        }
+        let transaction =
+            Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        // Asked again, because another program may have done it in the meantime.
+        for (version, checksum, sql) in self.pending_migrations()? {
+            if version <= SINK_LAST_UNPROTECTED {
+                finish_interrupted_update(&transaction, sql)?;
+            } else {
+                transaction.execute_batch(sql)?;
+            }
+            transaction.execute(
+                "INSERT INTO sink_migrations (version, checksum, applied_at_ms)
+                 VALUES (?1, ?2, ?3)",
+                rusqlite::params![version, checksum, 1_i64],
+            )?;
+        }
+        transaction.commit()
+    }
 
+    /// The migrations that this file does not have yet. Only reads.
+    fn pending_migrations(&self) -> rusqlite::Result<Vec<SinkMigration>> {
         // The same forward-only guard the run ledger has, and the same reasoning —
         // but note what is different about the *consequence* here. If a rolled-back
         // build meets a newer sink, it declines to record and everything else keeps
@@ -255,6 +287,7 @@ impl DenialSink {
             }
         }
 
+        let mut pending = Vec::new();
         for &(version, checksum, sql) in SINK_MIGRATIONS {
             if let Some(recorded) = self
                 .connection
@@ -274,15 +307,9 @@ impl DenialSink {
                 }
                 continue;
             }
-
-            self.connection.execute_batch(sql)?;
-            self.connection.execute(
-                "INSERT INTO sink_migrations (version, checksum, applied_at_ms)
-                 VALUES (?1, ?2, ?3)",
-                rusqlite::params![version, checksum, 1_i64],
-            )?;
+            pending.push((version, checksum, sql));
         }
-        Ok(())
+        Ok(pending)
     }
 
     /// Appends one denial and enforces [`MAX_ROWS`].
@@ -594,6 +621,73 @@ mod tests {
         assert_eq!(reopened.count().expect("counts"), 1);
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// Up to 1.14.0 each statement was saved on its own. A build that was ended before
+    /// it recorded the version left a file that never opened again.
+    #[test]
+    fn an_update_that_was_interrupted_anywhere_is_finished() {
+        let complete = DenialSink::open_in_memory().expect("sink opens");
+        let schema = |connection: &Connection| -> Vec<Option<String>> {
+            let mut statement = connection
+                .prepare("SELECT sql FROM sqlite_master ORDER BY name")
+                .expect("prepares");
+            let rows = statement.query_map([], |row| row.get(0)).expect("reads");
+            rows.map(Result::unwrap).collect()
+        };
+        for (at, &(_, _, sql)) in SINK_MIGRATIONS.iter().enumerate() {
+            let statements: Vec<&str> = sql
+                .split(';')
+                .filter(|text| !text.trim().is_empty())
+                .collect();
+            for done in 1..=statements.len() {
+                let connection = Connection::open_in_memory().expect("opens");
+                connection
+                    .execute_batch(
+                        "CREATE TABLE sink_migrations (
+                            version INTEGER PRIMARY KEY,
+                            checksum TEXT NOT NULL,
+                            applied_at_ms INTEGER NOT NULL
+                         ) STRICT;",
+                    )
+                    .expect("migration table");
+                for &(version, checksum, earlier) in &SINK_MIGRATIONS[..at] {
+                    connection.execute_batch(earlier).expect("earlier version");
+                    connection
+                        .execute(
+                            "INSERT INTO sink_migrations VALUES (?1, ?2, 1)",
+                            rusqlite::params![version, checksum],
+                        )
+                        .expect("records it");
+                }
+                for statement in &statements[..done] {
+                    connection
+                        .execute_batch(statement)
+                        .expect("part of the update");
+                }
+
+                let sink = DenialSink::from_connection(connection)
+                    .unwrap_or_else(|error| panic!("{} after {done}: {error}", at + 1));
+                sink.record(&record_of(EgressRule::Loopback, "127.0.0.1"))
+                    .expect("records");
+                assert_eq!(sink.count().expect("counts"), 1);
+                let normal = |sql: Vec<Option<String>>| -> Vec<String> {
+                    sql.into_iter()
+                        .flatten()
+                        .map(|text| {
+                            text.replace("IF NOT EXISTS ", "")
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .collect()
+                };
+                assert_eq!(
+                    normal(schema(&sink.connection)),
+                    normal(schema(&complete.connection))
+                );
+            }
+        }
     }
 
     /// A database left at V1 by an older build must upgrade **and keep its rows**.
