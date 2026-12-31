@@ -226,5 +226,29 @@
   },
   "stepFailed": {
     "message": "Não funcionou"
+  },
+  "deny": {
+    "message": "Não permitir"
+  },
+  "allowForAnswer": {
+    "message": "Permitir nesta resposta"
+  },
+  "allowOnce": {
+    "message": "Permitir uma vez"
+  },
+  "pairLabel": {
+    "message": "Responder a essas perguntas aqui"
+  },
+  "pairHint": {
+    "message": "No Little Monkey, escolha Configurações → Chrome → Mostrar código e digite o código aqui. Só é preciso fazer isso uma vez."
+  },
+  "pairButton": {
+    "message": "Parear"
+  },
+  "pairFailed": {
+    "message": "Não funcionou. Confira o código ou mostre um novo no Little Monkey."
+  },
+  "pairAgain": {
+    "message": "O Little Monkey não reconhece mais este navegador. Pareie de novo para responder aqui."
   }
 }

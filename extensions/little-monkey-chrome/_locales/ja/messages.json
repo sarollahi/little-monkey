@@ -226,5 +226,29 @@
   },
   "stepFailed": {
     "message": "失敗"
+  },
+  "deny": {
+    "message": "許可しない"
+  },
+  "allowForAnswer": {
+    "message": "この回答の間は許可"
+  },
+  "allowOnce": {
+    "message": "一度だけ許可"
+  },
+  "pairLabel": {
+    "message": "このような質問にここで答える"
+  },
+  "pairHint": {
+    "message": "Little Monkey の「設定」→「Chrome」→「コードを表示」を選び、コードをここに入力してください。一度だけで済みます。"
+  },
+  "pairButton": {
+    "message": "ペアリング"
+  },
+  "pairFailed": {
+    "message": "うまくいきませんでした。コードを確認するか、Little Monkey で新しいコードを表示してください。"
+  },
+  "pairAgain": {
+    "message": "Little Monkey はこのブラウザーを認識しなくなりました。ここで答えるには、もう一度ペアリングしてください。"
   }
 }

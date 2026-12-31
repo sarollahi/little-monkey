@@ -41,4 +41,6 @@ The panel connects its chat to tabs: with **Connect this tab**, or by itself wit
 
 - `model-choice.js` shows the models that the app sends along with what the panel shows (`chatModels.ts`), and passes on what the user picks.
 
+- `approval.js` answers the agent's questions about steps in web pages. The browser is paired with a code from the app's window, and signs each answer. `chrome_approvals.rs` says why, and checks it.
+
 The question in the popup is no such chat. It takes the text of the page along once.

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, CircleDashed, Copy, FolderOpen, Globe } from "lucide-react";
+import { CheckCircle2, CircleDashed, Copy, FolderOpen, Globe, ShieldQuestion } from "lucide-react";
 
-import { chromeExtension, type ChromeExtensionView } from "../../lib/chromeExtension";
+import { chromeExtension, type ChromeExtensionView, type PairedBrowser } from "../../lib/chromeExtension";
 import { errorMessage } from "../../lib/errors";
 import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
@@ -30,6 +30,65 @@ function Folder({ path, onError }: { path: string; onError: (error: string) => v
         </Button>
       </div>
     </>
+  );
+}
+
+/** As long as the backend takes it, see `CODE_TIME` in chrome_approvals.rs. */
+const CODE_TIME = 3 * 60_000;
+
+/** Pairs a browser, so that the panel there may answer the agent's questions. */
+function Answers() {
+  const { t } = useT();
+  const [browsers, setBrowsers] = useState<PairedBrowser[]>([]);
+  const [code, setCode] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const failed = (reason: unknown) => setError(errorMessage(reason));
+
+  // Reading them can make the system ask for its password, so it is not repeated
+  // without a reason: only while a code waits to be used.
+  useEffect(() => {
+    let active = true;
+    let before: string | null = null;
+    const look = () => chromeExtension.pairedBrowsers().then((next) => {
+      if (!active) return;
+      setBrowsers(next);
+      const now = JSON.stringify(next);
+      if (before !== null && before !== now) setCode(null);
+      before = now;
+    }, (reason) => { if (active) failed(reason); });
+    void look();
+    if (!code) return () => { active = false; };
+    const timer = window.setInterval(look, CHECK_AGAIN);
+    const end = window.setTimeout(() => setCode(null), CODE_TIME);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.clearTimeout(end);
+    };
+  }, [code]);
+
+  const names = [...new Set(browsers.map(({ name }) => name))].join(", ");
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
+      <h3 className="flex items-center gap-2 text-sm font-semibold"><ShieldQuestion size={16} />{t("ChromeSettings.answerTitle")}</h3>
+      <p className="text-xs leading-relaxed text-muted">{t("ChromeSettings.answerIntro")}</p>
+      {code && (
+        <div role="status" className="flex flex-col gap-1">
+          <code className="select-all text-lg font-semibold tracking-widest text-foreground">{`${code.slice(0, 4)}-${code.slice(4)}`}</code>
+          <span className="text-xs leading-relaxed text-muted">{t("ChromeSettings.codeHint")}</span>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" onClick={() => { setError(null); void chromeExtension.pairingCode().then(setCode, failed); }}>{t("ChromeSettings.showCode")}</Button>
+        {browsers.length > 0 && (
+          <>
+            <span className="text-xs text-muted">{t("ChromeSettings.paired", { browsers: names })}</span>
+            <Button size="sm" onClick={() => void chromeExtension.unpairBrowsers().then(() => setBrowsers([]), failed)}>{t("ChromeSettings.unpair")}</Button>
+          </>
+        )}
+      </div>
+      {error && <p role="alert" className="text-xs text-danger">{shownError(error)}</p>}
+    </section>
   );
 }
 
@@ -167,6 +226,8 @@ export function ChromePanel() {
           <p className="text-xs leading-relaxed text-muted">{t("ChromeSettings.safariHint")}</p>
         </section>
       )}
+
+      {isSetUp && <Answers />}
 
       {isSetUp && (
         <section className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-4">

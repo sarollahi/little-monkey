@@ -226,5 +226,29 @@
   },
   "stepFailed": {
     "message": "실패"
+  },
+  "deny": {
+    "message": "허용 안 함"
+  },
+  "allowForAnswer": {
+    "message": "이 답변 동안 허용"
+  },
+  "allowOnce": {
+    "message": "한 번 허용"
+  },
+  "pairLabel": {
+    "message": "이런 질문에 여기서 답하기"
+  },
+  "pairHint": {
+    "message": "Little Monkey에서 설정 → Chrome → 코드 표시를 선택하고 여기에 코드를 입력하세요. 한 번만 하면 됩니다."
+  },
+  "pairButton": {
+    "message": "페어링"
+  },
+  "pairFailed": {
+    "message": "작동하지 않았습니다. 코드를 확인하거나 Little Monkey에서 새 코드를 표시하세요."
+  },
+  "pairAgain": {
+    "message": "Little Monkey가 이 브라우저를 더 이상 인식하지 못합니다. 여기서 답하려면 다시 페어링하세요."
   }
 }

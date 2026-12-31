@@ -226,5 +226,29 @@
   },
   "stepFailed": {
     "message": "Tidak berhasil"
+  },
+  "deny": {
+    "message": "Jangan izinkan"
+  },
+  "allowForAnswer": {
+    "message": "Izinkan untuk jawaban ini"
+  },
+  "allowOnce": {
+    "message": "Izinkan sekali"
+  },
+  "pairLabel": {
+    "message": "Jawab pertanyaan seperti ini di sini"
+  },
+  "pairHint": {
+    "message": "Di Little Monkey, pilih Pengaturan → Chrome → Tampilkan kode, lalu ketik kodenya di sini. Cukup sekali."
+  },
+  "pairButton": {
+    "message": "Pasangkan"
+  },
+  "pairFailed": {
+    "message": "Tidak berhasil. Periksa kodenya, atau tampilkan yang baru di Little Monkey."
+  },
+  "pairAgain": {
+    "message": "Little Monkey tidak lagi mengenali browser ini. Pasangkan lagi untuk menjawab di sini."
   }
 }

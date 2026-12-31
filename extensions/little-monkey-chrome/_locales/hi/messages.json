@@ -226,5 +226,29 @@
   },
   "stepFailed": {
     "message": "नहीं हो पाया"
+  },
+  "deny": {
+    "message": "अनुमति न दें"
+  },
+  "allowForAnswer": {
+    "message": "इस जवाब के लिए अनुमति दें"
+  },
+  "allowOnce": {
+    "message": "एक बार अनुमति दें"
+  },
+  "pairLabel": {
+    "message": "ऐसे सवालों के जवाब यहीं दें"
+  },
+  "pairHint": {
+    "message": "Little Monkey में सेटिंग्स → Chrome → कोड दिखाएँ चुनें और कोड यहाँ लिखें। यह केवल एक बार करना होता है।"
+  },
+  "pairButton": {
+    "message": "जोड़ें"
+  },
+  "pairFailed": {
+    "message": "यह नहीं हो पाया। कोड जाँचें, या Little Monkey में नया कोड दिखाएँ।"
+  },
+  "pairAgain": {
+    "message": "Little Monkey अब इस ब्राउज़र को नहीं पहचानता। यहाँ जवाब देने के लिए इसे फिर से जोड़ें।"
   }
 }

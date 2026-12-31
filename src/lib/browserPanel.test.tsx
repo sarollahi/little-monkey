@@ -35,6 +35,7 @@ vi.mock("./agentLoop", async (original) => ({ ...await original<typeof import(".
 import { useMessageQueueStore } from "../store/messageQueueStore";
 import { useModelStore } from "../store/modelStore";
 import { usePermissionStore } from "../store/permissionStore";
+import { useRunApprovalStore } from "../store/runApprovalStore";
 import { useSessionStore } from "../store/sessionStore";
 import { useBrowserPanels, type BrowserPanelStep } from "./browserPanel";
 
@@ -220,3 +221,18 @@ it("shows what the agent does between its words, and never what came of it", asy
   expect(JSON.stringify(shown())).not.toContain("secret");
 });
 
+it("hands the panel only a question about the browser that is not sensitive", async () => {
+  const chat = store().activeSessionId;
+  store().addMessage(chat, { role: "user", content: "Order it" });
+  const approval = { runId: "run", requestId: "r1", operationSha256: "aa", expiresAtMs: Date.now() + 60_000, tool: "chrome_browser", args: "{}", question: "Click \"Pay\"", sensitive: false };
+  const ask = async (change: object) => {
+    useRunApprovalStore.setState({ waiting: { [chat]: { ...approval, ...change } } });
+    await step({ chat });
+    return shown()!;
+  };
+  expect(await ask({})).toMatchObject({ asks: true, approval: { run: "run", request: "r1", operation: "aa", question: 'Click "Pay"' } });
+  for (const change of [{ tool: "run_shell" }, { sensitive: true }, { question: undefined }]) {
+    expect(await ask(change)).toMatchObject({ asks: true, approval: null });
+  }
+  useRunApprovalStore.setState({ waiting: {} });
+});

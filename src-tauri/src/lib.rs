@@ -33,6 +33,7 @@ pub mod browser_pane;
 pub mod agent_browser;
 mod page_picture;
 // The same in the user's own Chrome, through our extension.
+mod chrome_approvals;
 pub mod chrome_bridge;
 // How those turns reach the process that carries a step out.
 mod helper_requests;
@@ -1487,6 +1488,9 @@ pub fn run() {
             chrome_bridge::chrome_panels_show,
             chrome_bridge::chrome_bind_chat,
             chrome_bridge::chrome_unbind_chat,
+            chrome_approvals::chrome_pairing_code,
+            chrome_approvals::chrome_paired_browsers,
+            chrome_approvals::chrome_unpair_browsers,
             chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,
             cli_install::cli_install_set_enabled,
