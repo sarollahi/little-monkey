@@ -69,6 +69,11 @@ extension on in an ordinary Safari and looks whether it is still on after Safari
 was closed. Publishing does not wait for that job, so read its result. It does
 not try the extension at work with the installed app.
 
+Safari does not always take a click from a program there. The job then reports
+`SKIPPED turn on` and passes, and somebody has to turn the extension on by hand
+and look at it again after a restart of Safari. In the release of 1.14.0 every
+step passed.
+
 Windows Authenticode signing, SmartScreen reputation and actual installer
 trust on clean Windows machines remain manual acceptance requirements.
 Do not imply that Tauri's updater signature is a Windows OS code signature.
