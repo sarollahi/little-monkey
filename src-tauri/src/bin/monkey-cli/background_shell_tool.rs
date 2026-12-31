@@ -16,8 +16,8 @@ use crate::permission::TerminalPermissions;
 
 /// How much of a command line the tool description repeats.
 const LISTED_COMMAND_CHARS: usize = 200;
-/// How many ended commands a compacted turn is told about, newest first. The
-/// running ones are all named; the store limits those.
+/// How many ended commands a compacted turn is told about, the last to end first.
+/// The running ones are all named; the store limits those.
 const MAX_LISTED_ENDED: usize = 5;
 
 /// Adds the background tools to `tools`, if all of them may be used.
@@ -149,7 +149,7 @@ impl CommandList {
     }
 
     fn describe_tasks(&self, tasks: &[RunnerShell]) -> Option<String> {
-        let (running, ended): (Vec<_>, Vec<_>) = tasks
+        let (running, mut ended): (Vec<_>, Vec<_>) = tasks
             .iter()
             .filter(|task| self.roots.contains(&task.workspace_root))
             .filter(|task| {
@@ -159,10 +159,13 @@ impl CommandList {
                         .is_some_and(|finished| finished >= self.turn_started_at_ms)
             })
             .partition(|task| task.is_running());
+        // `tasks` is in the order they started in. A long build started first and
+        // ends last, and it is the one the turn waits for.
+        ended.sort_by_key(|task| std::cmp::Reverse(task.finished_at_ms));
         let running = running
             .into_iter()
             .map(|task| format!("- running: {}", listed(task)));
-        let ended = ended.into_iter().rev().take(MAX_LISTED_ENDED).map(|task| {
+        let ended = ended.into_iter().take(MAX_LISTED_ENDED).map(|task| {
             let code = task
                 .exit_code
                 .map_or_else(String::new, |code| format!(" with exit code {code}"));
@@ -418,12 +421,16 @@ mod tests {
         assert!(!text.contains("other-folder"), "{text}");
         assert!(!text.contains("earlier-turn"), "{text}");
 
-        let many: Vec<_> = (0..9)
-            .map(|index| task(&format!("job{index}"), "/w", Some(200)))
-            .collect();
+        // In the order they started in: the build first, and it ends last.
+        let mut many = vec![task("build", "/w", Some(900))];
+        many.extend((0..9).map(|index| task(&format!("job{index}"), "/w", Some(200 + index))));
         let text = list.describe_tasks(&many).unwrap();
-        assert_eq!(text.matches("- ended").count(), MAX_LISTED_ENDED);
-        assert!(text.contains("job8") && !text.contains("job3"), "{text}");
+        let ended: Vec<_> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("- ended with exit code 3: "))
+            .filter_map(|line| line.split(' ').next())
+            .collect();
+        assert_eq!(ended, ["build", "job8", "job7", "job6", "job5"], "{text}");
         assert_eq!(list.describe_tasks(&[]), None);
     }
 
