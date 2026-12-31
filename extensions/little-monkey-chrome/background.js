@@ -11,7 +11,7 @@ import {
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { siteOf } from "./site.js";
-import { forgetTab, joinSession, resolveSession } from "./tab-session.js";
+import { forgetTab, joinSession, resolveSession, sessions } from "./tab-session.js";
 
 const HOST = "com.littlemonkey.browser";
 const LOAD_TIMEOUT = 15000;
@@ -37,6 +37,11 @@ let views = {};
 
 const IN_FIREFOX = chrome.runtime.getURL("").startsWith("moz-extension:");
 
+/** How long to wait before connecting again, one after the other. Then it is
+ * tried once a minute. */
+const AGAIN = [1000, 5000, 20000];
+let tries = 0;
+
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // ------------------------------------------------------------ the connection
@@ -52,11 +57,26 @@ function connect() {
     if (port === opened) port = null;
     for (const answer of questions.values()) answer({ error: "disconnected" });
     questions.clear();
+    tellPanels();
+    if (tries < AGAIN.length) setTimeout(connect, AGAIN[tries]);
+    tries += 1;
   });
   opened.postMessage({ type: "hello", version: chrome.runtime.getManifest().version, control: hasControl });
+  // The app's program is a new one, and does not know which chats are at home here.
+  void sessions().then((ids) => ids.length && opened.postMessage({ type: "sessions", ids }));
+}
+
+/** Whether the app is there, and what each panel shows. */
+function tellPanels() {
+  for (const [id, panel] of panels) panel.postMessage({ connected: port !== null, view: views[id] });
 }
 
 async function receive(message) {
+  // It talks, so the program is there.
+  if (tries) {
+    tries = 0;
+    tellPanels();
+  }
   if (message.type === "asked") {
     questions.get(message.id)?.(message);
     questions.delete(message.id);
@@ -65,8 +85,7 @@ async function receive(message) {
   if (message.type === "file") return keepPart(message);
   if (message.type === "panels") {
     views = message.views;
-    for (const [id, panel] of panels) panel.postMessage({ view: views[id] });
-    return;
+    return tellPanels();
   }
   // The app brought a newer version of this extension along.
   if (message.type === "reload") return reload(message.version);
@@ -333,7 +352,7 @@ chrome.runtime.onConnect.addListener((panel) => {
   const id = /^panel (\S+)$/.exec(panel.name)?.[1];
   if (!id) return;
   panels.set(id, panel);
-  panel.postMessage({ view: views[id] });
+  panel.postMessage({ connected: port !== null, view: views[id] });
   panel.onDisconnect.addListener(() => {
     panels.delete(id);
     void tellApp({ type: "panel", panel: id, op: "close" });

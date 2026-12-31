@@ -250,5 +250,13 @@
   },
   "pairAgain": {
     "message": "Little Monkey가 이 브라우저를 더 이상 인식하지 못합니다. 여기서 답하려면 다시 페어링하세요."
+  },
+  "goOn": {
+    "message": "“$TITLE$” 계속하기",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
   }
 }

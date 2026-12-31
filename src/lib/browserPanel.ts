@@ -87,6 +87,9 @@ const PAUSE = 250;
 const panels = new Map<string, string | null>();
 /** Why the last choice of a model did not work. */
 let choiceFailed: string | null = null;
+/** Why the last message of a chat was not sent. A chat that is on screen here
+ * takes the reason out of the store at once, and the panel would never see it. */
+const unsent = new Map<string, string>();
 
 /** The newest messages that fit into `room` letters. */
 function newest(messages: BrowserPanelView["messages"], room: number): BrowserPanelView["messages"] {
@@ -147,7 +150,7 @@ function view(chat: string | null, room: number): BrowserPanelView | Gone {
   const { sessions, runningTurns, turnOutcomes, turnSessions } = useSessionStore.getState();
   const session = sessions.find((candidate) => candidate.id === chat);
   if (!session) return { chat, gone: true };
-  const { queues, dispatching, failures } = useMessageQueueStore.getState();
+  const { queues, dispatching } = useMessageQueueStore.getState();
   const status = sessionStatus(
     session,
     runningTurns[chat] === true || chat in dispatching,
@@ -157,7 +160,7 @@ function view(chat: string | null, room: number): BrowserPanelView | Gone {
   const messages = conversation(session.messages);
   // What waits for the running answer has no message yet.
   for (const { text } of queues[chat] ?? []) messages.push({ role: "user", text });
-  const failure = failures[chat];
+  if (runningTurns[chat]) unsent.delete(chat);
   const waiting = useRunApprovalStore.getState().waiting[chat];
   const answerable = waiting?.tool === "chrome_browser" && !waiting.sensitive && waiting.question !== undefined;
   return {
@@ -170,7 +173,7 @@ function view(chat: string | null, room: number): BrowserPanelView | Gone {
     approval: answerable
       ? { run: waiting.runId, request: waiting.requestId, operation: waiting.operationSha256, question: waiting.question! }
       : null,
-    failed: failure ? String(shownError(errorMessage(failure.reason))) : choiceFailed,
+    failed: unsent.get(chat) ?? choiceFailed,
   };
 }
 
@@ -204,6 +207,7 @@ async function carryOut({ panel, op, chat, text, page, scope, choice }: BrowserP
   if (op === "send" && text?.trim()) {
     const target = known ?? newChat();
     panels.set(panel, target);
+    unsent.delete(target);
     // Before the turn begins: it looks up then which tab it belongs to.
     const refused: unknown = scope
       ? await invoke("chrome_bind_chat", { chat: target, scope }).then(() => null, (reason) => reason ?? "unavailable")
@@ -260,6 +264,13 @@ export function useBrowserPanels(showChat: () => void): void {
       if (timer === undefined && (panels.size > 0 || told !== "{}")) timer = window.setTimeout(tell, PAUSE);
     };
     const stores = [useSessionStore, useMessageQueueStore, usePermissionStore, useRunApprovalStore, useTurnStatusStore, useModelStore, useSettingsStore].map((store) => store.subscribe(changed));
+
+    stores.push(useMessageQueueStore.subscribe(({ failures }) => {
+      for (const chat of panels.values()) {
+        const failure = chat && failures[chat];
+        if (failure) unsent.set(chat, String(shownError(errorMessage(failure.reason))));
+      }
+    }));
 
     void listen<BrowserPanelStep>("chrome://panel", ({ payload }) => {
       // Every window of the app hears this event.

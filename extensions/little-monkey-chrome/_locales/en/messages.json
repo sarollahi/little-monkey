@@ -250,5 +250,13 @@
   },
   "pairAgain": {
     "message": "Little Monkey does not know this browser any more. Pair it again to answer here."
+  },
+  "goOn": {
+    "message": "Go on with “$TITLE$”",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
   }
 }

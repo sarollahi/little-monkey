@@ -55,3 +55,5 @@ main { flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; outlin
 .running .state::before { content: "●"; color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .running .state::before { animation: none; } }
+
+#goOn { max-width: 100%; margin-top: 10px; text-align: start; }

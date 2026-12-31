@@ -250,5 +250,13 @@
   },
   "pairAgain": {
     "message": "Little Monkey tidak lagi mengenali browser ini. Pasangkan lagi untuk menjawab di sini."
+  },
+  "goOn": {
+    "message": "Lanjutkan “$TITLE$”",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
   }
 }

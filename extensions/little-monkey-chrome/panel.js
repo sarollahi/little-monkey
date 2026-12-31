@@ -3,6 +3,7 @@
  * what the app tells, and passes on what the user writes.
  */
 import { mountApproval } from "./approval.js";
+import { forgetChat, lastChat, rememberChat } from "./last-chat.js";
 import { markdown } from "./markdown.js";
 import { mountChoice } from "./model-choice.js";
 import { pageForQuestion } from "./page.js";
@@ -89,6 +90,7 @@ function draw(messages) {
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   const next = messages.map(({ role, text, steps }) => `${role} ${steps ? JSON.stringify(steps) : text}`);
   find("empty").hidden = next.length > 0;
+  if (next.length) find("goOn").hidden = true;
   let same = 0;
   while (same < next.length && next[same] === drawn[same]) same += 1;
   if (same === next.length && same === drawn.length) return;
@@ -117,7 +119,8 @@ function show(view) {
   draw(view?.messages ?? []);
 }
 
-async function receive({ view }) {
+async function receive({ view, connected }) {
+  find("missing").hidden = connected;
   if (!view) {
     followed = false;
     return;
@@ -134,6 +137,7 @@ async function receive({ view }) {
   // It was deleted in the app.
   if (view.gone) {
     if (view.chat !== chat) return;
+    await forgetChat(chat);
     await change(null);
     await tell("close");
     show(null);
@@ -147,6 +151,7 @@ async function receive({ view }) {
   expecting = false;
   followed = true;
   show(view);
+  await rememberChat(chat, view.title, binding.tabs());
 }
 
 /** Something was sent, and the app may have begun a chat with it. */
@@ -270,6 +275,18 @@ connect();
 const { connected } = await chrome.runtime.sendMessage({ type: "status" });
 find("missing").hidden = connected;
 show(null);
+// The browser was closed in between, or the extension updated itself.
+const last = !chat && !binding.connected() ? await lastChat() : null;
+if (last) {
+  find("goOn").textContent = text("goOn", last.title);
+  find("goOn").hidden = false;
+  find("goOn").addEventListener("click", async () => {
+    find("goOn").hidden = true;
+    await binding.restore(last.urls);
+    await change(last.chat);
+    await follow();
+  });
+}
 await lookAtPage();
 await follow();
 setInterval(() => void follow(), ASK_AGAIN);

@@ -236,3 +236,17 @@ it("hands the panel only a question about the browser that is not sensitive", as
   }
   useRunApprovalStore.setState({ waiting: {} });
 });
+
+it("says why a message was not sent, also when the chat here has shown it already", async () => {
+  await step({ op: "send", text: "Hi" });
+  const chat = shown()!.chat as string;
+  await act(async () => {
+    // What ChatWindow does with a chat that is on screen.
+    useMessageQueueStore.getState().setFailure(chat, "The service is not running");
+    useMessageQueueStore.getState().setFailure(chat, null);
+    await vi.advanceTimersByTimeAsync(300);
+  });
+  expect(shown()!.failed).toContain("not running");
+  await step({ op: "send", chat, text: "Again" });
+  expect(shown()!.failed).toBeNull();
+});
