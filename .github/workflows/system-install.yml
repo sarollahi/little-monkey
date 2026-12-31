@@ -23,6 +23,18 @@ on:
       - "src-tauri/src/m3_production.rs"
       - "src-tauri/tauri.conf.json"
       - "src-tauri/windows/**"
+  # Pull requests cannot read each other's caches, only those of `develop`. So it
+  # runs there too: when something changes that the cache depends on, and every
+  # week, for a new Rust version or a cache that GitHub removed.
+  push:
+    branches: [develop]
+    paths:
+      - ".cargo/config.toml"
+      - ".github/workflows/system-install.yml"
+      - "src-tauri/Cargo.lock"
+      - "src-tauri/Cargo.toml"
+  schedule:
+    - cron: "53 4 * * 5"
   workflow_dispatch: {}
 
 permissions:
@@ -30,7 +42,7 @@ permissions:
 
 concurrency:
   group: system-install-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   published:
@@ -94,7 +106,10 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: src-tauri
-          key: candidate-windows-x64
+          # `.cargo/config.toml` says what the end of this name is for.
+          key: candidate-windows-x64-portable-cxxabi0
+          # A cache of a pull request would only take the place of useful ones.
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - name: Install exact project dependencies
         run: pnpm install --frozen-lockfile
@@ -120,6 +135,8 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content candidate.json
+          # Whatever a cache holds, the app and the CLI are built from this commit.
+          cargo clean --manifest-path src-tauri/Cargo.toml --release --target x86_64-pc-windows-msvc -p little-monkey
           pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --config candidate.json
           New-Item -ItemType Directory artifacts | Out-Null
           Copy-Item src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe artifacts
@@ -134,3 +151,24 @@ jobs:
       # After the step above, which needs a computer without an install.
       - name: Check the contents and start the packaged API server
         run: node scripts/install-smoke.mjs --artifacts artifacts --require-clean --check-api-startup --confirm-disposable
+
+  # GitHub keeps 10 GB of caches, and those of a release need 6 GB. One of these
+  # takes over 1 GB, so only the newest stays. A job of its own, because the one
+  # above runs code of pull requests and should not be able to remove anything.
+  remove-replaced-caches:
+    needs: windows-candidate
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Remove the caches that a newer one replaced
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          caches="repos/$GITHUB_REPOSITORY/actions/caches"
+          gh api "$caches?ref=$GITHUB_REF&key=v0-rust-candidate-windows-x64-&sort=created_at&direction=desc" \
+            --jq '.actions_caches[1:][].id' \
+            | xargs -I{} gh api --method DELETE "$caches/{}"
