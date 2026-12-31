@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "Maksimum"
+  },
+  "connectAlso": {
+    "message": "Hubungkan tab ini juga"
+  },
+  "disconnectOne": {
+    "message": "Putuskan $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ tab terhubung",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

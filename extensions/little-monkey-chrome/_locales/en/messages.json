@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "Maximum"
+  },
+  "connectAlso": {
+    "message": "Connect this tab, too"
+  },
+  "disconnectOne": {
+    "message": "Disconnect $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ tabs connected",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

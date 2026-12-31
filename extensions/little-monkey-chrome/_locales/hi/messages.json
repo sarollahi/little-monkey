@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "अधिकतम"
+  },
+  "connectAlso": {
+    "message": "यह टैब भी जोड़ें"
+  },
+  "disconnectOne": {
+    "message": "$PAGE$ हटाएँ",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ टैब जुड़े हैं",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

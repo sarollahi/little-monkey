@@ -36,8 +36,7 @@ struct Means {
 /// The tool, while a Chrome with the extension is there. `pictures`: whether the
 /// model can see any. `files`: whether the project is on this computer.
 ///
-/// `chat` may be connected to one tab. Then the tool is for that one alone, and
-/// says so in place of the general description.
+/// `chat` may be connected to tabs. Then the tool is for those alone, and says so.
 pub fn definition(
     chat: &str,
     perms: &TerminalPermissions,
@@ -56,7 +55,7 @@ pub fn definition(
     if let Some(BrowserScope { tab, .. }) = scope {
         let general = tool["function"]["description"].as_str()?.to_string();
         tool["function"]["description"] = json!(format!(
-            "The user connected this chat to tab {tab} of their own browser. Only that tab can be used, and open loads an address in it. Read it before you say what it shows or do something there, and do not fetch its address in another way: only here the user is signed in. {general}"
+            "The user connected this chat to tab {tab} of their own browser, and maybe to more: tabs lists them. Only those can be used, and the ones that a click in them opens. open loads an address in the given tab, or in tab {tab}. Read a tab before you say what it shows or do something there, and do not fetch its address in another way: only here the user is signed in. {general}"
         ));
     }
     Some(tool)

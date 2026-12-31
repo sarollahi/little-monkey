@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "Máximo"
+  },
+  "connectAlso": {
+    "message": "Conectar esta aba também"
+  },
+  "disconnectOne": {
+    "message": "Desconectar $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ abas conectadas",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

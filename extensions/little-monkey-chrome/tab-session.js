@@ -1,7 +1,8 @@
 /**
- * Ties a chat beside a page to one tab, so that the agent works in the page the
+ * Ties a chat beside a page to tabs, so that the agent works in the pages the
  * user pointed at, whatever tab is in front later. The panel writes down which
- * tab that is; what arrives from the app can only name it, never choose it.
+ * tabs those are; what arrives from the app can only name them, never add one.
+ * A tab that a step in a connected one opened belongs to them as well.
  */
 import { siteOf } from "./site.js";
 
@@ -11,10 +12,18 @@ const slotOf = (windowId) => `boundWindow:${windowId}`;
 /** What the agent is told once the user has ended the connection. The app knows
  * it by this, see `SESSION_GONE` in chrome_bridge.rs. */
 const GONE = "Browser session disconnected";
+/** More than anybody keeps an eye on. */
+const MOST_TABS = 10;
 
+/** The connected tabs. The first one is meant when a step names none. */
 async function recorded(id) {
   const key = recordOf(id);
-  return (await chrome.storage.session.get(key))[key] ?? null;
+  return (await chrome.storage.session.get(key))[key]?.tabs ?? null;
+}
+
+async function record(id, tabs) {
+  const key = recordOf(id);
+  await (tabs.length ? chrome.storage.session.set({ [key]: { tabs } }) : chrome.storage.session.remove(key));
 }
 
 /** The tab while it shows a site that the user allowed, or null. It may have
@@ -25,23 +34,31 @@ async function reachable(id) {
   return site && await chrome.permissions.contains({ origins: [site.pattern] }) ? tab : null;
 }
 
+const allReachable = async (tabs) => (await Promise.all(tabs.map(reachable))).filter(Boolean);
+
 /** A tab that is closed never comes back, so nothing stays connected to it. */
 export async function forgetTab(tab) {
   const all = await chrome.storage.session.get(null);
-  const records = Object.keys(all).filter((key) => key.startsWith(recordOf("")) && all[key].tab === tab);
-  if (records.length) await chrome.storage.session.remove(records);
+  for (const [key, { tabs }] of Object.entries(all)) {
+    if (key.startsWith(recordOf("")) && tabs.includes(tab)) await record(key.slice(recordOf("").length), tabs.filter((one) => one !== tab));
+  }
 }
 
-/** `action` on the connected tab, or the list of tabs that `action` asks for. */
+/** Tabs that a step in a connected one opened. */
+export async function joinSession(scope, opened) {
+  const tabs = await recorded(scope.id);
+  if (tabs) await record(scope.id, [...new Set([...tabs, ...opened])].slice(0, MOST_TABS));
+}
+
+/** `action` on a connected tab, or the list of tabs that `action` asks for. */
 export async function resolveSession(scope, action) {
-  const record = await recorded(scope.id);
-  if (!record || record.tab !== scope.tab) throw new Error(GONE);
-  if (action.tab != null && action.tab !== record.tab) {
-    throw new Error(`Tab ${action.tab} is not connected to this chat. Use tab ${record.tab}.`);
+  const tabs = await recorded(scope.id);
+  if (!tabs) throw new Error(GONE);
+  if (action.tab != null && !tabs.includes(action.tab)) {
+    throw new Error(`Tab ${action.tab} is not connected to this chat. These are: ${tabs.join(", ")}.`);
   }
-  if (action.action !== "tabs") return { ...action, tab: record.tab };
-  const tab = await reachable(record.tab);
-  return { tabs: tab ? [{ tab: tab.id, title: tab.title, url: tab.url }] : [] };
+  if (action.action !== "tabs") return { ...action, tab: action.tab ?? tabs[0] };
+  return { tabs: (await allReachable(tabs)).map(({ id, title, url }) => ({ tab: id, title, url })) };
 }
 
 export async function mountBinding(windowId, text) {
@@ -49,7 +66,8 @@ export async function mountBinding(windowId, text) {
   const store = chrome.storage.session;
   const find = (name) => document.getElementById(name);
   let id = (await store.get(slot))[slot] ?? null;
-  let connected = null;
+  /** The connected tabs that the agent can use right now. */
+  let connected = [];
   /** The tab in front, known before the click: asking for a site has to follow
    * a click at once, or the browser refuses. */
   let candidate = null;
@@ -59,26 +77,59 @@ export async function mountBinding(windowId, text) {
 
   async function connect(tab) {
     // Written down first: a look at it in between must not find it missing.
-    const next = crypto.randomUUID();
-    await store.set({ [slot]: next, [recordOf(next)]: { tab: tab.id } });
+    const next = id ?? crypto.randomUUID();
+    await record(next, [...new Set([...await recorded(next) ?? [], tab.id])].slice(-MOST_TABS));
+    await store.set({ [slot]: next });
     id = next;
     declined = false;
   }
 
+  function line(tab) {
+    const item = document.createElement("li");
+    const show = document.createElement("button");
+    show.type = "button";
+    show.textContent = tab.title || tab.url;
+    show.title = tab.url;
+    show.addEventListener("click", () => {
+      void chrome.tabs.update(tab.id, { active: true });
+      void chrome.windows.update(tab.windowId, { focused: true });
+    });
+    const end = document.createElement("button");
+    end.type = "button";
+    end.textContent = "×";
+    end.setAttribute("aria-label", text("disconnectOne", tab.title || tab.url));
+    end.addEventListener("click", async () => {
+      await forgetIn(tab.id);
+      await refresh();
+    });
+    item.append(show, end);
+    return item;
+  }
+
+  async function forgetIn(tab) {
+    await record(id, (await recorded(id) ?? []).filter((one) => one !== tab));
+  }
+
   async function refresh() {
     [candidate] = await chrome.tabs.query({ active: true, windowId });
-    const record = id && await recorded(id);
-    if (!record) id = null;
-    connected = record ? await reachable(record.tab) : null;
+    const looked = id;
+    const tabs = looked ? await recorded(looked) : null;
+    if (!tabs && id === looked) id = null;
+    connected = tabs ? await allReachable(tabs) : [];
     const can = Boolean(siteOf(candidate?.url));
+    const more = connected.length > 1;
     find("withPage").closest("label").hidden = Boolean(id);
-    find("attach").hidden = Boolean(id);
+    find("attach").hidden = Boolean(tabs?.includes(candidate?.id)) || Boolean(id) && !can;
+    find("attach").textContent = id ? text("connectAlso") : text("connectTab");
     find("attach").disabled = !can;
     find("detach").hidden = !id;
-    find("sessionStatus").textContent = connected ? text("tabConnected", connected.title || connected.url)
+    find("sessionStatus").textContent = more ? text("tabsConnected", String(connected.length))
+      : connected.length ? text("tabConnected", connected[0].title || connected[0].url)
       : id ? text("tabLost")
       : problem || text(can ? "noTab" : "connectHint");
-    find("sessionStatus").title = connected?.url ?? "";
+    find("sessionStatus").title = more ? "" : connected[0]?.url ?? "";
+    find("tabs").hidden = !more;
+    find("tabs").replaceChildren(...(more ? connected.map(line) : []));
   }
 
   async function detach() {
@@ -112,6 +163,10 @@ export async function mountBinding(windowId, text) {
   chrome.runtime.onMessage.addListener((message, sender) => {
     if (sender.id === chrome.runtime.id && message.type === "status") update();
   });
+  // The agent opened a tab, or one of them is gone.
+  chrome.storage.session.onChanged.addListener((changes) => {
+    if (id && recordOf(id) in changes) update();
+  });
   await refresh();
 
   return {
@@ -130,8 +185,8 @@ export async function mountBinding(windowId, text) {
     async scope() {
       if (!id) return null;
       await refresh();
-      if (!connected) throw new Error(text("tabLost"));
-      return { id, tab: connected.id };
+      if (!connected.length) throw new Error(text("tabLost"));
+      return { id, tab: connected[0].id };
     },
   };
 }
