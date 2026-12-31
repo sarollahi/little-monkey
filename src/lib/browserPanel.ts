@@ -14,6 +14,7 @@ import { useTurnStatusStore } from "../store/turnStatusStore";
 import { useModelStore } from "../store/modelStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { stopTurn } from "./agentLoop";
+import { saveBrowserWorkflow } from "./browserWorkflow";
 import { chatModelChoice, chooseChatEffort, chooseChatModel, type ChatModelChoice } from "./chatModels";
 import type { CompanionComposePayload } from "./companionClient";
 import { errorMessage } from "./errors";
@@ -28,8 +29,9 @@ export interface BrowserPanelStep {
   /** The panel, which has a new id each time it opens. */
   panel: string;
   /** `open` shows a chat, `show` brings it on screen here, `detach` ends its
-   * connection to a tab, and `model` and `effort` choose what answers. */
-  op: "open" | "close" | "send" | "stop" | "show" | "detach" | "model" | "effort";
+   * connection to a tab, `model` and `effort` choose what answers, and
+   * `workflow` keeps recorded steps. */
+  op: "open" | "close" | "send" | "stop" | "show" | "detach" | "model" | "effort" | "workflow";
   /** The tab that the user connected the chat to. */
   scope?: { id: string; tab: number } | null;
   /** The chat it is about, or none for a new one. */
@@ -38,6 +40,9 @@ export interface BrowserPanelStep {
   page?: CompanionComposePayload["page"] | null;
   /** The key of a model, or a level of effort. */
   choice?: string | null;
+  workflow?: string | null;
+  /** The backend says so: a paired browser signed the workflow. */
+  trusted?: boolean;
 }
 
 /** Something the agent did. What came of it stays here: it can be a file. */
@@ -85,7 +90,7 @@ const PAUSE = 250;
 
 /** The chat that each open panel shows, or null before there is one. */
 const panels = new Map<string, string | null>();
-/** Why the last choice of a model did not work. */
+/** Why the last choice of a model, or saving a workflow, did not work. */
 let choiceFailed: string | null = null;
 /** Why the last message of a chat was not sent. A chat that is on screen here
  * takes the reason out of the store at once, and the panel would never see it. */
@@ -195,7 +200,7 @@ function loadingModel(): string | undefined {
   return activeProvider === "local" && llamaStatus === "starting" ? active?.path ?? undefined : undefined;
 }
 
-async function carryOut({ panel, op, chat, text, page, scope, choice }: BrowserPanelStep, showChat: () => void): Promise<void> {
+async function carryOut({ panel, op, chat, text, page, scope, choice, workflow, trusted }: BrowserPanelStep, showChat: () => void): Promise<void> {
   const known = chat && useSessionStore.getState().sessions.some((session) => session.id === chat) ? chat : null;
   if (op === "close") {
     panels.delete(panel);
@@ -230,6 +235,8 @@ async function carryOut({ panel, op, chat, text, page, scope, choice }: BrowserP
   } else if (op === "model" && choice) {
     // Not awaited: a local one takes its time, and the panel shows that it loads.
     void chooseChatModel(choice).catch((reason) => { choiceFailed = String(shownError(errorMessage(reason))); });
+  } else if (op === "workflow" && workflow) {
+    await saveBrowserWorkflow(workflow, trusted === true).catch((reason) => { choiceFailed = String(shownError(errorMessage(reason))); });
   } else if (op === "effort") {
     chooseChatEffort(choice ?? null);
   } else if (op === "stop" && known) {

@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "Menyimpan gambar halaman di proyek"
+  },
+  "record": {
+    "message": "Rekam langkah"
+  },
+  "recordingNow": {
+    "message": "Lakukan langkahnya di halaman sekarang. Kata sandi dan nomor kartu tidak direkam."
+  },
+  "stopRecording": {
+    "message": "Selesai"
+  },
+  "taskName": {
+    "message": "Nama tugas"
+  },
+  "taskWhen": {
+    "message": "Kapan agen melakukannya"
+  },
+  "whenAsked": {
+    "message": "Saat saya minta"
+  },
+  "whenDaily": {
+    "message": "Setiap hari"
+  },
+  "whenWeekdays": {
+    "message": "Senin sampai Jumat"
+  },
+  "whenWeekly": {
+    "message": "Setiap minggu pada hari ini"
+  },
+  "discard": {
+    "message": "Buang"
+  },
+  "saveTask": {
+    "message": "Simpan"
+  },
+  "saved": {
+    "message": "Tersimpan. Ada di Little Monkey di antara tugas Anda."
+  },
+  "savedOff": {
+    "message": "Tersimpan. Jadwalnya nonaktif karena browser ini belum dipasangkan. Aktifkan di Little Monkey."
+  },
+  "dropStep": {
+    "message": "Hilangkan: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Buka $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Klik “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Ketik “$TEXT$” di $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "Anda mengisi $NAME$ sendiri",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Pilih “$TEXT$” di $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Tekan Enter"
+  },
+  "aField": {
+    "message": "sebuah kolom"
+  },
+  "aList": {
+    "message": "sebuah daftar"
   }
 }

@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "Salva uma imagem da página no projeto"
+  },
+  "record": {
+    "message": "Gravar passos"
+  },
+  "recordingNow": {
+    "message": "Faça os passos na página agora. Senhas e números de cartão não são gravados."
+  },
+  "stopRecording": {
+    "message": "Concluir"
+  },
+  "taskName": {
+    "message": "Nome da tarefa"
+  },
+  "taskWhen": {
+    "message": "Quando o agente a faz"
+  },
+  "whenAsked": {
+    "message": "Quando eu pedir"
+  },
+  "whenDaily": {
+    "message": "Todos os dias"
+  },
+  "whenWeekdays": {
+    "message": "De segunda a sexta"
+  },
+  "whenWeekly": {
+    "message": "Toda semana neste dia"
+  },
+  "discard": {
+    "message": "Descartar"
+  },
+  "saveTask": {
+    "message": "Salvar"
+  },
+  "saved": {
+    "message": "Salva. Está no Little Monkey, entre as suas tarefas."
+  },
+  "savedOff": {
+    "message": "Salva. O agendamento está desligado porque este navegador não está pareado. Ligue-o no Little Monkey."
+  },
+  "dropStep": {
+    "message": "Remover: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Abrir $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Clicar em “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Digitar “$TEXT$” em $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "Você mesmo preenche $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Escolher “$TEXT$” em $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Pressionar Enter"
+  },
+  "aField": {
+    "message": "um campo"
+  },
+  "aList": {
+    "message": "uma lista"
   }
 }

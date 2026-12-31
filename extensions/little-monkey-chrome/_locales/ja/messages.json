@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "プロジェクトにページの画像を保存"
+  },
+  "record": {
+    "message": "手順を記録"
+  },
+  "recordingNow": {
+    "message": "ページで手順を実行してください。パスワードとカード番号は記録されません。"
+  },
+  "stopRecording": {
+    "message": "完了"
+  },
+  "taskName": {
+    "message": "タスクの名前"
+  },
+  "taskWhen": {
+    "message": "エージェントが行う時"
+  },
+  "whenAsked": {
+    "message": "依頼した時"
+  },
+  "whenDaily": {
+    "message": "毎日"
+  },
+  "whenWeekdays": {
+    "message": "月曜から金曜"
+  },
+  "whenWeekly": {
+    "message": "毎週この曜日"
+  },
+  "discard": {
+    "message": "破棄"
+  },
+  "saveTask": {
+    "message": "保存"
+  },
+  "saved": {
+    "message": "保存しました。Little Monkey のタスクにあります。"
+  },
+  "savedOff": {
+    "message": "保存しました。このブラウザーはペアリングされていないため、スケジュールはオフです。Little Monkey でオンにしてください。"
+  },
+  "dropStep": {
+    "message": "除外: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "$PAGE$ を開く",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "「$NAME$」をクリック",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "$NAME$ に「$TEXT$」と入力",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "$NAME$ は自分で入力",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "$NAME$ で「$TEXT$」を選択",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Enter を押す"
+  },
+  "aField": {
+    "message": "入力欄"
+  },
+  "aList": {
+    "message": "リスト"
   }
 }

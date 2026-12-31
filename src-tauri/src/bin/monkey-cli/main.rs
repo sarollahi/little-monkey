@@ -345,6 +345,7 @@ impl ChatFlags {
             quiet: false,
             chat_search: None,
             beside_the_app: false,
+            browser_sites: Vec::new(),
             chat_id: String::new(),
             checkpoint: None,
             pictures: false,

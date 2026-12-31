@@ -248,7 +248,11 @@ fn is_signed(
     question: &str,
 ) -> bool {
     let text = answer_text(answer, operation, question);
-    let signature = STANDARD.decode(&answer.signature).unwrap_or_default();
+    has_signature(browsers, &text, &answer.signature)
+}
+
+fn has_signature(browsers: &[PairedBrowser], text: &str, signature: &str) -> bool {
+    let signature = STANDARD.decode(signature).unwrap_or_default();
     browsers.iter().any(|browser| {
         STANDARD.decode(&browser.key).is_ok_and(|key| {
             signature::UnparsedPublicKey::new(&signature::ECDSA_P256_SHA256_FIXED, key)
@@ -256,6 +260,13 @@ fn is_signed(
                 .is_ok()
         })
     })
+}
+
+/// Whether a paired browser recorded this workflow. Only then does a schedule
+/// that comes along with it run by itself.
+pub(crate) fn is_own_workflow(workflow: &str, signature: &str) -> Result<bool, String> {
+    let text = format!("little-monkey workflow 1\n{workflow}");
+    Ok(has_signature(&paired()?, &text, signature))
 }
 
 /// The question as it was asked, if it may be answered beside the page.

@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "Enregistre une image de la page dans le projet"
+  },
+  "record": {
+    "message": "Enregistrer des étapes"
+  },
+  "recordingNow": {
+    "message": "Effectuez maintenant les étapes dans la page. Les mots de passe et numéros de carte ne sont pas enregistrés."
+  },
+  "stopRecording": {
+    "message": "Terminer"
+  },
+  "taskName": {
+    "message": "Nom de la tâche"
+  },
+  "taskWhen": {
+    "message": "Quand l'agent la fait"
+  },
+  "whenAsked": {
+    "message": "Quand je le demande"
+  },
+  "whenDaily": {
+    "message": "Tous les jours"
+  },
+  "whenWeekdays": {
+    "message": "Du lundi au vendredi"
+  },
+  "whenWeekly": {
+    "message": "Chaque semaine ce jour-là"
+  },
+  "discard": {
+    "message": "Abandonner"
+  },
+  "saveTask": {
+    "message": "Enregistrer"
+  },
+  "saved": {
+    "message": "Enregistrée. Elle se trouve dans Little Monkey, parmi vos tâches."
+  },
+  "savedOff": {
+    "message": "Enregistrée. Sa planification est désactivée, car ce navigateur n'est pas associé. Activez-la dans Little Monkey."
+  },
+  "dropStep": {
+    "message": "Retirer : $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Ouvrir $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Cliquer sur « $NAME$ »",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Saisir « $TEXT$ » dans $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "Vous remplissez $NAME$ vous-même",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Choisir « $TEXT$ » dans $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Appuyer sur Entrée"
+  },
+  "aField": {
+    "message": "un champ"
+  },
+  "aList": {
+    "message": "une liste"
   }
 }

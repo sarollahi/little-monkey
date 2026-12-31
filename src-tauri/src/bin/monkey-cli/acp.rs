@@ -868,6 +868,7 @@ fn persist_recipe(
         desktop_turn: None,
         placed_run: None,
         autonomous_task: None,
+        browser_sites: Vec::new(),
     };
     little_monkey_lib::recipes::validate_recipe(&recipe)?;
     let bytes = serde_json::to_vec_pretty(&recipe).map_err(|error| error.to_string())?;

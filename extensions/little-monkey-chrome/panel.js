@@ -8,6 +8,7 @@ import { markdown } from "./markdown.js";
 import { mountChoice } from "./model-choice.js";
 import { pageForQuestion } from "./page.js";
 import { mountBinding } from "./tab-session.js";
+import { mountWorkflow } from "./workflow.js";
 
 /** The app may be starting, and then has not heard of this panel yet. */
 const ASK_AGAIN = 3000;
@@ -22,7 +23,9 @@ find("text").setAttribute("aria-label", text("write"));
 
 /** The window with the page. This may be a window of its own; see popup.js. */
 const windowId = Number(new URLSearchParams(location.search).get("beside")) || (await chrome.windows.getCurrent()).id;
-const binding = await mountBinding(windowId, text);
+/** Set once there is something to show it in. */
+let showWorkflow = () => {};
+const binding = await mountBinding(windowId, text, () => showWorkflow());
 const kept = `chat${windowId}`;
 const panel = crypto.randomUUID();
 let chat = (await chrome.storage.session.get(kept))[kept] ?? null;
@@ -39,6 +42,7 @@ const showChoice = mountChoice(text, async (op, more) => {
   find("wrong").textContent = await tell(op, more) ? text("askFailed") : "";
 });
 
+showWorkflow = mountWorkflow(binding, text, tell);
 const showApproval = await mountApproval(text, (message) => chrome.runtime.sendMessage(message));
 
 async function change(next) {

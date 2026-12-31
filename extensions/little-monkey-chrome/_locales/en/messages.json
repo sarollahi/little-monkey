@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "Saves a picture of the page in the project"
+  },
+  "record": {
+    "message": "Record steps"
+  },
+  "recordingNow": {
+    "message": "Do the steps in the page now. Passwords and card numbers are not recorded."
+  },
+  "stopRecording": {
+    "message": "Finish"
+  },
+  "taskName": {
+    "message": "Name of the task"
+  },
+  "taskWhen": {
+    "message": "When the agent does it"
+  },
+  "whenAsked": {
+    "message": "When I ask"
+  },
+  "whenDaily": {
+    "message": "Every day"
+  },
+  "whenWeekdays": {
+    "message": "Monday to Friday"
+  },
+  "whenWeekly": {
+    "message": "Every week on this day"
+  },
+  "discard": {
+    "message": "Discard"
+  },
+  "saveTask": {
+    "message": "Save"
+  },
+  "saved": {
+    "message": "Saved. You find it in Little Monkey among your tasks."
+  },
+  "savedOff": {
+    "message": "Saved. Its schedule is off, because this browser is not paired. Turn it on in Little Monkey."
+  },
+  "dropStep": {
+    "message": "Leave out: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Open $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Click “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Type “$TEXT$” into $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "You fill in $NAME$ yourself",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Choose “$TEXT$” in $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Press Enter"
+  },
+  "aField": {
+    "message": "a field"
+  },
+  "aList": {
+    "message": "a list"
   }
 }

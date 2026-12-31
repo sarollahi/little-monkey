@@ -27,9 +27,9 @@ main { flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; outlin
 #asks .buttons:has(> [hidden]:only-child) { display: none; }
 #pair { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .code { display: flex; gap: 6px; }
-.code input { flex: 1; min-width: 0; padding: 6px 8px; font: 13px ui-monospace, monospace; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
+.code :is(input, select), #taskName { flex: 1; min-width: 0; padding: 6px 8px; font: 13px ui-monospace, monospace; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 #wrong { font-size: 12px; color: var(--bad); }
-#working:empty, #wrong:empty { display: none; }
+#working:empty, #wrong:empty, #saved:empty { display: none; }
 #write .page { display: flex; align-items: flex-start; gap: 6px; font-weight: 400; font-size: 12px; overflow-wrap: anywhere; }
 #write .page input { margin: 2px 0 0; accent-color: var(--accent); }
 #write .buttons { margin-top: 0; }
@@ -57,3 +57,13 @@ main { flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; outlin
 @media (prefers-reduced-motion: reduce) { .running .state::before { animation: none; } }
 
 #goOn { max-width: 100%; margin-top: 10px; text-align: start; }
+
+#workflow { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+#recordingNow::before { content: "● "; color: var(--bad); }
+#recorded { max-height: 11em; margin: 6px 0 0; padding-left: 20px; overflow-y: auto; font-size: 12px; }
+#recorded li { overflow-wrap: anywhere; }
+#recorded button { padding: 0 6px; border: 0; }
+#record { margin-inline-end: auto; }
+#keep { margin-top: 10px; }
+#keep .buttons { margin-top: 4px; }
+.code select, #at, #taskName { font: inherit; background: var(--surface); }

@@ -1621,11 +1621,15 @@ async fn execute_tool_call(
         browser_panel_tool::NAME if options.beside_the_app => {
             browser_panel_tool::run(perms, &args, &options.chat_id, options.pictures).await
         }
-        chrome_tool::NAME if options.beside_the_app => {
-            let files = options.remote_workspace.is_none();
-            let pictures = options.pictures;
-            let chat = &options.chat_id;
-            chrome_tool::run(state, perms, &args, pictures, files, chat, checkpoint_id).await
+        chrome_tool::NAME if options.beside_the_app || !options.browser_sites.is_empty() => {
+            let around = chrome_tool::Around {
+                chat: &options.chat_id,
+                checkpoint: checkpoint_id,
+                files: options.remote_workspace.is_none(),
+                pictures: options.pictures,
+                sites: &options.browser_sites,
+            };
+            chrome_tool::run(state, perms, &args, around).await
         }
         simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {
@@ -2426,13 +2430,16 @@ async fn run_tool_loop(
         }
         tools_vec.extend(browser_panel_tool::definition(options.pictures));
         browser = begin_browser_turn(&options.chat_id).await?;
+        tools_vec.extend(simulator_tool::definition());
+    }
+    if options.beside_the_app || !options.browser_sites.is_empty() {
         tools_vec.extend(chrome_tool::definition(
             &options.chat_id,
             perms,
             options.pictures,
             options.remote_workspace.is_none(),
+            &options.browser_sites,
         ));
-        tools_vec.extend(simulator_tool::definition());
     }
     // `task` is offered only when `--subagents` was given — mirrors the
     // desktop app's `subagentsEnabled` toggle (default off) and the

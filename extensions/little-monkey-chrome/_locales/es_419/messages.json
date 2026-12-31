@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "Guarda una imagen de la página en el proyecto"
+  },
+  "record": {
+    "message": "Grabar pasos"
+  },
+  "recordingNow": {
+    "message": "Haz ahora los pasos en la página. No se graban contraseñas ni números de tarjeta."
+  },
+  "stopRecording": {
+    "message": "Terminar"
+  },
+  "taskName": {
+    "message": "Nombre de la tarea"
+  },
+  "taskWhen": {
+    "message": "Cuándo la hace el agente"
+  },
+  "whenAsked": {
+    "message": "Cuando yo lo pida"
+  },
+  "whenDaily": {
+    "message": "Todos los días"
+  },
+  "whenWeekdays": {
+    "message": "De lunes a viernes"
+  },
+  "whenWeekly": {
+    "message": "Cada semana este día"
+  },
+  "discard": {
+    "message": "Descartar"
+  },
+  "saveTask": {
+    "message": "Guardar"
+  },
+  "saved": {
+    "message": "Guardada. Está en Little Monkey, entre tus tareas."
+  },
+  "savedOff": {
+    "message": "Guardada. Su programación está desactivada porque este navegador no está vinculado. Actívala en Little Monkey."
+  },
+  "dropStep": {
+    "message": "Quitar: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Abrir $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Hacer clic en “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Escribir “$TEXT$” en $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "Tú rellenas $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Elegir “$TEXT$” en $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Presionar Entrar"
+  },
+  "aField": {
+    "message": "un campo"
+  },
+  "aList": {
+    "message": "una lista"
   }
 }

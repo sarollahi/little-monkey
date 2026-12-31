@@ -67,7 +67,8 @@ export async function resolveSession(scope, action) {
   return { tabs: (await allReachable(tabs)).map(({ id, title, url }) => ({ tab: id, title, url })) };
 }
 
-export async function mountBinding(windowId, text) {
+/** `changed` hears of each change of the connected tabs. */
+export async function mountBinding(windowId, text, changed = () => {}) {
   const slot = slotOf(windowId);
   const store = chrome.storage.session;
   const find = (name) => document.getElementById(name);
@@ -136,6 +137,7 @@ export async function mountBinding(windowId, text) {
     find("sessionStatus").title = more ? "" : connected[0]?.url ?? "";
     find("tabs").hidden = !more;
     find("tabs").replaceChildren(...(more ? connected.map(line) : []));
+    changed();
   }
 
   async function detach() {

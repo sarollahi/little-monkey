@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "프로젝트에 페이지 사진 저장"
+  },
+  "record": {
+    "message": "단계 기록"
+  },
+  "recordingNow": {
+    "message": "이제 페이지에서 단계를 수행하세요. 비밀번호와 카드 번호는 기록되지 않습니다."
+  },
+  "stopRecording": {
+    "message": "마치기"
+  },
+  "taskName": {
+    "message": "작업 이름"
+  },
+  "taskWhen": {
+    "message": "에이전트가 수행할 때"
+  },
+  "whenAsked": {
+    "message": "내가 요청할 때"
+  },
+  "whenDaily": {
+    "message": "매일"
+  },
+  "whenWeekdays": {
+    "message": "월요일~금요일"
+  },
+  "whenWeekly": {
+    "message": "매주 이 요일"
+  },
+  "discard": {
+    "message": "버리기"
+  },
+  "saveTask": {
+    "message": "저장"
+  },
+  "saved": {
+    "message": "저장했습니다. Little Monkey의 작업 목록에 있습니다."
+  },
+  "savedOff": {
+    "message": "저장했습니다. 이 브라우저가 페어링되지 않아 일정이 꺼져 있습니다. Little Monkey에서 켜세요."
+  },
+  "dropStep": {
+    "message": "제외: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "$PAGE$ 열기",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "“$NAME$” 클릭",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "$NAME$에 “$TEXT$” 입력",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "$NAME$은(는) 직접 입력",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "$NAME$에서 “$TEXT$” 선택",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Enter 누르기"
+  },
+  "aField": {
+    "message": "입력란"
+  },
+  "aList": {
+    "message": "목록"
   }
 }

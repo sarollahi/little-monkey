@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "Speichert ein Bild der Seite im Projekt"
+  },
+  "record": {
+    "message": "Schritte aufzeichnen"
+  },
+  "recordingNow": {
+    "message": "Führe die Schritte jetzt auf der Seite aus. Passwörter und Kartennummern werden nicht aufgezeichnet."
+  },
+  "stopRecording": {
+    "message": "Fertig"
+  },
+  "taskName": {
+    "message": "Name der Aufgabe"
+  },
+  "taskWhen": {
+    "message": "Wann der Agent sie erledigt"
+  },
+  "whenAsked": {
+    "message": "Wenn ich es sage"
+  },
+  "whenDaily": {
+    "message": "Jeden Tag"
+  },
+  "whenWeekdays": {
+    "message": "Montag bis Freitag"
+  },
+  "whenWeekly": {
+    "message": "Jede Woche an diesem Tag"
+  },
+  "discard": {
+    "message": "Verwerfen"
+  },
+  "saveTask": {
+    "message": "Speichern"
+  },
+  "saved": {
+    "message": "Gespeichert. Du findest sie in Little Monkey bei deinen Aufgaben."
+  },
+  "savedOff": {
+    "message": "Gespeichert. Der Zeitplan ist aus, weil dieser Browser nicht gekoppelt ist. Schalte ihn in Little Monkey ein."
+  },
+  "dropStep": {
+    "message": "Weglassen: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "$PAGE$ öffnen",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Auf „$NAME$“ klicken",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "„$TEXT$“ in $NAME$ eingeben",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "$NAME$ füllst du selbst aus",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "„$TEXT$“ in $NAME$ wählen",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Eingabetaste drücken"
+  },
+  "aField": {
+    "message": "ein Feld"
+  },
+  "aList": {
+    "message": "eine Liste"
   }
 }
