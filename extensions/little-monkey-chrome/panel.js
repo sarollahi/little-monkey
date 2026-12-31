@@ -124,6 +124,7 @@ let page = null;
 /** Chrome lets the extension read a page after a click on its icon, or on a
  * site that the user allowed. */
 async function lookAtPage() {
+  if (binding.connected()) return;
   const [tab] = await chrome.tabs.query({ active: true, windowId }).catch(() => []);
   const [found] = tab
     ? await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => ({ url: location.href, title: document.title }) }).catch(() => [])
@@ -162,6 +163,7 @@ find("write").addEventListener("submit", async (event) => {
   find("send").disabled = true;
   find("wrong").textContent = "";
   try {
+    if (!chat) await binding.connectAllowed();
     const scope = await binding.scope();
     const along = scope ? null : await readPage();
     if (along === undefined) {
@@ -202,6 +204,7 @@ find("detach").addEventListener("click", async () => {
 find("newChat").addEventListener("click", async () => {
   await binding.detach();
   await tell("detach");
+  await lookAtPage();
   left = chat;
   expecting = false;
   await tell("close");

@@ -29,3 +29,14 @@ A release carries the files as `little-monkey-chrome-<version>.zip` and `little-
 `key` is the public key that the Chrome Web Store gave the extension (developer dashboard, **Package**, **View public key**). So a copy from the store and one from a folder have the same ID, and the app lets in both. Another key means another ID, which `EXTENSION_ID` in `chrome_bridge.rs` has to follow; a test compares them. Opera's store signs the extension with a key of its own, so the copy from there has another ID, `OPERA_STORE_ID`. The ID of a copy in one more store for Chromium browsers belongs in `chromium_origins`, too.
 
 Tests: `npx vitest run extensions/little-monkey-chrome`
+
+## A chat that is connected to a tab
+
+The panel connects its chat to one tab: with **Connect this tab**, or by itself with the first message when the agent may use the site in front already. The agent then works in that tab whatever is in front, and in no other. It goes along when the tab moves to another site, as far as the user allowed that one.
+
+- `tab-session.js` keeps the note of the tab, in `chrome.storage.session`. Only the panel writes it. A step from the app names it with `scope`, and `background.js` refuses every other tab.
+- Each turn begins with a read of the tab (`read_connected_tab` in `agent.rs`). If that fails, the turn ends with the reason instead of an answer about a page that the model has not seen.
+- With several browsers open, a chat stays with the one it was connected in: its connection has a file `session-<id>`.
+- **Disconnect**, a closed tab and a closed browser end the connection. The next message is told so once, and the chat is like any other again.
+
+The question in the popup is no such chat. It takes the text of the page along once.

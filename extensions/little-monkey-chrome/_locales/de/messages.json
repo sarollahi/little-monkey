@@ -120,5 +120,8 @@
   },
   "siteDeclined": {
     "message": "Der Tab wurde nicht verbunden, weil du seine Website nicht erlaubt hast."
+  },
+  "panelHint": {
+    "message": "Dort arbeitet der Agent in diesem Tab und sieht, was sich ändert. Die Frage unten nimmt nur den Text der Seite mit."
   }
 }

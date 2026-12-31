@@ -19,6 +19,8 @@
         <button id="allowWanted" class="primary" data-text="allow"></button>
       </div>
     </section>
+    <button class="primary" id="beside" data-text="openPanel" hidden></button>
+    <p id="besideHint" class="hint" data-text="panelHint" hidden></p>
     <form id="ask" hidden>
       <label for="question" data-text="askLabel"></label>
       <textarea id="question" rows="3" autofocus></textarea>
@@ -26,7 +28,6 @@
       <button class="primary" data-text="ask"></button>
       <p id="answer" role="status"></p>
     </form>
-    <button id="beside" data-text="openPanel" hidden></button>
     <label id="site" class="site" hidden>
       <input id="allowed" type="checkbox">
       <span><b id="siteText"></b><span class="hint" data-text="siteHint"></span></span>

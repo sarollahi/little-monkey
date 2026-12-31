@@ -120,5 +120,8 @@
   },
   "siteDeclined": {
     "message": "La pestaña no se conectó porque no permitiste su sitio."
+  },
+  "panelHint": {
+    "message": "Allí el agente trabaja en esta pestaña y ve lo que cambia. La pregunta de abajo solo lleva el texto de la página."
   }
 }

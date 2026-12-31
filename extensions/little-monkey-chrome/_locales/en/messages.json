@@ -120,5 +120,8 @@
   },
   "siteDeclined": {
     "message": "The tab was not connected, because you did not allow its site."
+  },
+  "panelHint": {
+    "message": "There the agent works in this tab and sees what changes. The question below only takes the text of the page along."
   }
 }

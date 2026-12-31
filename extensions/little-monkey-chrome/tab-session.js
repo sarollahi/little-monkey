@@ -54,6 +54,16 @@ export async function mountBinding(windowId, text) {
    * a click at once, or the browser refuses. */
   let candidate = null;
   let problem = "";
+  /** The user disconnected, so a new chat does not connect by itself. */
+  let declined = false;
+
+  async function connect(tab) {
+    // Written down first: a look at it in between must not find it missing.
+    const next = crypto.randomUUID();
+    await store.set({ [slot]: next, [recordOf(next)]: { tab: tab.id } });
+    id = next;
+    declined = false;
+  }
 
   async function refresh() {
     [candidate] = await chrome.tabs.query({ active: true, windowId });
@@ -84,12 +94,10 @@ export async function mountBinding(windowId, text) {
     if (!site) return;
     const allowed = await chrome.permissions.request({ origins: [site.pattern] }).catch(() => false);
     problem = allowed ? "" : text("siteDeclined");
-    if (allowed) {
-      id = crypto.randomUUID();
-      await store.set({ [slot]: id, [recordOf(id)]: { tab: tab.id } });
-    }
+    if (allowed) await connect(tab);
     await refresh();
   });
+  find("detach").addEventListener("click", () => { declined = true; });
 
   const update = () => void refresh();
   chrome.tabs.onActivated.addListener(update);
@@ -108,6 +116,14 @@ export async function mountBinding(windowId, text) {
 
   return {
     connected: () => Boolean(id),
+    /** For the first message of a chat: the tab in front, if the agent may use
+     * its site already. It never asks for one. */
+    async connectAllowed() {
+      if (id || declined) return;
+      const [front] = await chrome.tabs.query({ active: true, windowId });
+      if (front && await reachable(front.id)) await connect(front);
+      await refresh();
+    },
     detach,
     /** What a message takes along, or null without a connection. It throws when
      * the agent would find no page there. */

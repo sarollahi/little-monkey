@@ -120,5 +120,8 @@
   },
   "siteDeclined": {
     "message": "La scheda non è stata collegata perché non hai consentito il suo sito."
+  },
+  "panelHint": {
+    "message": "Lì l'agente lavora in questa scheda e vede che cosa cambia. La domanda qui sotto porta con sé solo il testo della pagina."
   }
 }

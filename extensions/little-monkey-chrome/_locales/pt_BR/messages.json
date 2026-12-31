@@ -120,5 +120,8 @@
   },
   "siteDeclined": {
     "message": "A aba não foi conectada porque você não permitiu o site dela."
+  },
+  "panelHint": {
+    "message": "Ali o agente trabalha nesta aba e vê o que muda. A pergunta abaixo leva só o texto da página."
   }
 }

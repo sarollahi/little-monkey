@@ -755,7 +755,27 @@ pub async fn run(
             .request_openly(NAME, kind(&action), &detail, &question)
             .await?;
     }
-    let mut page = ask_chrome(action, contents, scope.as_ref()).await?;
+    Ok(keep(ask_chrome(action, contents, scope.as_ref()).await?))
+}
+
+/// The page that a chat is connected to, as a turn begins. Nobody is asked: the
+/// user connected this very tab, and then wrote about it.
+pub async fn read_connected(
+    perms: &TerminalPermissions,
+    scope: &BrowserScope,
+) -> Result<Value, String> {
+    if !perms.allow_network() {
+        return Err("This run's permissions do not allow network access".to_string());
+    }
+    let read = Action::Read {
+        tab: Some(scope.tab),
+        from: 0,
+    };
+    Ok(keep(ask_chrome(read, Vec::new(), Some(scope)).await?))
+}
+
+/// Remembers what the next step refers to, and takes the picture out.
+fn keep(mut page: Value) -> Value {
     let picture = page
         .as_object_mut()
         .and_then(|page| page.remove("picture"))
@@ -764,7 +784,7 @@ pub async fn run(
     if page.get("elements").is_some() {
         *LAST_PAGE.lock().unwrap_or_else(PoisonError::into_inner) = page.clone();
     }
-    Ok(page)
+    page
 }
 
 /// The picture that belongs to the result of the last [`run`], as a PNG file in

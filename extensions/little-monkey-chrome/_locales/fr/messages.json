@@ -120,5 +120,8 @@
   },
   "siteDeclined": {
     "message": "L'onglet n'a pas été connecté, car vous n'avez pas autorisé son site."
+  },
+  "panelHint": {
+    "message": "L'agent y travaille dans cet onglet et voit ce qui change. La question ci-dessous ne joint que le texte de la page."
   }
 }
