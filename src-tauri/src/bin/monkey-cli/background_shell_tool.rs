@@ -11,10 +11,14 @@ use little_monkey_lib::runner_shell::{self, RunnerShell};
 use little_monkey_lib::{checkpoints, output_cap, workspace, AppState};
 use serde_json::{json, Value};
 
+use crate::agent::wrap_untrusted_content;
 use crate::permission::TerminalPermissions;
 
 /// How much of a command line the tool description repeats.
 const LISTED_COMMAND_CHARS: usize = 200;
+/// How many ended commands a compacted turn is told about, newest first. The
+/// running ones are all named; the store limits those.
+const MAX_LISTED_ENDED: usize = 5;
 
 /// Adds the background tools to `tools`, if all of them may be used.
 pub fn offer(tools: &mut Vec<Value>, state: &AppState, perms: &TerminalPermissions) {
@@ -84,28 +88,94 @@ pub fn offer(tools: &mut Vec<Value>, state: &AppState, perms: &TerminalPermissio
     }));
 }
 
+/// `task` as one short line of text: its id, and what it runs.
+fn listed(task: &RunnerShell) -> String {
+    let line = task
+        .command
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let short: String = line.chars().take(LISTED_COMMAND_CHARS).collect();
+    format!("{} ({short})", task.id)
+}
+
 /// The ids are the only way to reach a command from an earlier turn, whose tool
 /// results are not part of the history.
 fn describe(running: &[RunnerShell]) -> String {
     if running.is_empty() {
         return "None is running in this workspace at the start of this turn.".to_string();
     }
-    let list: Vec<String> = running
-        .iter()
-        .map(|task| {
-            let line = task
-                .command
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            let short: String = line.chars().take(LISTED_COMMAND_CHARS).collect();
-            format!("{} ({short})", task.id)
-        })
-        .collect();
+    let list: Vec<String> = running.iter().map(listed).collect();
     format!(
         "Running in this workspace at the start of this turn: {}.",
         list.join("; ")
     )
+}
+
+/// Tells a turn whose history is compacted which commands it has. The result that
+/// named a command's id may be among what was removed, and a summary may leave the
+/// id out or describe a command that has ended since.
+pub struct CommandList {
+    data_dir: PathBuf,
+    roots: Vec<PathBuf>,
+    turn_started_at_ms: u64,
+}
+
+impl CommandList {
+    /// For a turn that starts now. `None` if `tools` cannot reach such commands.
+    pub fn for_turn(state: &AppState, tools: &[Value]) -> Option<Self> {
+        if !tools
+            .iter()
+            .any(|tool| tool["function"]["name"] == "shell_output")
+        {
+            return None;
+        }
+        let roots = state.workspace_roots.lock().ok()?;
+        Some(Self {
+            data_dir: data_dir().ok()?,
+            roots: roots
+                .iter()
+                .filter_map(|root| root.path.canonicalize().ok())
+                .collect(),
+            turn_started_at_ms: chrono::Utc::now().timestamp_millis().try_into().ok()?,
+        })
+    }
+
+    /// What runs, and what ended during this turn, whose output the model may not
+    /// have read yet.
+    pub fn describe(&self) -> Option<String> {
+        let tasks = runner_shell::list(&self.data_dir).unwrap_or_default();
+        self.describe_tasks(&tasks)
+    }
+
+    fn describe_tasks(&self, tasks: &[RunnerShell]) -> Option<String> {
+        let (running, ended): (Vec<_>, Vec<_>) = tasks
+            .iter()
+            .filter(|task| self.roots.contains(&task.workspace_root))
+            .filter(|task| {
+                task.is_running()
+                    || task
+                        .finished_at_ms
+                        .is_some_and(|finished| finished >= self.turn_started_at_ms)
+            })
+            .partition(|task| task.is_running());
+        let running = running
+            .into_iter()
+            .map(|task| format!("- running: {}", listed(task)));
+        let ended = ended.into_iter().rev().take(MAX_LISTED_ENDED).map(|task| {
+            let code = task
+                .exit_code
+                .map_or_else(String::new, |code| format!(" with exit code {code}"));
+            format!("- ended{code}: {}", listed(task))
+        });
+        let lines: Vec<String> = running.chain(ended).collect();
+        (!lines.is_empty()).then(|| {
+            format!(
+                "Background commands as they are now. Read their output with shell_output and stop them with shell_kill.\n{}",
+                wrap_untrusted_content("the list of background commands", &lines.join("\n"))
+            )
+        })
+    }
 }
 
 fn data_dir() -> Result<PathBuf, String> {
@@ -304,6 +374,63 @@ mod tests {
         let mut restricted = base.clone();
         offer(&mut restricted, &state, &perms);
         assert_eq!(restricted, base);
+    }
+
+    #[test]
+    fn a_compacted_turn_is_told_what_runs_and_what_ended_during_it() {
+        let task = |id: &str, root: &str, finished: Option<u64>| -> RunnerShell {
+            serde_json::from_value(json!({
+                "id": id,
+                "command": format!("npm  run\n{id}"),
+                "cwd": root,
+                "workspace_root": root,
+                "status": if finished.is_some() { "exited" } else { "running" },
+                "exit_code": finished.map(|_| 3),
+                "reason": null,
+                "started_at_ms": 1,
+                "finished_at_ms": finished,
+                "supervisor_pid": null,
+                "supervisor_start_time": null,
+            }))
+            .unwrap()
+        };
+        let list = CommandList {
+            data_dir: PathBuf::new(),
+            roots: vec![PathBuf::from("/w"), PathBuf::from("/second")],
+            turn_started_at_ms: 100,
+        };
+        let text = list
+            .describe_tasks(&[
+                task("server", "/w", None),
+                task("other-folder", "/elsewhere", None),
+                task("earlier-turn", "/w", Some(99)),
+                task("build", "/second", Some(100)),
+            ])
+            .unwrap();
+        assert!(
+            text.contains("- running: server (npm run server)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("- ended with exit code 3: build (npm run build)"),
+            "{text}"
+        );
+        assert!(!text.contains("other-folder"), "{text}");
+        assert!(!text.contains("earlier-turn"), "{text}");
+
+        let many: Vec<_> = (0..9)
+            .map(|index| task(&format!("job{index}"), "/w", Some(200)))
+            .collect();
+        let text = list.describe_tasks(&many).unwrap();
+        assert_eq!(text.matches("- ended").count(), MAX_LISTED_ENDED);
+        assert!(text.contains("job8") && !text.contains("job3"), "{text}");
+        assert_eq!(list.describe_tasks(&[]), None);
+    }
+
+    #[test]
+    fn a_turn_without_the_background_tools_is_told_nothing() {
+        let tools = [json!({ "function": { "name": "run_shell" } })];
+        assert!(CommandList::for_turn(&AppState::default(), &tools).is_none());
     }
 
     #[test]
