@@ -2586,6 +2586,17 @@ async fn run_tool_loop(
         let mut assistant_message =
             serde_json::json!({ "role": "assistant", "content": result.content });
 
+        if result.tool_calls.is_empty() && result.stuck {
+            let notice = turn_limits::repeated_text_message();
+            statusln!(options, "\n{notice}");
+            observe_delta(&format!("\n\n{notice}"))?;
+            history.push(serde_json::json!({
+                "role": "assistant",
+                "content": format!("{notice}\n\n{}", result.content.trim()),
+            }));
+            return Ok(());
+        }
+
         if result.tool_calls.is_empty() {
             history.push(assistant_message);
 
@@ -2897,7 +2908,11 @@ async fn run_tool_loop(
                 }
             }
             Repetition::Stop => {
-                stop_notice = turn_limits::repeat_message();
+                let reason = results
+                    .last()
+                    .and_then(|result| mutation_tool_failure_reason(result))
+                    .map(|reason| bounded_single_line(&reason, 500));
+                stop_notice = turn_limits::repeat_message(reason.as_deref());
                 break;
             }
         }
