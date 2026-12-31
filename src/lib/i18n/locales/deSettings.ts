@@ -3343,7 +3343,7 @@ export const deSettings: Record<string, string> = {
   "ActivityTimeline.saveMemory": "Erinnerung speichern",
   "ActivityTimeline.readWebPage2": "Webseite lesen",
   "ActivityTimeline.useBrowserPanel": "Browserbereich verwenden",
-  "ActivityTimeline.useChrome": "Chrome verwenden",
+  "ActivityTimeline.useChrome": "Ihren Browser verwenden",
   "ActivityTimeline.useIosSimulator": "iOS-Simulator verwenden",
   "ActivityTimeline.searchWeb": "Im Web suchen",
   "ActivityTimeline.searchProjectDocs": "Projektdokumente durchsuchen",

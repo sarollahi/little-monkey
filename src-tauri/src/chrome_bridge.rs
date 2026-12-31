@@ -1,4 +1,4 @@
-//! The agent uses the user's own Chrome, through the extension in
+//! The agent uses the user's own browser, Chrome or another, through the extension in
 //! `extensions/little-monkey-chrome`.
 //!
 //! Chrome starts our command line program for the extension and talks with it
@@ -84,7 +84,7 @@ pub const MAX_UPLOAD: u64 = 10 * 1024 * 1024;
 /// A file that a page hands over. The extension knows it as well, see save.js.
 const MAX_SAVE: u64 = 25 * 1024 * 1024;
 const MAX_QUESTION_CHARS: usize = 20_000;
-const NOT_CONNECTED: &str = "Chrome is not connected. The user can open Chrome, and set the extension up under Settings → Chrome.";
+const NOT_CONNECTED: &str = "No browser is connected. The user can open the one with the Little Monkey extension, or set it up under Settings → Browser extension.";
 /// How often a running extension is compared with the one on the disk.
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
@@ -509,7 +509,7 @@ pub fn scoped_request(scope: &BrowserScope, action: &Action, contents: &[Vec<u8>
     let connection = owner_soon(&directory()?, scope, COMES_BACK)?;
     let mut step = serde_json::to_value(action).map_err(|error| error.to_string())?;
     step["scope"] = json!(scope);
-    let send = || helper_requests::request(&connection, &step, ANSWER_TIMEOUT, "Chrome");
+    let send = || helper_requests::request(&connection, &step, ANSWER_TIMEOUT, "The browser");
     if matches!(action, Action::Upload { .. }) {
         with_files(&connection, action, contents, send)
     } else {
@@ -546,7 +546,7 @@ pub fn upload(action: &Action, contents: &[Vec<u8>]) -> Answer {
 fn upload_in(directory: &Path, action: &Action, contents: &[Vec<u8>]) -> Answer {
     let connection = connection(directory).ok_or(NOT_CONNECTED)?;
     with_files(&connection, action, contents, || {
-        helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome")
+        helper_requests::request(&connection, action, ANSWER_TIMEOUT, "The browser")
     })
 }
 
@@ -623,7 +623,7 @@ fn waiting_file(connection: &Path, file: &str) -> Option<PathBuf> {
 
 fn request_in(directory: &Path, action: &Action) -> Answer {
     let connection = connection(directory).ok_or(NOT_CONNECTED)?;
-    helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome")
+    helper_requests::request(&connection, action, ANSWER_TIMEOUT, "The browser")
 }
 
 /// Several browsers can be connected. The one that was opened last is the one
@@ -834,7 +834,7 @@ impl<W: Write> Chrome<W> {
         let mut output = self
             .0
             .lock()
-            .map_err(|_| "The connection to Chrome is broken".to_string())?;
+            .map_err(|_| "The connection to the browser is broken".to_string())?;
         output
             .write_all(&length.to_ne_bytes())
             .and_then(|()| output.write_all(&bytes))
@@ -1704,9 +1704,10 @@ mod tests {
     #[test]
     fn steps_questions_and_updates_find_their_way() {
         let directory = temporary();
-        assert!(request_in(&directory, &Action::Tabs)
-            .unwrap_err()
-            .contains("not connected"));
+        assert_eq!(
+            request_in(&directory, &Action::Tabs),
+            Err(NOT_CONNECTED.to_string())
+        );
         let left_over = directory.join(CONNECTIONS).join("1");
         fs::create_dir_all(&left_over).unwrap();
         write_if_changed(

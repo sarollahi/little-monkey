@@ -9,7 +9,7 @@
     "message": "Non connesso"
   },
   "missing": {
-    "message": "Little Monkey non è stato trovato su questo computer. Apri l'app e configura Chrome in Impostazioni → Chrome."
+    "message": "Little Monkey non è stato trovato su questo computer. Apri l'app e configura il tuo browser in Impostazioni → Estensione del browser."
   },
   "wanted": {
     "message": "L'agente chiede di usare $SITE$. Agirebbe lì a tuo nome, con il tuo accesso.",
@@ -240,7 +240,7 @@
     "message": "Rispondi qui a queste domande"
   },
   "pairHint": {
-    "message": "In Little Monkey scegli Impostazioni → Chrome → Mostra codice e scrivi qui il codice. Si fa una volta sola."
+    "message": "In Little Monkey scegli Impostazioni → Estensione del browser → Mostra codice e scrivi qui il codice. Si fa una volta sola."
   },
   "pairButton": {
     "message": "Abbina"

@@ -3343,7 +3343,7 @@ export const frSettings: Record<string, string> = {
   "ActivityTimeline.saveMemory": "Enregistrer un souvenir",
   "ActivityTimeline.readWebPage2": "Lire une page web",
   "ActivityTimeline.useBrowserPanel": "Utiliser le panneau navigateur",
-  "ActivityTimeline.useChrome": "Utiliser Chrome",
+  "ActivityTimeline.useChrome": "Utiliser votre navigateur",
   "ActivityTimeline.useIosSimulator": "Utiliser le simulateur iOS",
   "ActivityTimeline.searchWeb": "Chercher sur le web",
   "ActivityTimeline.searchProjectDocs": "Chercher dans la documentation du projet",

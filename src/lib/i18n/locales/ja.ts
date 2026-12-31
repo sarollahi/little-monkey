@@ -1470,7 +1470,7 @@ const translated: Record<string, string> = {
   "SettingsModal.tabAutomation": "オートメーション",
   "SettingsModal.tabRules": "ルール",
   "SettingsModal.tabConnectors": "コネクタ (MCP)",
-  "SettingsModal.tabChrome": "Chrome",
+  "SettingsModal.tabChrome": "ブラウザ拡張機能",
   "ChromeSettings.title": "自分のブラウザ",
   "ChromeSettings.intro": "エージェントは、サインイン済みの自分のブラウザでウェブサイトを使えます。開いているページについて Little Monkey に質問することもできます。エージェントが使えるのは Chrome で許可したサイトだけで、操作のたびに確認します。",
   "ChromeSettings.connected": "ブラウザは接続されています。",

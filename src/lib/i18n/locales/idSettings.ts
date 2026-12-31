@@ -3343,7 +3343,7 @@ export const idSettings: Record<string, string> = {
   "ActivityTimeline.saveMemory": "Simpan ingatan",
   "ActivityTimeline.readWebPage2": "Baca halaman web",
   "ActivityTimeline.useBrowserPanel": "Pakai panel browser",
-  "ActivityTimeline.useChrome": "Pakai Chrome",
+  "ActivityTimeline.useChrome": "Pakai browser Anda",
   "ActivityTimeline.useIosSimulator": "Pakai simulator iOS",
   "ActivityTimeline.searchWeb": "Cari di web",
   "ActivityTimeline.searchProjectDocs": "Cari di dokumen proyek",

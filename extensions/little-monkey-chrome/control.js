@@ -55,7 +55,7 @@ export async function send(tab, method, params = {}) {
 /** `idle`: how long to stay after this step, if nothing else wants it longer. */
 export async function attach(tab, idle = IDLE) {
   if (!chrome.debugger) {
-    throw new Error("This is turned off, as are pictures, mouse and keyboard. The user can turn them on in Little Monkey under Settings → Chrome, but not for Firefox or Safari.");
+    throw new Error("This is turned off, as are pictures, mouse and keyboard. The user can turn them on in Little Monkey under Settings → Browser extension, but not for Firefox or Safari.");
   }
   if (Date.now() < refusedUntil) {
     throw new Error("The user stopped pictures, mouse and keyboard in Chrome. Go on without them, or ask the user.");

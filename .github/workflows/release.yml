@@ -288,7 +288,7 @@ jobs:
             macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which loads it
             only until it closes. To keep it, install it from Mozilla's store:
             https://addons.mozilla.org/firefox/addon/browser@little-monkey/
-            The app brings the same files along: **Settings → Chrome** sets them up. Safari has
+            The app brings the same files along: **Settings → Browser extension** sets them up. Safari has
             its extension from the app, so there is no download for it.
 
             Linux installers ship a detached signature. To check one:

@@ -93,10 +93,10 @@ The browser extension has a version of its own too, the one in its
 `little-monkey-chrome-<version>.zip`, and for Firefox as
 `little-monkey-firefox-<version>.zip`.
 
-Most people don't need the download: **Settings → Chrome → Set up** writes the
+Most people don't need the download: **Settings → Browser extension → Set up** writes the
 same files to a folder and shows where to load it. To use the download instead:
 
-1. Choose **Settings → Chrome → Set up** in the app once. Only that lets the
+1. Choose **Settings → Browser extension → Set up** in the app once. Only that lets the
    browser start Little Monkey's program, without which the extension stays
    disconnected.
 2. Unpack the `.zip` to a folder that stays where it is.
@@ -121,7 +121,7 @@ Safari has no download: its extension is a part of the Mac app
 (`Contents/PlugIns/LittleMonkeySafari.appex`), signed with the same Developer ID
 and notarized with it. Safari shows it only with both, or after **Allow unsigned
 extensions** in its developer settings.
-Choose **Settings → Chrome → Set up**, then **Open Safari's settings**, and turn
+Choose **Settings → Browser extension → Set up**, then **Open Safari's settings**, and turn
 **Little Monkey** on there. `pnpm tauri build` makes it on a Mac;
 `node scripts/build-safari-extension.mjs --test` makes it alone and tries it in its
 sandbox. It needs no provisioning profile and no app group.
@@ -182,6 +182,6 @@ Other Settings surfaces: **Security Doctor**, **Companion**, **Portability**, **
 - `src-tauri/src/` — Rust model and runtime services, managed runtimes and Studio generation, permissions, workspace, run ledger and egress attribution, assets, Knowledge 2.0, packages and workflows, browser, Git delivery, daemon bridge, companion, and Security Doctor, exposed through Tauri commands.
 - `src-tauri/src/bin/monkey-cli/` — terminal chat and REPL, ACP, model management, workflows, skills, plugins, security, daemon, remote controller, stacks, tasks, and shared headless tooling.
 - `extensions/little-monkey-vscode/`, `extensions/little-monkey-jetbrains/` — thin IDE clients.
-- `extensions/little-monkey-chrome/` — the browser extension, which the app carries along and sets up under **Settings → Chrome**.
+- `extensions/little-monkey-chrome/` — the browser extension, which the app carries along and sets up under **Settings → Browser extension**.
 - `.github/actions/little-monkey-review/` — reusable PR-review action and its contract test.
 - `src-tauri/fixtures/` — deterministic browser and knowledge acceptance fixtures.

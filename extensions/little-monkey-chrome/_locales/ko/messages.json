@@ -9,7 +9,7 @@
     "message": "연결 안 됨"
   },
   "missing": {
-    "message": "이 컴퓨터에서 Little Monkey를 찾을 수 없습니다. 앱을 열고 설정 → Chrome에서 Chrome을 설정하세요."
+    "message": "이 컴퓨터에서 Little Monkey를 찾을 수 없습니다. 앱을 열고 설정 → 브라우저 확장 프로그램에서 브라우저를 설정하세요."
   },
   "wanted": {
     "message": "에이전트가 $SITE$ 사용을 요청합니다. 그곳에서 내 로그인 상태로 나를 대신해 동작합니다.",
@@ -240,7 +240,7 @@
     "message": "이런 질문에 여기서 답하기"
   },
   "pairHint": {
-    "message": "Little Monkey에서 설정 → Chrome → 코드 표시를 선택하고 여기에 코드를 입력하세요. 한 번만 하면 됩니다."
+    "message": "Little Monkey에서 설정 → 브라우저 확장 프로그램 → 코드 표시를 선택하고 여기에 코드를 입력하세요. 한 번만 하면 됩니다."
   },
   "pairButton": {
     "message": "페어링"

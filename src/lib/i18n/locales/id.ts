@@ -1511,7 +1511,7 @@ const translated: Record<string, string> = {
   "SettingsModal.tabAutomation": "Otomatisasi",
   "SettingsModal.tabRules": "Aturan",
   "SettingsModal.tabConnectors": "Konektor (MCP)",
-  "SettingsModal.tabChrome": "Chrome",
+  "SettingsModal.tabChrome": "Ekstensi browser",
   "ChromeSettings.title": "Browser Anda sendiri",
   "ChromeSettings.intro": "Agen dapat memakai situs web di browser Anda sendiri, tempat Anda sudah login, dan Anda dapat bertanya kepada Little Monkey tentang halaman yang sedang dibuka. Agen hanya dapat membuka situs yang Anda izinkan di sana, dan bertanya sebelum setiap langkah.",
   "ChromeSettings.connected": "Browser terhubung.",

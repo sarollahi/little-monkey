@@ -1469,7 +1469,7 @@ const translated: Record<string, string> = {
   "SettingsModal.tabAutomation": "자동화",
   "SettingsModal.tabRules": "규칙",
   "SettingsModal.tabConnectors": "커넥터 (MCP)",
-  "SettingsModal.tabChrome": "Chrome",
+  "SettingsModal.tabChrome": "브라우저 확장 프로그램",
   "ChromeSettings.title": "내 브라우저",
   "ChromeSettings.intro": "에이전트가 이미 로그인되어 있는 내 브라우저에서 웹사이트를 사용할 수 있고, 보고 있는 페이지에 대해 Little Monkey에 질문할 수 있습니다. 에이전트는 그곳에서 허용한 사이트에만 접근하며 단계마다 먼저 묻습니다.",
   "ChromeSettings.connected": "브라우저가 연결되었습니다.",

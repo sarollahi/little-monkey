@@ -186,7 +186,7 @@ export const enStart: Record<string, string> = {
   "ActivityTimeline.saveMemory": "Save memory",
   "ActivityTimeline.readWebPage2": "Read web page",
   "ActivityTimeline.useBrowserPanel": "Use browser panel",
-  "ActivityTimeline.useChrome": "Use Chrome",
+  "ActivityTimeline.useChrome": "Use your browser",
   "ActivityTimeline.useIosSimulator": "Use iOS Simulator",
   "ActivityTimeline.searchWeb": "Search web",
   "ActivityTimeline.searchProjectDocs": "Search project docs",

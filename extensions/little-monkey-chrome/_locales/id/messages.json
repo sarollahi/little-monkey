@@ -9,7 +9,7 @@
     "message": "Tidak terhubung"
   },
   "missing": {
-    "message": "Little Monkey tidak ditemukan di komputer ini. Buka aplikasinya dan siapkan Chrome di Pengaturan → Chrome."
+    "message": "Little Monkey tidak ditemukan di komputer ini. Buka aplikasinya dan siapkan browser Anda di Pengaturan → Ekstensi browser."
   },
   "wanted": {
     "message": "Agen meminta untuk memakai $SITE$. Di sana ia akan bertindak atas nama Anda, dengan login Anda.",
@@ -240,7 +240,7 @@
     "message": "Jawab pertanyaan seperti ini di sini"
   },
   "pairHint": {
-    "message": "Di Little Monkey, pilih Pengaturan → Chrome → Tampilkan kode, lalu ketik kodenya di sini. Cukup sekali."
+    "message": "Di Little Monkey, pilih Pengaturan → Ekstensi browser → Tampilkan kode, lalu ketik kodenya di sini. Cukup sekali."
   },
   "pairButton": {
     "message": "Pasangkan"

@@ -3343,7 +3343,7 @@ export const hiSettings: Record<string, string> = {
   "ActivityTimeline.saveMemory": "याद सहेजें",
   "ActivityTimeline.readWebPage2": "वेब पेज पढ़ें",
   "ActivityTimeline.useBrowserPanel": "ब्राउज़र पैनल इस्तेमाल करें",
-  "ActivityTimeline.useChrome": "Chrome इस्तेमाल करें",
+  "ActivityTimeline.useChrome": "आपका ब्राउज़र इस्तेमाल करें",
   "ActivityTimeline.useIosSimulator": "iOS सिम्युलेटर इस्तेमाल करें",
   "ActivityTimeline.searchWeb": "वेब पर खोजें",
   "ActivityTimeline.searchProjectDocs": "प्रोजेक्ट के दस्तावेज़ों में खोजें",

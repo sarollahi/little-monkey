@@ -1,5 +1,5 @@
-//! `chrome_browser`: a chat turn uses the user's own Chrome, where they are
-//! signed in. See `little_monkey_lib::chrome_bridge`.
+//! `chrome_browser`: a chat turn uses the user's own browser, Chrome or another
+//! one with our extension, where they are signed in. See `little_monkey_lib::chrome_bridge`.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -34,7 +34,7 @@ struct Means {
     files: bool,
 }
 
-/// The tool, while a Chrome with the extension is there. `pictures`: whether the
+/// The tool, while a browser with the extension is there. `pictures`: whether the
 /// model can see any. `files`: whether the project is on this computer.
 ///
 /// `chat` may be connected to tabs. Then the tool is for those alone, and says so.
@@ -130,7 +130,7 @@ fn describe_tool(means: Means) -> Value {
         "type": "function",
         "function": {
             "name": NAME,
-            "description": format!("Use websites in the user's own Chrome, where they are signed in: their mail, issue tracker, shop or dashboard. Use it only when the task needs that sign-in; to look something up, use web search or fetch the page. You act there as the user, so never buy, send, post, delete or change settings unless the user asked for exactly that. The user allows each site in Chrome; opening one that is not allowed yet asks them there. Every action except tabs returns the page afterwards: its tab, address, title, text, and the elements that can be used with their numbers. The numbers are new each time. Passwords, codes and payment cards are for the user to fill in.{more}"),
+            "description": format!("Use websites in the user's own browser, where they are signed in: their mail, issue tracker, shop or dashboard. Use it only when the task needs that sign-in; to look something up, use web search or fetch the page. You act there as the user, so never buy, send, post, delete or change settings unless the user asked for exactly that. The user allows each site in the browser; opening one that is not allowed yet asks them there. Every action except tabs returns the page afterwards: its tab, address, title, text, and the elements that can be used with their numbers. The numbers are new each time. Passwords, codes and payment cards are for the user to fill in.{more}"),
             "parameters": {
                 "type": "object",
                 "properties": properties,
@@ -189,7 +189,7 @@ fn parse(args: &Value, means: Means) -> Result<Action, String> {
     let action = args["action"].as_str().unwrap_or_default();
     if !means.control && ["look", "hover", "drag", "press", "console", "network"].contains(&action)
     {
-        return Err("This is turned off, as are pictures, mouse and keyboard. The user can turn them on under Settings → Chrome, but not for Firefox.".to_string());
+        return Err("This is turned off, as are pictures, mouse and keyboard. The user can turn them on under Settings → Browser extension, but not for Firefox.".to_string());
     }
     match action {
         "tabs" => Ok(Action::Tabs),
@@ -436,9 +436,9 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
             .and_then(|url| reqwest::Url::parse(url).ok())
             .and_then(|url| url.host_str().map(str::to_string));
         match (site, tab) {
-            (Some(site), _) => format!("{site} in your Chrome"),
-            (None, Some(tab)) => format!("tab {tab} of your Chrome"),
-            (None, None) => "the last used tab of your Chrome".to_string(),
+            (Some(site), _) => format!("{site} in your browser"),
+            (None, Some(tab)) => format!("tab {tab} of your browser"),
+            (None, None) => "the last used tab of your browser".to_string(),
         }
     };
     let element = |tab: &Option<u32>, wanted: u32| {
@@ -473,8 +473,8 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
     };
     let and_enter = |submit: bool| if submit { " and press Enter" } else { "" };
     match action {
-        Action::Tabs => "See which allowed sites are open in your Chrome".to_string(),
-        Action::Open { url, .. } => format!("Open {url} in your Chrome, signed in as you"),
+        Action::Tabs => "See which allowed sites are open in your browser".to_string(),
+        Action::Open { url, .. } => format!("Open {url} in your browser, signed in as you"),
         Action::Read { tab, .. } | Action::Scroll { tab, .. } | Action::Target { tab, .. } => {
             format!("Read {}", place(tab))
         }
@@ -1111,13 +1111,16 @@ mod tests {
         let click = |tab, element| describe(&click(tab, element), &last, false);
         assert_eq!(
             click(None, 3),
-            "Click \"Buy now\" (button) on shop.example in your Chrome"
+            "Click \"Buy now\" (button) on shop.example in your browser"
         );
         assert_eq!(click(Some(7), 3), click(None, 3));
-        assert_eq!(click(Some(8), 3), "Click element 3 on tab 8 of your Chrome");
+        assert_eq!(
+            click(Some(8), 3),
+            "Click element 3 on tab 8 of your browser"
+        );
         assert_eq!(
             click(None, 9),
-            "Click element 9 on shop.example in your Chrome"
+            "Click element 9 on shop.example in your browser"
         );
         assert!(!click(None, 4).contains('\n'));
         assert!(click(None, 5).starts_with("Click \"b\" (xoranything) on"));
@@ -1130,7 +1133,7 @@ mod tests {
         assert!(describe(&typing, &last, true).contains("hunter2"));
         assert_eq!(
             describe(&typing, &last, false),
-            "Type a text into \"Buy now\" (button) on shop.example in your Chrome and press Enter"
+            "Type a text into \"Buy now\" (button) on shop.example in your browser and press Enter"
         );
     }
 
@@ -1142,7 +1145,7 @@ mod tests {
             assert_eq!(unknown_places(&action).len(), found.len(), "{args}");
             describe(&with_seen(action, found), &last, false)
         };
-        let end = "on shop.example in your Chrome";
+        let end = "on shop.example in your browser";
         assert_eq!(
             told(
                 json!({ "action": "click", "x": 1, "y": 2, "how": "right" }),
@@ -1180,7 +1183,7 @@ mod tests {
         );
         assert_eq!(
             told(json!({ "action": "look" }), vec![]),
-            "Take a picture of shop.example in your Chrome"
+            "Take a picture of shop.example in your browser"
         );
         // A numbered element has its name from the page that the model read.
         assert!(unknown_places(&click(None, 3)).is_empty());
@@ -1298,7 +1301,7 @@ mod tests {
         let last = json!({ "tab": 7, "url": "https://shop.example/", "elements": [{ "element": 3, "kind": "file", "name": "Receipt" }] });
         assert_eq!(
             describe(&action, &last, false),
-            "Send \"docs/Report.PDF\" (1 KB) to \"Receipt\" (file) on shop.example in your Chrome"
+            "Send \"docs/Report.PDF\" (1 KB) to \"Receipt\" (file) on shop.example in your browser"
         );
 
         assert!(read(json!(".env")).unwrap().sensitive);

@@ -2,7 +2,7 @@
 
 Lets the agent use websites in the user's own browser, and lets the user ask Little Monkey about the page they are on.
 
-There is nothing to build. The app contains these files, writes them to a folder and shows it under **Settings → Chrome**, from where the user loads it into the browser. To work on the extension, set it up there and then load this folder instead: `key` in `manifest.json` gives both the same ID, which is the one the app lets in.
+There is nothing to build. The app contains these files, writes them to a folder and shows it under **Settings → Browser extension**, from where the user loads it into the browser. To work on the extension, set it up there and then load this folder instead: `key` in `manifest.json` gives both the same ID, which is the one the app lets in.
 
 - `background.js` talks to the app and carries out the agent's steps.
 - `page.js` holds the functions that run inside a page.
@@ -20,7 +20,7 @@ Safari takes an extension only from an app. `scripts/build-safari-extension.mjs`
 
 The extension has no access to any site when it is installed. The user allows each site in the popup, which is a Chrome permission: Chrome enforces it, and the user can take it back there or in Chrome's own settings.
 
-`debugger` is not in `manifest.json`, because Chrome does not let an extension ask for it later. The app adds it to its copy of the manifest while the user has the switch in **Settings → Chrome** on, and the extension reloads. With it, Chrome no longer keeps the extension to the allowed sites. Whatever uses it has to go through `allowed` in `control.js` first, which runs a script in the page: that, Chrome still refuses everywhere else. To try it with this folder, add the permission by hand and do not commit it; a test checks that.
+`debugger` is not in `manifest.json`, because Chrome does not let an extension ask for it later. The app adds it to its copy of the manifest while the user has the switch in **Settings → Browser extension** on, and the extension reloads. With it, Chrome no longer keeps the extension to the allowed sites. Whatever uses it has to go through `allowed` in `control.js` first, which runs a script in the page: that, Chrome still refuses everywhere else. To try it with this folder, add the permission by hand and do not commit it; a test checks that.
 
 A new file must be added to the list in `chrome_bridge.rs`. Raise `version` in all three manifests with every change, because that is how an installed extension notices that it has to reload. It is the extension's own version, not the app's. A release stops before anything is built when the files changed since the last one and the version did not go up.
 
