@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "L'agent y travaille dans cet onglet et voit ce qui change. La question ci-dessous ne joint que le texte de la page."
+  },
+  "model": {
+    "message": "Modèle"
+  },
+  "onThisComputer": {
+    "message": "sur cet ordinateur"
+  },
+  "inTheCloud": {
+    "message": "dans le cloud"
+  },
+  "chooseModel": {
+    "message": "Choisir un modèle"
+  },
+  "noModel": {
+    "message": "Pas encore de modèle. Ajoutez-en un dans Little Monkey."
+  },
+  "effort": {
+    "message": "Durée de réflexion"
+  },
+  "effortDefault": {
+    "message": "Par défaut"
+  },
+  "effortLow": {
+    "message": "Léger"
+  },
+  "effortMedium": {
+    "message": "Moyen"
+  },
+  "effortHigh": {
+    "message": "Élevé"
+  },
+  "effortExtra": {
+    "message": "Très élevé"
+  },
+  "effortMost": {
+    "message": "Maximum"
   }
 }

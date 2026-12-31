@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "そこではエージェントがこのタブで作業し、変化も確認します。下の質問ではページのテキストだけが送られます。"
+  },
+  "model": {
+    "message": "モデル"
+  },
+  "onThisComputer": {
+    "message": "このコンピューター上"
+  },
+  "inTheCloud": {
+    "message": "クラウド上"
+  },
+  "chooseModel": {
+    "message": "モデルを選択"
+  },
+  "noModel": {
+    "message": "モデルがまだありません。Little Monkey で追加してください。"
+  },
+  "effort": {
+    "message": "思考の長さ"
+  },
+  "effortDefault": {
+    "message": "標準"
+  },
+  "effortLow": {
+    "message": "軽め"
+  },
+  "effortMedium": {
+    "message": "中"
+  },
+  "effortHigh": {
+    "message": "高"
+  },
+  "effortExtra": {
+    "message": "かなり高"
+  },
+  "effortMost": {
+    "message": "最大"
   }
 }

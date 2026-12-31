@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "그곳에서는 에이전트가 이 탭에서 작업하며 바뀌는 내용을 봅니다. 아래 질문은 페이지의 텍스트만 함께 보냅니다."
+  },
+  "model": {
+    "message": "모델"
+  },
+  "onThisComputer": {
+    "message": "이 컴퓨터"
+  },
+  "inTheCloud": {
+    "message": "클라우드"
+  },
+  "chooseModel": {
+    "message": "모델 선택"
+  },
+  "noModel": {
+    "message": "아직 모델이 없습니다. Little Monkey에서 추가하세요."
+  },
+  "effort": {
+    "message": "생각하는 정도"
+  },
+  "effortDefault": {
+    "message": "기본값"
+  },
+  "effortLow": {
+    "message": "가볍게"
+  },
+  "effortMedium": {
+    "message": "보통"
+  },
+  "effortHigh": {
+    "message": "높게"
+  },
+  "effortExtra": {
+    "message": "매우 높게"
+  },
+  "effortMost": {
+    "message": "최대"
   }
 }

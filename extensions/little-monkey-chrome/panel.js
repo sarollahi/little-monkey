@@ -4,6 +4,7 @@
  * agent is answered only in the app.
  */
 import { markdown } from "./markdown.js";
+import { mountChoice } from "./model-choice.js";
 import { pageForQuestion } from "./page.js";
 import { mountBinding } from "./tab-session.js";
 
@@ -32,6 +33,10 @@ async function tell(op, more = {}) {
   const { error } = await chrome.runtime.sendMessage({ type: "panel", step: { panel, op, chat, ...more } });
   return error;
 }
+
+const showChoice = mountChoice(text, async (op, more) => {
+  find("wrong").textContent = await tell(op, more) ? text("askFailed") : "";
+});
 
 async function change(next) {
   chat = next;
@@ -81,6 +86,15 @@ async function receive({ view }) {
     followed = false;
     return;
   }
+  showChoice(view.choice);
+  // Before there is a chat, only what would answer.
+  if (view.chat === null) {
+    if (chat === null) {
+      followed = true;
+      find("wrong").textContent = view.failed ?? "";
+    }
+    return;
+  }
   // It was deleted in the app.
   if (view.gone) {
     if (view.chat !== chat) return;
@@ -112,7 +126,7 @@ function connect() {
 }
 
 async function follow() {
-  if (chat && !followed) await tell("open");
+  if (!followed) await tell("open");
 }
 
 // ----------------------------------------------------------- the page beside it

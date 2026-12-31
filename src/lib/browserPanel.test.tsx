@@ -33,6 +33,7 @@ const loop = vi.hoisted(() => ({ stopTurn: vi.fn() }));
 vi.mock("./agentLoop", async (original) => ({ ...await original<typeof import("./agentLoop")>(), ...loop }));
 
 import { useMessageQueueStore } from "../store/messageQueueStore";
+import { useModelStore } from "../store/modelStore";
 import { usePermissionStore } from "../store/permissionStore";
 import { useSessionStore } from "../store/sessionStore";
 import { useBrowserPanels, type BrowserPanelStep } from "./browserPanel";
@@ -137,7 +138,7 @@ it("says when the chat was deleted", async () => {
     store().deleteSession(chat);
     await vi.advanceTimersByTimeAsync(300);
   });
-  expect(shown()).toEqual({ chat, gone: true });
+  expect(shown()).toMatchObject({ chat, gone: true });
 });
 
 it("connects a chat with the tab before its turn begins, and ends that again", async () => {
@@ -159,4 +160,38 @@ it("keeps a message whose tab is gone, instead of having it answered without the
   await step({ op: "send", text: "What is here?", scope: { id: "3f1c", tab: 4 } });
   expect(queue.sendNextQueued).not.toHaveBeenCalled();
   expect(shown()).toMatchObject({ messages: [{ role: "user", text: "What is here?" }], failed: expect.stringContaining("disconnected") });
+});
+
+it("lets the panel choose the model, before there is a chat", async () => {
+  const model = (id: string) => ({ id, name: id, path: `/${id}.gguf`, kind: "chat" }) as never;
+  const selectLocal = vi.fn(async (chosen: { id: string }) => {
+    useModelStore.setState({ activeProvider: "local", active: chosen as never, llamaStatus: "starting" });
+  });
+  useModelStore.setState({
+    installed: [model("qwen"), { ...model("embedder") as object, kind: "embedding" } as never], active: null, activeProvider: "provider",
+    activeProviderId: "openai", activeProviderModel: "gpt", effortByTarget: {}, selectLocal: selectLocal as never,
+    providers: [{ id: "openai", label: "OpenAI", has_key: true }, { id: "none", label: "No key", has_key: false }] as never,
+    providerModels: { openai: [{ id: "gpt" }], none: [{ id: "secret" }] } as never,
+  });
+  await step({ op: "open", chat: null });
+  const choice = () => shown()!.choice as { models: { key: string }[]; model: string; loading: boolean; effort: string | null; efforts: string[] };
+  expect(shown()).toMatchObject({ chat: null, messages: [] });
+  expect(choice()).toMatchObject({ model: "provider:openai:gpt", effort: null, efforts: ["low", "medium", "high"] });
+  expect(choice().models.map(({ key }) => key)).toEqual(["local:qwen", "provider:openai:gpt"]);
+
+  await step({ op: "effort", choice: "high" });
+  expect(choice().effort).toBe("high");
+  await step({ op: "effort", choice: "max" });
+  expect(choice().effort).toBe("high");
+
+  await step({ op: "model", choice: "local:qwen" });
+  expect(choice()).toMatchObject({ model: "local:qwen", loading: true, efforts: [] });
+  // What is written now waits for that model.
+  await step({ op: "send", text: "Hi" });
+  const chat = shown()!.chat as string;
+  expect(useMessageQueueStore.getState().queues[chat][0].localModelPath).toBe("/qwen.gguf");
+
+  await step({ op: "model", chat, choice: "provider:none:secret" });
+  expect(shown()!.failed).toContain("not available");
+  expect(choice().model).toBe("local:qwen");
 });

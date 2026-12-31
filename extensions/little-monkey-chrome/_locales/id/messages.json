@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "Di sana agen bekerja di tab ini dan melihat apa yang berubah. Pertanyaan di bawah hanya menyertakan teks halaman."
+  },
+  "model": {
+    "message": "Model"
+  },
+  "onThisComputer": {
+    "message": "di komputer ini"
+  },
+  "inTheCloud": {
+    "message": "di cloud"
+  },
+  "chooseModel": {
+    "message": "Pilih model"
+  },
+  "noModel": {
+    "message": "Belum ada model. Tambahkan di Little Monkey."
+  },
+  "effort": {
+    "message": "Lama berpikir"
+  },
+  "effortDefault": {
+    "message": "Bawaan"
+  },
+  "effortLow": {
+    "message": "Ringan"
+  },
+  "effortMedium": {
+    "message": "Sedang"
+  },
+  "effortHigh": {
+    "message": "Tinggi"
+  },
+  "effortExtra": {
+    "message": "Ekstra"
+  },
+  "effortMost": {
+    "message": "Maksimum"
   }
 }

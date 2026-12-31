@@ -10,7 +10,10 @@ import { usePermissionStore } from "../store/permissionStore";
 import { useRunApprovalStore } from "../store/runApprovalStore";
 import { sessionDisplayTitle, useSessionStore } from "../store/sessionStore";
 import { useTurnStatusStore } from "../store/turnStatusStore";
+import { useModelStore } from "../store/modelStore";
+import { useSettingsStore } from "../store/settingsStore";
 import { stopTurn } from "./agentLoop";
+import { chatModelChoice, chooseChatEffort, chooseChatModel, type ChatModelChoice } from "./chatModels";
 import type { CompanionComposePayload } from "./companionClient";
 import { errorMessage } from "./errors";
 import { shownError } from "./i18n";
@@ -22,20 +25,22 @@ import { pageAttachment, withAddress } from "./quickEntry";
 export interface BrowserPanelStep {
   /** The panel, which has a new id each time it opens. */
   panel: string;
-  /** `open` shows a chat, `show` brings it on screen here, and `detach` ends
-   * its connection to a tab. */
-  op: "open" | "close" | "send" | "stop" | "show" | "detach";
+  /** `open` shows a chat, `show` brings it on screen here, `detach` ends its
+   * connection to a tab, and `model` and `effort` choose what answers. */
+  op: "open" | "close" | "send" | "stop" | "show" | "detach" | "model" | "effort";
   /** The tab that the user connected the chat to. */
   scope?: { id: string; tab: number } | null;
   /** The chat it is about, or none for a new one. */
   chat?: string | null;
   text?: string | null;
   page?: CompanionComposePayload["page"] | null;
+  /** The key of a model, or a level of effort. */
+  choice?: string | null;
 }
 
-/** What such a panel shows. */
+/** What such a panel shows. Without a chat it still says what would answer. */
 export interface BrowserPanelView {
-  chat: string;
+  chat: string | null;
   title: string;
   messages: { role: "user" | "assistant"; text: string }[];
   working: boolean;
@@ -59,8 +64,10 @@ const MOST_AT_ONCE = 240_000;
 /** While an answer is being written, it changes with every word. */
 const PAUSE = 250;
 
-/** The chat that each open panel shows. */
-const panels = new Map<string, string>();
+/** The chat that each open panel shows, or null before there is one. */
+const panels = new Map<string, string | null>();
+/** Why the last choice of a model did not work. */
+let choiceFailed: string | null = null;
 
 /** The newest messages that fit into `room` letters. */
 function newest(messages: BrowserPanelView["messages"], room: number): BrowserPanelView["messages"] {
@@ -75,7 +82,10 @@ function newest(messages: BrowserPanelView["messages"], room: number): BrowserPa
   return shown;
 }
 
-function view(chat: string, room: number): BrowserPanelView | Gone {
+const NO_CHAT: Omit<BrowserPanelView, "failed"> = { chat: null, title: "", messages: [], working: false, activity: "", asks: false };
+
+function view(chat: string | null, room: number): BrowserPanelView | Gone {
+  if (chat === null) return { ...NO_CHAT, failed: choiceFailed };
   const { sessions, runningTurns, turnOutcomes, turnSessions } = useSessionStore.getState();
   const session = sessions.find((candidate) => candidate.id === chat);
   if (!session) return { chat, gone: true };
@@ -101,7 +111,7 @@ function view(chat: string, room: number): BrowserPanelView | Gone {
     working: status === "working",
     activity: useTurnStatusStore.getState().turns[chat]?.activity ?? "",
     asks: status === "attention",
-    failed: failure ? String(shownError(errorMessage(failure.reason))) : null,
+    failed: failure ? String(shownError(errorMessage(failure.reason))) : choiceFailed,
   };
 }
 
@@ -117,15 +127,21 @@ function newChat(): string {
   return chat;
 }
 
-async function carryOut({ panel, op, chat, text, page, scope }: BrowserPanelStep, showChat: () => void): Promise<void> {
+/** The path of a local model that is still loading: the message waits for it. */
+function loadingModel(): string | undefined {
+  const { activeProvider, llamaStatus, active } = useModelStore.getState();
+  return activeProvider === "local" && llamaStatus === "starting" ? active?.path ?? undefined : undefined;
+}
+
+async function carryOut({ panel, op, chat, text, page, scope, choice }: BrowserPanelStep, showChat: () => void): Promise<void> {
   const known = chat && useSessionStore.getState().sessions.some((session) => session.id === chat) ? chat : null;
   if (op === "close") {
     panels.delete(panel);
     return;
   }
   // One that is gone is told as such.
-  if (chat) panels.set(panel, chat);
-  else panels.delete(panel);
+  panels.set(panel, chat ?? null);
+  choiceFailed = null;
   if (op === "send" && text?.trim()) {
     const target = known ?? newChat();
     panels.set(panel, target);
@@ -139,6 +155,7 @@ async function carryOut({ panel, op, chat, text, page, scope }: BrowserPanelStep
       text: message,
       attachments,
       ultracode: false,
+      localModelPath: loadingModel(),
       changesOptional: Boolean(scope),
       draft: { input: message, attachments, pastedPlacements: [] },
     });
@@ -147,6 +164,11 @@ async function carryOut({ panel, op, chat, text, page, scope }: BrowserPanelStep
     else void sendNextQueued(target);
   } else if (op === "detach" && known) {
     await invoke("chrome_unbind_chat", { chat: known });
+  } else if (op === "model" && choice) {
+    // Not awaited: a local one takes its time, and the panel shows that it loads.
+    void chooseChatModel(choice).catch((reason) => { choiceFailed = String(shownError(errorMessage(reason))); });
+  } else if (op === "effort") {
+    chooseChatEffort(choice ?? null);
   } else if (op === "stop" && known) {
     stopTurn(known);
   } else if (op === "show" && known) {
@@ -168,7 +190,8 @@ export function useBrowserPanels(showChat: () => void): void {
     const tell = () => {
       timer = undefined;
       const room = MOST_AT_ONCE / Math.max(panels.size, 1);
-      const views = Object.fromEntries([...panels].map(([panel, chat]) => [panel, view(chat, room)]));
+      const choice: ChatModelChoice | null = panels.size > 0 ? chatModelChoice() : null;
+      const views = Object.fromEntries([...panels].map(([panel, chat]) => [panel, { ...view(chat, room), choice }]));
       const next = JSON.stringify(views);
       if (next === told) return;
       told = next;
@@ -177,7 +200,7 @@ export function useBrowserPanels(showChat: () => void): void {
     const changed = () => {
       if (timer === undefined && (panels.size > 0 || told !== "{}")) timer = window.setTimeout(tell, PAUSE);
     };
-    const stores = [useSessionStore, useMessageQueueStore, usePermissionStore, useRunApprovalStore, useTurnStatusStore].map((store) => store.subscribe(changed));
+    const stores = [useSessionStore, useMessageQueueStore, usePermissionStore, useRunApprovalStore, useTurnStatusStore, useModelStore, useSettingsStore].map((store) => store.subscribe(changed));
 
     void listen<BrowserPanelStep>("chrome://panel", ({ payload }) => {
       // Every window of the app hears this event.

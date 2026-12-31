@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "वहाँ एजेंट इसी टैब में काम करता है और बदलाव देखता है। नीचे का सवाल केवल पेज का टेक्स्ट साथ ले जाता है।"
+  },
+  "model": {
+    "message": "मॉडल"
+  },
+  "onThisComputer": {
+    "message": "इस कंप्यूटर पर"
+  },
+  "inTheCloud": {
+    "message": "क्लाउड में"
+  },
+  "chooseModel": {
+    "message": "मॉडल चुनें"
+  },
+  "noModel": {
+    "message": "अभी कोई मॉडल नहीं है। Little Monkey में एक जोड़ें।"
+  },
+  "effort": {
+    "message": "कितनी देर सोचता है"
+  },
+  "effortDefault": {
+    "message": "डिफ़ॉल्ट"
+  },
+  "effortLow": {
+    "message": "हल्का"
+  },
+  "effortMedium": {
+    "message": "मध्यम"
+  },
+  "effortHigh": {
+    "message": "ज़्यादा"
+  },
+  "effortExtra": {
+    "message": "बहुत ज़्यादा"
+  },
+  "effortMost": {
+    "message": "अधिकतम"
   }
 }

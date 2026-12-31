@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "There the agent works in this tab and sees what changes. The question below only takes the text of the page along."
+  },
+  "model": {
+    "message": "Model"
+  },
+  "onThisComputer": {
+    "message": "on this computer"
+  },
+  "inTheCloud": {
+    "message": "in the cloud"
+  },
+  "chooseModel": {
+    "message": "Choose a model"
+  },
+  "noModel": {
+    "message": "No model yet. Add one in Little Monkey."
+  },
+  "effort": {
+    "message": "How long it thinks"
+  },
+  "effortDefault": {
+    "message": "Default"
+  },
+  "effortLow": {
+    "message": "Light"
+  },
+  "effortMedium": {
+    "message": "Medium"
+  },
+  "effortHigh": {
+    "message": "High"
+  },
+  "effortExtra": {
+    "message": "Extra"
+  },
+  "effortMost": {
+    "message": "Maximum"
   }
 }

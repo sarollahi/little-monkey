@@ -39,4 +39,6 @@ The panel connects its chat to one tab: with **Connect this tab**, or by itself 
 - With several browsers open, a chat stays with the one it was connected in: its connection has a file `session-<id>`.
 - **Disconnect**, a closed tab and a closed browser end the connection. The next message is told so once, and the chat is like any other again.
 
+- `model-choice.js` shows the models that the app sends along with what the panel shows (`chatModels.ts`), and passes on what the user picks.
+
 The question in the popup is no such chat. It takes the text of the page along once.
