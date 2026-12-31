@@ -178,5 +178,53 @@
         "content": "$1"
       }
     }
+  },
+  "stepTabs": {
+    "message": "टैब देखता है"
+  },
+  "stepOpen": {
+    "message": "एक पेज खोलता है"
+  },
+  "stepRead": {
+    "message": "पेज पढ़ता है"
+  },
+  "stepClick": {
+    "message": "क्लिक करता है"
+  },
+  "stepType": {
+    "message": "एक फ़ील्ड भरता है"
+  },
+  "stepScroll": {
+    "message": "स्क्रॉल करता है"
+  },
+  "stepUpload": {
+    "message": "पेज को फ़ाइलें भेजता है"
+  },
+  "stepLook": {
+    "message": "पेज की तस्वीर लेता है"
+  },
+  "stepHover": {
+    "message": "किसी चीज़ पर पॉइंटर रखता है"
+  },
+  "stepDrag": {
+    "message": "कुछ खींचता है"
+  },
+  "stepPress": {
+    "message": "एक कुंजी दबाता है"
+  },
+  "stepConsole": {
+    "message": "पेज का कंसोल पढ़ता है"
+  },
+  "stepNetwork": {
+    "message": "देखता है कि पेज क्या लोड करता है"
+  },
+  "stepRunning": {
+    "message": "चल रहा है"
+  },
+  "stepDone": {
+    "message": "पूरा हुआ"
+  },
+  "stepFailed": {
+    "message": "नहीं हो पाया"
   }
 }

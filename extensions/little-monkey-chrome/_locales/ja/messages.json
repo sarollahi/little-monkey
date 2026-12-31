@@ -178,5 +178,53 @@
         "content": "$1"
       }
     }
+  },
+  "stepTabs": {
+    "message": "タブを確認"
+  },
+  "stepOpen": {
+    "message": "ページを開く"
+  },
+  "stepRead": {
+    "message": "ページを読む"
+  },
+  "stepClick": {
+    "message": "クリック"
+  },
+  "stepType": {
+    "message": "欄に入力"
+  },
+  "stepScroll": {
+    "message": "スクロール"
+  },
+  "stepUpload": {
+    "message": "ページにファイルを送る"
+  },
+  "stepLook": {
+    "message": "ページの画像を撮る"
+  },
+  "stepHover": {
+    "message": "要素を指す"
+  },
+  "stepDrag": {
+    "message": "ドラッグ"
+  },
+  "stepPress": {
+    "message": "キーを押す"
+  },
+  "stepConsole": {
+    "message": "ページのコンソールを読む"
+  },
+  "stepNetwork": {
+    "message": "ページの読み込みを確認"
+  },
+  "stepRunning": {
+    "message": "実行中"
+  },
+  "stepDone": {
+    "message": "完了"
+  },
+  "stepFailed": {
+    "message": "失敗"
   }
 }

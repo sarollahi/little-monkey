@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { activityCallCommandLine, recordedCalls, resultLooksLikeError, type ActivityCall } from "../components/Chat/activityTimeline";
 import { sessionsAwaitingPermission, sessionStatus } from "../components/Chat/sessionStatus";
 import { useExternalConversationStore } from "../store/externalConversationStore";
 import { useMessageQueueStore } from "../store/messageQueueStore";
@@ -17,9 +18,10 @@ import { chatModelChoice, chooseChatEffort, chooseChatModel, type ChatModelChoic
 import type { CompanionComposePayload } from "./companionClient";
 import { errorMessage } from "./errors";
 import { shownError } from "./i18n";
-import { textContent } from "./llamaClient";
+import { textContent, type ChatMessage } from "./llamaClient";
 import { sendNextQueued } from "./messageQueue";
 import { pageAttachment, withAddress } from "./quickEntry";
+import { splitAtSteps } from "./turnSteps";
 
 /** What somebody did in a panel beside a page of their own browser. */
 export interface BrowserPanelStep {
@@ -38,11 +40,25 @@ export interface BrowserPanelStep {
   choice?: string | null;
 }
 
+/** Something the agent did. What came of it stays here: it can be a file. */
+export interface BrowserPanelAct {
+  text: string;
+  /** What it did in the browser, which the panel has words of its own for. */
+  action?: string;
+  state: "running" | "done" | "failed";
+}
+
+export interface BrowserPanelMessage {
+  role: "user" | "assistant" | "steps";
+  text: string;
+  steps?: BrowserPanelAct[];
+}
+
 /** What such a panel shows. Without a chat it still says what would answer. */
 export interface BrowserPanelView {
   chat: string | null;
   title: string;
-  messages: { role: "user" | "assistant"; text: string }[];
+  messages: BrowserPanelMessage[];
   working: boolean;
   activity: string;
   /** The chat waits for an answer that can only be given here. The panel must
@@ -73,11 +89,50 @@ let choiceFailed: string | null = null;
 function newest(messages: BrowserPanelView["messages"], room: number): BrowserPanelView["messages"] {
   const shown: BrowserPanelView["messages"] = [];
   let left = room;
-  for (const { role, text } of messages.slice(-MOST_MESSAGES).reverse()) {
+  for (const message of messages.slice(-MOST_MESSAGES).reverse()) {
     if (left <= 0) break;
+    const { text, steps } = message;
     const most = Math.min(MOST_TEXT, Math.floor(left));
-    shown.unshift({ role, text: text.length > most ? `${text.slice(0, most)}…` : text });
-    left -= Math.min(most, text.length);
+    shown.unshift({ ...message, text: text.length > most ? `${text.slice(0, most)}…` : text });
+    left -= Math.min(most, text.length) + (steps ? JSON.stringify(steps).length : 0);
+  }
+  return shown;
+}
+
+/** Of the steps of one part of an answer. An agent can take a hundred. */
+const MOST_STEPS = 20;
+
+function act(call: ActivityCall): BrowserPanelAct {
+  let action: unknown;
+  try {
+    if (call.name === "chrome_browser") action = (JSON.parse(call.args) as { action?: unknown }).action;
+  } catch {
+    // Then it is named like any other tool.
+  }
+  return {
+    text: activityCallCommandLine(call).slice(0, 200),
+    ...(typeof action === "string" ? { action } : {}),
+    state: call.result === undefined ? "running" : resultLooksLikeError(call.result) ? "failed" : "done",
+  };
+}
+
+/** The transcript as the panel shows it: what was said, and between that what
+ * the agent did. */
+function conversation(messages: readonly ChatMessage[]): BrowserPanelMessage[] {
+  const results = new Map(messages.flatMap(({ role, tool_call_id: id, content }) => (role === "tool" && id ? [[id, textContent(content)]] : [])));
+  const shown: BrowserPanelMessage[] = [];
+  const add = (role: "user" | "assistant", text: string, calls: ActivityCall[] = []) => {
+    if (text.trim()) shown.push({ role, text: text.trim() });
+    if (calls.length) shown.push({ role: "steps", text: "", steps: calls.slice(-MOST_STEPS).map(act) });
+  };
+  for (const { role, content, steps, tool_calls: calls } of messages) {
+    if (role === "user") add(role, textContent(content));
+    if (role !== "assistant") continue;
+    if (steps?.length) {
+      for (const part of splitAtSteps(textContent(content), steps)) add(role, part.text, recordedCalls(part.steps));
+    } else {
+      add(role, textContent(content), calls?.map(({ id, function: { name, arguments: args } }) => ({ id, name, args, result: results.get(id), recorded: true })));
+    }
   }
   return shown;
 }
@@ -96,11 +151,7 @@ function view(chat: string | null, room: number): BrowserPanelView | Gone {
     turnOutcomes[chat],
     sessionsAwaitingPermission(usePermissionStore.getState().queue, turnSessions, useRunApprovalStore.getState().waiting).has(chat),
   );
-  const messages: BrowserPanelView["messages"] = [];
-  for (const { role, content } of session.messages) {
-    const text = textContent(content).trim();
-    if ((role === "user" || role === "assistant") && text) messages.push({ role, text });
-  }
+  const messages = conversation(session.messages);
   // What waits for the running answer has no message yet.
   for (const { text } of queues[chat] ?? []) messages.push({ role: "user", text });
   const failure = failures[chat];

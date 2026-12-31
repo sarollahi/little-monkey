@@ -178,5 +178,53 @@
         "content": "$1"
       }
     }
+  },
+  "stepTabs": {
+    "message": "탭 확인"
+  },
+  "stepOpen": {
+    "message": "페이지 열기"
+  },
+  "stepRead": {
+    "message": "페이지 읽기"
+  },
+  "stepClick": {
+    "message": "클릭"
+  },
+  "stepType": {
+    "message": "입력란 작성"
+  },
+  "stepScroll": {
+    "message": "스크롤"
+  },
+  "stepUpload": {
+    "message": "페이지에 파일 보내기"
+  },
+  "stepLook": {
+    "message": "페이지 사진 찍기"
+  },
+  "stepHover": {
+    "message": "요소 가리키기"
+  },
+  "stepDrag": {
+    "message": "끌기"
+  },
+  "stepPress": {
+    "message": "키 누르기"
+  },
+  "stepConsole": {
+    "message": "페이지 콘솔 읽기"
+  },
+  "stepNetwork": {
+    "message": "페이지가 불러오는 내용 확인"
+  },
+  "stepRunning": {
+    "message": "진행 중"
+  },
+  "stepDone": {
+    "message": "완료"
+  },
+  "stepFailed": {
+    "message": "실패"
   }
 }

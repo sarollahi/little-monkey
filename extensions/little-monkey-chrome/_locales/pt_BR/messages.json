@@ -178,5 +178,53 @@
         "content": "$1"
       }
     }
+  },
+  "stepTabs": {
+    "message": "Olha as abas"
+  },
+  "stepOpen": {
+    "message": "Abre uma página"
+  },
+  "stepRead": {
+    "message": "Lê a página"
+  },
+  "stepClick": {
+    "message": "Clica"
+  },
+  "stepType": {
+    "message": "Preenche um campo"
+  },
+  "stepScroll": {
+    "message": "Rola a página"
+  },
+  "stepUpload": {
+    "message": "Envia arquivos à página"
+  },
+  "stepLook": {
+    "message": "Tira uma imagem da página"
+  },
+  "stepHover": {
+    "message": "Aponta para algo"
+  },
+  "stepDrag": {
+    "message": "Arrasta algo"
+  },
+  "stepPress": {
+    "message": "Pressiona uma tecla"
+  },
+  "stepConsole": {
+    "message": "Lê o console da página"
+  },
+  "stepNetwork": {
+    "message": "Vê o que a página carrega"
+  },
+  "stepRunning": {
+    "message": "Em andamento"
+  },
+  "stepDone": {
+    "message": "Concluído"
+  },
+  "stepFailed": {
+    "message": "Não funcionou"
   }
 }

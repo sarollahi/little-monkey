@@ -105,7 +105,7 @@ it("is shown by the chat and the panel, and not written into the answer", async 
   expect(answer()).toBe("I will note that.");
   expect(bar()!.textContent).toContain("Save memory");
   expect(document.body.textContent).not.toMatch(/interactive|sha256/);
-  expect(panel()).toMatchObject({ asks: true, messages: [{ role: "user" }, { role: "assistant", text: "I will note that." }] });
+  expect(panel()).toMatchObject({ asks: true, messages: [{ role: "user" }, { role: "assistant", text: "I will note that." }, { role: "steps", steps: [{ state: "running" }] }] });
 
   await happens("running", decided("1", "allow_once"));
   expect(panel()).toMatchObject({ asks: false, working: true });

@@ -49,20 +49,54 @@ async function change(next) {
 /** What each message on screen was made from, so that only a new one is made. */
 let drawn = [];
 
+/** What the agent does in a page, in words of the panel. */
+const ACTIONS = {
+  tabs: text("stepTabs"),
+  open: text("stepOpen"),
+  read: text("stepRead"),
+  click: text("stepClick"),
+  type: text("stepType"),
+  scroll: text("stepScroll"),
+  upload: text("stepUpload"),
+  look: text("stepLook"),
+  hover: text("stepHover"),
+  drag: text("stepDrag"),
+  press: text("stepPress"),
+  console: text("stepConsole"),
+  network: text("stepNetwork"),
+};
+const STATES = { running: text("stepRunning"), done: text("stepDone"), failed: text("stepFailed") };
+
+function stepList(steps) {
+  const list = document.createElement("ul");
+  for (const step of steps) {
+    const item = document.createElement("li");
+    item.className = step.state;
+    const state = document.createElement("span");
+    state.className = "state";
+    state.setAttribute("role", "img");
+    state.setAttribute("aria-label", STATES[step.state] ?? "");
+    item.append(state, (Object.hasOwn(ACTIONS, step.action) && ACTIONS[step.action]) || step.text);
+    list.append(item);
+  }
+  return list;
+}
+
 function draw(messages) {
   const list = find("messages");
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-  const next = messages.map(({ role, text }) => `${role} ${text}`);
+  const next = messages.map(({ role, text, steps }) => `${role} ${steps ? JSON.stringify(steps) : text}`);
   find("empty").hidden = next.length > 0;
   let same = 0;
   while (same < next.length && next[same] === drawn[same]) same += 1;
   if (same === next.length && same === drawn.length) return;
   const shown = list.querySelectorAll(".message");
   for (const old of [...shown].slice(same)) old.remove();
-  for (const { role, text } of messages.slice(same)) {
+  for (const { role, text, steps } of messages.slice(same)) {
     const message = document.createElement("article");
     message.className = `message ${role}`;
-    if (role === "user") message.textContent = text;
+    if (role === "steps") message.append(stepList(steps));
+    else if (role === "user") message.textContent = text;
     else message.append(...markdown(text));
     list.append(message);
   }

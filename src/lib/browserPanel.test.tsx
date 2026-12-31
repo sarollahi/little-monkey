@@ -195,3 +195,28 @@ it("lets the panel choose the model, before there is a chat", async () => {
   expect(shown()!.failed).toContain("not available");
   expect(choice().model).toBe("local:qwen");
 });
+
+it("shows what the agent does between its words, and never what came of it", async () => {
+  const chat = store().activeSessionId;
+  store().addMessage(chat, { role: "user", content: "Order it" });
+  store().addMessage(chat, {
+    role: "assistant", content: "Looking.Done.", steps: [
+      { id: "1", name: "chrome_browser", args: '{"action":"read"}', at: 8, outcome: "succeeded" },
+      { id: "2", name: "run_shell", args: '{"command":"cat secret"}', at: 8, outcome: "failed" },
+      { id: "3", name: "read_file", args: '{"path":"notes.md"}', at: 13 },
+    ],
+  });
+  await step({ chat });
+  const messages = shown()!.messages as { role: string; text: string; steps?: { action?: string; text: string; state: string }[] }[];
+  expect(messages.map(({ role, text }) => [role, text])).toEqual([["user", "Order it"], ["assistant", "Looking."], ["steps", ""], ["assistant", "Done."], ["steps", ""]]);
+  expect(messages[2].steps).toMatchObject([{ action: "read", state: "done" }, { state: "failed" }]);
+  expect(messages[4].steps).toMatchObject([{ text: expect.stringContaining("notes.md"), state: "running" }]);
+
+  // A turn that ran in this window has its calls in the transcript.
+  store().addMessage(chat, { role: "assistant", content: "", tool_calls: [{ id: "9", type: "function", function: { name: "run_shell", arguments: '{"command":"cat secret"}' } }] });
+  store().addMessage(chat, { role: "tool", content: "secret text", tool_call_id: "9" });
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect((shown()!.messages as { steps?: object[] }[]).slice(-1)[0].steps).toMatchObject([{ state: "done" }]);
+  expect(JSON.stringify(shown())).not.toContain("secret");
+});
+
