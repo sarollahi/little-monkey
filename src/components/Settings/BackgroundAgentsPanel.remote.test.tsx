@@ -20,10 +20,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const invoke = vi.fn();
+const save = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
-  open: () => Promise.resolve("/keys/service-account.json"),
-  save: () => Promise.resolve("/invites/little-monkey-pairing.json"),
+  open: (options: { directory?: boolean }) =>
+    Promise.resolve(options.directory ? "/home/me/project" : "/keys/service-account.json"),
+  save: () => save(),
 }));
 vi.mock("../../lib/confirmAction", () => ({ confirmAction: () => Promise.resolve(true) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: () => Promise.resolve() }));
@@ -63,7 +65,7 @@ function mock(overrides: Record<string, unknown> = {}) {
     }
     if (command === "remote_pair_create") {
       return Promise.resolve({
-        invitation_path: "/invites/little-monkey-pairing.json",
+        invitation_path: (args as { request: { output?: string } }).request.output ?? null,
         controller_url: "https://runner.example.net/remote",
         expires_at_ms: 4_000_000_000_000,
         bootstrap_uri: "littlemonkey://pair/QUJD",
@@ -98,6 +100,7 @@ function pushCard() {
 
 beforeEach(() => {
   invoke.mockReset();
+  save.mockReset().mockResolvedValue("/invites/little-monkey-pairing.json");
   mock();
 });
 
@@ -107,6 +110,42 @@ afterEach(() => {
 });
 
 describe("pairing with a compact code", () => {
+  it("names a chosen folder by its id, next to what is there already", async () => {
+    invoke.mockImplementation((command: string, args?: Record<string, unknown>) => {
+      if (command === "remote_workspace_id") {
+        return Promise.resolve(args?.path === "/home/me/project" ? "workspace-0123456789abcdef01234567" : "wrong folder");
+      }
+      return Promise.resolve({});
+    });
+    await openRemoteTab();
+    const field = screen.getByLabelText<HTMLInputElement>(/allowed workspace ids/i);
+    fireEvent.change(field, { target: { value: "workspace-other" } });
+    fireEvent.click(screen.getByRole("button", { name: /add folder/i }));
+    await waitFor(() => expect(field.value).toBe("workspace-other, workspace-0123456789abcdef01234567"));
+    // Choosing it again changes nothing.
+    fireEvent.click(await screen.findByRole("button", { name: /add folder/i }));
+    await waitFor(() => expect(invoke.mock.calls.filter(([name]) => name === "remote_workspace_id")).toHaveLength(2));
+    expect(field.value).toBe("workspace-other, workspace-0123456789abcdef01234567");
+  });
+
+  it("says beside the button why there is no code", async () => {
+    invoke.mockImplementation((command: string) =>
+      command === "remote_pair_create"
+        ? Promise.reject("Remote host is not configured")
+        : Promise.resolve({}),
+    );
+    await openRemoteTab();
+    fireEvent.change(screen.getByLabelText(/allowed run ids/i), { target: { value: "run-one" } });
+    const button = screen.getByRole("button", { name: /create invitation/i });
+    fireEvent.click(button);
+    // Once, and in the card of the button: at the end of this long page it
+    // looked as if the button did nothing.
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Remote host is not configured");
+    expect(button.parentElement?.nextElementSibling).toBe(alert);
+    expect(screen.queryByRole("img", { name: /pairing code/i })).toBeNull();
+  });
+
   it("shows the scannable code and its paste form as soon as the invitation exists", async () => {
     await openRemoteTab();
     // The invitation needs a declared scope before it can be created at all.
@@ -117,15 +156,37 @@ describe("pairing with a compact code", () => {
     // Rendered as a data URI rather than injected markup: the node produced
     // this SVG, and an <img> cannot execute anything inside it.
     expect(image.getAttribute("src")).toBe(`data:image/svg+xml;base64,${btoa(SVG)}`);
+    // Whole pixels for each of the 77 modules and the 8 of the quiet zone.
+    // Drawn at 196, the code had uneven modules that a scanner could not read.
+    expect(image.getAttribute("width")).toBe("340");
+    expect(image.getAttribute("height")).toBe("340");
     // The same one-time token, in the form somebody without a camera can use.
     expect(screen.getByText("littlemonkey://pair/QUJD")).toBeTruthy();
     expect(screen.getByText(/331 bytes/)).toBeTruthy();
 
     const [command, payload] = invoke.mock.calls.find(([name]) => name === "remote_pair_create")!;
     expect(command).toBe("remote_pair_create");
-    expect((payload as { request: { output: string } }).request.output).toBe(
-      "/invites/little-monkey-pairing.json",
-    );
+    // A phone needs no file, so nobody is asked where to put one.
+    expect((payload as { request: { output?: string } }).request.output).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.queryByText(/JSON invitation/)).toBeNull();
+  });
+
+  it("writes a file for another computer when asked, and none when that is cancelled", async () => {
+    await openRemoteTab();
+    fireEvent.change(screen.getByLabelText(/allowed run ids/i), { target: { value: "run-one" } });
+    const button = screen.getByRole("button", { name: /file for another computer/i });
+    save.mockResolvedValueOnce(null);
+    fireEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(invoke.mock.calls.some(([name]) => name === "remote_pair_create")).toBe(false);
+
+    fireEvent.click(button);
+    // The code of the same invitation is shown too, and says where the file is.
+    await screen.findByRole("img", { name: /pairing code/i });
+    expect(screen.getByText(/JSON invitation at \/invites\/little-monkey-pairing\.json/)).toBeTruthy();
+    const [, payload] = invoke.mock.calls.find(([name]) => name === "remote_pair_create")!;
+    expect((payload as { request: { output?: string } }).request.output).toBe("/invites/little-monkey-pairing.json");
   });
 
   it("hides the code on request, because it is a live pairing secret", async () => {

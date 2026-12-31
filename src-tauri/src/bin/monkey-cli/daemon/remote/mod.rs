@@ -352,8 +352,11 @@ pub struct RemoteHostConfigureArgs {
 
 #[derive(Args, Debug)]
 pub struct RemotePairCreateArgs {
-    #[arg(long)]
-    output: PathBuf,
+    /// Where to write the invitation as a file. `pair-accept` on another
+    /// computer reads one; a phone scans the code, so with `--qr` it is
+    /// optional, and the one-time token is then never on disk.
+    #[arg(long, required_unless_present = "qr")]
+    output: Option<PathBuf>,
     #[arg(long, default_value_t = 15)]
     expires_minutes: u64,
     #[arg(long = "action", value_enum, required = true)]
@@ -380,13 +383,13 @@ pub struct RemotePairCreateArgs {
     /// whatever the device advertises.
     #[arg(long = "device")]
     device_capabilities: Vec<String>,
-    /// Also print a compact pairing code the phone can scan, instead of only
-    /// writing the invitation file.
+    /// Print a compact pairing code the phone can scan, beside the invitation
+    /// file or instead of it.
     #[arg(long)]
     qr: bool,
-    /// Print the result as JSON — the invitation path, the compact bootstrap
-    /// URI, and (with `--qr`) the code as an SVG. This is what the desktop's
-    /// pairing panel reads; a terminal wants the human form above it.
+    /// Print the result as JSON — the invitation path (`null` without
+    /// `--output`), the compact bootstrap URI, and the code as an SVG. This is
+    /// what the desktop's pairing panel reads; a terminal wants the human form.
     #[arg(long)]
     json: bool,
 }
@@ -1498,7 +1501,9 @@ fn pair_create(paths: &DaemonPaths, args: &RemotePairCreateArgs) -> Result<(), S
         scopes: invitation.scopes,
         capabilities: invitation.capabilities,
     };
-    protected_json(&args.output, &value)?;
+    if let Some(output) = &args.output {
+        protected_json(output, &value)?;
+    }
     // The same one-time token, in the form a camera can read. It pins the
     // certificate by fingerprint rather than carrying the PEM — see
     // `PairingBootstrap`. Always computed, because the desktop's JSON reader
@@ -1521,7 +1526,7 @@ fn pair_create(paths: &DaemonPaths, args: &RemotePairCreateArgs) -> Result<(), S
         println!(
             "{}",
             serde_json::json!({
-                "invitation_path": args.output.display().to_string(),
+                "invitation_path": args.output.as_ref().map(|path| path.display().to_string()),
                 "controller_url": controller_url(&value.runner_url),
                 "expires_at_ms": value.expires_at_ms,
                 "bootstrap_uri": uri,
@@ -1532,12 +1537,14 @@ fn pair_create(paths: &DaemonPaths, args: &RemotePairCreateArgs) -> Result<(), S
         );
         return Ok(());
     }
-    println!(
-        "One-time pairing invitation written to {} (expires at {}). Transfer it securely, open {}, and choose the file.",
-        args.output.display(),
-        value.expires_at_ms,
-        controller_url(&value.runner_url)
-    );
+    if let Some(output) = &args.output {
+        println!(
+            "One-time pairing invitation written to {} (expires at {}). Transfer it securely, open {}, and choose the file.",
+            output.display(),
+            value.expires_at_ms,
+            controller_url(&value.runner_url)
+        );
+    }
     if args.qr {
         println!("\nScan this with the device's camera (it expires with the invitation):\n");
         println!("{}", qr::encode(&uri)?.to_terminal());
@@ -2577,4 +2584,79 @@ pub(crate) async fn signed_swarm_vote(
     }
     client::call(paths,alias,Method::POST,
         "/v1/remote/peer/swarm-election/vote",body,now_ms).await
+}
+
+#[cfg(test)]
+mod desktop_argv_tests {
+    use super::*;
+    use crate::{daemon::DaemonCmd, Cli, Cmd};
+    use clap::Parser;
+
+    /// The desktop reaches this command as a process, so the flag names are a
+    /// contract between two crates: the argv that
+    /// `daemon_commands::remote_pair_create_args` builds, and what clap accepts.
+    ///
+    /// Parsed with the whole `Cli`, because the flag that went wrong exists
+    /// only there: `--workspace` is a global path, so an invitation sent with
+    /// it parsed cleanly and arrived without any workspace.
+    #[test]
+    fn the_desktop_argv_carries_every_scope() {
+        let parsed = Cli::try_parse_from([
+            "monkey",
+            "daemon",
+            "remote",
+            "pair-create",
+            "--output",
+            "/tmp/invite.json",
+            "--expires-minutes",
+            "15",
+            "--max-artifact-bytes",
+            "1024",
+            "--qr",
+            "--json",
+            "--action",
+            "view-runs",
+            "--run",
+            "run-1",
+            "--workspace-id",
+            "workspace-a",
+            "--workspace-id",
+            "workspace-b",
+            "--mobile",
+            "view-sessions",
+            "--mobile",
+            "chat",
+            "--device",
+            "camera_capture",
+        ])
+        .expect("the argv the desktop bridge builds");
+        let Some(Cmd::Daemon(DaemonCmd::Remote(RemoteCmd::PairCreate(args)))) = parsed.cmd else {
+            panic!("expected pair-create");
+        };
+        assert_eq!(args.workspace_ids, ["workspace-a", "workspace-b"]);
+        assert_eq!(args.run_ids, ["run-1"]);
+        assert_eq!(args.mobile_capabilities.len(), 2);
+        assert_eq!(args.device_capabilities, ["camera_capture"]);
+        assert_eq!(args.output, Some(PathBuf::from("/tmp/invite.json")));
+        assert!(args.qr && args.json);
+    }
+
+    #[test]
+    fn an_invitation_without_a_file_needs_the_code() {
+        let parse = |more: &[&str]| {
+            let argv = [
+                "monkey",
+                "daemon",
+                "remote",
+                "pair-create",
+                "--action",
+                "view-runs",
+            ];
+            Cli::try_parse_from(argv.iter().chain(more))
+        };
+        assert!(parse(&["--qr", "--json"]).is_ok());
+        assert!(parse(&["--output", "invite.json"]).is_ok());
+        // Nobody could use an invitation that is neither shown nor written.
+        assert!(parse(&["--json"]).is_err());
+    }
 }
