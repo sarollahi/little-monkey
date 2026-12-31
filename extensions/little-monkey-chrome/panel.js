@@ -62,6 +62,8 @@ const ACTIONS = {
   scroll: text("stepScroll"),
   upload: text("stepUpload"),
   look: text("stepLook"),
+  download: text("stepDownload"),
+  screenshot: text("stepScreenshot"),
   hover: text("stepHover"),
   drag: text("stepDrag"),
   press: text("stepPress"),

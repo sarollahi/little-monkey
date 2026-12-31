@@ -1623,7 +1623,9 @@ async fn execute_tool_call(
         }
         chrome_tool::NAME if options.beside_the_app => {
             let files = options.remote_workspace.is_none();
-            chrome_tool::run(state, perms, &args, options.pictures, files, &options.chat_id).await
+            let pictures = options.pictures;
+            let chat = &options.chat_id;
+            chrome_tool::run(state, perms, &args, pictures, files, chat, checkpoint_id).await
         }
         simulator_tool::NAME if options.beside_the_app => simulator_tool::run(perms, &args).await,
         "run_shell" => {

@@ -81,6 +81,8 @@ const MAX_FROM_CHROME: usize = 8 * 1024 * 1024;
 const FILE_PART: usize = 600 * 1024;
 /// All files of one step together.
 pub const MAX_UPLOAD: u64 = 10 * 1024 * 1024;
+/// A file that a page hands over. The extension knows it as well, see save.js.
+const MAX_SAVE: u64 = 25 * 1024 * 1024;
 const MAX_QUESTION_CHARS: usize = 20_000;
 const NOT_CONNECTED: &str = "Chrome is not connected. The user can open Chrome, and set the extension up under Settings → Chrome.";
 /// How often a running extension is compared with the one on the disk.
@@ -107,6 +109,8 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "control.js",
     "inspect.js",
     "page.js",
+    "picture.js",
+    "save.js",
     "markdown.js",
     "panel.html",
     "panel.css",
@@ -190,6 +194,20 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab: Option<u32>,
     },
+    /// Hands over a file that the page links to. [`take_file`] has its content.
+    Download {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+    },
+    /// The same with a picture of the part in view.
+    Screenshot {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<u32>,
+    },
     /// Says what a step would meet, so that the user can be asked about that.
     Target {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -249,6 +267,16 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         seen: Option<Seen>,
     },
+}
+
+/// What a page says about a file that it hands over.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct HandedFile {
+    /// The name of its [`waiting_file`].
+    file: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
 }
 
 /// What a page learns about a file, and where its content waits.
@@ -544,7 +572,48 @@ fn with_files(
     answer
 }
 
-/// Where the content of a file is until the go-between hands it to Chrome.
+/// The content of a file that a page has handed over. It is there once.
+pub fn take_file(note: &HandedFile) -> Result<Vec<u8>, String> {
+    take_file_in(&directory()?, note)
+}
+
+fn take_file_in(directory: &Path, note: &HandedFile) -> Result<Vec<u8>, String> {
+    connections(directory)
+        .iter()
+        .filter_map(|connection| waiting_file(connection, &note.file))
+        .find(|path| path.is_file())
+        .ok_or("The file did not arrive. Try again.".to_string())
+        .and_then(|path| {
+            let content = fs::read(&path).map_err(|error| error.to_string());
+            let _ = fs::remove_file(path);
+            content
+        })
+}
+
+/// Puts one more part of a file to the others.
+fn keep_part(own: &Path, message: &Value) -> Result<(), String> {
+    use base64::Engine;
+
+    let file = message["file"].as_str().unwrap_or_default();
+    let path = waiting_file(own, file).ok_or("This is not the name of a file")?;
+    let part = base64::engine::general_purpose::STANDARD
+        .decode(message["data"].as_str().unwrap_or_default())
+        .map_err(|error| error.to_string())?;
+    let there = fs::metadata(&path).map_or(0, |metadata| metadata.len());
+    if there + part.len() as u64 > MAX_SAVE {
+        let _ = fs::remove_file(path);
+        return Err("The file is too large".to_string());
+    }
+    // The directory is the user's alone, and the file goes with the connection.
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(&part))
+        .map_err(|error| error.to_string())
+}
+
+/// Where the content of a file is while it is on its way to or from the browser.
 fn waiting_file(connection: &Path, file: &str) -> Option<PathBuf> {
     let plain = !file.is_empty() && file.chars().all(|letter| letter.is_ascii_alphanumeric());
     plain.then(|| connection.join(format!("{file}.file")))
@@ -814,6 +883,12 @@ fn receive<W: Write + Send + 'static>(
                 }
                 let _ = chrome.send(&answer);
             });
+        }
+        // They come in order, and the answer that names the file after them.
+        Some("part") => {
+            if let Err(error) = keep_part(own, &message) {
+                eprintln!("chrome: a part of a file was refused: {error}");
+            }
         }
         _ => {
             let answer = match message.get("error").and_then(Value::as_str) {
@@ -1964,6 +2039,31 @@ mod session_tests {
 
         assert!(keep_session(&own, "../x").is_err());
         assert_eq!(binding_path(&data, "../x").parent(), Some(data.as_path()));
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_file_from_a_page_arrives_in_parts_and_only_once() {
+        let data = data();
+        let own = browser(&data, "own");
+        let part = |file: &str, data: &str| json!({ "type": "part", "file": file, "data": data });
+        keep_part(&own, &part("f1", "YSxi")).unwrap();
+        keep_part(&own, &part("f1", "Cg==")).unwrap();
+        keep_part(&own, &part("empty", "")).unwrap();
+        assert!(keep_part(&own, &part("../x", "YQ==")).is_err());
+        let note = |file: &str| HandedFile {
+            file: file.to_string(),
+            name: "a.csv".to_string(),
+            kind: "text/csv".to_string(),
+        };
+        assert_eq!(take_file_in(&data, &note("f1")).unwrap(), b"a,b\n");
+        assert!(take_file_in(&data, &note("f1")).is_err());
+        assert_eq!(take_file_in(&data, &note("empty")).unwrap(), b"");
+
+        let large = fs::File::create(own.join("large.file")).unwrap();
+        large.set_len(MAX_SAVE).unwrap();
+        assert!(keep_part(&own, &part("large", "YQ==")).is_err());
+        assert!(take_file_in(&data, &note("large")).is_err());
         fs::remove_dir_all(data).unwrap();
     }
 

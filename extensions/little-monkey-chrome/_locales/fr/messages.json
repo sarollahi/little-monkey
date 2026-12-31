@@ -258,5 +258,11 @@
         "content": "$1"
       }
     }
+  },
+  "stepDownload": {
+    "message": "Enregistre un fichier dans le projet"
+  },
+  "stepScreenshot": {
+    "message": "Enregistre une image de la page dans le projet"
   }
 }

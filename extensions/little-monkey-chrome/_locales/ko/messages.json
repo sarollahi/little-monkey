@@ -258,5 +258,11 @@
         "content": "$1"
       }
     }
+  },
+  "stepDownload": {
+    "message": "프로젝트에 파일 저장"
+  },
+  "stepScreenshot": {
+    "message": "프로젝트에 페이지 사진 저장"
   }
 }
