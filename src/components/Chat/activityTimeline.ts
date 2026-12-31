@@ -97,6 +97,7 @@ type SummaryKind =
   | "read-web"
   | "search-docs"
   | "search-chats"
+  | "check-app"
   | "search-accounts"
   | "read-account"
   | "read-calendar"
@@ -134,6 +135,10 @@ function summaryKind(call: ActivityCall): SummaryKind {
     case "search_chats":
     case "read_chat":
       return "search-chats";
+    case "list_runs":
+    case "read_run":
+    case "list_mcp_servers":
+      return "check-app";
     case "search_accounts":
       return "search-accounts";
     case "read_account_item":
@@ -190,6 +195,8 @@ function formatSummaryRun(kind: SummaryKind, count: number): string {
       return count === 1 ? translate("ActivityTimeline.searchedProjectDocs") : translate("ActivityTimeline.searchedProjectDocsTimes", { count });
     case "search-chats":
       return translate("ActivityTimeline.lookedIntoOlderChats");
+    case "check-app":
+      return translate("ActivityTimeline.checkedAppStatus");
     case "search-accounts":
       return translate("ActivityTimeline.searchedConnectedAccounts");
     case "read-calendar":
@@ -510,6 +517,10 @@ export function activityCallLabel(name: string): string {
       return translate("ActivityTimeline.searchOlderChats");
     case "read_chat":
       return translate("ActivityTimeline.readOlderChat");
+    case "list_runs":
+    case "read_run":
+    case "list_mcp_servers":
+      return translate("ActivityTimeline.checkAppStatus");
     case "search_accounts":
       return translate("ActivityTimeline.searchConnectedAccounts");
     case "read_account_item":
@@ -672,6 +683,10 @@ export function liveActivityLabel(name: string): string {
       return translate("ActivityTimeline.searchingOlderChats");
     case "read_chat":
       return translate("ActivityTimeline.readingOlderChat");
+    case "list_runs":
+    case "read_run":
+    case "list_mcp_servers":
+      return translate("ActivityTimeline.checkingAppStatus");
     case "search_accounts":
       return translate("ActivityTimeline.searchingConnectedAccounts");
     case "read_account_item":

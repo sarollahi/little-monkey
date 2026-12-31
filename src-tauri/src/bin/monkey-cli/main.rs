@@ -15,6 +15,7 @@
 
 mod acp;
 mod agent;
+mod app_status_tool;
 mod background_shell_tool;
 mod browser_panel_tool;
 mod channels_cli;

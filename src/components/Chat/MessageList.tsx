@@ -2,6 +2,7 @@ import { memo, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { invoke } from "@tauri-apps/api/core";
 import { reapplyCheckpoint, revertCheckpoint } from "../../lib/checkpointCompensation";
 import {
+  Activity as ActivityIcon,
   ArrowDown,
   BookmarkX,
   BookOpen,
@@ -399,6 +400,9 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   search_docs: BookOpen,
   search_chats: MessagesSquare,
   read_chat: MessagesSquare,
+  list_runs: ActivityIcon,
+  read_run: ActivityIcon,
+  list_mcp_servers: Plug,
   search_accounts: Plug,
   read_account_item: Plug,
   read_calendar: CalendarDays,

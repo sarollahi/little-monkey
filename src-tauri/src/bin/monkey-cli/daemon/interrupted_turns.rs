@@ -34,7 +34,7 @@ pub(super) const INTERRUPTED_PREFIX: &str = "Stopped because the background runn
 
 /// Steps that leave everything as it was, so it does not matter where they were
 /// cut off.
-const ONLY_READS: [&str; 13] = [
+const ONLY_READS: [&str; 16] = [
     "read_file",
     "list_dir",
     "glob",
@@ -44,6 +44,9 @@ const ONLY_READS: [&str; 13] = [
     "search_docs",
     "search_chats",
     "read_chat",
+    "list_runs",
+    "read_run",
+    "list_mcp_servers",
     "shell_output",
     "skill",
     "read_skill_resource",

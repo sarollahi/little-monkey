@@ -103,6 +103,8 @@ All of them run in CI on Linux, macOS and Windows (`pnpm test:rust` and
 * **Tools that depend on the user's private data are not published.**
   `search_chats` and `read_chat` read the user's own older chats, exist only in
   turns sent from the desktop window, and only after the user turned them on.
+  `list_runs`, `read_run` and `list_mcp_servers` describe this app's own work and
+  settings, and exist only in those turns too.
 * **Descriptions are per-surface.** The desktop tells the model about multi-root
   workspaces; the CLI, which has one root, does not. The contract publishes the
   schema, and the drift test compares schemas rather than prose.
