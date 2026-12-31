@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OUTCOME } from "./installSmoke.mjs";
+import { OUTCOME, exitCodeFor } from "./installSmoke.mjs";
 import { trySafari } from "./safariTrial.mjs";
 
 async function run(broken = {}) {
@@ -57,6 +57,16 @@ test("every way it can go wrong is noticed, and nothing is reported after it", a
 test("a signature that Safari would refuse is a failure, and Safari is asked all the same", async () => {
   const legs = await run({ ruleProblem: () => "code failed to satisfy specified code requirement(s)", look: () => null });
   assert.deepEqual(failed(legs), ["Safari's rule", "Safari's list"]);
+});
+
+test("a click that Safari does not take from a program is left to a person, and is no failure", async () => {
+  const text = "Safari detected an app or service that interfered with clicking. To protect your privacy and security, this extension was not turned on.";
+  const legs = await run({ turnOn: () => ({ password: false, text }) });
+  assert.deepEqual(failed(legs), ["turn on"]);
+  assert.equal(legs["turn on"].outcome, OUTCOME.Skip);
+  assert.match(legs["turn on"].reason, /by hand/);
+  assert.equal(Object.keys(legs).at(-1), "turn on");
+  assert.equal(exitCodeFor(Object.values(legs)), 0);
 });
 
 test("a question that is no password question is no failure", async () => {
