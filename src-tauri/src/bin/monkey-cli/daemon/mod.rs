@@ -1944,6 +1944,7 @@ fn placed_recipe(
             .map(serde_json::from_value)
             .transpose()
             .map_err(|error| format!("placed autonomous task snapshot is invalid: {error}"))?,
+        browser_sites: Vec::new(),
     };
     little_monkey_lib::recipes::validate_recipe(&recipe)
         .map_err(|error| format!("the placed spec does not form a runnable recipe: {error}"))?;

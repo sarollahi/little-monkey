@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "प्रोजेक्ट में पेज की तस्वीर सहेजता है"
+  },
+  "record": {
+    "message": "कदम रिकॉर्ड करें"
+  },
+  "recordingNow": {
+    "message": "अब पेज पर कदम करें। पासवर्ड और कार्ड नंबर रिकॉर्ड नहीं होते।"
+  },
+  "stopRecording": {
+    "message": "पूरा करें"
+  },
+  "taskName": {
+    "message": "काम का नाम"
+  },
+  "taskWhen": {
+    "message": "एजेंट इसे कब करे"
+  },
+  "whenAsked": {
+    "message": "जब मैं कहूँ"
+  },
+  "whenDaily": {
+    "message": "हर दिन"
+  },
+  "whenWeekdays": {
+    "message": "सोमवार से शुक्रवार"
+  },
+  "whenWeekly": {
+    "message": "हर हफ़्ते इसी दिन"
+  },
+  "discard": {
+    "message": "हटाएँ"
+  },
+  "saveTask": {
+    "message": "सहेजें"
+  },
+  "saved": {
+    "message": "सहेजा गया। यह Little Monkey में आपके कामों में है।"
+  },
+  "savedOff": {
+    "message": "सहेजा गया। इसका शेड्यूल बंद है, क्योंकि यह ब्राउज़र जोड़ा नहीं गया है। इसे Little Monkey में चालू करें।"
+  },
+  "dropStep": {
+    "message": "छोड़ें: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "$PAGE$ खोलें",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "“$NAME$” पर क्लिक करें",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "$NAME$ में “$TEXT$” लिखें",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "$NAME$ आप खुद भरते हैं",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "$NAME$ में “$TEXT$” चुनें",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Enter दबाएँ"
+  },
+  "aField": {
+    "message": "एक फ़ील्ड"
+  },
+  "aList": {
+    "message": "एक सूची"
   }
 }

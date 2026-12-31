@@ -360,7 +360,10 @@ async function answerUser(message) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
-  if (sender.id !== chrome.runtime.id) return false;
+  // A page in which steps are recorded can send messages as well, but it is not
+  // the panel or the popup, whatever it says.
+  const ours = sender.id === chrome.runtime.id && (!sender.tab || sender.url?.startsWith(chrome.runtime.getURL("")));
+  if (!ours || message.type === "recorded") return false;
   answerUser(message).then(answer, (error) => answer({ error: error?.message ?? String(error) }));
   return true;
 });

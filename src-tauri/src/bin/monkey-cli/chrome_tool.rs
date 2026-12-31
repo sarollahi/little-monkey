@@ -43,6 +43,7 @@ pub fn definition(
     perms: &TerminalPermissions,
     pictures: bool,
     files: bool,
+    sites: &[String],
 ) -> Option<Value> {
     if !perms.allow_network() || !chrome_bridge::is_connected() {
         return None;
@@ -57,6 +58,13 @@ pub fn definition(
         let general = tool["function"]["description"].as_str()?.to_string();
         tool["function"]["description"] = json!(format!(
             "The user connected this chat to tab {tab} of their own browser, and maybe to more: tabs lists them. Only those can be used, and the ones that a click in them opens. open loads an address in the given tab, or in tab {tab}. Read a tab before you say what it shows or do something there, and do not fetch its address in another way: only here the user is signed in. {general}"
+        ));
+    }
+    if !sites.is_empty() {
+        let general = tool["function"]["description"].as_str()?.to_string();
+        tool["function"]["description"] = json!(format!(
+            "This task may use these sites only: {}. {general}",
+            sites.join(", ")
         ));
     }
     Some(tool)
@@ -747,15 +755,76 @@ async fn look_up(
     Ok(with_seen(action, found))
 }
 
+/// What a step has to know about the turn that it belongs to.
+#[derive(Clone, Copy)]
+pub struct Around<'a> {
+    pub chat: &'a str,
+    pub checkpoint: Option<&'a str>,
+    /// See [`definition`] for these two.
+    pub files: bool,
+    pub pictures: bool,
+    /// The only hosts that may be used, or none for all that the user allowed.
+    pub sites: &'a [String],
+}
+
+fn is_among(sites: &[String], address: &Value) -> bool {
+    let host = address
+        .as_str()
+        .and_then(|address| reqwest::Url::parse(address).ok())
+        .and_then(|url| url.host_str().map(str::to_string));
+    sites.is_empty() || host.is_some_and(|host| sites.contains(&host))
+}
+
+const OTHER_SITE: &str = "This task may not use that site in the user's browser";
+
+/// Refuses a step that leaves `sites`, as far as that is known before it.
+fn keep_to_sites(sites: &[String], action: &Action, last: &Value) -> Result<(), String> {
+    if sites.is_empty() {
+        return Ok(());
+    }
+    let allowed = match action {
+        Action::Open { url, .. } => is_among(sites, &json!(url)),
+        Action::Download { url: Some(url), .. } if url.contains("://") => {
+            is_among(sites, &json!(url))
+        }
+        // What is there is looked at in the answer.
+        Action::Tabs | Action::Read { .. } => true,
+        _ => number(&last["tab"]) == tab_of(action) && is_among(sites, &last["url"]),
+    };
+    allowed.then_some(()).ok_or_else(|| {
+        format!("{OTHER_SITE}. Read one of its own tabs first, or open one of its sites.")
+    })
+}
+
+/// Takes out what a step brought along from anywhere else. A page can lead there.
+fn only_from_sites(sites: &[String], mut answer: Value) -> Result<Value, String> {
+    if sites.is_empty() {
+        return Ok(answer);
+    }
+    if let Some(tabs) = answer["tabs"].as_array_mut() {
+        tabs.retain(|tab| is_among(sites, &tab["url"]));
+        return Ok(answer);
+    }
+    if is_among(sites, &answer["url"]) {
+        Ok(answer)
+    } else {
+        Err(format!("{OTHER_SITE}. The tab shows another one now."))
+    }
+}
+
 pub async fn run(
     state: &AppState,
     perms: &mut TerminalPermissions,
     args: &Value,
-    pictures: bool,
-    files: bool,
-    chat: &str,
-    checkpoint: Option<&str>,
+    around: Around<'_>,
 ) -> Result<Value, String> {
+    let Around {
+        chat,
+        checkpoint,
+        files,
+        pictures,
+        sites,
+    } = around;
     let scope = chrome_bridge::chat_scope(chat)?;
     let means = Means {
         control: controls(scope.as_ref()),
@@ -776,6 +845,7 @@ pub async fn run(
     if scope.is_some() && acts && tab_of(&action) != number(&last["tab"]) {
         return Err("Read the connected tab first".to_string());
     }
+    keep_to_sites(sites, &action, &last)?;
     let mut action = look_up(action, &last, scope.as_ref()).await?;
     let mut contents = Vec::new();
     let mut sensitive = false;
@@ -799,6 +869,7 @@ pub async fn run(
     }
     let saves = kind(&action) == "save";
     let answer = ask_chrome(action, contents, scope.as_ref()).await?;
+    let answer = only_from_sites(sites, answer)?;
     if saves {
         return save(state, perms, args["save_to"].as_str(), answer, checkpoint).await;
     }
@@ -1142,6 +1213,30 @@ mod tests {
         ] {
             assert_eq!(kind(&parse(&action, ALL).unwrap()), expected, "{action}");
         }
+    }
+
+    #[test]
+    fn a_task_keeps_to_its_sites() {
+        let sites = ["shop.example".to_string()];
+        let page = |url: &str| json!({ "tab": 7, "url": url, "text": "secret" });
+        let open = |url: &str| Action::Open {
+            url: url.to_string(),
+            tab: None,
+        };
+        let own = page("https://shop.example/cart");
+        let other = page("https://mail.example/");
+        assert!(keep_to_sites(&sites, &open("https://shop.example/a"), &Value::Null).is_ok());
+        assert!(keep_to_sites(&sites, &open("https://shop.example.evil/"), &own).is_err());
+        assert!(keep_to_sites(&sites, &click(Some(7), 1), &own).is_ok());
+        assert!(keep_to_sites(&sites, &click(Some(8), 1), &own).is_err());
+        assert!(keep_to_sites(&sites, &click(Some(7), 1), &other).is_err());
+        assert!(keep_to_sites(&[], &click(Some(7), 1), &other).is_ok());
+
+        assert!(only_from_sites(&sites, own.clone()).is_ok());
+        assert!(only_from_sites(&sites, other.clone()).is_err());
+        let tabs = json!({ "tabs": [own, other] });
+        let left = only_from_sites(&sites, tabs).unwrap();
+        assert_eq!(left["tabs"].as_array().unwrap().len(), 1);
     }
 
     #[test]

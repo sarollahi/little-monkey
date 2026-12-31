@@ -115,6 +115,8 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "panel.html",
     "panel.css",
     "panel.js",
+    "recorder.js",
+    "workflow.js",
     "popup.html",
     "popup.css",
     "popup.js",
@@ -951,6 +953,8 @@ enum PanelOp {
     /// The user chose another model, or how long it may think.
     Model,
     Effort,
+    /// The user recorded steps, for the app to keep as a recipe.
+    Workflow,
 }
 
 /// See `browserPanel.ts`.
@@ -968,6 +972,14 @@ struct PanelStep {
     page: Option<Page>,
     #[serde(default)]
     choice: Option<String>,
+    /// JSON, as the browser has signed it.
+    #[serde(default)]
+    workflow: Option<String>,
+    #[serde(default)]
+    signature: Option<String>,
+    /// Whether a paired browser signed `workflow`. Only set in here.
+    #[serde(default, skip_deserializing)]
+    trusted: bool,
 }
 
 /// What the user does in the extension.
@@ -1011,11 +1023,11 @@ fn answer_questions(app: &tauri::AppHandle, directory: &Path) {
     STARTED.call_once(|| {
         std::thread::spawn(move || {
             let ended = helper_requests::serve(&directory, |question| {
-                match &question {
-                    FromUser::Ask(question) => start_chat(&app, question),
+                match question {
+                    FromUser::Ask(question) => start_chat(&app, &question),
                     FromUser::Panel(step) => follow_panel(&app, step),
-                    FromUser::Pair(pairing) => chrome_approvals::pair(pairing),
-                    FromUser::Answer(answer) => chrome_approvals::answer(&app, answer),
+                    FromUser::Pair(pairing) => chrome_approvals::pair(&pairing),
+                    FromUser::Answer(answer) => chrome_approvals::answer(&app, &answer),
                 }
                 .map(|()| Value::Null)
             });
@@ -1044,8 +1056,11 @@ fn start_chat(app: &tauri::AppHandle, question: &Question) -> Result<(), String>
     Ok(())
 }
 
-fn follow_panel(app: &tauri::AppHandle, step: &PanelStep) -> Result<(), String> {
-    app.emit_to("main", "chrome://panel", step)
+fn follow_panel(app: &tauri::AppHandle, mut step: PanelStep) -> Result<(), String> {
+    if let (Some(workflow), Some(signature)) = (&step.workflow, &step.signature) {
+        step.trusted = chrome_approvals::is_own_workflow(workflow, signature)?;
+    }
+    app.emit_to("main", "chrome://panel", &step)
         .map_err(|error| error.to_string())?;
     if step.op == PanelOp::Show {
         bring_to_front(app);

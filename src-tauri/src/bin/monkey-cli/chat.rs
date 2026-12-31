@@ -94,6 +94,9 @@ pub struct ChatOptions {
     /// a shell command go on after the turn, because somebody sees it and can stop
     /// it, and only there is a browser panel to use.
     pub beside_the_app: bool,
+    /// The hosts that a recipe may use in the user's own browser. A chat beside
+    /// the app is not limited to any, because its user is there.
+    pub browser_sites: Vec<String>,
     /// The desktop's id of that chat; empty for every other run.
     pub chat_id: String,
     /// Where this turn stands in that chat, so that it can be reverted there.

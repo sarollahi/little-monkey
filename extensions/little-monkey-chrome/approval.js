@@ -62,15 +62,18 @@ export async function pair(code, tell) {
   return error;
 }
 
-async function sign(approval, decision) {
-  const text = encoder.encode(await answerText(approval, decision));
-  return base64(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, await ownKey(), text));
+export const isPaired = async () => Boolean(await ownKey().catch(() => null));
+
+export async function signText(text) {
+  return base64(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, await ownKey(), encoder.encode(text)));
 }
+
+const sign = async (approval, decision) => signText(await answerText(approval, decision));
 
 /** `text` finds a text by its name, and `tell` passes a message on to the app. */
 export async function mountApproval(text, tell) {
   const find = (id) => document.getElementById(id);
-  let paired = Boolean(await ownKey().catch(() => null));
+  let paired = await isPaired();
   let approval = null;
   let asks = false;
 

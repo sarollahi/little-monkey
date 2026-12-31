@@ -1104,6 +1104,12 @@ pub struct Recipe {
     /// task from a recipe name or mutable desktop state.
     #[serde(default)]
     pub autonomous_task: Option<AutonomousTaskSnapshot>,
+    /// The hosts that a run on this computer may use in the user's own browser,
+    /// where they are signed in. Without any, the browser is not offered at all.
+    /// The browser asks for its own permission for each, and the runner for each
+    /// kind of step, as in a chat.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browser_sites: Vec<String>,
 }
 
 /// Converts an immutable placement spec into the recipe consumed by the real
@@ -1190,6 +1196,7 @@ pub fn placed_recipe_from_spec(
         desktop_turn: None,
         placed_run: Some(snapshot),
         autonomous_task,
+        browser_sites: Vec::new(),
     };
     validate_recipe(&recipe).map_err(|error| format!("placed spec is not runnable: {error}"))?;
     Ok(recipe)
@@ -1200,6 +1207,18 @@ fn is_valid_recipe_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+const MAX_BROWSER_SITES: usize = 20;
+
+/// A host as an address has it, without a port, a path or a pattern.
+fn is_host(site: &str) -> bool {
+    let plain = |letter: char| {
+        letter.is_ascii_lowercase() || letter.is_ascii_digit() || "-.[:]".contains(letter)
+    };
+    site.chars().all(plain)
+        && reqwest::Url::parse(&format!("https://{site}/"))
+            .is_ok_and(|url| url.host_str() == Some(site) && url.port().is_none())
 }
 
 /// Full validation beyond what `serde` already enforces (required fields
@@ -1247,6 +1266,21 @@ pub fn validate_recipe(recipe: &Recipe) -> Result<(), String> {
     }
     if recipe.prompt.trim().is_empty() {
         return Err("recipe prompt must not be empty".to_string());
+    }
+    if !recipe.browser_sites.is_empty() {
+        if recipe.placed_run.is_some() || recipe.desktop_turn.is_some() {
+            return Err("recipe browser_sites is only for a recipe of this computer".to_string());
+        }
+        if recipe.browser_sites.len() > MAX_BROWSER_SITES {
+            return Err(format!(
+                "recipe browser_sites has more than {MAX_BROWSER_SITES} hosts"
+            ));
+        }
+        if let Some(site) = recipe.browser_sites.iter().find(|site| !is_host(site)) {
+            return Err(format!(
+                "recipe browser_sites entry '{site}' must be a host such as shop.example"
+            ));
+        }
     }
     if let Some(channel_send) = &recipe.channel_send {
         if recipe.desktop_turn.is_some() {
@@ -2217,6 +2251,24 @@ mod tests {
             desktop_turn: None,
             placed_run: None,
             autonomous_task: None,
+            browser_sites: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_recipe_names_the_hosts_it_may_use_in_the_browser() {
+        let recipe = |sites: &str| {
+            let content = format!(
+                r#"{{"version":1,"name":"order","target":{{"ollama":"qwen3"}},"permission_mode":"manual","prompt":"Go"{sites}}}"#
+            );
+            parse_recipe(&content, "json")
+        };
+        assert!(recipe("").unwrap().browser_sites.is_empty());
+        let named = recipe(r#","browser_sites":["shop.example","127.0.0.1"]"#).unwrap();
+        assert_eq!(named.browser_sites, ["shop.example", "127.0.0.1"]);
+        for bad in ["*", "https://shop.example", "shop.example/a", "shop.example:8080", "", "Shop.Example"] {
+            let sites = format!(r#","browser_sites":["{bad}"]"#);
+            assert!(recipe(&sites).is_err(), "{bad}");
         }
     }
 

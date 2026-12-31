@@ -44,4 +44,6 @@ The panel connects its chat to tabs: with **Connect this tab**, or by itself wit
 
 - `approval.js` answers the agent's questions about steps in web pages. The browser is paired with a code from the app's window, and signs each answer. `chrome_approvals.rs` says why, and checks it.
 
+- `recorder.js` writes down what the user does in the connected tabs, `workflow.js` lets them look it over, and `browserWorkflow.ts` makes a recipe of it. `browser_sites` in a recipe is what gives a run without a chat the browser at all, and only for those hosts.
+
 The question in the popup is no such chat. It takes the text of the page along once.

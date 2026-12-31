@@ -264,5 +264,107 @@
   },
   "stepScreenshot": {
     "message": "Salva un'immagine della pagina nel progetto"
+  },
+  "record": {
+    "message": "Registra i passi"
+  },
+  "recordingNow": {
+    "message": "Esegui ora i passi nella pagina. Password e numeri di carta non vengono registrati."
+  },
+  "stopRecording": {
+    "message": "Fine"
+  },
+  "taskName": {
+    "message": "Nome dell'attività"
+  },
+  "taskWhen": {
+    "message": "Quando la svolge l'agente"
+  },
+  "whenAsked": {
+    "message": "Quando lo chiedo"
+  },
+  "whenDaily": {
+    "message": "Ogni giorno"
+  },
+  "whenWeekdays": {
+    "message": "Dal lunedì al venerdì"
+  },
+  "whenWeekly": {
+    "message": "Ogni settimana in questo giorno"
+  },
+  "discard": {
+    "message": "Scarta"
+  },
+  "saveTask": {
+    "message": "Salva"
+  },
+  "saved": {
+    "message": "Salvata. La trovi in Little Monkey tra le tue attività."
+  },
+  "savedOff": {
+    "message": "Salvata. La pianificazione è disattivata perché questo browser non è abbinato. Attivala in Little Monkey."
+  },
+  "dropStep": {
+    "message": "Togli: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Apri $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Fai clic su “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Scrivi “$TEXT$” in $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "$NAME$ lo compili tu",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Scegli “$TEXT$” in $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Premi Invio"
+  },
+  "aField": {
+    "message": "un campo"
+  },
+  "aList": {
+    "message": "un elenco"
   }
 }
