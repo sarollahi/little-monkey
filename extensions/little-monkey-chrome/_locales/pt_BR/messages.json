@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "Ali o agente trabalha nesta aba e vê o que muda. A pergunta abaixo leva só o texto da página."
+  },
+  "model": {
+    "message": "Modelo"
+  },
+  "onThisComputer": {
+    "message": "neste computador"
+  },
+  "inTheCloud": {
+    "message": "na nuvem"
+  },
+  "chooseModel": {
+    "message": "Escolha um modelo"
+  },
+  "noModel": {
+    "message": "Ainda não há modelo. Adicione um no Little Monkey."
+  },
+  "effort": {
+    "message": "Quanto ele pensa"
+  },
+  "effortDefault": {
+    "message": "Padrão"
+  },
+  "effortLow": {
+    "message": "Leve"
+  },
+  "effortMedium": {
+    "message": "Médio"
+  },
+  "effortHigh": {
+    "message": "Alto"
+  },
+  "effortExtra": {
+    "message": "Muito alto"
+  },
+  "effortMost": {
+    "message": "Máximo"
   }
 }

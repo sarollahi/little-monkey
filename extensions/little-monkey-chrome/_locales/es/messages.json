@@ -123,5 +123,41 @@
   },
   "panelHint": {
     "message": "Allí el agente trabaja en esta pestaña y ve lo que cambia. La pregunta de abajo solo lleva el texto de la página."
+  },
+  "model": {
+    "message": "Modelo"
+  },
+  "onThisComputer": {
+    "message": "en este equipo"
+  },
+  "inTheCloud": {
+    "message": "en la nube"
+  },
+  "chooseModel": {
+    "message": "Elige un modelo"
+  },
+  "noModel": {
+    "message": "Aún no hay ningún modelo. Añade uno en Little Monkey."
+  },
+  "effort": {
+    "message": "Cuánto razona"
+  },
+  "effortDefault": {
+    "message": "Predeterminado"
+  },
+  "effortLow": {
+    "message": "Ligero"
+  },
+  "effortMedium": {
+    "message": "Medio"
+  },
+  "effortHigh": {
+    "message": "Alto"
+  },
+  "effortExtra": {
+    "message": "Muy alto"
+  },
+  "effortMost": {
+    "message": "Máximo"
   }
 }

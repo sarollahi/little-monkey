@@ -96,6 +96,7 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.firefox.json",
     "background.js",
     "tab-session.js",
+    "model-choice.js",
     "tools.js",
     "tools.firefox.js",
     "open-panel.js",
@@ -837,6 +838,9 @@ enum PanelOp {
     Show,
     /// The user disconnected the tab.
     Detach,
+    /// The user chose another model, or how long it may think.
+    Model,
+    Effort,
 }
 
 /// See `browserPanel.ts`.
@@ -852,6 +856,8 @@ struct PanelStep {
     text: Option<String>,
     #[serde(default)]
     page: Option<Page>,
+    #[serde(default)]
+    choice: Option<String>,
 }
 
 /// What the user does in the extension.
