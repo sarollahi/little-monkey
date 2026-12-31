@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { lazy } from "../../app/lazy";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Activity, Ban, Cloud, KeyRound, Loader2, Play, Power, RefreshCw, RotateCw, ShieldAlert, Smartphone, Square, Trash2, Wrench } from "lucide-react";
+import { Activity, Ban, Cloud, FolderPlus, KeyRound, Loader2, Play, Power, RefreshCw, RotateCw, ShieldAlert, Smartphone, Square, Trash2, Wrench } from "lucide-react";
 import { confirmAction } from "../../lib/confirmAction";
 import {
   backpressureGate,
@@ -30,6 +30,7 @@ import {
   remoteHostDisable,
   remoteHostStatus,
   remotePairCreate,
+  remoteWorkspaceId,
   type RemotePairCreated,
   remotePairList,
   remotePairRevoke,
@@ -106,12 +107,26 @@ function backpressureStateLabel(t: ReturnType<typeof useT>["t"], state: Backpres
   return t("BackgroundAgentsPanel.backpressureAccepting");
 }
 
+/** Four pixels for each module, with the quiet zone of four modules on either
+ * side. Squeezed to a fixed size, a dense code had modules of two and of three
+ * pixels, and a scanner could fail on it. Four stay whole at the display
+ * scales of 125 % and 150 % as well. */
+function pairingCodeSize(modules: number) {
+  return (modules + 8) * 4;
+}
+
+/** As a ref: once, when the element appears, and only as far as needed. */
+function bringIntoView(element: HTMLElement | null) {
+  element?.scrollIntoView?.({ block: "nearest" });
+}
+
 export function BackgroundAgentsPanel() {
   const { t } = useT();
   const [tab, setTab] = useState<"daemon" | "queue" | "remote" | "swarm">("daemon");
   const [status, setStatus] = useState<DaemonStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorOf, setErrorOf] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const recipes = useRecipeStore((state) => state.recipes);
   const refreshRecipes = useRecipeStore((state) => state.refresh);
@@ -161,7 +176,6 @@ export function BackgroundAgentsPanel() {
 
   const queueWarnings = useMemo(() => validateDaemonQueuePolicy(queue), [queue]);
   const pairRequest = useMemo(() => ({
-    output: "__selected_after_validation__",
     expiresMinutes: pair.expiresMinutes,
     actions: pair.actions,
     runIds: [...new Set(pair.runIds.split(",").map((value) => value.trim()).filter(Boolean))],
@@ -185,7 +199,7 @@ export function BackgroundAgentsPanel() {
   }, [status?.serviceRunning]);
 
   async function act(name: string, action: () => Promise<unknown>, after?: (value: unknown) => void) {
-    setBusy(name); setError(null); setNotice(null);
+    setBusy(name); setError(null); setErrorOf(name); setNotice(null);
     try { const value = await action(); setNotice(typeof value === "string" ? value : t("BackgroundAgentsPanel.completed", { name })); after?.(value); await refresh(); }
     catch (cause) { setError(errorText(cause)); }
     finally { setBusy(null); }
@@ -194,6 +208,27 @@ export function BackgroundAgentsPanel() {
   async function chooseFile(kind: "certificate" | "key") {
     const path = await open({ multiple: false, directory: false, filters: [{ name: "PEM", extensions: ["pem", "crt", "cer", "key"] }] });
     if (typeof path === "string") setRemote((value) => ({ ...value, [kind === "certificate" ? "tlsCertificate" : "tlsPrivateKey"]: path }));
+  }
+
+  // This page is long. A refused invitation has to say so where it was asked
+  // for: at the end of the page it looked as if nothing had happened.
+  const pairError = errorOf === "pair invitation" || errorOf === "pair workspace" ? error : null;
+
+  // A phone scans the code. Only `pair-accept` on another computer reads a file.
+  async function createInvitation(asFile: boolean) {
+    const output = asFile ? await save({ defaultPath: "little-monkey-pairing.json", filters: [{ name: "JSON", extensions: ["json"] }] }) : undefined;
+    if (output === null) return;
+    await act("pair invitation", () => remotePairCreate({ ...pairRequest, output }), (value) => setCreated(value as RemotePairCreated));
+  }
+
+  // An invitation names a workspace by an id that is derived from its path.
+  async function addPairWorkspace() {
+    const folder = await open({ multiple: false, directory: true });
+    if (typeof folder !== "string") return;
+    await act("pair workspace", () => remoteWorkspaceId(folder), (value) => {
+      setNotice(null);
+      setPair((current) => ({ ...current, workspaceIds: [...new Set([...current.workspaceIds.split(",").map((id) => id.trim()).filter(Boolean), String(value)])].join(", ") }));
+    });
   }
 
   const enabledActions = ["view-runs", "view-events", "read-artifacts", "approve", "cancel", "kill", "control-desktop"];
@@ -276,7 +311,7 @@ export function BackgroundAgentsPanel() {
           <div className="mt-2 flex flex-wrap gap-3">{enabledActions.map((action) => <label key={action} className="flex gap-1 text-xs text-muted"><input type="checkbox" checked={pair.actions.includes(action)} onChange={(event) => setPair({ ...pair, actions: event.target.checked ? [...pair.actions, action] : pair.actions.filter((value) => value !== action) })} /> {action}</label>)}</div>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <label className="text-xs text-muted">{t("BackgroundAgentsPanel.allowedRunIdsCommaSeparated")}<input value={pair.runIds} onChange={(event) => setPair({ ...pair, runIds: event.target.value })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label>
-            <label className="text-xs text-muted">{t("BackgroundAgentsPanel.allowedWorkspaceIds")}<input value={pair.workspaceIds} onChange={(event) => setPair({ ...pair, workspaceIds: event.target.value })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label>
+            <div><label className="block text-xs text-muted">{t("BackgroundAgentsPanel.allowedWorkspaceIds")}<input value={pair.workspaceIds} onChange={(event) => setPair({ ...pair, workspaceIds: event.target.value })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label><Button size="sm" className="mt-1" disabled={busy !== null} onClick={() => void addPairWorkspace()}><FolderPlus size={12} /> {t("KnowledgePanel.addFolderButton")}</Button></div>
             <label className="text-xs text-muted">{t("BackgroundAgentsPanel.expiresMinutes")}<input type="number" min={1} max={1440} value={pair.expiresMinutes} onChange={(event) => setPair({ ...pair, expiresMinutes: Number(event.target.value) })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label>
             <label className="text-xs text-muted">{t("BackgroundAgentsPanel.artifactLimitMib")}<input type="number" min={1} max={MAX_REMOTE_ARTIFACT_BYTES / (1024 * 1024)} value={pair.maxArtifactBytes / (1024 * 1024)} onChange={(event) => setPair({ ...pair, maxArtifactBytes: Number(event.target.value) * 1024 * 1024 })} className="mt-1 w-full rounded-md border border-border bg-background p-2" /></label>
           </div>
@@ -338,18 +373,22 @@ export function BackgroundAgentsPanel() {
             </div>
           </div>
           {pairWarnings.map((warning) => <p key={warning} role="alert" className="mt-2 text-xs text-warning">{warning}</p>)}
-          <Button className="mt-3" disabled={pairWarnings.length > 0 || busy !== null} onClick={async () => { const output = await save({ defaultPath: "little-monkey-pairing.json", filters: [{ name: "JSON", extensions: ["json"] }] }); if (output) void act("pair invitation", () => remotePairCreate({ ...pairRequest, output }), (value) => setCreated(value as RemotePairCreated)); }}><KeyRound size={14} /> {t("BackgroundAgentsPanel.createInvitation")}</Button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button disabled={pairWarnings.length > 0 || busy !== null} onClick={() => void createInvitation(false)}><KeyRound size={14} /> {t("BackgroundAgentsPanel.createInvitation")}</Button>
+            <Button variant="ghost" disabled={pairWarnings.length > 0 || busy !== null} onClick={() => void createInvitation(true)}>{t("BackgroundAgentsPanel.saveInvitationFile")}</Button>
+          </div>
+          {pairError && <p ref={bringIntoView} role="alert" className="mt-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(pairError)}</p>}
           {/* The same one-time token in three forms, because the three ways to
               get it onto a device are all legitimate: scan the code with a
               camera, paste the short URI, or transfer the JSON file. The code
               pins the certificate by SHA-256 fingerprint rather than carrying
               the PEM — that is what makes it small enough to scan, and it is
               the same value the full invitation is checked against. */}
-          {created && <div className="mt-3 rounded-md border border-border bg-background/40 p-3">
+          {created && <div ref={bringIntoView} className="mt-3 rounded-md border border-border bg-background/40 p-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-medium text-foreground">{t("BackgroundAgentsPanel.scanDevice")}</p>
-                <p className="mt-0.5 text-[10px] leading-4 text-faint">{t("BackgroundAgentsPanel.oneTimeExpiringStopsWorking", { value: new Date(created.expires_at_ms).toLocaleString(), invitationPath: created.invitation_path })}</p>
+                <p className="mt-0.5 text-[10px] leading-4 text-faint">{created.invitation_path ? t("BackgroundAgentsPanel.oneTimeExpiringStopsWorking", { value: new Date(created.expires_at_ms).toLocaleString(), invitationPath: created.invitation_path }) : t("BackgroundAgentsPanel.oneTimeExpiring", { value: new Date(created.expires_at_ms).toLocaleString() })}</p>
               </div>
               <Button size="sm" variant="ghost" onClick={() => setCreated(null)}>{t("BackgroundAgentsPanel.hideCode")}</Button>
             </div>
@@ -360,11 +399,11 @@ export function BackgroundAgentsPanel() {
               <img
                 src={`data:image/svg+xml;base64,${btoa(created.qr_svg)}`}
                 alt={t("BackgroundAgentsPanel.pairingCodeModulesSquare", { controllerUrl: created.controller_url, qrModules: created.qr_modules })}
-                width={196}
-                height={196}
-                className="rounded bg-white p-1"
+                width={pairingCodeSize(created.qr_modules)}
+                height={pairingCodeSize(created.qr_modules)}
+                className="shrink-0 rounded bg-white"
               />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-48 flex-1">
                 <p className="text-[10px] text-faint">{t("BackgroundAgentsPanel.pasteIntoControllersPairingField", { bootstrapBytes: created.bootstrap_bytes })}</p>
                 <p className="mt-1 break-all font-mono text-[10px] text-muted">{created.bootstrap_uri}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -504,7 +543,7 @@ export function BackgroundAgentsPanel() {
 
       {busy && <p role="status" className="flex items-center gap-2 text-xs text-muted"><Loader2 size={13} className="animate-spin" /> {busy}…</p>}
       {notice && <p className="rounded-md border border-success/40 bg-success/10 p-2 text-xs text-success">{notice}</p>}
-      {error && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>}
+      {error && !pairError && <p role="alert" className="rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{shownError(error)}</p>}
     </section>
   );
 }
