@@ -44,6 +44,12 @@ export async function forgetTab(tab) {
   }
 }
 
+/** The connections that this browser has. The app asks for them by these. */
+export async function sessions() {
+  const all = await chrome.storage.session.get(null);
+  return Object.keys(all).filter((key) => key.startsWith(recordOf(""))).map((key) => key.slice(recordOf("").length));
+}
+
 /** Tabs that a step in a connected one opened. */
 export async function joinSession(scope, opened) {
   const tabs = await recorded(scope.id);
@@ -171,6 +177,15 @@ export async function mountBinding(windowId, text) {
 
   return {
     connected: () => Boolean(id),
+    tabs: () => connected,
+    /** Connects the open tabs that show one of `urls`. The browser tells the
+     * address only of those whose site is allowed. */
+    async restore(urls) {
+      for (const tab of await chrome.tabs.query({ windowId })) {
+        if (urls.includes(tab.url) && await reachable(tab.id)) await connect(tab);
+      }
+      await refresh();
+    },
     /** For the first message of a chat: the tab in front, if the agent may use
      * its site already. It never asks for one. */
     async connectAllowed() {

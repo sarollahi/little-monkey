@@ -250,5 +250,13 @@
   },
   "pairAgain": {
     "message": "Little Monkey ne reconnaît plus ce navigateur. Associez-le à nouveau pour répondre ici."
+  },
+  "goOn": {
+    "message": "Reprendre « $TITLE$ »",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
   }
 }

@@ -250,5 +250,13 @@
   },
   "pairAgain": {
     "message": "O Little Monkey não reconhece mais este navegador. Pareie de novo para responder aqui."
+  },
+  "goOn": {
+    "message": "Continuar “$TITLE$”",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
   }
 }

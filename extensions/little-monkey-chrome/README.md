@@ -37,6 +37,7 @@ The panel connects its chat to tabs: with **Connect this tab**, or by itself wit
 - `tab-session.js` keeps the note of the tabs, in `chrome.storage.session`. Only the panel adds a tab, apart from those that a step opened. A step from the app names it with `scope`, and `background.js` refuses every other tab.
 - Each turn begins with a read of the first tab (`read_connected_tab` in `agent.rs`). If that fails, the turn ends with the reason instead of an answer about a page that the model has not seen.
 - With several browsers open, a chat stays with the one it was connected in: its connection has a file `session-<id>`.
+- When the app's program or the worker starts anew, `background.js` tells it which sessions the browser has, and a step waits for that for a few seconds. `last-chat.js` keeps what the panel offers after the browser was closed.
 - **Disconnect**, a closed tab and a closed browser end the connection. The next message is told so once, and the chat is like any other again.
 
 - `model-choice.js` shows the models that the app sends along with what the panel shows (`chatModels.ts`), and passes on what the user picks.

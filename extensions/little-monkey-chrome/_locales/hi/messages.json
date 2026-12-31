@@ -250,5 +250,13 @@
   },
   "pairAgain": {
     "message": "Little Monkey अब इस ब्राउज़र को नहीं पहचानता। यहाँ जवाब देने के लिए इसे फिर से जोड़ें।"
+  },
+  "goOn": {
+    "message": "“$TITLE$” जारी रखें",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
   }
 }

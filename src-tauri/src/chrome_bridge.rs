@@ -97,6 +97,7 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.firefox.json",
     "background.js",
     "tab-session.js",
+    "last-chat.js",
     "model-choice.js",
     "approval.js",
     "tools.js",
@@ -367,15 +368,15 @@ fn bind(directory: &Path, chat: &str, scope: BrowserScope, ended: bool) -> Resul
 
 /// The file in the directory of a connection that says that its browser has the
 /// session.
-fn session_file(scope: &BrowserScope) -> Result<String, String> {
-    let id = uuid::Uuid::parse_str(&scope.id).map_err(|_| "This is not a browser session")?;
+fn session_file(session: &str) -> Result<String, String> {
+    let id = uuid::Uuid::parse_str(session).map_err(|_| "This is not a browser session")?;
     Ok(format!("session-{id}"))
 }
 
 /// The browser that a chat is connected to. With several open, that need not be
 /// the one that was opened last.
 fn owner(directory: &Path, scope: &BrowserScope) -> Result<PathBuf, String> {
-    let name = session_file(scope)?;
+    let name = session_file(&scope.id)?;
     connections(directory)
         .into_iter()
         .filter(|path| path.join(&name).is_file())
@@ -383,6 +384,21 @@ fn owner(directory: &Path, scope: &BrowserScope) -> Result<PathBuf, String> {
         .max()
         .map(|(_, path)| path)
         .ok_or_else(|| SESSION_GONE.to_string())
+}
+
+/// How long a browser gets to come back. Its extension starts anew now and then,
+/// and the program at its end with it.
+const COMES_BACK: Duration = Duration::from_secs(8);
+
+fn owner_soon(directory: &Path, scope: &BrowserScope, within: Duration) -> Result<PathBuf, String> {
+    let until = Instant::now() + within;
+    loop {
+        let found = owner(directory, scope);
+        if found.is_ok() || Instant::now() >= until {
+            return found;
+        }
+        std::thread::sleep(helper_requests::POLL_INTERVAL);
+    }
 }
 
 /// Connects a chat with the tab that the user chose in the panel.
@@ -407,7 +423,7 @@ pub async fn chrome_unbind_chat(chat: String) -> Result<(), String> {
 /// connection it is a chat like any other again. Blocks until the browser has
 /// answered.
 pub fn begin_turn(chat: &str) -> Result<ChatTab, String> {
-    begin_turn_in(&directory()?, chat, |scope| {
+    begin_turn_in(&directory()?, chat, COMES_BACK, |scope| {
         scoped_request(scope, &Action::Tabs, &[])
     })
 }
@@ -415,12 +431,13 @@ pub fn begin_turn(chat: &str) -> Result<ChatTab, String> {
 fn begin_turn_in(
     directory: &Path,
     chat: &str,
+    comes_back: Duration,
     ask: impl FnOnce(&BrowserScope) -> Answer,
 ) -> Result<ChatTab, String> {
     let Some(Binding { mut scope, ended }) = binding(directory, chat)? else {
         return Ok(ChatTab::None);
     };
-    if !ended && owner(directory, &scope).is_ok() {
+    if !ended && owner_soon(directory, &scope, comes_back).is_ok() {
         match ask(&scope) {
             Err(error) if error.starts_with(SESSION_GONE) => {}
             answer => {
@@ -459,7 +476,7 @@ pub fn scoped_control(scope: &BrowserScope) -> bool {
 
 /// [`request`] or [`upload`] in the tab that a chat is connected to.
 pub fn scoped_request(scope: &BrowserScope, action: &Action, contents: &[Vec<u8>]) -> Answer {
-    let connection = owner(&directory()?, scope)?;
+    let connection = owner_soon(&directory()?, scope, COMES_BACK)?;
     let mut step = serde_json::to_value(action).map_err(|error| error.to_string())?;
     step["scope"] = json!(scope);
     let send = || helper_requests::request(&connection, &step, ANSWER_TIMEOUT, "Chrome");
@@ -640,6 +657,13 @@ fn pass_on(
                     }
                     continue;
                 }
+                // Those from before the extension or this program started anew.
+                if message["type"] == "sessions" {
+                    for id in message["ids"].as_array().into_iter().flatten() {
+                        let _ = keep_session(&own, id.as_str().unwrap_or_default());
+                    }
+                    continue;
+                }
                 if let (Some("panel"), Some(panel)) =
                     (message["type"].as_str(), message["panel"].as_str())
                 {
@@ -777,7 +801,8 @@ fn receive<W: Write + Send + 'static>(
     match message["type"].as_str() {
         // On its own, because the app may take a moment, and answers must not wait.
         Some("ask" | "panel" | "pair" | "answer") => {
-            if let Err(error) = keep_session(own, &message["scope"]) {
+            let session = message["scope"]["id"].as_str();
+            if let Err(error) = session.map_or(Ok(()), |id| keep_session(own, id)) {
                 let _ = chrome.send(&json!({ "type": "asked", "id": id, "error": error }));
                 return;
             }
@@ -800,14 +825,9 @@ fn receive<W: Write + Send + 'static>(
     }
 }
 
-/// Notes that the browser at this end has the session that a message comes from.
-fn keep_session(own: &Path, scope: &Value) -> Result<(), String> {
-    if scope.is_null() {
-        return Ok(());
-    }
-    let scope: BrowserScope =
-        serde_json::from_value(scope.clone()).map_err(|error| error.to_string())?;
-    fs::write(own.join(session_file(&scope)?), []).map_err(|error| error.to_string())
+/// Notes that the browser at this end has the session.
+fn keep_session(own: &Path, session: &str) -> Result<(), String> {
+    fs::write(own.join(session_file(session)?), []).map_err(|error| error.to_string())
 }
 
 /// The extension that waits on the disk, when Chrome still runs another one.
@@ -1939,24 +1959,40 @@ mod session_tests {
         browser(&data, "another");
         assert_eq!(owner(&data, &scope).unwrap_err(), SESSION_GONE);
         let own = browser(&data, "own");
-        keep_session(&own, &json!(scope)).unwrap();
+        keep_session(&own, &scope.id).unwrap();
         assert_eq!(owner(&data, &scope).unwrap(), own);
 
-        assert!(keep_session(&own, &Value::Null).is_ok());
-        assert!(keep_session(&own, &json!({ "id": "../x", "tab": 4 })).is_err());
+        assert!(keep_session(&own, "../x").is_err());
         assert_eq!(binding_path(&data, "../x").parent(), Some(data.as_path()));
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_step_waits_for_a_browser_that_comes_back() {
+        let (data, scope) = (data(), scope());
+        assert!(owner_soon(&data, &scope, Duration::ZERO).is_err());
+        let back = std::thread::spawn({
+            let (data, id) = (data.clone(), scope.id.clone());
+            move || {
+                std::thread::sleep(Duration::from_millis(300));
+                keep_session(&browser(&data, "new"), &id).unwrap();
+            }
+        });
+        let found = owner_soon(&data, &scope, Duration::from_secs(10)).unwrap();
+        assert!(found.ends_with("new"));
+        back.join().unwrap();
         fs::remove_dir_all(data).unwrap();
     }
 
     #[test]
     fn a_chat_goes_on_after_its_tab_is_gone() {
         let (data, scope) = (data(), scope());
-        let begin = |answer: Answer| begin_turn_in(&data, "chat", |_| answer).unwrap();
+        let begin = |answer: Answer| begin_turn_in(&data, "chat", Duration::ZERO, |_| answer).unwrap();
         let open = || Ok(json!({ "tabs": [] }));
         let own = browser(&data, "own");
         assert_eq!(begin(open()), ChatTab::None);
 
-        keep_session(&own, &json!(scope)).unwrap();
+        keep_session(&own, &scope.id).unwrap();
         bind(&data, "chat", scope.clone(), false).unwrap();
         assert_eq!(begin(open()), ChatTab::Connected(scope.clone()));
         // A page that does not answer is still the one the chat is about.
