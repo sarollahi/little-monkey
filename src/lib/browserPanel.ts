@@ -61,9 +61,12 @@ export interface BrowserPanelView {
   messages: BrowserPanelMessage[];
   working: boolean;
   activity: string;
-  /** The chat waits for an answer that can only be given here. The panel must
-   * not take it: it arrives in a file, which a program could write as well. */
+  /** The chat waits for an answer. A plain yes from the panel would not count:
+   * it arrives in a file, which a program could write as well. */
   asks: boolean;
+  /** The question, if the panel may answer it with a signature. The backend
+   * checks all of that again: see chrome_approvals.rs. */
+  approval?: { run: string; request: string; operation: string; question: string } | null;
   failed: string | null;
 }
 
@@ -155,6 +158,8 @@ function view(chat: string | null, room: number): BrowserPanelView | Gone {
   // What waits for the running answer has no message yet.
   for (const { text } of queues[chat] ?? []) messages.push({ role: "user", text });
   const failure = failures[chat];
+  const waiting = useRunApprovalStore.getState().waiting[chat];
+  const answerable = waiting?.tool === "chrome_browser" && !waiting.sensitive && waiting.question !== undefined;
   return {
     chat,
     title: sessionDisplayTitle(session),
@@ -162,6 +167,9 @@ function view(chat: string | null, room: number): BrowserPanelView | Gone {
     working: status === "working",
     activity: useTurnStatusStore.getState().turns[chat]?.activity ?? "",
     asks: status === "attention",
+    approval: answerable
+      ? { run: waiting.runId, request: waiting.requestId, operation: waiting.operationSha256, question: waiting.question! }
+      : null,
     failed: failure ? String(shownError(errorMessage(failure.reason))) : choiceFailed,
   };
 }

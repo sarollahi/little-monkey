@@ -226,5 +226,29 @@
   },
   "stepFailed": {
     "message": "Did not work"
+  },
+  "deny": {
+    "message": "Don't allow"
+  },
+  "allowForAnswer": {
+    "message": "Allow for this answer"
+  },
+  "allowOnce": {
+    "message": "Allow once"
+  },
+  "pairLabel": {
+    "message": "Answer such questions here"
+  },
+  "pairHint": {
+    "message": "In Little Monkey, choose Settings → Chrome → Show code, and type the code here. You do this once."
+  },
+  "pairButton": {
+    "message": "Pair"
+  },
+  "pairFailed": {
+    "message": "That did not work. Check the code, or show a new one in Little Monkey."
+  },
+  "pairAgain": {
+    "message": "Little Monkey does not know this browser any more. Pair it again to answer here."
   }
 }

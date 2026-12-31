@@ -1,8 +1,8 @@
 /**
  * A chat beside the page. The app has it and does all the work; this shows
- * what the app tells, and passes on what the user writes. A question of the
- * agent is answered only in the app.
+ * what the app tells, and passes on what the user writes.
  */
+import { mountApproval } from "./approval.js";
 import { markdown } from "./markdown.js";
 import { mountChoice } from "./model-choice.js";
 import { pageForQuestion } from "./page.js";
@@ -37,6 +37,8 @@ async function tell(op, more = {}) {
 const showChoice = mountChoice(text, async (op, more) => {
   find("wrong").textContent = await tell(op, more) ? text("askFailed") : "";
 });
+
+const showApproval = await mountApproval(text, (message) => chrome.runtime.sendMessage(message));
 
 async function change(next) {
   chat = next;
@@ -108,7 +110,7 @@ function show(view) {
   find("title").textContent = view?.title || "Little Monkey";
   find("newChat").hidden = !chat;
   find("show").hidden = !view || view.asks;
-  find("asks").hidden = !view?.asks;
+  showApproval(view);
   find("stop").hidden = !view?.working;
   find("working").textContent = view?.working ? text("working") : "";
   if (view?.failed) find("wrong").textContent = view.failed;

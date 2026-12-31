@@ -310,6 +310,8 @@ function tellApp(message) {
 async function answerUser(message) {
   if (message.type === "ask") return tellApp({ type: "ask", ...message.question });
   if (message.type === "panel") return tellApp({ type: "panel", ...message.step });
+  if (message.type === "pair") return tellApp({ type: "pair", ...message.pairing });
+  if (message.type === "answer") return tellApp({ type: "answer", ...message.answer });
   if (message.type === "refuse") {
     if (wanted) await stopWaiting(wanted);
     return {};

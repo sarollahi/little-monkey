@@ -13,7 +13,7 @@ const added = { ...none, folder: "/data/chrome/extension" };
 let answers: Record<string, unknown>;
 
 beforeEach(() => {
-  answers = { chrome_extension_view: none, chrome_extension_set_up: added, chrome_extension_remove: none };
+  answers = { chrome_paired_browsers: [], chrome_extension_view: none, chrome_extension_set_up: added, chrome_extension_remove: none };
   invoke.mockReset().mockImplementation((command: string) =>
     answers[command] instanceof Error ? Promise.reject(answers[command]) : Promise.resolve(answers[command]));
 });
@@ -109,4 +109,19 @@ it("says when there is no such browser, or when it could not be set up", async (
   render(<ChromePanel />);
   fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
   expect((await screen.findByRole("alert")).textContent).toContain("read-only");
+});
+
+it("shows a code to pair a browser with, until one was", async () => {
+  answers.chrome_extension_view = added;
+  answers.chrome_pairing_code = "ABCDEFGH";
+  render(<ChromePanel />);
+  fireEvent.click(await screen.findByRole("button", { name: "Show code" }));
+  expect(await screen.findByText("ABCD-EFGH")).toBeTruthy();
+
+  answers.chrome_paired_browsers = [{ name: "Google Chrome", since_ms: 1 }];
+  expect(await screen.findByText("Paired: Google Chrome", {}, { timeout: 4000 })).toBeTruthy();
+  expect(screen.queryByText("ABCD-EFGH")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Unpair all" }));
+  await waitFor(() => expect(screen.queryByText("Paired: Google Chrome")).toBeNull());
+  expect(invoke).toHaveBeenCalledWith("chrome_unpair_browsers");
 });

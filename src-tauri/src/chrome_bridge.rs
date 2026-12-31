@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 
+use crate::chrome_approvals::{self, Pairing, SignedAnswer};
 use crate::helper_requests::{self, Answer};
 use crate::m4_runtime::atomic_write_private;
 
@@ -97,6 +98,7 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "background.js",
     "tab-session.js",
     "model-choice.js",
+    "approval.js",
     "tools.js",
     "tools.firefox.js",
     "open-panel.js",
@@ -774,7 +776,7 @@ fn receive<W: Write + Send + 'static>(
     let id = message["id"].as_str().unwrap_or_default().to_string();
     match message["type"].as_str() {
         // On its own, because the app may take a moment, and answers must not wait.
-        Some("ask" | "panel") => {
+        Some("ask" | "panel" | "pair" | "answer") => {
             if let Err(error) = keep_session(own, &message["scope"]) {
                 let _ = chrome.send(&json!({ "type": "asked", "id": id, "error": error }));
                 return;
@@ -881,6 +883,10 @@ enum FromUser {
     Ask(Question),
     /// In the panel beside a page, which shows a chat.
     Panel(PanelStep),
+    /// In the panel, to answer the agent's questions there: see
+    /// [`crate::chrome_approvals`].
+    Pair(Pairing),
+    Answer(SignedAnswer),
 }
 
 fn ask_app(directory: &Path, message: Value) -> Result<(), String> {
@@ -890,7 +896,7 @@ fn ask_app(directory: &Path, message: Value) -> Result<(), String> {
         FromUser::Panel(step) if step.op == PanelOp::Send => {
             Some(step.text.as_ref().ok_or("There is no text to send")?)
         }
-        FromUser::Panel(_) => None,
+        FromUser::Panel(_) | FromUser::Pair(_) | FromUser::Answer(_) => None,
     };
     if text.is_some_and(|text| text.trim().is_empty() || text.chars().count() > MAX_QUESTION_CHARS)
     {
@@ -913,6 +919,8 @@ fn answer_questions(app: &tauri::AppHandle, directory: &Path) {
                 match &question {
                     FromUser::Ask(question) => start_chat(&app, question),
                     FromUser::Panel(step) => follow_panel(&app, step),
+                    FromUser::Pair(pairing) => chrome_approvals::pair(pairing),
+                    FromUser::Answer(answer) => chrome_approvals::answer(&app, answer),
                 }
                 .map(|()| Value::Null)
             });
@@ -1500,6 +1508,9 @@ pub async fn chrome_extension_show_in_safari() -> Result<(), String> {
 pub async fn chrome_extension_remove() -> Result<ChromeExtensionView, String> {
     let directory = directory()?;
     remove(&directory, &browsers())?;
+    if let Err(error) = chrome_approvals::forget_all() {
+        eprintln!("chrome: the paired browsers could not be forgotten: {error}");
+    }
     Ok(view(&directory))
 }
 
