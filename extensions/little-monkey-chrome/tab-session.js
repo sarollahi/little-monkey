@@ -58,9 +58,11 @@ export async function mountBinding(windowId, text) {
   let declined = false;
 
   async function connect(tab) {
-    id = crypto.randomUUID();
+    // Written down first: a look at it in between must not find it missing.
+    const next = crypto.randomUUID();
+    await store.set({ [slot]: next, [recordOf(next)]: { tab: tab.id } });
+    id = next;
     declined = false;
-    await store.set({ [slot]: id, [recordOf(id)]: { tab: tab.id } });
   }
 
   async function refresh() {
