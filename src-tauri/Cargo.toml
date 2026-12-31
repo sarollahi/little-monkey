@@ -395,7 +395,7 @@ mime = "0.3"
 # Executable extensions are WebAssembly components only. Keep Wasmtime's
 # optional surface narrow: no cache/profiling/debug-server/native plugin path,
 # and Preview 2 is the sole WASI ABI linked into extension stores.
-wasmtime = { version = "=48.0.12", default-features = false, features = ["async", "cranelift", "component-model", "runtime", "std"] }
+wasmtime = { version = "=48.0.12", default-features = false, features = ["async", "cranelift", "component-model", "pulley", "runtime", "std"] }
 wasmtime-wasi = { version = "=48.0.12", default-features = false, features = ["p2"] }
 
 # model_sources.rs: advisory cross-process install locks on macOS/Linux keep
@@ -502,6 +502,18 @@ matrix-sdk-test = "0.20.1"
 # Tiny hostile/limit fixtures compile from WAT during host tests; contributors
 # do not need a guest-language toolchain for the sandbox test suite.
 wat = "1"
+
+# The first `run_program` of a process compiles QuickJS. Without optimisation in
+# these three, that takes 25 seconds instead of 4 in every development build and
+# test run, and the interpreter that macOS uses takes 30 times as long.
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+
+[profile.dev.package.regalloc2]
+opt-level = 2
+
+[profile.dev.package.pulley-interpreter]
+opt-level = 2
 
 [patch.crates-io]
 # Keep upstream's API/FFI intact while authenticating every native runtime
