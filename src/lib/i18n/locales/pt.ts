@@ -1469,7 +1469,7 @@ const translated: Record<string, string> = {
   "SettingsModal.tabAutomation": "Automação",
   "SettingsModal.tabRules": "Regras",
   "SettingsModal.tabConnectors": "Conectores (MCP)",
-  "SettingsModal.tabChrome": "Chrome",
+  "SettingsModal.tabChrome": "Extensão do navegador",
   "ChromeSettings.title": "Seu próprio navegador",
   "ChromeSettings.intro": "O agente pode usar sites no seu próprio navegador, em que você já fez login, e você pode perguntar ao Little Monkey sobre a página em que está. O agente só chega aos sites que você permitir lá e pergunta antes de cada passo.",
   "ChromeSettings.connected": "O navegador está conectado.",

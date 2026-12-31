@@ -3343,7 +3343,7 @@ export const koSettings: Record<string, string> = {
   "ActivityTimeline.saveMemory": "기억 저장",
   "ActivityTimeline.readWebPage2": "웹 페이지 읽기",
   "ActivityTimeline.useBrowserPanel": "브라우저 패널 사용",
-  "ActivityTimeline.useChrome": "Chrome 사용",
+  "ActivityTimeline.useChrome": "내 브라우저 사용",
   "ActivityTimeline.useIosSimulator": "iOS 시뮬레이터 사용",
   "ActivityTimeline.searchWeb": "웹 검색",
   "ActivityTimeline.searchProjectDocs": "프로젝트 문서 검색",

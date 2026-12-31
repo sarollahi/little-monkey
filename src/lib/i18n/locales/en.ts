@@ -1360,7 +1360,7 @@ export const en: Record<string, string> = {
   "SettingsModal.tabMemoryStudio": "Memory Studio",
   "SettingsModal.tabChanges": "Change history",
   "SettingsModal.tabConnectors": "Connectors (MCP)",
-  "SettingsModal.tabChrome": "Chrome",
+  "SettingsModal.tabChrome": "Browser extension",
   "SettingsModal.tabChannels": "Messaging channels",
   "SettingsModal.tabPeers": "Peers",
   "PeersPanel.loading": "Loading peers…",

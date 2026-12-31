@@ -9,7 +9,7 @@
     "message": "未接続"
   },
   "missing": {
-    "message": "このコンピューターに Little Monkey が見つかりません。アプリを開き、設定 → Chrome で Chrome を設定してください。"
+    "message": "このコンピューターに Little Monkey が見つかりません。アプリを開き、設定 → ブラウザ拡張機能 でブラウザを設定してください。"
   },
   "wanted": {
     "message": "エージェントが $SITE$ の使用を求めています。サインイン済みのあなたとして操作します。",
@@ -240,7 +240,7 @@
     "message": "このような質問にここで答える"
   },
   "pairHint": {
-    "message": "Little Monkey の「設定」→「Chrome」→「コードを表示」を選び、コードをここに入力してください。一度だけで済みます。"
+    "message": "Little Monkey の「設定」→「ブラウザ拡張機能」→「コードを表示」を選び、コードをここに入力してください。一度だけで済みます。"
   },
   "pairButton": {
     "message": "ペアリング"

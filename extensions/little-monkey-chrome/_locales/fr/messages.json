@@ -9,7 +9,7 @@
     "message": "Non connecté"
   },
   "missing": {
-    "message": "Little Monkey est introuvable sur cet ordinateur. Ouvrez l'application et configurez Chrome dans Paramètres → Chrome."
+    "message": "Little Monkey est introuvable sur cet ordinateur. Ouvrez l'application et configurez votre navigateur dans Paramètres → Extension de navigateur."
   },
   "wanted": {
     "message": "L'agent demande à utiliser $SITE$. Il y agirait en votre nom, avec votre connexion.",
@@ -240,7 +240,7 @@
     "message": "Répondre ici à ces questions"
   },
   "pairHint": {
-    "message": "Dans Little Monkey, choisissez Réglages → Chrome → Afficher le code, puis saisissez le code ici. Une seule fois suffit."
+    "message": "Dans Little Monkey, choisissez Paramètres → Extension de navigateur → Afficher le code, puis saisissez le code ici. Une seule fois suffit."
   },
   "pairButton": {
     "message": "Associer"

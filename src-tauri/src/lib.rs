@@ -32,7 +32,7 @@ pub mod browser_pane;
 // A chat turn in the resident runner reads and uses the page in that pane.
 pub mod agent_browser;
 mod page_picture;
-// The same in the user's own Chrome, through our extension.
+// The same in the user's own browser, through our extension.
 mod chrome_approvals;
 pub mod chrome_bridge;
 // How those turns reach the process that carries a step out.

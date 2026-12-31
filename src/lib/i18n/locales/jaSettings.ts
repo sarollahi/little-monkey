@@ -3343,7 +3343,7 @@ export const jaSettings: Record<string, string> = {
   "ActivityTimeline.saveMemory": "記憶を保存",
   "ActivityTimeline.readWebPage2": "ウェブページを閲覧",
   "ActivityTimeline.useBrowserPanel": "ブラウザパネルを使う",
-  "ActivityTimeline.useChrome": "Chrome を使う",
+  "ActivityTimeline.useChrome": "あなたのブラウザを使う",
   "ActivityTimeline.useIosSimulator": "iOS シミュレーターを使う",
   "ActivityTimeline.searchWeb": "ウェブを検索",
   "ActivityTimeline.searchProjectDocs": "プロジェクトの文書を検索",
