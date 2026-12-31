@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "It acts there as you, with your sign-in. The app still asks you about its steps."
   },
+  "allowAll": {
+    "message": "Let the agent use every website"
+  },
+  "allowAllHint": {
+    "message": "It then sees which pages you have open, without a question for each new site. The app still asks you about its steps."
+  },
   "openPanel": {
     "message": "Open beside the page"
   },

@@ -70,8 +70,9 @@ const PANELS: &str = "panels.json";
 const CONTROL: &str = "control";
 const CONTROL_PERMISSION: &str = "debugger";
 
-/// Longer than the extension may wait for the user and for the page together.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(100);
+/// Longer than the extension may wait for the user and for the page together, see
+/// `ALLOW_TIMEOUT` and `LOAD_TIMEOUT` in background.js.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(160);
 const QUESTION_TIMEOUT: Duration = Duration::from_secs(8);
 /// Chrome takes no longer message than this from us.
 const MAX_TO_CHROME: usize = 1024 * 1024;
@@ -84,7 +85,7 @@ pub const MAX_UPLOAD: u64 = 10 * 1024 * 1024;
 /// A file that a page hands over. The extension knows it as well, see save.js.
 const MAX_SAVE: u64 = 25 * 1024 * 1024;
 const MAX_QUESTION_CHARS: usize = 20_000;
-const NOT_CONNECTED: &str = "No browser is connected. The user can open the one with the Little Monkey extension, or set it up under Settings → Browser extension.";
+pub const NOT_CONNECTED: &str = "No browser is connected, so you cannot see what the user has open there. Tell them to open the browser that has the Little Monkey extension, or to add the extension under Settings → Browser extension, and then to write to you again. An extension that was loaded by hand into Firefox is gone once Firefox was closed. The browser panel is another browser and shows none of those pages.";
 /// How often a running extension is compared with the one on the disk.
 const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
@@ -332,6 +333,17 @@ fn directory() -> Result<PathBuf, String> {
 /// Whether a Chrome with the extension is there to answer.
 pub fn is_connected() -> bool {
     directory().is_ok_and(|directory| connection(&directory).is_some())
+}
+
+/// Whether the user has set the extension up, for any browser.
+pub fn is_set_up() -> bool {
+    directory().is_ok_and(|directory| is_set_up_in(&directory))
+}
+
+fn is_set_up_in(directory: &Path) -> bool {
+    [EXTENSION, FIREFOX, SAFARI]
+        .iter()
+        .any(|folder| directory.join(folder).is_dir())
 }
 
 /// Whether that Chrome can take pictures, and has a mouse and keyboard for us.
@@ -1103,10 +1115,7 @@ pub(crate) fn start(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let refreshed = directory().and_then(|directory| {
-            if ![EXTENSION, FIREFOX, SAFARI]
-                .iter()
-                .any(|folder| directory.join(folder).is_dir())
-            {
+            if !is_set_up_in(&directory) {
                 return Ok(());
             }
             // From before this start: nobody follows those chats any more.
@@ -1630,6 +1639,17 @@ mod tests {
 
     fn temporary() -> PathBuf {
         std::env::temp_dir().join(format!("lm-chrome-{}", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn it_is_set_up_once_one_browser_has_its_folder() {
+        for folder in [EXTENSION, FIREFOX, SAFARI] {
+            let directory = temporary();
+            assert!(!is_set_up_in(&directory));
+            std::fs::create_dir_all(directory.join(folder)).unwrap();
+            assert!(is_set_up_in(&directory), "{folder}");
+            std::fs::remove_dir_all(&directory).unwrap();
+        }
     }
 
     #[test]

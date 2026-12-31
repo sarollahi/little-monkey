@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Agisce lì a tuo nome, con il tuo accesso. L'app ti chiede comunque conferma dei suoi passi."
   },
+  "allowAll": {
+    "message": "Lascia che l'agente usi tutti i siti web"
+  },
+  "allowAllHint": {
+    "message": "Così vede quali pagine hai aperte, senza chiedere per ogni nuovo sito. L'app ti chiede comunque conferma dei suoi passi."
+  },
   "openPanel": {
     "message": "Apri accanto alla pagina"
   },

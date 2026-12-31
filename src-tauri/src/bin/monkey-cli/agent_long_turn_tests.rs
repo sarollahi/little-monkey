@@ -422,30 +422,36 @@ async fn a_page_that_nobody_serves_ends_the_turn_with_the_reason() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
-    let workspace = Workspace::with_files(1, 100);
-    let server = serve(None, move |_, index| {
-        let url = format!("https://localhost:{port}/cart");
-        Reply::Call(
-            "browser_panel",
-            json!({ "action": "open", "url": url, "element": index }),
-        )
-    })
-    .await;
-    let options = chat::ChatOptions {
-        beside_the_app: true,
-        ..Default::default()
-    };
-    let (result, history, _) = run(&server, &workspace, options).await;
-    result.unwrap();
-    let said = history.last().unwrap()["content"].as_str().unwrap();
-    assert!(
-        said.starts_with(turn_limits::REPEAT_MESSAGE_PREFIX),
-        "{said}"
-    );
-    let reason = format!("Nothing answers at localhost:{port}");
-    assert!(said.contains(&reason), "{said}");
-    let rounds = server.requests.lock().unwrap().len();
-    assert!(rounds <= 4, "{rounds} requests");
+    for tool in ["browser_panel", "chrome_browser"] {
+        let workspace = Workspace::with_files(1, 100);
+        let server = serve(None, move |_, index| {
+            let url = format!("https://localhost:{port}/cart");
+            Reply::Call(
+                tool,
+                json!({ "action": "open", "url": url, "element": index }),
+            )
+        })
+        .await;
+        let options = chat::ChatOptions {
+            beside_the_app: true,
+            ..Default::default()
+        };
+        let (result, history, _) = run(&server, &workspace, options).await;
+        result.unwrap();
+        let said = history.last().unwrap()["content"].as_str().unwrap();
+        assert!(
+            said.starts_with(turn_limits::REPEAT_MESSAGE_PREFIX),
+            "{said}"
+        );
+        let reason = match tool {
+            "browser_panel" => format!("Nothing answers at localhost:{port}"),
+            // There is no browser here, which is the first thing to know.
+            _ => "No browser is connected".to_string(),
+        };
+        assert!(said.contains(&reason), "{said}");
+        let rounds = server.requests.lock().unwrap().len();
+        assert!(rounds <= 4, "{tool}: {rounds} requests");
+    }
 }
 
 /// The same model then wrote the same lines for twenty minutes.

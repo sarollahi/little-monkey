@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Ele age lá em seu nome, com o seu login. O aplicativo continua perguntando sobre os passos dele."
   },
+  "allowAll": {
+    "message": "Deixar o agente usar todos os sites"
+  },
+  "allowAllHint": {
+    "message": "Assim ele vê quais páginas você tem abertas, sem perguntar a cada site novo. O aplicativo continua perguntando sobre os passos dele."
+  },
   "openPanel": {
     "message": "Abrir ao lado da página"
   },

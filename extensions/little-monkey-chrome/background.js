@@ -8,6 +8,7 @@
 import {
   clickAt, drag, hasControl, hover, pressKeys, readConsole, readNetwork, release, takePicture, target, typeAtCursor,
 } from "./tools.js";
+import { browserName } from "./approval.js";
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { pictureInFront } from "./picture.js";
@@ -19,8 +20,9 @@ const HOST = "com.littlemonkey.browser";
 const LOAD_TIMEOUT = 15000;
 /** How long a page gets to react to a click before it is read again. */
 const SETTLE = 600;
-/** How long the user has to allow a site that the agent asks for. */
-const ALLOW_TIMEOUT = 60000;
+/** How long the user has to allow a site that the agent asks for. The app waits
+ * a little longer, see `ANSWER_TIMEOUT` in chrome_bridge.rs. */
+const ALLOW_TIMEOUT = 120000;
 
 /** How long the parts of a file wait for the step that they belong to. */
 const FILE_TIMEOUT = 60000;
@@ -29,6 +31,8 @@ let port = null;
 let problem = "";
 /** The site the agent waits for: `{ host, pattern }`. */
 let wanted = null;
+/** The window that asks for it, if it has one of its own. */
+let asking = null;
 const questions = new Map();
 /** Files on their way into a page: the parts of each, in base64. */
 const files = new Map();
@@ -138,21 +142,41 @@ async function requireSite(address) {
   if (await isAllowed(site.pattern)) return;
   wanted = site;
   await chrome.action.setBadgeText({ text: "!" });
-  // Not every Chrome lets an extension open its popup; the mark is there then.
-  await chrome.action.openPopup?.().catch(() => undefined);
+  await showQuestion(site);
   const deadline = Date.now() + ALLOW_TIMEOUT;
   while (wanted === site && Date.now() < deadline) {
     if (await isAllowed(site.pattern)) return stopWaiting(site);
     await pause(300);
   }
+  const refused = wanted !== site;
   await stopWaiting(site);
   if (await isAllowed(site.pattern)) return;
-  throw new Error(`The user has not allowed ${site.host}. They can allow it by clicking the Little Monkey icon in Chrome.`);
+  throw new Error(refused
+    ? `The user does not allow ${site.host} in ${browserName()}. Do without it, and do not ask again.`
+    : `The user has not allowed ${site.host} yet. Do not try again now. Tell them to click the Little Monkey icon in ${browserName()} and to allow ${site.host} there, and then to write to you again.`);
+}
+
+/** Mostly the user is looking at the app now, and the browser is behind it. Firefox
+ * opens the popup there all the same, where nobody sees it. So the question gets a
+ * window of its own then, which comes to the front, and also where a popup needs a
+ * click. The mark on the icon stays in any case. */
+async function showQuestion(site) {
+  const { focused } = await chrome.windows.getLastFocused().catch(() => ({}));
+  if (focused && await chrome.action.openPopup?.().then(() => true, () => false)) return;
+  // Large enough for the browser's own question, which appears in it after a yes.
+  const { id } = await chrome.windows.create({ url: "popup.html?asks", type: "popup", width: 520, height: 360, focused: true })
+    .catch(() => ({ id: null }));
+  if (wanted === site) asking = id;
+  else if (id !== null) await chrome.windows.remove(id).catch(() => undefined);
 }
 
 async function stopWaiting(site) {
   if (wanted === site) wanted = null;
-  if (!wanted) await chrome.action.setBadgeText({ text: "" });
+  if (wanted) return;
+  const shown = asking;
+  asking = null;
+  if (shown !== null) await chrome.windows.remove(shown).catch(() => undefined);
+  await chrome.action.setBadgeText({ text: "" });
 }
 
 // ------------------------------------------------------------ the agent's steps
@@ -209,13 +233,34 @@ async function handOver(tab, file) {
   return { tab, title, url, file: sendFile((part) => port.postMessage(part), file) };
 }
 
+/** What the user is looking at, or was before they went to the app. Our own small
+ * windows are not meant, and can be the last ones used. */
+async function inFront() {
+  const shown = await chrome.tabs.query({ active: true, windowType: "normal" });
+  const { id: last } = await chrome.windows.getLastFocused().catch(() => ({}));
+  return shown.find((tab) => tab.windowId === last)
+    ?? shown.sort((one, other) => (other.lastAccessed ?? 0) - (one.lastAccessed ?? 0))[0];
+}
+
+const howToAllow = () => `The user can allow it: they open that page in ${browserName()}, click the Little Monkey icon and allow the site. Tell them so.`;
+
 /** Chrome tells the address only of tabs whose site is allowed. */
 async function tabs() {
   const all = await chrome.tabs.query({});
   const known = all.filter((tab) => tab.url && siteOf(tab.url));
+  const front = (await inFront())?.id;
+  const { tab: last } = await chrome.storage.session.get("tab");
   return {
-    tabs: known.map((tab) => ({ tab: tab.id, title: tab.title, url: tab.url, ...(tab.active ? { in_front: true } : {}) })),
+    browser: browserName(),
+    tabs: known.map((tab) => ({
+      tab: tab.id, title: tab.title, url: tab.url,
+      ...(tab.id === front ? { in_front: true } : {}),
+      ...(tab.id === last ? { used_last: true } : {}),
+    })),
     tabs_of_sites_that_are_not_allowed: all.length - known.length,
+    ...(front !== undefined && !known.some(({ id }) => id === front)
+      ? { tab_in_front: `It shows a page that you may not see yet. ${howToAllow()}` }
+      : {}),
   };
 }
 
@@ -243,9 +288,9 @@ async function intoGroup(tab) {
   }
 }
 
-/** The tab, or the one used last, if the agent may use the site it shows. */
+/** The tab, or the one in front, if the agent may use the site it shows. */
 async function usable(tab) {
-  const id = tab ?? (await chrome.storage.session.get("tab")).tab;
+  const id = tab ?? (await inFront())?.id;
   if (id === undefined) throw new Error("Open a page first, or list the tabs and name one");
   const found = await chrome.tabs.get(id).catch(() => {
     throw new Error(`There is no tab ${id} any more`);
@@ -253,7 +298,7 @@ async function usable(tab) {
   const site = found.url && siteOf(found.url);
   if (!site || !await isAllowed(site.pattern)) {
     await release(id);
-    throw new Error(`Tab ${id} shows a site that the user has not allowed. They can allow it by clicking the Little Monkey icon while that tab is in front.`);
+    throw new Error(`${tab === undefined ? "The tab in front" : `Tab ${id}`} shows a page that you may not see yet. ${howToAllow()}`);
   }
   await chrome.storage.session.set({ tab: id });
   return id;
@@ -381,6 +426,10 @@ chrome.runtime.onConnect.addListener((panel) => {
 });
 
 chrome.tabs.onRemoved.addListener((tab) => void forgetTab(tab));
+// Whoever closes the question does not want to answer it with yes.
+chrome.windows?.onRemoved.addListener((id) => {
+  if (id === asking && wanted) void stopWaiting(wanted);
+});
 
 // It worked, so the same change counts again another time.
 chrome.storage.local.get("reloadedFor").then(({ reloadedFor }) => reloadedFor === EDITION && chrome.storage.local.remove("reloadedFor"));
