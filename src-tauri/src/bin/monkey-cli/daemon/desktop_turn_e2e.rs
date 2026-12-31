@@ -628,6 +628,18 @@ fn listed_id(body: &str, state: &str) -> Option<String> {
     Some(line.strip_prefix(state)?.split_whitespace().next()?.into())
 }
 
+fn wait_for_an_ended_command() {
+    let data = little_monkey_lib::app_paths::data_dir().expect("data");
+    let deadline = Instant::now() + PATIENCE;
+    while Instant::now() < deadline {
+        let commands = little_monkey_lib::runner_shell::list(&data).expect("commands");
+        if commands.iter().any(|command| !command.is_running()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 async fn compacted(root: PathBuf) {
     if skipped(&root) {
         return;
@@ -657,8 +669,13 @@ async fn compacted(root: PathBuf) {
         let long = || calls("read_file", json!({ "path": "long.txt" }));
         match *step {
             1 => start("echo server-is-up; sleep 60"),
-            2 => start("echo build-is-done; exit 3"),
-            3..=5 => long(),
+            2 => start("sleep 1; echo build-is-done; exit 3"),
+            3 => {
+                // The turn is faster than the build, which has to end first.
+                wait_for_an_ended_command();
+                long()
+            }
+            4..=5 => long(),
             6 => match listed_id(body, "- ended with exit code 3: ") {
                 Some(id) => calls("shell_output", json!({ "id": id })),
                 None => says("The build is lost."),
@@ -692,14 +709,14 @@ async fn compacted(root: PathBuf) {
         .await;
 
     let events = runner.events(0);
+    let asked = questions(&model);
+    let last = asked.last().expect("a question");
     assert!(events.contains("Context compacted"), "{events}");
     assert!(
         events.contains("Both were found."),
-        "{events}\n{}",
+        "{events}\n{}\n{last}",
         runner.logs()
     );
-    let asked = questions(&model);
-    let last = asked.last().expect("a question");
     assert!(last.contains("build-is-done"), "{last}");
     let data = little_monkey_lib::app_paths::data_dir().expect("data");
     let left = little_monkey_lib::runner_shell::list(&data).expect("commands");
