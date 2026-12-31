@@ -11,6 +11,7 @@ import {
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { siteOf } from "./site.js";
+import { forgetTab, resolveSession } from "./tab-session.js";
 
 const HOST = "com.littlemonkey.browser";
 const LOAD_TIMEOUT = 15000;
@@ -136,6 +137,11 @@ async function stopWaiting(site) {
 // ------------------------------------------------------------ the agent's steps
 
 async function carryOut(action) {
+  if (action.scope) {
+    const scoped = await resolveSession(action.scope, action);
+    if (action.action === "tabs") return scoped;
+    action = scoped;
+  }
   switch (action.action) {
     case "tabs": return tabs();
     case "open": return open(action);
@@ -327,6 +333,8 @@ chrome.runtime.onConnect.addListener((panel) => {
     void tellApp({ type: "panel", panel: id, op: "close" });
   });
 });
+
+chrome.tabs.onRemoved.addListener((tab) => void forgetTab(tab));
 
 // It worked, so the same change counts again another time.
 chrome.storage.local.get("reloadedFor").then(({ reloadedFor }) => reloadedFor === EDITION && chrome.storage.local.remove("reloadedFor"));

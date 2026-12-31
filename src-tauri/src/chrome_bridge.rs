@@ -95,6 +95,7 @@ const FILES: &[(&str, &[u8])] = extension_files![
     "manifest.json",
     "manifest.firefox.json",
     "background.js",
+    "tab-session.js",
     "tools.js",
     "tools.firefox.js",
     "open-panel.js",
@@ -306,6 +307,168 @@ pub fn has_control() -> bool {
     })
 }
 
+/// The tab that a chat beside a page is connected to. It says where a step goes
+/// and allows nothing: the extension has its own note of the tab, and asks its
+/// browser about the site. It comes from the panel and never from the model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserScope {
+    pub id: String,
+    pub tab: u32,
+}
+
+/// What a chat's file says. It stays until the next turn after the user has
+/// disconnected, because a turn that is still running must not get to all the
+/// other tabs then.
+#[derive(Serialize, Deserialize)]
+struct Binding {
+    #[serde(flatten)]
+    scope: BrowserScope,
+    #[serde(default)]
+    ended: bool,
+}
+
+/// How a chat is connected when a turn begins.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ChatTab {
+    None,
+    Connected(BrowserScope),
+    /// It was, until the user disconnected it or closed the tab or the browser.
+    Ended,
+}
+
+/// The extension says it too, see `GONE` in tab-session.js.
+const SESSION_GONE: &str = "Browser session disconnected";
+
+fn binding_path(directory: &Path, chat: &str) -> PathBuf {
+    use sha2::Digest;
+    let key = sha2::Sha256::digest(chat.as_bytes());
+    directory.join(format!("chat-{key:x}.json"))
+}
+
+fn binding(directory: &Path, chat: &str) -> Result<Option<Binding>, String> {
+    match fs::read(binding_path(directory, chat)) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn bind(directory: &Path, chat: &str, scope: BrowserScope, ended: bool) -> Result<(), String> {
+    let bytes =
+        serde_json::to_vec(&Binding { scope, ended }).map_err(|error| error.to_string())?;
+    atomic_write_private(&binding_path(directory, chat), &bytes, true)
+}
+
+/// The file in the directory of a connection that says that its browser has the
+/// session.
+fn session_file(scope: &BrowserScope) -> Result<String, String> {
+    let id = uuid::Uuid::parse_str(&scope.id).map_err(|_| "This is not a browser session")?;
+    Ok(format!("session-{id}"))
+}
+
+/// The browser that a chat is connected to. With several open, that need not be
+/// the one that was opened last.
+fn owner(directory: &Path, scope: &BrowserScope) -> Result<PathBuf, String> {
+    let name = session_file(scope)?;
+    connections(directory)
+        .into_iter()
+        .filter(|path| path.join(&name).is_file())
+        .filter_map(|path| Some((helper_requests::helper_since(&path)?, path)))
+        .max()
+        .map(|(_, path)| path)
+        .ok_or_else(|| SESSION_GONE.to_string())
+}
+
+/// Connects a chat with the tab that the user chose in the panel.
+#[tauri::command]
+pub async fn chrome_bind_chat(chat: String, scope: BrowserScope) -> Result<(), String> {
+    let directory = directory()?;
+    owner(&directory, &scope)?;
+    bind(&directory, &chat, scope, false)
+}
+
+/// The user has disconnected the tab.
+#[tauri::command]
+pub async fn chrome_unbind_chat(chat: String) -> Result<(), String> {
+    let directory = directory()?;
+    match binding(&directory, &chat)? {
+        Some(found) => bind(&directory, &chat, found.scope, true),
+        None => Ok(()),
+    }
+}
+
+/// How `chat` is connected, asked once when a turn begins. After the end of a
+/// connection it is a chat like any other again. Blocks until the browser has
+/// answered.
+pub fn begin_turn(chat: &str) -> Result<ChatTab, String> {
+    begin_turn_in(&directory()?, chat, |scope| {
+        scoped_request(scope, &Action::Tabs, &[])
+    })
+}
+
+fn begin_turn_in(
+    directory: &Path,
+    chat: &str,
+    ask: impl FnOnce(&BrowserScope) -> Answer,
+) -> Result<ChatTab, String> {
+    let Some(Binding { scope, ended }) = binding(directory, chat)? else {
+        return Ok(ChatTab::None);
+    };
+    let gone = ended
+        || owner(directory, &scope).is_err()
+        || ask(&scope).is_err_and(|error| error.starts_with(SESSION_GONE));
+    if !gone {
+        return Ok(ChatTab::Connected(scope));
+    }
+    fs::remove_file(binding_path(directory, chat)).map_err(|error| error.to_string())?;
+    Ok(ChatTab::Ended)
+}
+
+/// The tab that a step of `chat` belongs to, or none when it may use any.
+pub fn chat_scope(chat: &str) -> Result<Option<BrowserScope>, String> {
+    match binding(&directory()?, chat)? {
+        Some(Binding { ended: true, .. }) => Err(SESSION_GONE.to_string()),
+        found => Ok(found.map(|found| found.scope)),
+    }
+}
+
+/// [`has_control`] of the browser that a chat is connected to.
+pub fn scoped_control(scope: &BrowserScope) -> bool {
+    directory()
+        .and_then(|directory| owner(&directory, scope))
+        .is_ok_and(|connection| connection.join(CONTROL).is_file())
+}
+
+/// [`request`] or [`upload`] in the tab that a chat is connected to.
+pub fn scoped_request(scope: &BrowserScope, action: &Action, contents: &[Vec<u8>]) -> Answer {
+    let connection = owner(&directory()?, scope)?;
+    let mut step = serde_json::to_value(action).map_err(|error| error.to_string())?;
+    step["scope"] = json!(scope);
+    let send = || helper_requests::request(&connection, &step, ANSWER_TIMEOUT, "Chrome");
+    if matches!(action, Action::Upload { .. }) {
+        with_files(&connection, action, contents, send)
+    } else {
+        send()
+    }
+}
+
+/// Notes of chats that nobody has gone on with for long.
+fn forget_old_bindings(directory: &Path) {
+    const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+    for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEPT));
+        if old && name.to_string_lossy().starts_with("chat-") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Has the extension carry out `action`. Blocks until then.
 pub fn request(action: &Action) -> Answer {
     request_in(&directory()?, action)
@@ -318,20 +481,30 @@ pub fn upload(action: &Action, contents: &[Vec<u8>]) -> Answer {
 }
 
 fn upload_in(directory: &Path, action: &Action, contents: &[Vec<u8>]) -> Answer {
+    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
+    with_files(&connection, action, contents, || {
+        helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome")
+    })
+}
+
+fn with_files(
+    connection: &Path,
+    action: &Action,
+    contents: &[Vec<u8>],
+    send: impl FnOnce() -> Answer,
+) -> Answer {
     let Action::Upload { files, .. } = action else {
         return Err("This step has no files".to_string());
     };
-    let connection = connection(directory).ok_or(NOT_CONNECTED)?;
     let waiting: Vec<PathBuf> = files
         .iter()
-        .filter_map(|note| waiting_file(&connection, &note.file))
+        .filter_map(|note| waiting_file(connection, &note.file))
         .collect();
     let put = waiting
         .iter()
         .zip(contents)
         .try_for_each(|(path, content)| atomic_write_private(path, content, false));
-    let answer =
-        put.and_then(|()| helper_requests::request(&connection, action, ANSWER_TIMEOUT, "Chrome"));
+    let answer = put.and_then(|()| send());
     for path in waiting {
         let _ = fs::remove_file(path);
     }
@@ -588,6 +761,10 @@ fn receive<W: Write + Send + 'static>(
     match message["type"].as_str() {
         // On its own, because the app may take a moment, and answers must not wait.
         Some("ask" | "panel") => {
+            if let Err(error) = keep_session(own, &message["scope"]) {
+                let _ = chrome.send(&json!({ "type": "asked", "id": id, "error": error }));
+                return;
+            }
             let (directory, chrome) = (directory.join(QUESTIONS), chrome.clone());
             std::thread::spawn(move || {
                 let mut answer = json!({ "type": "asked", "id": id });
@@ -605,6 +782,16 @@ fn receive<W: Write + Send + 'static>(
             let _ = helper_requests::answer(own, &id, &answer);
         }
     }
+}
+
+/// Notes that the browser at this end has the session that a message comes from.
+fn keep_session(own: &Path, scope: &Value) -> Result<(), String> {
+    if scope.is_null() {
+        return Ok(());
+    }
+    let scope: BrowserScope =
+        serde_json::from_value(scope.clone()).map_err(|error| error.to_string())?;
+    fs::write(own.join(session_file(&scope)?), []).map_err(|error| error.to_string())
 }
 
 /// The extension that waits on the disk, when Chrome still runs another one.
@@ -648,6 +835,8 @@ enum PanelOp {
     Send,
     Stop,
     Show,
+    /// The user disconnected the tab.
+    Detach,
 }
 
 /// See `browserPanel.ts`.
@@ -655,6 +844,8 @@ enum PanelOp {
 struct PanelStep {
     panel: String,
     op: PanelOp,
+    #[serde(default)]
+    scope: Option<BrowserScope>,
     #[serde(default)]
     chat: Option<String>,
     #[serde(default)]
@@ -783,6 +974,7 @@ pub(crate) fn start(app: &tauri::AppHandle) {
             }
             // From before this start: nobody follows those chats any more.
             show_panels(&directory, &Value::Null)?;
+            forget_old_bindings(&directory);
             answer_questions(&app, &directory);
             set_up_all(&directory)
         });
@@ -1686,5 +1878,71 @@ mod tests {
         assert_eq!(fs::read(&new).unwrap(), b"three");
         assert!(!old.exists());
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    fn data() -> PathBuf {
+        std::env::temp_dir().join(format!("lm-session-{}", uuid::Uuid::new_v4()))
+    }
+
+    /// A browser that is connected, as this process.
+    fn browser(directory: &Path, name: &str) -> PathBuf {
+        let connection = directory.join(CONNECTIONS).join(name);
+        helper_requests::open(&connection).unwrap();
+        connection
+    }
+
+    fn scope() -> BrowserScope {
+        BrowserScope {
+            id: uuid::Uuid::new_v4().to_string(),
+            tab: 4,
+        }
+    }
+
+    #[test]
+    fn a_connected_chat_keeps_to_its_own_browser() {
+        let (data, scope) = (data(), scope());
+        browser(&data, "another");
+        assert_eq!(owner(&data, &scope).unwrap_err(), SESSION_GONE);
+        let own = browser(&data, "own");
+        keep_session(&own, &json!(scope)).unwrap();
+        assert_eq!(owner(&data, &scope).unwrap(), own);
+
+        assert!(keep_session(&own, &Value::Null).is_ok());
+        assert!(keep_session(&own, &json!({ "id": "../x", "tab": 4 })).is_err());
+        assert_eq!(binding_path(&data, "../x").parent(), Some(data.as_path()));
+        fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_chat_goes_on_after_its_tab_is_gone() {
+        let (data, scope) = (data(), scope());
+        let begin = |answer: Answer| begin_turn_in(&data, "chat", |_| answer).unwrap();
+        let open = || Ok(json!({ "tabs": [] }));
+        let own = browser(&data, "own");
+        assert_eq!(begin(open()), ChatTab::None);
+
+        keep_session(&own, &json!(scope)).unwrap();
+        bind(&data, "chat", scope.clone(), false).unwrap();
+        assert_eq!(begin(open()), ChatTab::Connected(scope.clone()));
+        // A page that does not answer is still the one the chat is about.
+        let slow = Err("Chrome did not answer".to_string());
+        assert_eq!(begin(slow), ChatTab::Connected(scope.clone()));
+
+        assert_eq!(begin(Err(SESSION_GONE.to_string())), ChatTab::Ended);
+        assert_eq!(begin(open()), ChatTab::None);
+
+        // Disconnected, or without its browser, it is told once as well.
+        bind(&data, "chat", scope.clone(), true).unwrap();
+        assert_eq!(begin(open()), ChatTab::Ended);
+        bind(&data, "chat", scope, false).unwrap();
+        fs::remove_dir_all(own).unwrap();
+        assert_eq!(begin(open()), ChatTab::Ended);
+        assert_eq!(begin(open()), ChatTab::None);
+        fs::remove_dir_all(data).unwrap();
     }
 }

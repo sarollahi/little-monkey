@@ -26,3 +26,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; outlin
 #write .page { display: flex; align-items: flex-start; gap: 6px; font-weight: 400; font-size: 12px; overflow-wrap: anywhere; }
 #write .page input { margin: 2px 0 0; accent-color: var(--accent); }
 #write .buttons { margin-top: 0; }
+
+#tabSession { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+#sessionStatus { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+#tabSession button { font-size: 12px; padding: 5px 8px; }

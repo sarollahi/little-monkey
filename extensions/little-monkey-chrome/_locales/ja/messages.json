@@ -94,5 +94,31 @@
   },
   "pageChanged": {
     "message": "ページが変わりました。一緒に送る内容を確認して、もう一度送信してください。"
+  },
+  "connectTab": {
+    "message": "このタブを接続"
+  },
+  "disconnectTab": {
+    "message": "切断"
+  },
+  "tabConnected": {
+    "message": "接続中: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "接続したタブが閉じられたか、許可していないサイトを表示しています。"
+  },
+  "noTab": {
+    "message": "接続中のタブはありません"
+  },
+  "connectHint": {
+    "message": "ウェブページを接続するには、先にそのページで Little Monkey のアイコンをクリックしてください。"
+  },
+  "siteDeclined": {
+    "message": "サイトが許可されなかったため、タブは接続されませんでした。"
   }
 }

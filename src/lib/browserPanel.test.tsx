@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const tauri = vi.hoisted(() => ({
   hear: null as null | ((event: { payload: unknown }) => void),
   told: [] as Record<string, unknown>[],
+  asked: [] as [string, unknown][],
+  refuse: null as string | null,
 }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (name: string, handler: (event: { payload: unknown }) => void) => {
@@ -17,6 +19,10 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   ...await original<typeof import("@tauri-apps/api/core")>(),
   invoke: (command: string, args?: { views?: Record<string, unknown> }) => {
     if (command === "chrome_panels_show") tauri.told.push(args!.views!);
+    else if (/^chrome_(un)?bind_chat$/.test(command)) {
+      tauri.asked.push([command, args]);
+      if (tauri.refuse) return Promise.reject(tauri.refuse);
+    }
     return Promise.resolve(null);
   },
 }));
@@ -44,6 +50,8 @@ const shown = () => last()?.p as Record<string, unknown> | undefined;
 beforeEach(async () => {
   vi.useFakeTimers();
   tauri.told = [];
+  tauri.asked = [];
+  tauri.refuse = null;
   vi.clearAllMocks();
   useMessageQueueStore.setState({ queues: {}, dispatching: {}, failures: {} });
   usePermissionStore.setState({ queue: [], pending: null });
@@ -130,4 +138,25 @@ it("says when the chat was deleted", async () => {
     await vi.advanceTimersByTimeAsync(300);
   });
   expect(shown()).toEqual({ chat, gone: true });
+});
+
+it("connects a chat with the tab before its turn begins, and ends that again", async () => {
+  const scope = { id: "3f1c", tab: 4 };
+  queue.sendNextQueued.mockImplementationOnce(async () => {
+    expect(tauri.asked).toHaveLength(1);
+  });
+  await step({ op: "send", text: "What is here?", scope });
+  const chat = shown()!.chat as string;
+  expect(tauri.asked).toEqual([["chrome_bind_chat", { chat, scope }]]);
+  expect(queue.sendNextQueued).toHaveBeenCalledWith(chat);
+  expect(useMessageQueueStore.getState().queues[chat][0]).toMatchObject({ text: "What is here?", attachments: [] });
+  await step({ op: "detach", chat });
+  expect(tauri.asked[1]).toEqual(["chrome_unbind_chat", { chat }]);
+});
+
+it("keeps a message whose tab is gone, instead of having it answered without the page", async () => {
+  tauri.refuse = "Browser session disconnected";
+  await step({ op: "send", text: "What is here?", scope: { id: "3f1c", tab: 4 } });
+  expect(queue.sendNextQueued).not.toHaveBeenCalled();
+  expect(shown()).toMatchObject({ messages: [{ role: "user", text: "What is here?" }], failed: expect.stringContaining("disconnected") });
 });

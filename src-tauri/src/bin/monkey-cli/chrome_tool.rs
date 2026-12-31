@@ -5,7 +5,9 @@ use std::sync::{Mutex, PoisonError};
 
 use std::path::Path;
 
-use little_monkey_lib::chrome_bridge::{self, Action, FileNote, How, Place, Seen};
+use little_monkey_lib::chrome_bridge::{
+    self, Action, BrowserScope, FileNote, How, Place, Seen,
+};
 use little_monkey_lib::{permissions, workspace, AppState};
 use serde_json::{json, Value};
 
@@ -33,15 +35,36 @@ struct Means {
 
 /// The tool, while a Chrome with the extension is there. `pictures`: whether the
 /// model can see any. `files`: whether the project is on this computer.
-pub fn definition(perms: &TerminalPermissions, pictures: bool, files: bool) -> Option<Value> {
+///
+/// `chat` may be connected to one tab. Then the tool is for that one alone, and
+/// says so in place of the general description.
+pub fn definition(
+    chat: &str,
+    perms: &TerminalPermissions,
+    pictures: bool,
+    files: bool,
+) -> Option<Value> {
     if !perms.allow_network() || !chrome_bridge::is_connected() {
         return None;
     }
-    Some(describe_tool(Means {
-        control: chrome_bridge::has_control(),
+    let scope = chrome_bridge::chat_scope(chat).ok()?;
+    let mut tool = describe_tool(Means {
+        control: controls(scope.as_ref()),
         pictures,
         files,
-    }))
+    });
+    if let Some(BrowserScope { tab, .. }) = scope {
+        let general = tool["function"]["description"].as_str()?.to_string();
+        tool["function"]["description"] = json!(format!(
+            "The user connected this chat to tab {tab} of their own browser. Only that tab can be used, and open loads an address in it. Read it before you say what it shows or do something there, and do not fetch its address in another way: only here the user is signed in. {general}"
+        ));
+    }
+    Some(tool)
+}
+
+/// Whether the browser that the steps go to has a mouse and keyboard for us.
+fn controls(scope: Option<&BrowserScope>) -> bool {
+    scope.map_or_else(chrome_bridge::has_control, chrome_bridge::scoped_control)
 }
 
 fn describe_tool(means: Means) -> Value {
@@ -647,10 +670,16 @@ fn read_files(state: &AppState, args: &Value) -> Result<Files, String> {
     Ok(files)
 }
 
-async fn ask_chrome(action: Action, contents: Vec<Vec<u8>>) -> Result<Value, String> {
-    tokio::task::spawn_blocking(move || match &action {
-        Action::Upload { .. } => chrome_bridge::upload(&action, &contents),
-        _ => chrome_bridge::request(&action),
+async fn ask_chrome(
+    action: Action,
+    contents: Vec<Vec<u8>>,
+    scope: Option<&BrowserScope>,
+) -> Result<Value, String> {
+    let scope = scope.cloned();
+    tokio::task::spawn_blocking(move || match (&scope, &action) {
+        (Some(scope), _) => chrome_bridge::scoped_request(scope, &action, &contents),
+        (None, Action::Upload { .. }) => chrome_bridge::upload(&action, &contents),
+        (None, _) => chrome_bridge::request(&action),
     })
     .await
     .map_err(|error| error.to_string())?
@@ -658,7 +687,11 @@ async fn ask_chrome(action: Action, contents: Vec<Vec<u8>>) -> Result<Value, Str
 
 /// Looks up what a step would meet. It is told to the user, not to the model, and
 /// only for the page that the model has seen.
-async fn look_up(action: Action, last: &Value) -> Result<Action, String> {
+async fn look_up(
+    action: Action,
+    last: &Value,
+    scope: Option<&BrowserScope>,
+) -> Result<Action, String> {
     let places = unknown_places(&action);
     let tab = tab_of(&action);
     if !places.is_empty() && number(&last["tab"]) != tab {
@@ -666,7 +699,8 @@ async fn look_up(action: Action, last: &Value) -> Result<Action, String> {
     }
     let mut found = Vec::new();
     for Place { element, x, y } in places {
-        let there = ask_chrome(Action::Target { tab, element, x, y }, Vec::new()).await?;
+        let target = Action::Target { tab, element, x, y };
+        let there = ask_chrome(target, Vec::new(), scope).await?;
         found.push(serde_json::from_value(there).map_err(|error| error.to_string())?);
     }
     Ok(with_seen(action, found))
@@ -678,9 +712,11 @@ pub async fn run(
     args: &Value,
     pictures: bool,
     files: bool,
+    chat: &str,
 ) -> Result<Value, String> {
+    let scope = chrome_bridge::chat_scope(chat)?;
     let means = Means {
-        control: chrome_bridge::has_control(),
+        control: controls(scope.as_ref()),
         pictures,
         files,
     };
@@ -692,7 +728,13 @@ pub async fn run(
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    let mut action = look_up(on_own_page(action, &last)?, &last).await?;
+    let action = on_own_page(action, &last)?;
+    // The user is asked about the page that the model saw, so it has to be this one.
+    let acts = ["act", "send"].contains(&kind(&action));
+    if scope.is_some() && acts && tab_of(&action) != number(&last["tab"]) {
+        return Err("Read the connected tab first".to_string());
+    }
+    let mut action = look_up(action, &last, scope.as_ref()).await?;
     let mut contents = Vec::new();
     let mut sensitive = false;
     if let Action::Upload { files, .. } = &mut action {
@@ -713,7 +755,7 @@ pub async fn run(
             .request_openly(NAME, kind(&action), &detail, &question)
             .await?;
     }
-    let mut page = ask_chrome(action, contents).await?;
+    let mut page = ask_chrome(action, contents, scope.as_ref()).await?;
     let picture = page
         .as_object_mut()
         .and_then(|page| page.remove("picture"))
@@ -1013,11 +1055,11 @@ mod tests {
         let last = json!({ "tab": 7 });
         let hover = parse(&json!({ "action": "hover", "tab": 8, "element": 1 }), ALL).unwrap();
         assert_eq!(
-            look_up(hover, &last).await,
+            look_up(hover, &last, None).await,
             Err("Read this tab first".to_string())
         );
         assert_eq!(
-            look_up(click(Some(8), 3), &last).await,
+            look_up(click(Some(8), 3), &last, None).await,
             Ok(click(Some(8), 3))
         );
     }

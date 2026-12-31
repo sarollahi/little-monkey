@@ -94,5 +94,31 @@
   },
   "pageChanged": {
     "message": "페이지가 바뀌었습니다. 함께 보낼 내용을 확인하고 다시 보내세요."
+  },
+  "connectTab": {
+    "message": "이 탭 연결"
+  },
+  "disconnectTab": {
+    "message": "연결 해제"
+  },
+  "tabConnected": {
+    "message": "연결됨: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "연결된 탭이 닫혔거나 허용하지 않은 사이트를 표시하고 있습니다."
+  },
+  "noTab": {
+    "message": "연결된 탭 없음"
+  },
+  "connectHint": {
+    "message": "웹페이지를 연결하려면 먼저 그 페이지에서 Little Monkey 아이콘을 클릭하세요."
+  },
+  "siteDeclined": {
+    "message": "사이트를 허용하지 않아 탭이 연결되지 않았습니다."
   }
 }

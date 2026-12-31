@@ -22,8 +22,11 @@ import { pageAttachment, withAddress } from "./quickEntry";
 export interface BrowserPanelStep {
   /** The panel, which has a new id each time it opens. */
   panel: string;
-  /** `open` shows a chat, `show` brings it on screen here. */
-  op: "open" | "close" | "send" | "stop" | "show";
+  /** `open` shows a chat, `show` brings it on screen here, and `detach` ends
+   * its connection to a tab. */
+  op: "open" | "close" | "send" | "stop" | "show" | "detach";
+  /** The tab that the user connected the chat to. */
+  scope?: { id: string; tab: number } | null;
   /** The chat it is about, or none for a new one. */
   chat?: string | null;
   text?: string | null;
@@ -114,7 +117,7 @@ function newChat(): string {
   return chat;
 }
 
-function carryOut({ panel, op, chat, text, page }: BrowserPanelStep, showChat: () => void): void {
+async function carryOut({ panel, op, chat, text, page, scope }: BrowserPanelStep, showChat: () => void): Promise<void> {
   const known = chat && useSessionStore.getState().sessions.some((session) => session.id === chat) ? chat : null;
   if (op === "close") {
     panels.delete(panel);
@@ -126,15 +129,24 @@ function carryOut({ panel, op, chat, text, page }: BrowserPanelStep, showChat: (
   if (op === "send" && text?.trim()) {
     const target = known ?? newChat();
     panels.set(panel, target);
+    // Before the turn begins: it looks up then which tab it belongs to.
+    const refused: unknown = scope
+      ? await invoke("chrome_bind_chat", { chat: target, scope }).then(() => null, (reason) => reason ?? "unavailable")
+      : null;
     const message = page ? withAddress(text.trim(), page) : text.trim();
     const attachments = page ? [pageAttachment(page)] : [];
     useMessageQueueStore.getState().add(target, {
       text: message,
       attachments,
       ultracode: false,
+      changesOptional: Boolean(scope),
       draft: { input: message, attachments, pastedPlacements: [] },
     });
-    void sendNextQueued(target);
+    // Unsent, it stays for another try instead of being answered without the page.
+    if (refused !== null) useMessageQueueStore.getState().setFailure(target, refused);
+    else void sendNextQueued(target);
+  } else if (op === "detach" && known) {
+    await invoke("chrome_unbind_chat", { chat: known });
   } else if (op === "stop" && known) {
     stopTurn(known);
   } else if (op === "show" && known) {
@@ -170,8 +182,11 @@ export function useBrowserPanels(showChat: () => void): void {
     void listen<BrowserPanelStep>("chrome://panel", ({ payload }) => {
       // Every window of the app hears this event.
       if (disposed || getCurrentWindow().label !== "main") return;
-      carryOut(payload, showChat);
-      changed();
+      void carryOut(payload, showChat).catch((reason) => {
+        // The panel and the app both show it with the chat.
+        const chat = panels.get(payload.panel);
+        if (chat) useMessageQueueStore.getState().setFailure(chat, reason);
+      }).finally(changed);
     }).then((cleanup) => {
       if (disposed) cleanup();
       else unlisten = cleanup;
