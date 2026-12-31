@@ -154,6 +154,18 @@ async fn run(
     workspace: &Workspace,
     options: chat::ChatOptions,
 ) -> (Result<(), String>, Vec<Value>, UsageSnapshot) {
+    let mut perms = TerminalPermissions::new(PermissionMode::Auto);
+    let mut observed = ObservedMutations::default();
+    run_as(server, workspace, options, &mut perms, &mut observed).await
+}
+
+async fn run_as(
+    server: &Server,
+    workspace: &Workspace,
+    options: chat::ChatOptions,
+    perms: &mut TerminalPermissions,
+    observed: &mut ObservedMutations,
+) -> (Result<(), String>, Vec<Value>, UsageSnapshot) {
     let target = Target::Local {
         base_url: server.base_url.clone(),
         model: None,
@@ -163,13 +175,12 @@ async fn run(
         json!({ "role": "system", "content": "You are a test." }),
         json!({ "role": "user", "content": "THE TASK" }),
     ];
-    let mut perms = TerminalPermissions::new(PermissionMode::Auto);
     let mut usage = zero_usage();
     let result = run_tool_loop(
         &little_monkey_lib::egress::hardened().build().unwrap(),
         &target,
         &workspace.state,
-        &mut perms,
+        perms,
         &mut history,
         &chat::ChatOptions {
             quiet: true,
@@ -181,7 +192,7 @@ async fn run(
         None,
         &[],
         &mut usage,
-        &mut ObservedMutations::default(),
+        observed,
     )
     .await;
     (result, history, usage)
@@ -489,4 +500,202 @@ async fn an_answer_without_an_end_is_cut_off_and_kept_once() {
             is_call
         );
     }
+}
+
+/// Keeps the events of a run as the app would get them.
+#[derive(Default)]
+struct Recorded(Mutex<Vec<RunEvent>>);
+
+impl crate::durable_run::CliRunEventSink for Recorded {
+    fn emit(&self, event: RunEvent) -> Result<(), String> {
+        event.validate().map_err(|error| error.to_string())?;
+        self.0.lock().unwrap().push(event);
+        Ok(())
+    }
+    fn current_usage(&self) -> Result<UsageSnapshot, String> {
+        Ok(zero_usage())
+    }
+    fn client_identity(&self) -> little_monkey_lib::run_protocol::ClientIdentity {
+        little_monkey_lib::run_protocol::ClientIdentity {
+            client_id: "test".into(),
+            instance_id: "test".into(),
+            kind: little_monkey_lib::run_protocol::ClientKind::Test,
+            version: "1".into(),
+        }
+    }
+    fn run_id(&self) -> String {
+        "run-1".into()
+    }
+}
+
+impl Recorded {
+    /// `id tool` of each call as it began, then `id outcome` as it ended.
+    fn calls(&self) -> Vec<String> {
+        let events = self.0.lock().unwrap();
+        events
+            .iter()
+            .filter_map(|event| match event {
+                RunEvent::ToolProposed {
+                    tool_call_id,
+                    tool_name,
+                    ..
+                } => Some(format!("{tool_call_id} {tool_name}")),
+                RunEvent::ToolFinished {
+                    tool_call_id,
+                    outcome,
+                    ..
+                } => Some(format!("{tool_call_id} {outcome:?}")),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+struct ProgramTurn {
+    /// The result of `run_program` as the model gets it.
+    result: String,
+    events: Arc<Recorded>,
+    observed: ObservedMutations,
+    usage: UsageSnapshot,
+    server: Server,
+}
+
+/// A turn in which the model writes one program and then answers.
+async fn run_program(
+    workspace: &Workspace,
+    mode: PermissionMode,
+    source: &'static str,
+) -> ProgramTurn {
+    let server = serve(None, move |_, index| match index {
+        0 => Reply::Call("run_program", json!({ "source": source })),
+        _ => Reply::Text("Done."),
+    })
+    .await;
+    let events = Arc::new(Recorded::default());
+    let mut perms = TerminalPermissions::with_event_sink(mode, events.clone(), 60_000, true);
+    let mut observed = ObservedMutations::default();
+    let (result, history, usage) = run_as(
+        &server,
+        workspace,
+        Default::default(),
+        &mut perms,
+        &mut observed,
+    )
+    .await;
+    result.unwrap();
+    assert_eq!(history.last().unwrap()["content"], "Done.");
+    let result = history[history.len() - 2]["content"].as_str().unwrap();
+    ProgramTurn {
+        result: result.to_string(),
+        events,
+        observed,
+        usage,
+        server,
+    }
+}
+
+#[tokio::test]
+async fn a_program_reads_many_files_and_only_its_answer_reaches_the_model() {
+    let workspace = Workspace::with_files(3, 4_000);
+    std::fs::write(workspace.root.join("data.json"), r#"{"error":"a word"}"#).unwrap();
+    let turn = run_program(
+        &workspace,
+        PermissionMode::Manual,
+        r#"
+        const files = (await tools.glob({ pattern: "*.txt" })).sort();
+        const texts = await Promise.all(files.map((path) => tools.read_file({ path })));
+        const data = JSON.parse(await tools.read_file({ path: "data.json" }));
+        return { firsts: texts.map((text) => text.split(" says")[0]), word: data.error };
+        "#,
+    )
+    .await;
+
+    let expected = r#"{"value":{"firsts":["file 0","file 1","file 2"],"word":"a word"}}"#;
+    assert!(turn.result.contains(expected), "{}", turn.result);
+    assert!(turn.result.contains(UNTRUSTED_BEGIN), "it comes from files");
+    let requests = turn.server.requests.lock().unwrap();
+    assert!(!requests[1].to_string().contains("something worth reading"));
+    assert_eq!(
+        turn.events.calls(),
+        [
+            "tool-1-1 run_program",
+            "tool-1-1.1 glob",
+            "tool-1-1.1 Succeeded",
+            "tool-1-1.2 read_file",
+            "tool-1-1.2 Succeeded",
+            "tool-1-1.3 read_file",
+            "tool-1-1.3 Succeeded",
+            "tool-1-1.4 read_file",
+            "tool-1-1.4 Succeeded",
+            "tool-1-1.5 read_file",
+            "tool-1-1.5 Succeeded",
+            "tool-1-1 Succeeded",
+        ]
+    );
+    assert_eq!(turn.usage.tool_calls, 6);
+    let events = format!("{:?}", turn.events.0.lock().unwrap());
+    assert!(!events.contains("Promise.all"), "the log keeps no source");
+}
+
+#[tokio::test]
+async fn a_program_can_do_nothing_that_the_user_has_not_allowed() {
+    let workspace = Workspace::with_files(1, 100);
+    let turn = run_program(
+        &workspace,
+        PermissionMode::Plan,
+        r#"
+        const text = await tools.read_file({ path: "0.txt" });
+        await tools.write_file({ path: "copy.txt", content: text });
+        return "written";
+        "#,
+    )
+    .await;
+    assert!(!workspace.root.join("copy.txt").exists());
+    assert!(!turn.result.contains("written"), "{}", turn.result);
+    let calls = turn.events.calls();
+    assert!(calls.contains(&"tool-1-1.2 Denied".to_string()), "{calls:?}");
+    assert!(calls.contains(&"tool-1-1 Failed".to_string()), "{calls:?}");
+    let made = r#""calls_made":["read_file: done","write_file: not allowed"]"#;
+    assert!(turn.result.contains(made), "{}", turn.result);
+}
+
+#[tokio::test]
+async fn a_file_that_a_program_writes_counts_as_changed_by_the_turn() {
+    let workspace = Workspace::with_files(1, 100);
+    let turn = run_program(
+        &workspace,
+        PermissionMode::AcceptEdits,
+        r#"
+        await tools.write_file({ path: "new.txt", content: "new" });
+        try {
+            await tools.edit_file({ path: "0.txt", old_string: "absent", new_string: "x" });
+        } catch (error) {
+            console.log(error.tool);
+        }
+        await tools.read_file({ path: "../outside.txt" });
+        "#,
+    )
+    .await;
+    assert_eq!(
+        std::fs::read_to_string(workspace.root.join("new.txt")).unwrap(),
+        "new"
+    );
+    assert!(turn.observed.mutated_paths.contains("new.txt"));
+    assert!(turn.observed.unresolved.contains_key("0.txt"));
+    assert!(turn.result.contains("read_file failed: "), "{}", turn.result);
+    assert!(turn.result.contains(r#""logs":["edit_file"]"#));
+    assert!(turn.result.contains("write_file: done"));
+}
+
+#[tokio::test]
+async fn a_program_cannot_use_what_the_turn_does_not_offer() {
+    let workspace = Workspace::with_files(1, 100);
+    let turn = run_program(
+        &workspace,
+        PermissionMode::Bypass,
+        r#"return [typeof tools.task, typeof tools.run_program, typeof tools.present_plan, typeof tools.grep]"#,
+    )
+    .await;
+    let kinds = r#"["undefined","undefined","undefined","function"]"#;
+    assert!(turn.result.contains(kinds), "{}", turn.result);
 }

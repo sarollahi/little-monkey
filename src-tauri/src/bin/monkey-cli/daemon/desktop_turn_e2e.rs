@@ -603,7 +603,6 @@ async fn broken_page(root: PathBuf) {
     }
 }
 
-/// A chat reads and writes in the other computer's folder, and only there.
 /// The turn starts a command that goes on and one that ends, and is compacted
 /// before it needs either again. The summary names no id, as a real one may not.
 #[test]
@@ -724,6 +723,16 @@ async fn compacted(root: PathBuf) {
     assert!(left.iter().all(|task| !task.is_running()), "{left:?}");
 }
 
+/// Writes the text of both files into the second and says how many there were.
+const ADD_THE_NOTES: &str = r#"
+const texts = [];
+for (const path of ["answer.txt", "notes.txt"]) texts.push(await tools.read_file({ path }));
+await tools.write_file({ path: "answer.txt", content: texts.join("") });
+return texts.length;
+"#;
+
+/// A chat reads and writes in the other computer's folder, and only there: with
+/// direct calls and in a program.
 #[test]
 fn a_turn_works_in_a_folder_on_another_computer() {
     in_isolated_process(
@@ -776,7 +785,8 @@ async fn on_another_computer(root: PathBuf) {
                 "write_file",
                 json!({ "path": "answer.txt", "content": "from the chat\n" }),
             ),
-            _ => says("Both are done."),
+            2 => calls("run_program", json!({ "source": ADD_THE_NOTES })),
+            _ => says("All is done."),
         }
     })
     .expect("the model");
@@ -805,7 +815,7 @@ async fn on_another_computer(root: PathBuf) {
     let answer = std::fs::read_to_string(project.join("answer.txt"));
     assert_eq!(
         answer.unwrap_or_default(),
-        "from the chat\n",
+        "from the chat\nwritten over there\n",
         "{}",
         runner.events(0)
     );
@@ -818,6 +828,12 @@ async fn on_another_computer(root: PathBuf) {
     );
     assert!(asked[0].contains(r#""name":"run_shell""#), "{}", asked[0]);
     assert!(asked[1].contains("written over there"), "{}", asked[1]);
+    // The program's calls are steps of the run, and only its answer is the model's.
+    assert!(asked[3].contains(r#"{\"value\":2}"#), "{}", asked[3]);
+    let events = runner.events(0);
+    for step in ["tool-3-1.1", "tool-3-1.2", "tool-3-1.3"] {
+        assert!(events.contains(step), "{step}: {events}");
+    }
     // One connection for the whole turn.
     let connections = std::fs::read_to_string(root.join("ssh.log")).expect("ssh.log");
     assert_eq!(connections.lines().count(), 1, "{connections}");

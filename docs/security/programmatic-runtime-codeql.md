@@ -20,3 +20,10 @@ This is not a request to suppress an ordinary host-code injection finding. The
 security comment at the sink and the native integration suite in
 `src-tauri/src/programmatic_tool_e2e.rs` are the supporting controls. CodeQL
 should be marked resolved with this rationale when the alert is reviewed.
+
+The background runner has the same construct in
+`src-tauri/src/program_runtime/guest.js`, for the same reason. That file is not
+part of the app's own JavaScript: it is only ever evaluated by QuickJS inside
+Wasmtime, which has no import for files, network, processes or the runner. The
+program's text reaches it as a JSON string. See
+[The background runner](../programmatic-tool-execution.md#the-background-runner).

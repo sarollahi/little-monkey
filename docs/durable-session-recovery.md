@@ -75,7 +75,9 @@ A cut-off **desktop chat turn** goes on by itself in a new run of the same
 accepted turn (`daemon/interrupted_turns.rs`), at most twice and within a day,
 when the ledger shows that no step can be half done: every step that changes
 something has an outcome or was still waiting for approval, and there was no
-external mutation. The new run has the frozen context of the turn and a record of
+external mutation. A `run_program` that was cut off counts as half done as soon as
+one of its calls may have changed something, because the program would be written
+again from its start. The new run has the frozen context of the turn and a record of
 the earlier steps and text, not their results, which run events leave out. The
 chat keeps showing everything in one message. Any other cut-off turn stays as it
 is, names the step that may be half done, and offers **Continue**. Other origins
