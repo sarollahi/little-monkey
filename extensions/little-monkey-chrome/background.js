@@ -11,7 +11,7 @@ import {
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { siteOf } from "./site.js";
-import { forgetTab, resolveSession } from "./tab-session.js";
+import { forgetTab, joinSession, resolveSession } from "./tab-session.js";
 
 const HOST = "com.littlemonkey.browser";
 const LOAD_TIMEOUT = 15000;
@@ -137,11 +137,15 @@ async function stopWaiting(site) {
 // ------------------------------------------------------------ the agent's steps
 
 async function carryOut(action) {
-  if (action.scope) {
-    const scoped = await resolveSession(action.scope, action);
-    if (action.action === "tabs") return scoped;
-    action = scoped;
-  }
+  if (!action.scope) return doStep(action);
+  const scoped = await resolveSession(action.scope, action);
+  if (action.action === "tabs") return scoped;
+  const result = await doStep(scoped);
+  if (result?.opened_tabs) await joinSession(action.scope, result.opened_tabs);
+  return result;
+}
+
+async function doStep(action) {
   switch (action.action) {
     case "tabs": return tabs();
     case "open": return open(action);

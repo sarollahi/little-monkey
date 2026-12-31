@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "Maximum"
+  },
+  "connectAlso": {
+    "message": "Connecter aussi cet onglet"
+  },
+  "disconnectOne": {
+    "message": "Déconnecter $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ onglets connectés",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

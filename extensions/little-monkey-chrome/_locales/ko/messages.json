@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "최대"
+  },
+  "connectAlso": {
+    "message": "이 탭도 연결"
+  },
+  "disconnectOne": {
+    "message": "$PAGE$ 연결 해제",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "탭 $COUNT$개 연결됨",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

@@ -30,12 +30,12 @@ A release carries the files as `little-monkey-chrome-<version>.zip` and `little-
 
 Tests: `npx vitest run extensions/little-monkey-chrome`
 
-## A chat that is connected to a tab
+## A chat that is connected to tabs
 
-The panel connects its chat to one tab: with **Connect this tab**, or by itself with the first message when the agent may use the site in front already. The agent then works in that tab whatever is in front, and in no other. It goes along when the tab moves to another site, as far as the user allowed that one.
+The panel connects its chat to tabs: with **Connect this tab**, or by itself with the first message when the agent may use the site in front already. The agent then works in those tabs whatever is in front, and in no other. A tab goes along to another site, as far as the user allowed that one, and a tab that a step opened joins them.
 
-- `tab-session.js` keeps the note of the tab, in `chrome.storage.session`. Only the panel writes it. A step from the app names it with `scope`, and `background.js` refuses every other tab.
-- Each turn begins with a read of the tab (`read_connected_tab` in `agent.rs`). If that fails, the turn ends with the reason instead of an answer about a page that the model has not seen.
+- `tab-session.js` keeps the note of the tabs, in `chrome.storage.session`. Only the panel adds a tab, apart from those that a step opened. A step from the app names it with `scope`, and `background.js` refuses every other tab.
+- Each turn begins with a read of the first tab (`read_connected_tab` in `agent.rs`). If that fails, the turn ends with the reason instead of an answer about a page that the model has not seen.
 - With several browsers open, a chat stays with the one it was connected in: its connection has a file `session-<id>`.
 - **Disconnect**, a closed tab and a closed browser end the connection. The next message is told so once, and the chat is like any other again.
 

@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "最大"
+  },
+  "connectAlso": {
+    "message": "このタブも接続"
+  },
+  "disconnectOne": {
+    "message": "$PAGE$ を切断",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ 個のタブを接続中",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }

@@ -308,12 +308,13 @@ pub fn has_control() -> bool {
     })
 }
 
-/// The tab that a chat beside a page is connected to. It says where a step goes
-/// and allows nothing: the extension has its own note of the tab, and asks its
-/// browser about the site. It comes from the panel and never from the model.
+/// What a chat beside a page is connected to. It says where a step goes and
+/// allows nothing: the extension has its own note of the tabs, and asks its
+/// browser about their sites. It comes from the panel and never from the model.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserScope {
     pub id: String,
+    /// The first of its tabs.
     pub tab: u32,
 }
 
@@ -414,14 +415,26 @@ fn begin_turn_in(
     chat: &str,
     ask: impl FnOnce(&BrowserScope) -> Answer,
 ) -> Result<ChatTab, String> {
-    let Some(Binding { scope, ended }) = binding(directory, chat)? else {
+    let Some(Binding { mut scope, ended }) = binding(directory, chat)? else {
         return Ok(ChatTab::None);
     };
-    let gone = ended
-        || owner(directory, &scope).is_err()
-        || ask(&scope).is_err_and(|error| error.starts_with(SESSION_GONE));
-    if !gone {
-        return Ok(ChatTab::Connected(scope));
+    if !ended && owner(directory, &scope).is_ok() {
+        match ask(&scope) {
+            Err(error) if error.starts_with(SESSION_GONE) => {}
+            answer => {
+                // The first one may have been closed, with others still there.
+                let tabs = answer.ok().and_then(|answer| {
+                    let tabs = answer["tabs"].as_array()?.iter();
+                    let tabs = tabs.filter_map(|tab| u32::try_from(tab["tab"].as_u64()?).ok());
+                    Some(tabs.collect::<Vec<_>>())
+                });
+                if let Some([first, ..]) = tabs.as_deref().filter(|tabs| !tabs.contains(&scope.tab)) {
+                    scope.tab = *first;
+                    bind(directory, chat, scope.clone(), false)?;
+                }
+                return Ok(ChatTab::Connected(scope));
+            }
+        }
     }
     fs::remove_file(binding_path(directory, chat)).map_err(|error| error.to_string())?;
     Ok(ChatTab::Ended)
@@ -1938,6 +1951,14 @@ mod session_tests {
         // A page that does not answer is still the one the chat is about.
         let slow = Err("Chrome did not answer".to_string());
         assert_eq!(begin(slow), ChatTab::Connected(scope.clone()));
+        // The first tab was closed, and the chat goes on with the others.
+        let rest = || Ok(json!({ "tabs": [{ "tab": 7 }, { "tab": 9 }] }));
+        let next = BrowserScope {
+            tab: 7,
+            ..scope.clone()
+        };
+        assert_eq!(begin(rest()), ChatTab::Connected(next.clone()));
+        assert_eq!(binding(&data, "chat").unwrap().unwrap().scope, next);
 
         assert_eq!(begin(Err(SESSION_GONE.to_string())), ChatTab::Ended);
         assert_eq!(begin(open()), ChatTab::None);

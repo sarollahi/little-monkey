@@ -159,5 +159,24 @@
   },
   "effortMost": {
     "message": "Massimo"
+  },
+  "connectAlso": {
+    "message": "Collega anche questa scheda"
+  },
+  "disconnectOne": {
+    "message": "Scollega $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ schede collegate",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
   }
 }
