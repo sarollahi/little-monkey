@@ -258,5 +258,11 @@
         "content": "$1"
       }
     }
+  },
+  "stepDownload": {
+    "message": "Menyimpan file di proyek"
+  },
+  "stepScreenshot": {
+    "message": "Menyimpan gambar halaman di proyek"
   }
 }

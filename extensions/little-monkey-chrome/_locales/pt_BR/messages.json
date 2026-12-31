@@ -258,5 +258,11 @@
         "content": "$1"
       }
     }
+  },
+  "stepDownload": {
+    "message": "Salva um arquivo no projeto"
+  },
+  "stepScreenshot": {
+    "message": "Salva uma imagem da página no projeto"
   }
 }

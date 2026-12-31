@@ -51,6 +51,7 @@ mod profiles_cli;
 mod providers_cli;
 mod repl;
 mod revisions_cli;
+mod saved_file;
 mod security_cli;
 mod simulator_tool;
 mod skills_cli;

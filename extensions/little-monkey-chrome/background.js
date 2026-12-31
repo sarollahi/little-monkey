@@ -10,6 +10,8 @@ import {
 } from "./tools.js";
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 import { connectInSafari, IN_SAFARI } from "./safari.js";
+import { pictureInFront } from "./picture.js";
+import { loadFile, sendFile } from "./save.js";
 import { siteOf } from "./site.js";
 import { forgetTab, joinSession, resolveSession, sessions } from "./tab-session.js";
 
@@ -183,12 +185,28 @@ async function doStep(action) {
     case "console": return readConsole(await settled(action.tab), action);
     case "network": return readNetwork(await settled(action.tab), action);
     case "look": return look(await usable(action.tab));
+    case "download": {
+      const tab = await usable(action.tab);
+      return handOver(tab, await loadFile(tab, action, run, isAllowed));
+    }
+    case "screenshot": {
+      const tab = await settled(action.tab);
+      const data = hasControl ? (await takePicture(tab)).picture : await pictureInFront(tab);
+      return handOver(tab, { data, name: "screenshot.png", type: "image/png", size: Math.floor(data.length * 0.75) });
+    }
     case "target": return target(await usable(action.tab), action);
     case "hover": return step(await usable(action.tab), (tab) => hover(tab, action));
     case "drag": return step(await usable(action.tab), (tab) => drag(tab, action));
     case "press": return step(await usable(action.tab), (tab) => pressKeys(tab, action));
     default: throw new Error(`This version of the extension does not know "${action.action}"`);
   }
+}
+
+/** Gives the app a file that belongs to the page that is in the tab now. */
+async function handOver(tab, file) {
+  await usable(tab);
+  const { title, url } = await chrome.tabs.get(tab);
+  return { tab, title, url, file: sendFile((part) => port.postMessage(part), file) };
 }
 
 /** Chrome tells the address only of tabs whose site is allowed. */

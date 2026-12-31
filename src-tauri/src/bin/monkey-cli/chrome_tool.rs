@@ -6,12 +6,13 @@ use std::sync::{Mutex, PoisonError};
 use std::path::Path;
 
 use little_monkey_lib::chrome_bridge::{
-    self, Action, BrowserScope, FileNote, How, Place, Seen,
+    self, Action, BrowserScope, FileNote, HandedFile, How, Place, Seen,
 };
 use little_monkey_lib::{permissions, workspace, AppState};
 use serde_json::{json, Value};
 
 use crate::permission::TerminalPermissions;
+use crate::saved_file;
 
 pub const NAME: &str = "chrome_browser";
 
@@ -82,12 +83,17 @@ fn describe_tool(means: Means) -> Value {
         actions.push("upload");
         more.push_str(" upload puts files of the project into a file field, or drops them on an element that takes files. Never click a file field.");
         properties["paths"] = json!({ "type": "array", "items": { "type": "string" }, "description": "For upload: the files, relative to the project." });
+        actions.extend(["download", "screenshot"]);
+        more.push_str(" download saves the file that a link or a picture stands for in the project, and screenshot a picture of the part of the page in view. Neither replaces a file, and the result says where it is.");
+        properties["element"]["description"] = json!("For click, type and download: the element's number from the last result.");
+        properties["url"]["description"] = json!("For open: the full address. For download, instead of element: the file's address.");
+        properties["save_to"] = json!({ "type": "string", "description": format!("For download and screenshot: a folder or a path in the project. Without it, the folder {}.", saved_file::FOLDER) });
     }
     if means.control {
         actions.extend(["hover", "drag", "press"]);
         more.push_str(" hover moves the mouse over an element, such as a menu that opens then. drag pulls one element onto another. press presses a key where the cursor is. type without an element types where the cursor is, for editors whose text field has no number. Prefer click and type with an element's number: they need no mouse.");
         properties["element"]["description"] =
-            json!("For click, type, hover and drag: the element's number from the last result.");
+            json!("For click, type, download, hover and drag: the element's number from the last result.");
         properties["how"] = json!({ "type": "string", "enum": ["double", "right"], "description": "For click: a double click, or a click with the right button." });
         properties["to_element"] =
             json!({ "type": "integer", "description": "For drag: the element to drop it on." });
@@ -239,8 +245,22 @@ fn parse(args: &Value, means: Means) -> Result<Action, String> {
             element: element()?,
             files: Vec::new(),
         }),
-        "upload" => Err(
-            "The project is on another computer. Its files cannot go to a page of this one."
+        "download" if means.files => {
+            let url = args["url"].as_str().map(str::trim).filter(|url| !url.is_empty());
+            let element = numbered("element");
+            if element.is_none() && url.is_none() {
+                return Err("download needs an element from the last result, or a url".to_string());
+            }
+            Ok(Action::Download {
+                tab,
+                // The page is the better source for what a link is about.
+                url: url.filter(|_| element.is_none()).map(str::to_string),
+                element,
+            })
+        }
+        "screenshot" if means.files => Ok(Action::Screenshot { tab }),
+        "upload" | "download" | "screenshot" => Err(
+            "The project is on another computer. Files cannot go between it and a page of this one."
                 .to_string(),
         ),
         "console" => Ok(Action::Console { tab, filter }),
@@ -298,6 +318,7 @@ fn on_own_page(mut action: Action, last: &Value) -> Result<Action, String> {
         Action::Read { tab, .. }
         | Action::Scroll { tab, .. }
         | Action::Look { tab }
+        | Action::Screenshot { tab }
         | Action::Console { tab, .. }
         | Action::Network { tab, .. } => {
             *tab = tab.or(own);
@@ -305,6 +326,7 @@ fn on_own_page(mut action: Action, last: &Value) -> Result<Action, String> {
         Action::Click { tab, .. }
         | Action::Type { tab, .. }
         | Action::Upload { tab, .. }
+        | Action::Download { tab, .. }
         | Action::Target { tab, .. }
         | Action::Hover { tab, .. }
         | Action::Drag { tab, .. }
@@ -350,6 +372,8 @@ fn tab_of(action: &Action) -> Option<u32> {
         | Action::Read { tab, .. }
         | Action::Scroll { tab, .. }
         | Action::Look { tab }
+        | Action::Screenshot { tab }
+        | Action::Download { tab, .. }
         | Action::Console { tab, .. }
         | Action::Network { tab, .. }
         | Action::Click { tab, .. }
@@ -459,6 +483,23 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
             place(tab)
         ),
         Action::Look { tab } => format!("Take a picture of {}", place(tab)),
+        Action::Screenshot { tab } => {
+            format!("Save a picture of {} in the project", place(tab))
+        }
+        Action::Download {
+            tab,
+            element: Some(wanted),
+            ..
+        } => format!(
+            "Save the file of {} on {} in the project",
+            element(tab, *wanted),
+            place(tab)
+        ),
+        Action::Download { tab, url, .. } => format!(
+            "Save the file at {:?}, which {} can load, in the project",
+            url.as_deref().unwrap_or_default(),
+            place(tab)
+        ),
         Action::Click {
             tab,
             element: Some(wanted),
@@ -571,6 +612,7 @@ fn kind(action: &Action) -> &'static str {
             "act"
         }
         Action::Upload { .. } => "send",
+        Action::Download { .. } | Action::Screenshot { .. } => "save",
         // More than anybody sees on the page.
         Action::Console { .. } | Action::Network { .. } => "inspect",
     }
@@ -712,6 +754,7 @@ pub async fn run(
     pictures: bool,
     files: bool,
     chat: &str,
+    checkpoint: Option<&str>,
 ) -> Result<Value, String> {
     let scope = chrome_bridge::chat_scope(chat)?;
     let means = Means {
@@ -729,7 +772,7 @@ pub async fn run(
         .clone();
     let action = on_own_page(action, &last)?;
     // The user is asked about the page that the model saw, so it has to be this one.
-    let acts = ["act", "send"].contains(&kind(&action));
+    let acts = ["act", "send", "save"].contains(&kind(&action));
     if scope.is_some() && acts && tab_of(&action) != number(&last["tab"]) {
         return Err("Read the connected tab first".to_string());
     }
@@ -754,7 +797,50 @@ pub async fn run(
             .request_openly(NAME, kind(&action), &detail, &question)
             .await?;
     }
-    Ok(keep(ask_chrome(action, contents, scope.as_ref()).await?))
+    let saves = kind(&action) == "save";
+    let answer = ask_chrome(action, contents, scope.as_ref()).await?;
+    if saves {
+        return save(state, perms, args["save_to"].as_str(), answer, checkpoint).await;
+    }
+    Ok(keep(answer))
+}
+
+/// Puts the file that a page has handed over into the project. The page decides
+/// only now what it is, so the user is asked once more about what can do harm.
+async fn save(
+    state: &AppState,
+    perms: &mut TerminalPermissions,
+    wanted: Option<&str>,
+    answer: Value,
+    checkpoint: Option<&str>,
+) -> Result<Value, String> {
+    let note: HandedFile =
+        serde_json::from_value(answer["file"].clone()).map_err(|error| error.to_string())?;
+    let content = chrome_bridge::take_file(&note)?;
+    let name = saved_file::plain_name(&note.name, &note.kind);
+    if saved_file::is_page_instead(&name, &note.kind) {
+        return Err(format!(
+            "The site answered with a web page instead of {name:?}. The user may have to sign in there first."
+        ));
+    }
+    let (path, root) = saved_file::place(state, wanted, &name)?;
+    let shown = workspace::display_relative_path(path.strip_prefix(&root).unwrap_or(&path));
+    let size = content.len().div_ceil(1024);
+    if let Some(reason) = saved_file::reason_to_ask(&path, &root, &content) {
+        let question = format!("Save {shown:?} ({size} KB) in the project, although {reason}");
+        perms
+            .request_every_time(NAME, &question, &question)
+            .await?;
+    }
+    saved_file::write(state, checkpoint, &path, &content)?;
+    Ok(json!({
+        "tab": answer["tab"],
+        "title": answer["title"],
+        "url": answer["url"],
+        "saved_as": shown,
+        "type": note.kind,
+        "size": content.len(),
+    }))
 }
 
 /// The page that a chat is connected to, as a turn begins. Nobody is asked: the
@@ -869,6 +955,8 @@ mod tests {
             json!({ "action": "drag", "element": 1, "to_element": 2 }),
             json!({ "action": "press", "key": "Enter" }),
             json!({ "action": "upload", "element": 1, "paths": ["a"] }),
+            json!({ "action": "download", "element": 1 }),
+            json!({ "action": "screenshot" }),
             json!({ "action": "console" }),
             json!({ "action": "network" }),
         ] {
@@ -888,7 +976,7 @@ mod tests {
         };
         assert_eq!(offered(PLAIN), (6, false, false));
         assert_eq!(offered(BLIND), (11, false, true));
-        assert_eq!(offered(ALL), (13, true, true));
+        assert_eq!(offered(ALL), (15, true, true));
 
         let point =
             json!({ "action": "click", "x": 40.4, "y": "80", "element": 0, "how": "double" });
@@ -1047,6 +1135,8 @@ mod tests {
             ),
             (json!({ "action": "press", "key": "Enter" }), "act"),
             (json!({ "action": "upload", "element": 1 }), "send"),
+            (json!({ "action": "download", "element": 1 }), "save"),
+            (json!({ "action": "screenshot" }), "save"),
             (json!({ "action": "console" }), "inspect"),
             (json!({ "action": "network", "request": 2 }), "inspect"),
         ] {

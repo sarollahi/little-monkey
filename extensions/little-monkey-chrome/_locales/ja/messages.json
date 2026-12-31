@@ -258,5 +258,11 @@
         "content": "$1"
       }
     }
+  },
+  "stepDownload": {
+    "message": "プロジェクトにファイルを保存"
+  },
+  "stepScreenshot": {
+    "message": "プロジェクトにページの画像を保存"
   }
 }
