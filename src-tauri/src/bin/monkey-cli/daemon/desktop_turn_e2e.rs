@@ -1,6 +1,7 @@
 //! Whole chat turns of the desktop app, from the recipe the window hands over to
 //! what the runner's own `task run` child did: one whose process dies half way,
-//! one that works in a folder on another computer, and one that breaks its page.
+//! one that works in a folder on another computer, one that breaks its page, and
+//! one that outgrows the context window while its commands run.
 //!
 //! The harness is that of [`super::channel_agent_e2e`]: the real command line
 //! program, the real engine and an isolated home. Only the model is a stand-in,
@@ -600,6 +601,126 @@ async fn broken_page(root: PathBuf) {
     ] {
         assert!(events.contains(&expected), "{expected}: {events}");
     }
+}
+
+/// The turn starts a command that goes on and one that ends, and is compacted
+/// before it needs either again. The summary names no id, as a real one may not.
+#[test]
+fn a_compacted_turn_still_reaches_its_background_commands() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_compacted_turn_still_reaches_its_background_commands",
+        |root| Box::pin(compacted(root)),
+    );
+}
+
+/// The id after `state` in the list that a compaction leaves.
+fn listed_id(body: &str, state: &str) -> Option<String> {
+    let request: Value = serde_json::from_str(body).ok()?;
+    let text = request["messages"]
+        .as_array()?
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .filter_map(|message| message["content"].as_str())
+        .find(|text| text.contains("Background commands as they are now"))?;
+    let line = text.lines().find(|line| line.starts_with(state))?;
+    Some(line.strip_prefix(state)?.split_whitespace().next()?.into())
+}
+
+fn wait_for_an_ended_command() {
+    let data = little_monkey_lib::app_paths::data_dir().expect("data");
+    let deadline = Instant::now() + PATIENCE;
+    while Instant::now() < deadline {
+        let commands = little_monkey_lib::runner_shell::list(&data).expect("commands");
+        if commands.iter().any(|command| !command.is_running()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+async fn compacted(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let line = "a long file that fills the context window\n";
+    std::fs::write(project.join("long.txt"), line.repeat(1_000)).expect("long.txt");
+
+    let step = Arc::new(Mutex::new(0));
+    let model = HttpFixture::spawn(move |head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        if body.contains("You compress the working history") {
+            return says("SUMMARY: two commands were started");
+        }
+        let mut step = step.lock().expect("step");
+        *step += 1;
+        let start = |command: &str| {
+            calls(
+                "run_shell",
+                json!({ "command": command, "run_in_background": true }),
+            )
+        };
+        let long = || calls("read_file", json!({ "path": "long.txt" }));
+        match *step {
+            1 => start("echo server-is-up; sleep 60"),
+            2 => start("sleep 1; echo build-is-done; exit 3"),
+            3 => {
+                // The turn is faster than the build, which has to end first.
+                wait_for_an_ended_command();
+                long()
+            }
+            4..=5 => long(),
+            6 => match listed_id(body, "- ended with exit code 3: ") {
+                Some(id) => calls("shell_output", json!({ "id": id })),
+                None => says("The build is lost."),
+            },
+            7 => match listed_id(body, "- running: ") {
+                Some(id) => calls("shell_kill", json!({ "id": id })),
+                None => says("The server is lost."),
+            },
+            _ => says("Both were found."),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    let mut recipe = recipe(&model.base, Some(&project), None);
+    recipe["max_iterations"] = json!(12);
+    recipe["desktop_turn"]["context_policy"] = json!({
+        "enabled": true,
+        "threshold_percent": 85,
+        "summarize": true,
+        "limit_tokens": 32_768,
+    });
+    runner.submit(&root, &recipe);
+    runner
+        .work("the turn", |runner| {
+            matches!(
+                runner.state(0),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
+        })
+        .await;
+
+    let events = runner.events(0);
+    let asked = questions(&model);
+    let last = asked.last().expect("a question");
+    assert!(events.contains("Context compacted"), "{events}");
+    assert!(
+        events.contains("Both were found."),
+        "{events}\n{}\n{last}",
+        runner.logs()
+    );
+    assert!(last.contains("build-is-done"), "{last}");
+    let data = little_monkey_lib::app_paths::data_dir().expect("data");
+    let left = little_monkey_lib::runner_shell::list(&data).expect("commands");
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().all(|task| !task.is_running()), "{left:?}");
 }
 
 /// Writes the text of both files into the second and says how many there were.

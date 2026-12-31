@@ -21,6 +21,7 @@
 use serde_json::Value;
 
 use crate::agent::wrap_untrusted_content;
+use crate::background_shell_tool::CommandList;
 use crate::chat::{self, ChatOptions, Target, TurnUsage};
 use little_monkey_lib::run_protocol::ContextSnapshot;
 
@@ -99,6 +100,7 @@ pub struct ContextBudget {
     /// How far estimates have proved too low for this model's tokenizer.
     scale: f64,
     recovered: bool,
+    commands: Option<CommandList>,
 }
 
 impl ContextBudget {
@@ -117,7 +119,14 @@ impl ContextBudget {
                 .sum(),
             scale: 1.0,
             recovered: false,
+            commands: None,
         }
+    }
+
+    /// Lets a compaction tell the model which background commands it has.
+    pub fn with_commands(mut self, commands: Option<CommandList>) -> Self {
+        self.commands = commands;
+        self
     }
 
     /// Learns from the prompt size the runtime actually measured. Only ever
@@ -269,10 +278,12 @@ impl ContextBudget {
             } else {
                 None
             };
-            attach_note(
-                &mut history[removed.carrier],
-                &note(&removed, summary.as_deref()),
-            );
+            let mut note = note(&removed, summary.as_deref());
+            // Asked for after the summary, which can take minutes.
+            if let Some(commands) = self.commands.as_ref().and_then(CommandList::describe) {
+                note = format!("{note}\n{commands}");
+            }
+            attach_note(&mut history[removed.carrier], &note);
         }
         outcome.results_shortened = shorten_results(history, *turn_start, goal);
         (outcome.messages_removed > 0 || outcome.results_shortened > 0).then_some(outcome)
