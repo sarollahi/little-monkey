@@ -4524,8 +4524,7 @@ fn write_workspace_file(root: &Path, relative: &str, bytes: &[u8]) -> Result<(),
 /// whole process ("Code Signature Invalid"), not just the guest. The entitlements
 /// that lift this would lift it for everything in the app, so on macOS Wasmtime
 /// interprets the guest instead (Pulley). That is slower, but fuel counts
-/// instructions and not time, so a guest fits its budget on every system or on
-/// none.
+/// instructions and not time, so a slower guest does not run out of it sooner.
 ///
 /// An unsigned build, which is what tests run in, does not show the difference.
 fn build_engine(interpreted: bool) -> Result<Engine, String> {
@@ -7131,6 +7130,12 @@ mod tests {
     }
 
     /// The interpreter gives the same answer for the same fuel as machine code.
+    ///
+    /// Only the memory a guest starts with may cost more. Linux maps it, but
+    /// Windows and macOS copy it, and Wasmtime charges for every byte of the
+    /// pages it fills: 4 or 16 KB each for machine code, 64 KB for the
+    /// interpreter. The loop is long enough that one instruction counted
+    /// differently in each round would cost more than such a page.
     #[tokio::test]
     async fn an_interpreted_guest_answers_and_costs_the_same_as_a_compiled_one() {
         let _runtime = runtime_guard();
@@ -7138,7 +7143,7 @@ mod tests {
         let component = component_wat(
             r#"{"same":"on every system"}"#,
             "(local $left i32)
-             (local.set $left (i32.const 20000))
+             (local.set $left (i32.const 100000))
              (loop $next
                (i32.store (i32.const 512)
                  (i32.add (i32.load (i32.const 512)) (local.get $left)))
@@ -7163,9 +7168,16 @@ mod tests {
                 .unwrap()
                 .remove(&sha256_bytes(&component));
         }
-        assert_eq!(results[0].0, r#"{"same":"on every system"}"#);
-        assert!(results[0].1 > 20_000);
-        assert_eq!(results[0], results[1]);
+        let [(compiled, compiled_fuel), (interpreted, interpreted_fuel)] = &results[..] else {
+            panic!("both managers answer");
+        };
+        assert_eq!(compiled, r#"{"same":"on every system"}"#);
+        assert_eq!(compiled, interpreted);
+        assert!(*compiled_fuel > 100_000);
+        assert!(
+            compiled_fuel.abs_diff(*interpreted_fuel) < 64 * 1024,
+            "compiled {compiled_fuel}, interpreted {interpreted_fuel}"
+        );
     }
 
     /// Every limit that keeps a guest in its place also holds when interpreted.
