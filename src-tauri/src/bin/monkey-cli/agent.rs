@@ -41,6 +41,7 @@ use crate::durable_run::{
 use crate::mcp_cli;
 use crate::page_check;
 use crate::permission::{self, PermissionMode, TerminalPermissions};
+use crate::program_tool;
 use crate::stacks_cli;
 use crate::tool_pictures;
 use crate::tools_cli;
@@ -132,6 +133,7 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "web_fetch"
             | "web_search"
             | "search_docs"
+            | "run_program"
             | "search_chats"
             | "read_chat"
             | "search_accounts"
@@ -2199,6 +2201,208 @@ pub async fn run_prepared_turn_with_max_iterations(
     result.map(|()| files_changed)
 }
 
+/// What all tool calls of a turn have in common.
+pub(crate) struct CallContext<'a> {
+    client: &'a reqwest::Client,
+    target: &'a Target,
+    pub(crate) options: &'a chat::ChatOptions,
+    pub(crate) state: &'a AppState,
+    checkpoint_id: Option<&'a str>,
+    mcp_entries: &'a [McpServerEntry],
+    mcp_registry: &'a McpToolRegistry,
+    attached_stacks: &'a [String],
+    permission_scope: &'a str,
+    local_peer: Option<&'a crate::local_peer_collaboration::LocalPeerRun>,
+}
+
+/// What tool calls change in the turn around them.
+pub(crate) struct CallEffects<'a> {
+    perms: &'a mut TerminalPermissions,
+    usage: &'a mut UsageSnapshot,
+    observed: &'a mut ObservedMutations,
+    mutated_files: &'a mut std::collections::HashSet<String>,
+    page_check: &'a mut page_check::PageCheck,
+    /// The last picture that a call took, for the model to see.
+    picture: &'a mut Option<String>,
+}
+
+pub(crate) struct CallAnswer {
+    pub(crate) content: String,
+    pub(crate) outcome: ToolOutcome,
+}
+
+/// Records that a tool call begins, before anything of it happens.
+pub(crate) fn begin_call(
+    context: &CallContext<'_>,
+    effects: &mut CallEffects<'_>,
+    id: &str,
+    name: &str,
+    raw_arguments: &str,
+) -> Result<std::time::Instant, String> {
+    let (arguments, arguments_sha256) = redacted_tool_arguments(name, raw_arguments);
+    effects.usage.tool_calls = effects
+        .usage
+        .tool_calls
+        .checked_add(1)
+        .ok_or_else(|| "tool call usage counter overflow".to_string())?;
+    emit_run_event(
+        effects.perms,
+        RunEvent::ToolProposed {
+            tool_call_id: id.to_string(),
+            tool_name: safe_protocol_id("tool", name),
+            arguments,
+            arguments_sha256,
+            mutation: is_mutating_tool(name),
+        },
+    )?;
+    emit_run_event(
+        effects.perms,
+        RunEvent::ToolStarted {
+            tool_call_id: id.to_string(),
+        },
+    )?;
+    statusln!(context.options, "\n[tool] {name}({raw_arguments})");
+    Ok(std::time::Instant::now())
+}
+
+/// Records how a tool call ended.
+pub(crate) fn finish_call(
+    context: &CallContext<'_>,
+    effects: &mut CallEffects<'_>,
+    id: &str,
+    content: &str,
+    outcome: ToolOutcome,
+    started: std::time::Instant,
+) -> Result<(), String> {
+    let duration_ms = u64::try_from(started.elapsed().as_millis())
+        .unwrap_or(7 * 24 * 60 * 60 * 1_000)
+        .min(7 * 24 * 60 * 60 * 1_000);
+    emit_run_event(
+        effects.perms,
+        RunEvent::ToolFinished {
+            tool_call_id: id.to_string(),
+            outcome,
+            output_excerpt: None,
+            output_sha256: Some(sha256_hex(content.as_bytes())),
+            duration_ms,
+        },
+    )?;
+    record_usage(effects.perms, effects.usage)?;
+    statusln!(context.options, "[tool result] {}", preview(content, 300));
+    Ok(())
+}
+
+/// Makes one tool call and records everything that the turn has to know of it.
+/// `for_program` is a call of a `run_program` program; it differs only in how a
+/// file is read, see [`program_tool::read_file`].
+pub(crate) async fn run_call(
+    context: &CallContext<'_>,
+    effects: &mut CallEffects<'_>,
+    id: &str,
+    name: &str,
+    raw_arguments: &str,
+    for_program: bool,
+) -> Result<CallAnswer, String> {
+    let started = begin_call(context, effects, id, name, raw_arguments)?;
+    effects
+        .perms
+        .begin_tool_call(id, name, raw_arguments, context.permission_scope);
+    let (content, outcome) = if for_program && name == "read_file" {
+        // A file's own text may look like a tool's error, so what became of the
+        // call is not read from it.
+        match program_tool::read_file(context, raw_arguments).await {
+            Ok(text) => (text, ToolOutcome::Succeeded),
+            Err(error) => (
+                serde_json::json!({ "error": error }).to_string(),
+                ToolOutcome::Failed,
+            ),
+        }
+    } else {
+        let content = execute_tool_call(
+            context.client,
+            context.target,
+            context.options,
+            context.state,
+            effects.perms,
+            id,
+            name,
+            raw_arguments,
+            context.checkpoint_id,
+            context.mcp_entries,
+            context.mcp_registry,
+            context.attached_stacks,
+            effects.usage,
+            effects.mutated_files,
+        )
+        .await;
+        let outcome = tool_outcome(&content);
+        (content, outcome)
+    };
+    effects.perms.finish_tool_call();
+    let changes_a_file = matches!(name, "write_file" | "edit_file");
+    let changed_a_file = changes_a_file && is_successful_mutation_result(&content);
+    if let Some(peer) = context.local_peer {
+        let read_a_file = name == "read_file" && outcome == ToolOutcome::Succeeded;
+        if let (true, Some(path)) = (
+            read_a_file || changed_a_file,
+            tool_call_path_arg(raw_arguments),
+        ) {
+            if let Err(error) = peer.record_file(name, &path, id) {
+                eprintln!("Resident file-conflict observer unavailable: {error}");
+            }
+        }
+    }
+    finish_call(context, effects, id, &content, outcome.clone(), started)?;
+
+    // Track this turn's file mutations for `run_verification_phase` at the
+    // loop's eventual exit — only for calls that actually succeeded (the
+    // "Wrote…"/"Edited…" string shape, not `{"error": ...}`). Mirrors
+    // `agentLoop.ts`'s equivalent check right after `executeToolCall`.
+    //
+    // `observed` gets the same facts and one more: a mutation that *failed*. The
+    // verification set is cleared between rounds and only holds successes, but
+    // the workspace-mutation contract has to be able to say "a requested edit was
+    // not applied", which is a different answer from "nothing was asked".
+    if changes_a_file {
+        let path = tool_call_path_arg(raw_arguments);
+        if changed_a_file {
+            if let Some(path) = path {
+                effects.mutated_files.insert(path.clone());
+                effects.observed.succeeded(&path);
+            }
+        } else {
+            effects.observed.failed(
+                path.unwrap_or_else(|| format!("tool-call:{id}")),
+                mutation_tool_failure_reason(&content)
+                    .unwrap_or_else(|| "The file-mutation tool returned an error.".into()),
+            );
+        }
+    }
+    // A `task` subagent's own writes are recorded into `mutated_files` from inside
+    // `execute_tool_call`, where nothing here can see the individual paths.
+    // Folding the set in is what keeps a child's edit counted as this turn's
+    // mutation — the same reason `agentLoop.ts` threads `onMutatedPath` into its
+    // subagents.
+    for path in effects.mutated_files.iter() {
+        effects.observed.mutated_paths.insert(path.clone());
+    }
+    effects.page_check.after(
+        name,
+        outcome == ToolOutcome::Succeeded,
+        changed_a_file
+            || (matches!(name, "task" | "workflow") && !effects.mutated_files.is_empty()),
+    );
+    let taken = match name {
+        browser_panel_tool::NAME => browser_panel_tool::take_picture(),
+        chrome_tool::NAME => chrome_tool::take_picture(),
+        _ => None,
+    };
+    if taken.is_some() {
+        *effects.picture = taken;
+    }
+    Ok(CallAnswer { content, outcome })
+}
+
 /// The loop's own id for one tool invocation: where the call sits in the run,
 /// never a value drawn fresh per attempt.
 ///
@@ -2483,6 +2687,8 @@ async fn run_tool_loop(
             .and_then(serde_json::Value::as_str)
             .is_some_and(|name| perms.tool_allowed(name))
     });
+    // Last, because a program may use what is offered by now.
+    let program_tools = program_tool::offer(&mut tools_vec, perms);
     let native = target.is_native();
 
     // Absolute (or workspace-relative, as given by the model) paths this
@@ -2731,131 +2937,48 @@ async fn run_tool_loop(
         let mut picture = None;
 
         for (call_index, call) in result.tool_calls.iter().enumerate() {
-            let observed_tool_call_id = tool_call_id_for(round_index, call_index);
-            let tool_name = safe_protocol_id("tool", &call.name);
-            let (arguments, arguments_sha256) =
-                redacted_tool_arguments(&call.name, &call.arguments);
-            usage.tool_calls = usage
-                .tool_calls
-                .checked_add(1)
-                .ok_or_else(|| "tool call usage counter overflow".to_string())?;
-            emit_run_event(
-                perms,
-                RunEvent::ToolProposed {
-                    tool_call_id: observed_tool_call_id.clone(),
-                    tool_name,
-                    arguments,
-                    arguments_sha256,
-                    mutation: is_mutating_tool(&call.name),
-                },
-            )?;
-            emit_run_event(
-                perms,
-                RunEvent::ToolStarted {
-                    tool_call_id: observed_tool_call_id.clone(),
-                },
-            )?;
-            statusln!(options, "\n[tool] {}({})", call.name, call.arguments);
-            perms.begin_tool_call(
-                &observed_tool_call_id,
-                &call.name,
-                &call.arguments,
-                &permission_scope,
-            );
-            let tool_started = std::time::Instant::now();
-            let content = execute_tool_call(
+            let call_id = tool_call_id_for(round_index, call_index);
+            let context = CallContext {
                 client,
                 target,
                 options,
                 state,
-                perms,
-                &observed_tool_call_id,
-                &call.name,
-                &call.arguments,
                 checkpoint_id,
                 mcp_entries,
-                &mcp_registry,
+                mcp_registry: &mcp_registry,
                 attached_stacks,
-                usage,
-                &mut mutated_files,
-            )
-            .await;
-            perms.finish_tool_call();
-            if let Some(peer)=local_peer.as_ref(){
-                let observed=match call.name.as_str(){
-                    "read_file" => mutation_tool_failure_reason(&content).is_none(),
-                    "write_file"|"edit_file" => is_successful_mutation_result(&content),
-                    _=>false
-                };
-                if observed{
-                    if let Some(path)=tool_call_path_arg(&call.arguments){
-                        if let Err(error)=peer.record_file(
-                            &call.name,&path,&observed_tool_call_id
-                        ){
-                            eprintln!("Resident file-conflict observer unavailable: {error}");
-                        }
-                    }
-                }
-            }
-            let duration_ms = u64::try_from(tool_started.elapsed().as_millis())
-                .unwrap_or(7 * 24 * 60 * 60 * 1_000)
-                .min(7 * 24 * 60 * 60 * 1_000);
-            emit_run_event(
-                perms,
-                RunEvent::ToolFinished {
-                    tool_call_id: observed_tool_call_id,
-                    outcome: tool_outcome(&content),
-                    output_excerpt: None,
-                    output_sha256: Some(sha256_hex(content.as_bytes())),
-                    duration_ms,
-                },
-            )?;
-            record_usage(perms, usage)?;
-            statusln!(options, "[tool result] {}", preview(&content, 300));
-
-            // Track this turn's file mutations for `run_verification_phase`
-            // at the loop's eventual exit — only for calls that actually
-            // succeeded (the "Wrote…"/"Edited…" string shape, not
-            // `{"error": ...}`). Mirrors `agentLoop.ts`'s equivalent check
-            // right after `executeToolCall`.
-            //
-            // `observed` gets the same facts and one more: a mutation that
-            // *failed*. The verification set is cleared between rounds and only
-            // holds successes, but the workspace-mutation contract has to be
-            // able to say "a requested edit was not applied", which is a
-            // different answer from "nothing was asked".
-            if call.name == "write_file" || call.name == "edit_file" {
-                let path = tool_call_path_arg(&call.arguments);
-                if is_successful_mutation_result(&content) {
-                    if let Some(path) = path {
-                        mutated_files.insert(path.clone());
-                        observed.succeeded(&path);
-                    }
-                } else {
-                    observed.failed(
-                        path.unwrap_or_else(|| format!("tool-call:{}", call.id)),
-                        mutation_tool_failure_reason(&content)
-                            .unwrap_or_else(|| "The file-mutation tool returned an error.".into()),
-                    );
-                }
-            }
-            // A `task` subagent's own writes are recorded into `mutated_files`
-            // from inside `execute_tool_call`, where this loop cannot see the
-            // individual paths. Folding the set in here is what keeps a child's
-            // edit counted as this turn's mutation — the same reason
-            // `agentLoop.ts` threads `onMutatedPath` into its subagents.
-            for path in &mutated_files {
-                observed.mutated_paths.insert(path.clone());
-            }
-            page_check.after(
-                &call.name,
-                mutation_tool_failure_reason(&content).is_none(),
-                match call.name.as_str() {
-                    "write_file" | "edit_file" => is_successful_mutation_result(&content),
-                    "task" | "workflow" => !mutated_files.is_empty(),
-                    _ => false,
-                },
-            );
+                permission_scope: &permission_scope,
+                local_peer: local_peer.as_ref(),
+            };
+            let mut effects = CallEffects {
+                perms: &mut *perms,
+                usage: &mut *usage,
+                observed: &mut *observed,
+                mutated_files: &mut mutated_files,
+                page_check: &mut page_check,
+                picture: &mut picture,
+            };
+            let content = if call.name == program_tool::NAME && !program_tools.is_empty() {
+                program_tool::run(
+                    &context,
+                    &mut effects,
+                    &call_id,
+                    &call.arguments,
+                    &program_tools,
+                )
+                .await?
+            } else {
+                run_call(
+                    &context,
+                    &mut effects,
+                    &call_id,
+                    &call.name,
+                    &call.arguments,
+                    false,
+                )
+                .await?
+                .content
+            };
 
             let model_content = protect_tool_result(&call.name, &content);
             history.push(if native {
@@ -2864,17 +2987,9 @@ async fn run_tool_loop(
                 serde_json::json!({ "role": "tool", "tool_call_id": call.id, "content": model_content })
             });
             results.push(content);
-            let taken = match call.name.as_str() {
-                browser_panel_tool::NAME => Some(browser_panel_tool::take_picture()),
-                chrome_tool::NAME => Some(chrome_tool::take_picture()),
-                _ => None,
-            };
-            if let Some(taken) = taken {
-                picture = taken.or(picture);
-                if native {
-                    if let Some(picture) = picture.take() {
-                        tool_pictures::attach(history, native, picture);
-                    }
+            if native {
+                if let Some(picture) = picture.take() {
+                    tool_pictures::attach(history, native, picture);
                 }
             }
         }
