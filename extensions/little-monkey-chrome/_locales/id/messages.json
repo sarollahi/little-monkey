@@ -178,5 +178,53 @@
         "content": "$1"
       }
     }
+  },
+  "stepTabs": {
+    "message": "Melihat daftar tab"
+  },
+  "stepOpen": {
+    "message": "Membuka halaman"
+  },
+  "stepRead": {
+    "message": "Membaca halaman"
+  },
+  "stepClick": {
+    "message": "Mengeklik"
+  },
+  "stepType": {
+    "message": "Mengisi kolom"
+  },
+  "stepScroll": {
+    "message": "Menggulir"
+  },
+  "stepUpload": {
+    "message": "Mengirim file ke halaman"
+  },
+  "stepLook": {
+    "message": "Mengambil gambar halaman"
+  },
+  "stepHover": {
+    "message": "Menunjuk sesuatu"
+  },
+  "stepDrag": {
+    "message": "Menyeret sesuatu"
+  },
+  "stepPress": {
+    "message": "Menekan tombol"
+  },
+  "stepConsole": {
+    "message": "Membaca konsol halaman"
+  },
+  "stepNetwork": {
+    "message": "Melihat apa yang dimuat halaman"
+  },
+  "stepRunning": {
+    "message": "Berjalan"
+  },
+  "stepDone": {
+    "message": "Selesai"
+  },
+  "stepFailed": {
+    "message": "Tidak berhasil"
   }
 }

@@ -178,5 +178,53 @@
         "content": "$1"
       }
     }
+  },
+  "stepTabs": {
+    "message": "Looks at the connected tabs"
+  },
+  "stepOpen": {
+    "message": "Opens a page"
+  },
+  "stepRead": {
+    "message": "Reads the page"
+  },
+  "stepClick": {
+    "message": "Clicks"
+  },
+  "stepType": {
+    "message": "Fills in a field"
+  },
+  "stepScroll": {
+    "message": "Scrolls"
+  },
+  "stepUpload": {
+    "message": "Sends files to the page"
+  },
+  "stepLook": {
+    "message": "Takes a picture of the page"
+  },
+  "stepHover": {
+    "message": "Points at something"
+  },
+  "stepDrag": {
+    "message": "Drags something"
+  },
+  "stepPress": {
+    "message": "Presses a key"
+  },
+  "stepConsole": {
+    "message": "Reads the page's console"
+  },
+  "stepNetwork": {
+    "message": "Looks at what the page loads"
+  },
+  "stepRunning": {
+    "message": "Running"
+  },
+  "stepDone": {
+    "message": "Done"
+  },
+  "stepFailed": {
+    "message": "Did not work"
   }
 }
