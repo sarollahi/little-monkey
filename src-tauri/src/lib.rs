@@ -2183,6 +2183,7 @@ pub fn run() {
             daemon_commands::remote_host_configure,
             daemon_commands::remote_host_disable,
             daemon_commands::remote_pair_create,
+            daemon_commands::remote_workspace_id,
             daemon_commands::remote_pair_list,
             daemon_commands::remote_pair_revoke,
             daemon_commands::remote_pair_rotate,
