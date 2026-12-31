@@ -94,5 +94,34 @@
   },
   "pageChanged": {
     "message": "La pagina è cambiata. Controlla che cosa viene inviato, poi invia di nuovo."
+  },
+  "connectTab": {
+    "message": "Collega questa scheda"
+  },
+  "disconnectTab": {
+    "message": "Scollega"
+  },
+  "tabConnected": {
+    "message": "Collegata: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "La scheda collegata è stata chiusa o mostra un sito che non hai consentito."
+  },
+  "noTab": {
+    "message": "Nessuna scheda collegata"
+  },
+  "connectHint": {
+    "message": "Per collegare una pagina web, fai prima clic lì sull'icona di Little Monkey."
+  },
+  "siteDeclined": {
+    "message": "La scheda non è stata collegata perché non hai consentito il suo sito."
+  },
+  "panelHint": {
+    "message": "Lì l'agente lavora in questa scheda e vede che cosa cambia. La domanda qui sotto porta con sé solo il testo della pagina."
   }
 }

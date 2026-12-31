@@ -37,6 +37,7 @@ it("tells the agent in Safari which tabs its click opened, though Safari does no
       get: async (id) => ({ id, windowId: 1, status: "complete", url: "https://example.com/" }),
       query: async () => [{ id: 7 }],
       onCreated,
+      onRemoved: event(),
     },
     scripting: {
       executeScript: async ({ func }) => {

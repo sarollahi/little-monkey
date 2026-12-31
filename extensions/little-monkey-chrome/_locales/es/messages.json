@@ -94,5 +94,34 @@
   },
   "pageChanged": {
     "message": "La página ha cambiado. Comprueba qué se envía y vuelve a enviar."
+  },
+  "connectTab": {
+    "message": "Conectar esta pestaña"
+  },
+  "disconnectTab": {
+    "message": "Desconectar"
+  },
+  "tabConnected": {
+    "message": "Conectada: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "La pestaña conectada se cerró o muestra un sitio que no has permitido."
+  },
+  "noTab": {
+    "message": "Ninguna pestaña conectada"
+  },
+  "connectHint": {
+    "message": "Para conectar una página web, haz clic primero en el icono de Little Monkey en ella."
+  },
+  "siteDeclined": {
+    "message": "La pestaña no se conectó porque no permitiste su sitio."
+  },
+  "panelHint": {
+    "message": "Allí el agente trabaja en esta pestaña y ve lo que cambia. La pregunta de abajo solo lleva el texto de la página."
   }
 }

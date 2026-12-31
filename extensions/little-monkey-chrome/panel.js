@@ -1,4 +1,3 @@
-import { mountBinding } from "./tab-session.js";
 /**
  * A chat beside the page. The app has it and does all the work; this shows
  * what the app tells, and passes on what the user writes. A question of the
@@ -6,6 +5,7 @@ import { mountBinding } from "./tab-session.js";
  */
 import { markdown } from "./markdown.js";
 import { pageForQuestion } from "./page.js";
+import { mountBinding } from "./tab-session.js";
 
 /** The app may be starting, and then has not heard of this panel yet. */
 const ASK_AGAIN = 3000;
@@ -20,7 +20,7 @@ find("text").setAttribute("aria-label", text("write"));
 
 /** The window with the page. This may be a window of its own; see popup.js. */
 const windowId = Number(new URLSearchParams(location.search).get("beside")) || (await chrome.windows.getCurrent()).id;
-const binding = await mountBinding(windowId);
+const binding = await mountBinding(windowId, text);
 const kept = `chat${windowId}`;
 const panel = crypto.randomUUID();
 let chat = (await chrome.storage.session.get(kept))[kept] ?? null;
@@ -163,11 +163,8 @@ find("write").addEventListener("submit", async (event) => {
   find("send").disabled = true;
   find("wrong").textContent = "";
   try {
+    if (!chat) await binding.connectAllowed();
     const scope = await binding.scope();
-    if (!scope && !find("withPage").checked && !chat) {
-      find("wrong").textContent = "Connect a tab or include the page text before starting a browser chat.";
-      return;
-    }
     const along = scope ? null : await readPage();
     if (along === undefined) {
       await lookAtPage();
@@ -199,8 +196,14 @@ const pass = (op) => async () => {
 find("stop").addEventListener("click", pass("stop"));
 find("show").addEventListener("click", pass("show"));
 find("answerInApp").addEventListener("click", pass("show"));
+find("detach").addEventListener("click", async () => {
+  await binding.detach();
+  await tell("detach");
+  await lookAtPage();
+});
 find("newChat").addEventListener("click", async () => {
   await binding.detach();
+  await tell("detach");
   await lookAtPage();
   left = chat;
   expecting = false;
@@ -213,7 +216,6 @@ find("newChat").addEventListener("click", async () => {
   find("text").focus();
 });
 
-find("detach").onclick = () => find("newChat").click();
 connect();
 const { connected } = await chrome.runtime.sendMessage({ type: "status" });
 find("missing").hidden = connected;

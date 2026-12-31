@@ -94,5 +94,34 @@
   },
   "pageChanged": {
     "message": "The page changed. Look at what goes along, then send again."
+  },
+  "connectTab": {
+    "message": "Connect this tab"
+  },
+  "disconnectTab": {
+    "message": "Disconnect"
+  },
+  "tabConnected": {
+    "message": "Connected: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "The connected tab was closed, or shows a site that you have not allowed."
+  },
+  "noTab": {
+    "message": "No tab connected"
+  },
+  "connectHint": {
+    "message": "To connect a web page, click the Little Monkey icon on it first."
+  },
+  "siteDeclined": {
+    "message": "The tab was not connected, because you did not allow its site."
+  },
+  "panelHint": {
+    "message": "There the agent works in this tab and sees what changes. The question below only takes the text of the page along."
   }
 }

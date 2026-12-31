@@ -94,5 +94,34 @@
   },
   "pageChanged": {
     "message": "A página mudou. Veja o que será enviado e envie de novo."
+  },
+  "connectTab": {
+    "message": "Conectar esta aba"
+  },
+  "disconnectTab": {
+    "message": "Desconectar"
+  },
+  "tabConnected": {
+    "message": "Conectada: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "A aba conectada foi fechada ou mostra um site que você não permitiu."
+  },
+  "noTab": {
+    "message": "Nenhuma aba conectada"
+  },
+  "connectHint": {
+    "message": "Para conectar uma página da web, clique antes no ícone do Little Monkey nela."
+  },
+  "siteDeclined": {
+    "message": "A aba não foi conectada porque você não permitiu o site dela."
+  },
+  "panelHint": {
+    "message": "Ali o agente trabalha nesta aba e vê o que muda. A pergunta abaixo leva só o texto da página."
   }
 }

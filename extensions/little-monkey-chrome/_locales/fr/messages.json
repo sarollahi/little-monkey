@@ -94,5 +94,34 @@
   },
   "pageChanged": {
     "message": "La page a changé. Vérifiez ce qui est joint, puis renvoyez."
+  },
+  "connectTab": {
+    "message": "Connecter cet onglet"
+  },
+  "disconnectTab": {
+    "message": "Déconnecter"
+  },
+  "tabConnected": {
+    "message": "Connecté : $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "L'onglet connecté a été fermé ou affiche un site que vous n'avez pas autorisé."
+  },
+  "noTab": {
+    "message": "Aucun onglet connecté"
+  },
+  "connectHint": {
+    "message": "Pour connecter une page web, cliquez d'abord sur l'icône de Little Monkey sur celle-ci."
+  },
+  "siteDeclined": {
+    "message": "L'onglet n'a pas été connecté, car vous n'avez pas autorisé son site."
+  },
+  "panelHint": {
+    "message": "L'agent y travaille dans cet onglet et voit ce qui change. La question ci-dessous ne joint que le texte de la page."
   }
 }

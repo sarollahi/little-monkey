@@ -35,6 +35,7 @@ find("missing").hidden = state.connected;
 if (state.connected && tab) {
   const { windowId } = tab;
   find("beside").hidden = false;
+  find("besideHint").hidden = false;
   find("beside").addEventListener("click", async () => {
     await openPanel(windowId);
     window.close();

@@ -1486,6 +1486,7 @@ pub fn run() {
             chrome_bridge::chrome_extension_show_in_safari,
             chrome_bridge::chrome_panels_show,
             chrome_bridge::chrome_bind_chat,
+            chrome_bridge::chrome_unbind_chat,
             chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,
             cli_install::cli_install_set_enabled,
