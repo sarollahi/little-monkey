@@ -439,6 +439,7 @@ fn redact_json(tool: &str, value: &serde_json::Value) -> (serde_json::Value, boo
                             | ("edit_file", "old_string")
                             | ("edit_file", "new_string")
                             | ("run_shell", "command")
+                            | ("run_program", "source")
                             | ("browser_panel", "text")
                             | ("chrome_browser", "text")
                             | ("ios_simulator", "text")

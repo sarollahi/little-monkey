@@ -58,6 +58,43 @@ pub fn read_file(state: &AppState, args: &serde_json::Value) -> Result<String, S
     file_tools::read_for_agent(&resolved, path, range)
 }
 
+/// The same for a program (`run_program`), which works on the text itself: no
+/// line numbers and nothing left out. A file or range over `max_bytes` is an
+/// error, because half of it would look like all of it.
+pub fn read_plain(
+    state: &AppState,
+    args: &serde_json::Value,
+    max_bytes: usize,
+) -> Result<String, String> {
+    let path = args["path"].as_str().unwrap_or_default();
+    let (resolved, _) = workspace::resolve_path_and_root(state, path)?;
+    if !resolved.is_file() {
+        return Err(format!("'{path}' is not a file"));
+    }
+    let range = file_tools::LineRange::from_args(
+        line_argument(args, "start_line")?,
+        line_argument(args, "end_line")?,
+    )?;
+    let size = resolved
+        .metadata()
+        .map_err(|error| format!("Failed to read '{path}': {error}"))?
+        .len();
+    if size > file_tools::READ_MAX_FILE_BYTES {
+        return Err(format!(
+            "'{path}' is too large to read ({size} bytes; the limit is {}). Use grep to find the part you need.",
+            file_tools::READ_MAX_FILE_BYTES
+        ));
+    }
+    let text = file_tools::read_raw(&resolved, path, range)?;
+    if text.len() > max_bytes {
+        return Err(format!(
+            "'{path}' has {} bytes here; a program can take {max_bytes} at once. Read it in parts with start_line and end_line, or use grep.",
+            text.len()
+        ));
+    }
+    Ok(text)
+}
+
 /// A line number that is present but unusable is an error, not a silent read of
 /// the whole file the model did not ask for.
 fn line_argument(args: &serde_json::Value, name: &str) -> Result<Option<i64>, String> {

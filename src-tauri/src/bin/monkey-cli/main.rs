@@ -45,6 +45,7 @@ mod ollama_api;
 mod peers_cli;
 mod page_check;
 mod permission;
+mod program_tool;
 mod remote_tools;
 mod plugins_cli;
 mod processes_cli;

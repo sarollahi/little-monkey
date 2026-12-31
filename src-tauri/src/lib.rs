@@ -330,6 +330,9 @@ pub mod background_shell;
 // The same for a turn in the resident runner, which ends with its answer: each
 // command gets a supervisor process of its own.
 pub mod runner_shell;
+// The JavaScript engine behind `run_program`: a model's short program that uses
+// other tools, kept away from everything else.
+pub mod program_runtime;
 // The process-table lifecycle every bounded agent-controlled execution shares:
 // the verify runner, the hook runner and the sandbox run, which were bounded by
 // a resource controller long before any of them had a row.
