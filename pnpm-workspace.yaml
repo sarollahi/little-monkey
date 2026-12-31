@@ -25,8 +25,10 @@ overrides:
   # transitive too. mermaid asks only for dompurify ^3.4.17 and jsdom 27 only
   # for ws ^8.18.3, so both parents' ranges already admit the fixes but leave
   # the lockfile on vulnerable pins. dompurify 3.5.0 fixes GHSA-hrxw-jjj6-2g2j
-  # and GHSA-qm7q-q8h9-jg8q; ws 8.23.0 fixes GHSA-37g9-w4hg-h9qr.
-  ws: ^8.23.0
+  # and GHSA-qm7q-q8h9-jg8q; ws 8.23.0 fixes GHSA-37g9-w4hg-h9qr, 8.23.2 fixes
+  # GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr, and 8.23.4 fixes
+  # GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525.
+  ws: ^8.23.4
   # Transitive again, with fixes inside the ranges their parents already accept.
   # es-toolkit (under mermaid) ships in the app: 1.53.1 fixes
   # GHSA-mc5p-3gj7-h877. postcss-selector-parser 7.1.8 above fixes

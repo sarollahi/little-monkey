@@ -2076,9 +2076,9 @@ fn configure_connection(connection: &Connection) -> LedgerResult<()> {
     connection.set_limit(Limit::SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 4_096)?;
     connection.set_limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER, 512)?;
     connection.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 32)?;
+    crate::sqlite_start::use_wal(connection)?;
     connection.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = FULL;
+        "PRAGMA synchronous = FULL;
          PRAGMA foreign_keys = ON;
          PRAGMA trusted_schema = OFF;
          PRAGMA recursive_triggers = ON;
