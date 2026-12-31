@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Actúa allí en tu nombre, con tu sesión iniciada. La app te sigue preguntando por sus pasos."
   },
+  "allowAll": {
+    "message": "Dejar que el agente use todos los sitios web"
+  },
+  "allowAllHint": {
+    "message": "Así ve qué páginas tienes abiertas, sin preguntar por cada sitio nuevo. La app te sigue preguntando por sus pasos."
+  },
   "openPanel": {
     "message": "Abrir junto a la página"
   },

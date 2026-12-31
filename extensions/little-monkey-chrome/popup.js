@@ -9,7 +9,10 @@ const tell = (message) => chrome.runtime.sendMessage(message);
 document.documentElement.lang = chrome.i18n.getUILanguage();
 for (const element of document.querySelectorAll("[data-text]")) element.textContent = text(element.dataset.text);
 
-const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+/** In a window of its own there is only the question, and no page beside it. */
+const asks = location.search === "?asks";
+document.documentElement.classList.toggle("asks", asks);
+const [tab] = asks ? [] : await chrome.tabs.query({ active: true, currentWindow: true });
 const site = tab?.url ? siteOf(tab.url) : null;
 
 if (site) {
@@ -21,6 +24,22 @@ if (site) {
     // Chrome asks the user once more, and may close this popup for it.
     if (target.checked) target.checked = await chrome.permissions.request(change);
     else await chrome.permissions.remove(change);
+  });
+}
+
+const everywhere = { origins: ["http://*/*", "https://*/*"] };
+if (!asks) {
+  find("everywhere").hidden = false;
+  const all = find("allAllowed");
+  const { origins } = everywhere;
+  all.checked = await chrome.permissions.contains({ origins });
+  // One site cannot be taken out of all of them.
+  find("allowed").disabled = all.checked;
+  all.addEventListener("change", async () => {
+    if (all.checked) all.checked = await chrome.permissions.request(everywhere);
+    else await chrome.permissions.remove(everywhere);
+    find("allowed").disabled = all.checked;
+    if (site) find("allowed").checked = await chrome.permissions.contains({ origins: [site.pattern] });
   });
 }
 

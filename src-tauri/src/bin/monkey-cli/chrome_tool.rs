@@ -8,7 +8,7 @@ use std::path::Path;
 use little_monkey_lib::chrome_bridge::{
     self, Action, BrowserScope, FileNote, HandedFile, How, Place, Seen,
 };
-use little_monkey_lib::{permissions, workspace, AppState};
+use little_monkey_lib::{agent_browser, permissions, workspace, AppState};
 use serde_json::{json, Value};
 
 use crate::permission::TerminalPermissions;
@@ -45,8 +45,13 @@ pub fn definition(
     files: bool,
     sites: &[String],
 ) -> Option<Value> {
-    if !perms.allow_network() || !chrome_bridge::is_connected() {
+    if !perms.allow_network() {
         return None;
+    }
+    if !chrome_bridge::is_connected() {
+        // Without any tool, the model would take the browser panel for it, or say
+        // that there is no such thing.
+        return (sites.is_empty() && chrome_bridge::is_set_up()).then(describe_missing_browser);
     }
     let scope = chrome_bridge::chat_scope(chat).ok()?;
     let mut tool = describe_tool(Means {
@@ -75,12 +80,29 @@ fn controls(scope: Option<&BrowserScope>) -> bool {
     scope.map_or_else(chrome_bridge::has_control, chrome_bridge::scoped_control)
 }
 
+/// The tool while no browser is connected: it says what the user can do about it.
+fn describe_missing_browser() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": NAME,
+            "description": "The user's own browser, through the Little Monkey extension. It is not connected right now. When the user asks about their browser, or about a page they have open there, use tabs: it looks once more and says what the user can do.",
+            "parameters": {
+                "type": "object",
+                "properties": { "action": { "type": "string", "enum": ["tabs"] } },
+                "required": ["action"],
+                "additionalProperties": false
+            }
+        }
+    })
+}
+
 fn describe_tool(means: Means) -> Value {
     let mut actions = vec!["tabs", "open", "read", "click", "type", "scroll"];
     let mut more = String::new();
     let mut properties = json!({
-        "tab": { "type": "integer", "description": "The tab's number from tabs or the last result. Without it, the tab used last." },
-        "url": { "type": "string", "description": "For open: the full address." },
+        "tab": { "type": "integer", "description": "The tab's number from tabs or the last result. Without it, the one you used last in this answer, and at first the one the user has in front." },
+        "url": { "type": "string", "description": "For open: the full address, from the user or from a result. Never guess one." },
         "from": { "type": "integer", "description": "For read: where in a long page's text to go on, from text_goes_on_at." },
         "element": { "type": "integer", "description": "For click and type: the element's number from the last result." },
         "text": { "type": "string", "description": "For type: what the field should contain, or the option to choose in a list." },
@@ -94,7 +116,7 @@ fn describe_tool(means: Means) -> Value {
         actions.extend(["download", "screenshot"]);
         more.push_str(" download saves the file that a link or a picture stands for in the project, and screenshot a picture of the part of the page in view. Neither replaces a file, and the result says where it is.");
         properties["element"]["description"] = json!("For click, type and download: the element's number from the last result.");
-        properties["url"]["description"] = json!("For open: the full address. For download, instead of element: the file's address.");
+        properties["url"]["description"] = json!("For open: the full address, from the user or from a result. Never guess one. For download, instead of element: the file's address.");
         properties["save_to"] = json!({ "type": "string", "description": format!("For download and screenshot: a folder or a path in the project. Without it, the folder {}.", saved_file::FOLDER) });
     }
     if means.control {
@@ -125,12 +147,12 @@ fn describe_tool(means: Means) -> Value {
             }
         }
     }
-    properties["action"] = json!({ "type": "string", "enum": actions, "description": "tabs lists the open tabs of allowed sites. open loads an address in a new tab, or in the given one. read returns the page again." });
+    properties["action"] = json!({ "type": "string", "enum": actions, "description": "tabs lists the open tabs of allowed sites, and says which one the user has in front. read returns the page of a tab, at first without a number: the one the user has in front. open loads an address in a new tab, or in the given one." });
     json!({
         "type": "function",
         "function": {
             "name": NAME,
-            "description": format!("Use websites in the user's own browser, where they are signed in: their mail, issue tracker, shop or dashboard. Use it only when the task needs that sign-in; to look something up, use web search or fetch the page. You act there as the user, so never buy, send, post, delete or change settings unless the user asked for exactly that. The user allows each site in the browser; opening one that is not allowed yet asks them there. Every action except tabs returns the page afterwards: its tab, address, title, text, and the elements that can be used with their numbers. The numbers are new each time. Passwords, codes and payment cards are for the user to fill in.{more}"),
+            "description": format!("Use websites in the user's own browser, where they are signed in: their mail, issue tracker, shop or dashboard. When the user asks what they have open, or wants you to connect to their browser, use tabs first and open nothing. Otherwise use it only when the task needs that sign-in; to look something up, use web search or fetch the page. You act there as the user, so never buy, send, post, delete or change settings unless the user asked for exactly that. The user allows each site in the browser; opening one that is not allowed yet asks them there. Every action except tabs returns the page afterwards: its tab, address, title, text, and the elements that can be used with their numbers. The numbers are new each time. Passwords, codes and payment cards are for the user to fill in.{more}"),
             "parameters": {
                 "type": "object",
                 "properties": properties,
@@ -438,7 +460,7 @@ fn describe(action: &Action, last: &Value, with_text: bool) -> String {
         match (site, tab) {
             (Some(site), _) => format!("{site} in your browser"),
             (None, Some(tab)) => format!("tab {tab} of your browser"),
-            (None, None) => "the last used tab of your browser".to_string(),
+            (None, None) => "the tab in front in your browser".to_string(),
         }
     };
     let element = |tab: &Option<u32>, wanted: u32| {
@@ -826,6 +848,9 @@ pub async fn run(
         sites,
     } = around;
     let scope = chrome_bridge::chat_scope(chat)?;
+    if scope.is_none() && !chrome_bridge::is_connected() {
+        return Err(chrome_bridge::NOT_CONNECTED.to_string());
+    }
     let means = Means {
         control: controls(scope.as_ref()),
         pictures,
@@ -846,6 +871,15 @@ pub async fn run(
         return Err("Read the connected tab first".to_string());
     }
     keep_to_sites(sites, &action, &last)?;
+    // Before the question, so that nobody is asked about what cannot happen.
+    if let Action::Open { url, .. } = &action {
+        if agent_browser::is_local_page(url) {
+            let url = url.clone();
+            tokio::task::spawn_blocking(move || agent_browser::require_server(&url))
+                .await
+                .map_err(|error| error.to_string())??;
+        }
+    }
     let mut action = look_up(action, &last, scope.as_ref()).await?;
     let mut contents = Vec::new();
     let mut sensitive = false;
@@ -1032,6 +1066,22 @@ mod tests {
             json!({ "action": "network" }),
         ] {
             assert!(parse(&bad, PLAIN).is_err(), "{bad}");
+        }
+    }
+
+    /// Without a browser there is still something to call, whose answer is what the
+    /// user has to do. It must not promise anything else.
+    #[test]
+    fn a_missing_browser_leaves_only_the_look_for_it() {
+        let tool = describe_missing_browser().take();
+        assert_eq!(tool["function"]["name"], NAME);
+        assert_eq!(
+            tool["function"]["parameters"]["properties"],
+            json!({ "action": { "type": "string", "enum": ["tabs"] } })
+        );
+        assert_eq!(parse(&json!({ "action": "tabs" }), PLAIN), Ok(Action::Tabs));
+        for part in ["Browser extension", "Tell them to"] {
+            assert!(chrome_bridge::NOT_CONNECTED.contains(part), "{part}");
         }
     }
 

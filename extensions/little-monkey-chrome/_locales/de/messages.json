@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Er handelt dort in deinem Namen und mit deiner Anmeldung. Die App fragt dich trotzdem zu seinen Schritten."
   },
+  "allowAll": {
+    "message": "Den Agenten jede Website verwenden lassen"
+  },
+  "allowAllHint": {
+    "message": "Er sieht dann, welche Seiten du offen hast, ohne bei jeder neuen Website zu fragen. Die App fragt dich trotzdem zu seinen Schritten."
+  },
   "openPanel": {
     "message": "Neben der Seite öffnen"
   },

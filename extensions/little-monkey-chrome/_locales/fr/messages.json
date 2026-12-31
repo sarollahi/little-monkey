@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Il y agit en votre nom, avec votre connexion. L'application vous consulte toujours sur ses actions."
   },
+  "allowAll": {
+    "message": "Laisser l'agent utiliser tous les sites web"
+  },
+  "allowAllHint": {
+    "message": "Il voit alors quelles pages vous avez ouvertes, sans demander pour chaque nouveau site. L'application vous consulte toujours sur ses actions."
+  },
   "openPanel": {
     "message": "Ouvrir à côté de la page"
   },

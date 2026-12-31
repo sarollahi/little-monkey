@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Di sana ia bertindak atas nama Anda, dengan login Anda. Aplikasi tetap menanyakan langkah-langkahnya kepada Anda."
   },
+  "allowAll": {
+    "message": "Izinkan agen memakai semua situs web"
+  },
+  "allowAllHint": {
+    "message": "Ia lalu melihat halaman mana yang Anda buka, tanpa bertanya untuk setiap situs baru. Aplikasi tetap menanyakan langkah-langkahnya kepada Anda."
+  },
   "openPanel": {
     "message": "Buka di samping halaman"
   },
