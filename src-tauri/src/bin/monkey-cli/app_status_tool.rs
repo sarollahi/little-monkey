@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use little_monkey_lib::mcp::{McpServerEntry, McpTransport};
 use little_monkey_lib::run_ledger::{RunLedger, StoredRun};
-use little_monkey_lib::run_protocol::{ModelTargetSnapshot, RunEvent, RunEventEnvelope};
+use little_monkey_lib::run_protocol::{ModelTargetSnapshot, RunEvent, RunEventEnvelope, RunStatus};
 use little_monkey_lib::AppState;
 use serde_json::{json, Value};
 
@@ -25,11 +25,20 @@ pub const NAMES: [&str; 3] = ["list_runs", "read_run", "list_mcp_servers"];
 
 const DEFAULT_RUNS: usize = 10;
 const MAX_RUNS: usize = 30;
-/// How far back the list looks for runs of the open folders.
-const RUNS_LOOKED_AT: usize = 300;
+/// How far back the list looks for runs of the open folders. It says so when there
+/// is more.
+const RUNS_LOOKED_AT: usize = 1_000;
 const EVENTS_PER_READ: usize = 500;
 const MAX_STEPS: usize = 80;
 const MAX_REASON_CHARS: usize = 400;
+const ACTIVE: [RunStatus; 5] = [
+    RunStatus::Queued,
+    RunStatus::Running,
+    RunStatus::WaitingForPermission,
+    RunStatus::Paused,
+    RunStatus::Cancelling,
+];
+const FAILED: [RunStatus; 2] = [RunStatus::Failed, RunStatus::NeedsReconciliation];
 
 pub fn definitions() -> Vec<Value> {
     let tool = |name: &str, description: &str, properties: Value, required: Value| {
@@ -98,6 +107,7 @@ pub async fn run(
         paths: DaemonPaths::resolve()?,
         folders: open_folders(state)?,
         this_run: perms.event_sink().map(|sink| sink.run_id()),
+        look_at: RUNS_LOOKED_AT,
     };
     if name == NAMES[0] {
         runs.list(
@@ -163,6 +173,7 @@ struct Runs {
     paths: DaemonPaths,
     folders: Vec<PathBuf>,
     this_run: Option<String>,
+    look_at: usize,
 }
 
 impl Runs {
@@ -173,14 +184,31 @@ impl Runs {
     /// A run belongs here if every folder it could use is open, so that nothing
     /// is said about a folder that is not. A chat without a folder has the runs
     /// without one.
-    fn in_scope(&self, run: &StoredRun) -> bool {
-        match &run.spec.workspace {
-            None => self.folders.is_empty(),
-            Some(workspace) => workspace.roots.iter().all(|root| {
-                self.folders
-                    .contains(&real_path(Path::new(&root.canonical_path)))
-            }),
+    fn in_scope(&self, ledger: &RunLedger, run: &StoredRun) -> Result<bool, String> {
+        let Some(workspace) = &run.spec.workspace else {
+            return Ok(self.folders.is_empty());
+        };
+        let open = |path: &Path| self.folders.contains(&real_path(path));
+        let mut elsewhere = workspace
+            .roots
+            .iter()
+            .map(|root| root.canonical_path.as_str())
+            .filter(|path| !open(Path::new(path)))
+            .peekable();
+        if elsewhere.peek().is_none() {
+            return Ok(true);
         }
+        // A job that a GitHub trigger started works in a worktree of the project,
+        // which the runner keeps in a folder of its own.
+        let worktree = ledger
+            .owned_worktree(&run.spec.run_id)
+            .map_err(|error| error.to_string())?;
+        let Some((worktree, git_dir)) = worktree else {
+            return Ok(false);
+        };
+        let git_dir = Path::new(&git_dir);
+        let of_an_open_folder = git_dir.ends_with(".git") && git_dir.parent().is_some_and(open);
+        Ok(of_an_open_folder && elsewhere.all(|path| path == worktree))
     }
 
     /// The background runner's side of the runs that have not ended.
@@ -200,27 +228,29 @@ impl Runs {
         let max = max.map_or(DEFAULT_RUNS, |max| max.clamp(1, MAX_RUNS as u64) as usize);
         let ledger = self.ledger()?;
         let jobs = self.jobs()?;
-        let mut found: Vec<StoredRun> = ledger
-            .list_runs(RUNS_LOOKED_AT, false)
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .filter(|run| match state {
-                "active" => !run.status.is_terminal(),
-                "failed" => {
-                    run.status.is_terminal()
-                        && !matches!(token(&run.status).as_str(), "succeeded" | "cancelled")
-                }
-                _ => true,
-            })
-            .filter(|run| self.in_scope(run))
-            .collect();
+        let looked_at = match state {
+            "active" => ledger.list_runs_with_status(&ACTIVE, self.look_at),
+            "failed" => ledger.list_runs_with_status(&FAILED, self.look_at),
+            _ => ledger.list_runs(self.look_at, false),
+        }
+        .map_err(|error| error.to_string())?;
+        let looked_back_to = looked_at
+            .last()
+            .filter(|_| looked_at.len() == self.look_at)
+            .and_then(|oldest| date(oldest.spec.created_at_ms));
+        let mut found = Vec::new();
+        for run in looked_at {
+            if self.in_scope(&ledger, &run)? {
+                found.push(run);
+            }
+        }
         let more = found.len().saturating_sub(max);
         found.truncate(max);
         let runs = found
             .iter()
             .map(|run| self.describe(&ledger, run, jobs.get(&run.spec.run_id)))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(json!({
+        let mut listed = json!({
             "covers": if self.folders.is_empty() {
                 "runs without a folder"
             } else {
@@ -228,7 +258,11 @@ impl Runs {
             },
             "runs": runs,
             "more": more,
-        }))
+        });
+        if let Some(date) = looked_back_to {
+            listed["not_looked_at"] = json!(format!("runs created before {date}"));
+        }
+        Ok(listed)
     }
 
     fn describe(
@@ -268,13 +302,16 @@ impl Runs {
 
     fn read(&self, run_id: &str) -> Result<Value, String> {
         let ledger = self.ledger()?;
+        // Does not say which: that a run of another folder exists is not this turn's
+        // business.
+        let missing = || format!("There is no run \"{run_id}\" here.");
         let run = ledger
             .load_run(run_id)
             .map_err(|error| error.to_string())?
-            .filter(|run| self.in_scope(run))
-            // Does not say which: that a run of another folder exists is not this
-            // turn's business.
-            .ok_or_else(|| format!("There is no run \"{run_id}\" here."))?;
+            .ok_or_else(missing)?;
+        if !self.in_scope(&ledger, &run)? {
+            return Err(missing());
+        }
         let mut described = self.describe(&ledger, &run, self.jobs()?.get(run_id))?;
         let mut course = Course::default();
         let mut after = 0;
@@ -399,7 +436,16 @@ impl Course {
 /// Why a run ended, unless it simply finished.
 fn end_reason(event: &RunEvent) -> Option<String> {
     match event {
-        RunEvent::Failed { code, message, .. } => Some(short(&format!("{code}: {message}"))),
+        RunEvent::Failed { code, message, .. } => {
+            // A turn that was stopped ends with the notice about it and then, after
+            // an empty line, what the model wrote: the answer of that chat.
+            let notice = message
+                .trim_start()
+                .split("\n\n")
+                .next()
+                .unwrap_or_default();
+            Some(short(&format!("{code}: {notice}")))
+        }
         RunEvent::Cancelled { reason } => reason.as_deref().map(short),
         RunEvent::NeedsReconciliation { reason, .. } => Some(short(reason)),
         _ => None,

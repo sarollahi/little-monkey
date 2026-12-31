@@ -1514,9 +1514,35 @@ impl RunLedger {
             "SELECT run_id FROM runs WHERE archived_at_ms IS NULL
              ORDER BY created_at_ms DESC, run_id DESC LIMIT ?1"
         };
+        self.load_listed(sql, [limit])
+    }
+
+    /// The newest runs whose status is one of `statuses`, without the archived
+    /// ones. One that has been waiting for a long time is found however many
+    /// other runs came after it.
+    pub fn list_runs_with_status(
+        &self,
+        statuses: &[RunStatus],
+        limit: usize,
+    ) -> LedgerResult<Vec<StoredRun>> {
+        let limit = bounded_limit(limit)?;
+        let marks = vec!["?"; statuses.len()].join(", ");
+        let sql = format!(
+            "SELECT run_id FROM runs WHERE archived_at_ms IS NULL AND status IN ({marks})
+             ORDER BY created_at_ms DESC, run_id DESC LIMIT {limit}"
+        );
+        let words = statuses.iter().map(|status| run_status_token(*status));
+        self.load_listed(&sql, rusqlite::params_from_iter(words))
+    }
+
+    fn load_listed(
+        &self,
+        sql: &str,
+        parameters: impl rusqlite::Params,
+    ) -> LedgerResult<Vec<StoredRun>> {
         let mut statement = self.connection.prepare(sql)?;
         let ids = statement
-            .query_map([limit], |row| row.get::<_, String>(0))?
+            .query_map(parameters, |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         ids.into_iter()
             .map(|run_id| {
@@ -1525,6 +1551,19 @@ impl RunLedger {
                 })
             })
             .collect()
+    }
+
+    /// The worktree that the resident runner made for this run alone, if it did:
+    /// its path, and the Git directory of the repository it belongs to.
+    pub fn owned_worktree(&self, run_id: &str) -> LedgerResult<Option<(String, String)>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT canonical_path, common_git_dir FROM worktree_leases WHERE run_id = ?1",
+                [run_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
     }
 
     /// Hides a terminal run from the default `list_runs` result without

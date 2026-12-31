@@ -4,7 +4,9 @@ use little_monkey_lib::run_protocol::{
 };
 
 use super::*;
+use crate::daemon::ledger::SharedLedger;
 use crate::durable_run::tests::spec;
+use crate::turn_limits;
 
 struct Home(PathBuf);
 
@@ -20,6 +22,7 @@ impl Home {
             paths: DaemonPaths::under(&self.0),
             folders: folders.iter().map(PathBuf::from).collect(),
             this_run: Some("run-now".to_string()),
+            look_at: RUNS_LOOKED_AT,
         }
     }
 
@@ -145,6 +148,93 @@ fn a_turn_learns_how_a_run_went_but_not_what_it_was_about() {
     for text in [list.to_string(), read.to_string()] {
         assert!(!text.contains("SECRET"), "{text}");
     }
+}
+
+/// Such a run keeps the model's progress report, or what it wrote again and again,
+/// behind the notice.
+#[test]
+fn a_stopped_run_gives_the_notice_and_not_what_the_model_wrote() {
+    let home = Home::new();
+    let runs = home.runs(&["/w"]);
+    for (index, notice) in [
+        turn_limits::round_limit_message(25),
+        turn_limits::repeat_message(Some("no such file")),
+        turn_limits::repeated_text_message(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = format!("run-{index}");
+        let mut events = begun();
+        events.push(RunEvent::Failed {
+            code: "stopped".to_string(),
+            message: format!("{notice}\n\nSECRET REPORT\n\nSECRET REST"),
+            retryable: false,
+        });
+        home.file(&id, &["/w"], events);
+        let read = runs.read(&id).unwrap();
+        assert_eq!(read["reason"], format!("stopped: {notice}"));
+    }
+    let list = runs.list("failed", None).unwrap();
+    assert_eq!(ids(&list).len(), 3);
+    assert!(!list.to_string().contains("SECRET"), "{list}");
+}
+
+#[test]
+fn a_run_in_its_own_worktree_belongs_to_the_project() {
+    let home = Home::new();
+    let worktree = "/runner/worktrees/job-1";
+    home.file("run-trigger", &[worktree], failed());
+    home.file("run-both", &[worktree, "/work/bank"], begun());
+    home.file("run-unknown", &["/runner/worktrees/job-2"], begun());
+    let mut ledger = SharedLedger::open(&home.runs(&[]).paths.ledger_db).unwrap();
+    let mut lease = |id: &str, run: &str, path: &str| {
+        let git_dir = "/work/shop/.git";
+        ledger
+            .record_worktree_lease(
+                id, run, "repo", git_dir, path, "branch", "oid", None, "active", 1,
+            )
+            .unwrap();
+    };
+    lease("lease-1", "run-trigger", worktree);
+    lease("lease-2", "run-both", "/runner/worktrees/job-1b");
+
+    let shop = home.runs(&["/work/shop"]);
+    assert_eq!(ids(&shop.list("all", None).unwrap()), ["run-trigger"]);
+    assert_eq!(shop.read("run-trigger").unwrap()["state"], "failed");
+    for folders in [&["/work/bank"][..], &["/work"], &["/work/shop/web"], &[]] {
+        let runs = home.runs(folders);
+        assert!(ids(&runs.list("all", None).unwrap()).is_empty());
+        assert!(runs.read("run-trigger").is_err());
+    }
+}
+
+#[test]
+fn a_run_that_waits_is_found_however_many_came_after_it() {
+    let home = Home::new();
+    // The same time for all, so the later name is the newer run.
+    home.file("run-a-waits", &["/w"], begun());
+    home.file("run-b-bad", &["/w"], failed());
+    home.file("run-c-elsewhere", &["/other"], failed());
+    let mut runs = home.runs(&["/w"]);
+    let all = runs.list("all", None).unwrap();
+    assert_eq!(ids(&all), ["run-b-bad", "run-a-waits"]);
+    assert_eq!(all["not_looked_at"], Value::Null);
+
+    runs.look_at = 1;
+    assert_eq!(ids(&runs.list("active", None).unwrap()), ["run-a-waits"]);
+    let all = runs.list("all", None).unwrap();
+    assert!(ids(&all).is_empty());
+    assert_eq!(
+        all["not_looked_at"],
+        "runs created before 1970-01-01T00:00:01Z"
+    );
+
+    runs.look_at = 2;
+    assert_eq!(ids(&runs.list("failed", None).unwrap()), ["run-b-bad"]);
+    let mut ledger = runs.ledger().unwrap();
+    ledger.archive_run("run-b-bad", 5_000).unwrap();
+    assert!(ids(&runs.list("failed", None).unwrap()).is_empty());
 }
 
 #[test]
