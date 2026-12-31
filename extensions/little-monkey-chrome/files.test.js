@@ -20,7 +20,7 @@ it("is brought along by the app in full", () => {
 it("has every text it uses, in every language", () => {
   const used = [
     ...[...(read("popup.html") + read("panel.html")).matchAll(/data-text="(\w+)"/g)].map(([, key]) => key),
-    ...[...(read("popup.js") + read("panel.js")).matchAll(/\btext\(([^)]*)\)/g)].flatMap(([, inside]) => [...inside.matchAll(/"(\w+)"/g)].map(([, key]) => key)),
+    ...[...(read("popup.js") + read("panel.js") + read("tab-session.js")).matchAll(/\btext\(([^)]*)\)/g)].flatMap(([, inside]) => [...inside.matchAll(/"(\w+)"/g)].map(([, key]) => key)),
     "description",
   ];
   expect(new Set(Object.keys(texts.en))).toEqual(new Set(used));

@@ -94,5 +94,31 @@
   },
   "pageChanged": {
     "message": "Halaman berubah. Periksa apa yang disertakan, lalu kirim lagi."
+  },
+  "connectTab": {
+    "message": "Hubungkan tab ini"
+  },
+  "disconnectTab": {
+    "message": "Putuskan"
+  },
+  "tabConnected": {
+    "message": "Terhubung: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "Tab yang terhubung ditutup, atau menampilkan situs yang belum Anda izinkan."
+  },
+  "noTab": {
+    "message": "Tidak ada tab yang terhubung"
+  },
+  "connectHint": {
+    "message": "Untuk menghubungkan halaman web, klik dulu ikon Little Monkey di halaman itu."
+  },
+  "siteDeclined": {
+    "message": "Tab tidak dihubungkan karena Anda tidak mengizinkan situsnya."
   }
 }

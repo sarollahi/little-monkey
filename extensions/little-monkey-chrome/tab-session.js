@@ -1,96 +1,121 @@
+/**
+ * Ties a chat beside a page to one tab, so that the agent works in the page the
+ * user pointed at, whatever tab is in front later. The panel writes down which
+ * tab that is; what arrives from the app can only name it, never choose it.
+ */
 import { siteOf } from "./site.js";
 
-const key = (id) => "binding:" + id;
-async function granted(tab, origin) {
-  const found = await chrome.tabs.get(tab).catch(() => null);
-  const site = siteOf(found?.url);
-  if (!site || new URL(found.url).origin !== origin ||
-      !await chrome.permissions.contains({ origins: [site.pattern] })) {
-    throw new Error("Connected tab closed, changed site, or lost permission. Reconnect it explicitly.");
-  }
-  return { tab, title: found.title || found.url, url: found.url };
+const recordOf = (id) => `binding:${id}`;
+const slotOf = (windowId) => `boundWindow:${windowId}`;
+
+/** What the agent is told once the user has ended the connection. The app knows
+ * it by this, see `SESSION_GONE` in chrome_bridge.rs. */
+const GONE = "Browser session disconnected";
+
+async function recorded(id) {
+  const key = recordOf(id);
+  return (await chrome.storage.session.get(key))[key] ?? null;
 }
 
-// Only the extension panel writes these records. A native request cannot add tabs.
+/** The tab while it shows a site that the user allowed, or null. It may have
+ * moved to another one: each site has its own permission, and that decides. */
+async function reachable(id) {
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  const site = siteOf(tab?.url);
+  return site && await chrome.permissions.contains({ origins: [site.pattern] }) ? tab : null;
+}
+
+/** A tab that is closed never comes back, so nothing stays connected to it. */
+export async function forgetTab(tab) {
+  const all = await chrome.storage.session.get(null);
+  const records = Object.keys(all).filter((key) => key.startsWith(recordOf("")) && all[key].tab === tab);
+  if (records.length) await chrome.storage.session.remove(records);
+}
+
+/** `action` on the connected tab, or the list of tabs that `action` asks for. */
 export async function resolveSession(scope, action) {
-  const handle = key(scope.id);
-  const record = (await chrome.storage.session.get(handle))[handle];
-  if (!record || record.tab !== scope.tab) throw new Error("Browser session disconnected.");
-  if (action.action === "tabs") return { tabs: [await granted(record.tab, record.origin)] };
-  if (action.tab != null && action.tab !== record.tab) throw new Error("Tab is outside this session.");
-  const found = await granted(record.tab, record.origin);
-  if (action.action === "open" && new URL(action.url).origin !== record.origin) {
-    throw new Error("Connect the destination site before navigating.");
+  const record = await recorded(scope.id);
+  if (!record || record.tab !== scope.tab) throw new Error(GONE);
+  if (action.tab != null && action.tab !== record.tab) {
+    throw new Error(`Tab ${action.tab} is not connected to this chat. Use tab ${record.tab}.`);
   }
-  return { ...action, tab: found.tab };
+  if (action.action !== "tabs") return { ...action, tab: record.tab };
+  const tab = await reachable(record.tab);
+  return { tabs: tab ? [{ tab: tab.id, title: tab.title, url: tab.url }] : [] };
 }
 
-export async function mountBinding(windowId) {
-  const slot = "boundWindow:" + windowId;
+export async function mountBinding(windowId, text) {
+  const slot = slotOf(windowId);
   const store = chrome.storage.session;
-  let id = (await store.get(slot))[slot];
-  let selected = null;
-  let candidate = null;
   const find = (name) => document.getElementById(name);
-  const status = find("sessionStatus");
-  const button = find("attach");
-  const disconnect = find("detach");
-  const showError = (error) => { status.textContent = error.message; };
+  let id = (await store.get(slot))[slot] ?? null;
+  let connected = null;
+  /** The tab in front, known before the click: asking for a site has to follow
+   * a click at once, or the browser refuses. */
+  let candidate = null;
+  let problem = "";
+
   async function refresh() {
-    const [active] = await chrome.tabs.query({ active: true, windowId });
-    candidate = active;
-    selected = null;
-    if (id) {
-      const record = (await store.get(key(id)))[key(id)];
-      if (record) selected = await granted(record.tab, record.origin).catch(() => null);
-    }
+    [candidate] = await chrome.tabs.query({ active: true, windowId });
+    const record = id && await recorded(id);
+    if (!record) id = null;
+    connected = record ? await reachable(record.tab) : null;
+    const can = Boolean(siteOf(candidate?.url));
     find("withPage").closest("label").hidden = Boolean(id);
-    button.hidden = Boolean(id);
-    disconnect.hidden = !id;
-    button.disabled = !siteOf(active?.url);
-    status.textContent = selected ? "Connected: " + selected.title
-      : id ? "Tab unavailable. Disconnect to choose another tab."
-      : button.disabled ? "Click the extension icon on a web page to connect it." : "No tab connected";
-    status.title = selected?.url || "";
+    find("attach").hidden = Boolean(id);
+    find("attach").disabled = !can;
+    find("detach").hidden = !id;
+    find("sessionStatus").textContent = connected ? text("tabConnected", connected.title || connected.url)
+      : id ? text("tabLost")
+      : problem || text(can ? "noTab" : "connectHint");
+    find("sessionStatus").title = connected?.url ?? "";
   }
+
   async function detach() {
-    if (id) await store.remove([key(id), slot]);
+    if (id) await store.remove([recordOf(id), slot]);
     id = null;
+    problem = "";
     await refresh();
   }
-  button.onclick = async () => {
+
+  find("attach").addEventListener("click", async () => {
     const tab = candidate;
     const site = siteOf(tab?.url);
     if (!site) return;
-    try {
-      if (!await chrome.permissions.request({ origins: [site.pattern] })) throw new Error("Site access declined.");
-      const record = { tab: tab.id, origin: new URL(tab.url).origin };
-      await granted(record.tab, record.origin);
+    const allowed = await chrome.permissions.request({ origins: [site.pattern] }).catch(() => false);
+    problem = allowed ? "" : text("siteDeclined");
+    if (allowed) {
       id = crypto.randomUUID();
-      await store.set({ [slot]: id, [key(id)]: record });
-      await refresh();
-    } catch (error) { showError(error); }
-  };
-  disconnect.onclick = () => void detach().catch(showError);
-  const update = () => void refresh().catch(showError);
-  chrome.tabs.onActivated.addListener(update);
-  chrome.tabs.onUpdated.addListener((tab, info) => {
-    if (info.url || info.status === "complete") update();
+      await store.set({ [slot]: id, [recordOf(id)]: { tab: tab.id } });
+    }
+    await refresh();
   });
+
+  const update = () => void refresh();
+  chrome.tabs.onActivated.addListener(update);
   chrome.tabs.onRemoved.addListener(update);
-  chrome.permissions.onRemoved.addListener(update);
+  chrome.tabs.onUpdated.addListener((_, info) => {
+    if (info.url || info.title || info.status === "complete") update();
+  });
   chrome.permissions.onAdded.addListener(update);
-  chrome.runtime.onMessage.addListener((event) => { if (event.type === "status") update(); });
+  chrome.permissions.onRemoved.addListener(update);
+  // The popup asks this when it opens: a click on the icon tells the address of
+  // the page in front.
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id === chrome.runtime.id && message.type === "status") update();
+  });
   await refresh();
+
   return {
-    current: () => selected,
     connected: () => Boolean(id),
     detach,
+    /** What a message takes along, or null without a connection. It throws when
+     * the agent would find no page there. */
     async scope() {
       if (!id) return null;
       await refresh();
-      if (!selected) throw new Error("Reconnect the tab before sending.");
-      return { id, tab: selected.tab };
+      if (!connected) throw new Error(text("tabLost"));
+      return { id, tab: connected.id };
     },
   };
 }

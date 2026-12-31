@@ -1,4 +1,3 @@
-import { resolveSession } from "./tab-session.js";
 /**
  * Connects Chrome with the Little Monkey app on this computer. Chrome starts the
  * app's own small program for it (native messaging), so nothing listens on the
@@ -12,6 +11,7 @@ import {
 import { clickElement, putFiles, readPage, scrollPage, typeText } from "./page.js";
 import { connectInSafari, IN_SAFARI } from "./safari.js";
 import { siteOf } from "./site.js";
+import { forgetTab, resolveSession } from "./tab-session.js";
 
 const HOST = "com.littlemonkey.browser";
 const LOAD_TIMEOUT = 15000;
@@ -333,6 +333,8 @@ chrome.runtime.onConnect.addListener((panel) => {
     void tellApp({ type: "panel", panel: id, op: "close" });
   });
 });
+
+chrome.tabs.onRemoved.addListener((tab) => void forgetTab(tab));
 
 // It worked, so the same change counts again another time.
 chrome.storage.local.get("reloadedFor").then(({ reloadedFor }) => reloadedFor === EDITION && chrome.storage.local.remove("reloadedFor"));

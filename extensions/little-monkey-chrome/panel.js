@@ -1,4 +1,3 @@
-import { mountBinding } from "./tab-session.js";
 /**
  * A chat beside the page. The app has it and does all the work; this shows
  * what the app tells, and passes on what the user writes. A question of the
@@ -6,6 +5,7 @@ import { mountBinding } from "./tab-session.js";
  */
 import { markdown } from "./markdown.js";
 import { pageForQuestion } from "./page.js";
+import { mountBinding } from "./tab-session.js";
 
 /** The app may be starting, and then has not heard of this panel yet. */
 const ASK_AGAIN = 3000;
@@ -20,7 +20,7 @@ find("text").setAttribute("aria-label", text("write"));
 
 /** The window with the page. This may be a window of its own; see popup.js. */
 const windowId = Number(new URLSearchParams(location.search).get("beside")) || (await chrome.windows.getCurrent()).id;
-const binding = await mountBinding(windowId);
+const binding = await mountBinding(windowId, text);
 const kept = `chat${windowId}`;
 const panel = crypto.randomUUID();
 let chat = (await chrome.storage.session.get(kept))[kept] ?? null;
@@ -194,8 +194,14 @@ const pass = (op) => async () => {
 find("stop").addEventListener("click", pass("stop"));
 find("show").addEventListener("click", pass("show"));
 find("answerInApp").addEventListener("click", pass("show"));
+find("detach").addEventListener("click", async () => {
+  await binding.detach();
+  await tell("detach");
+  await lookAtPage();
+});
 find("newChat").addEventListener("click", async () => {
   await binding.detach();
+  await tell("detach");
   left = chat;
   expecting = false;
   await tell("close");

@@ -2204,6 +2204,14 @@ fn tool_call_id_for(round_index: usize, call_index: usize) -> String {
     format!("tool-{}-{}", round_index + 1, call_index + 1)
 }
 
+/// How the chat is connected to a tab of the user's browser as this turn begins.
+async fn begin_browser_turn(chat: &str) -> Result<little_monkey_lib::chrome_bridge::ChatTab, String> {
+    let chat = chat.to_string();
+    tokio::task::spawn_blocking(move || little_monkey_lib::chrome_bridge::begin_turn(&chat))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 /// The tool-calling loop itself, factored out of `run_turn` so the
 /// checkpoint's `end_impl` above can run unconditionally regardless of how
 /// this returns (a model error via `?`, the safety cap, or a plain answer).
@@ -2313,6 +2321,7 @@ async fn run_tool_loop(
             tools_vec.extend(dev_server_tool::definition(state, perms));
         }
         tools_vec.extend(browser_panel_tool::definition(options.pictures));
+        begin_browser_turn(&options.chat_id).await?;
         tools_vec.extend(chrome_tool::definition(
             &options.chat_id,
             perms,

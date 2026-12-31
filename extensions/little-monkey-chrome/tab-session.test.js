@@ -2,24 +2,32 @@ import { afterEach, expect, it, vi } from "vitest";
 import { resolveSession } from "./tab-session.js";
 
 const scope = { id: "owned", tab: 4 };
-function setup(url = "https://app.test/dashboard", allowed = true) {
+function setup({ url = "https://app.test/dashboard", allowed = ["https://app.test/*"] } = {}) {
   vi.stubGlobal("chrome", {
-    storage: { session: { get: async () => ({ "binding:owned": { tab: 4, origin: "https://app.test" } }) } },
-    permissions: { contains: async () => allowed },
-    tabs: { get: async () => ({ url, title: "Dashboard" }) },
+    storage: { session: { get: async (key) => (key === "binding:owned" ? { [key]: { tab: 4 } } : {}) } },
+    permissions: { contains: async ({ origins }) => origins.every((origin) => allowed.includes(origin)) },
+    tabs: { get: async (id) => ({ id, url, title: "Dashboard" }) },
   });
 }
 afterEach(() => vi.unstubAllGlobals());
-it("routes a read to the attached tab and refuses unrelated tabs", async () => {
+
+it("keeps every step on the connected tab", async () => {
   setup();
   expect(await resolveSession(scope, { action: "read" })).toEqual({ action: "read", tab: 4 });
-  await expect(resolveSession(scope, { action: "click", tab: 8 })).rejects.toThrow();
-  await expect(resolveSession({ ...scope, id: "gone" }, { action: "read" })).rejects.toThrow();
-  await expect(resolveSession(scope, { action: "open", url: "https://other.test" })).rejects.toThrow();
+  // Without a tab, a page would open somewhere the user did not point at.
+  expect(await resolveSession(scope, { action: "open", url: "https://app.test/a" })).toMatchObject({ tab: 4 });
+  await expect(resolveSession(scope, { action: "click", tab: 8 })).rejects.toThrow("Tab 8 is not connected");
 });
-it("fails closed after navigation or revocation", async () => {
-  setup("https://other.test");
-  await expect(resolveSession(scope, { action: "read" })).rejects.toThrow();
-  setup(undefined, false);
-  await expect(resolveSession(scope, { action: "tabs" })).rejects.toThrow();
+
+it("ends with the connection, and cannot be talked into another tab", async () => {
+  setup();
+  await expect(resolveSession({ ...scope, id: "gone" }, { action: "read" })).rejects.toThrow("Browser session disconnected");
+  await expect(resolveSession({ ...scope, tab: 8 }, { action: "read" })).rejects.toThrow("Browser session disconnected");
+});
+
+it("goes along to another site only when the user allowed that one, too", async () => {
+  setup({ url: "https://other.test/", allowed: ["https://app.test/*", "https://other.test/*"] });
+  expect(await resolveSession(scope, { action: "tabs" })).toEqual({ tabs: [{ tab: 4, title: "Dashboard", url: "https://other.test/" }] });
+  setup({ url: "https://other.test/" });
+  expect(await resolveSession(scope, { action: "tabs" })).toEqual({ tabs: [] });
 });
