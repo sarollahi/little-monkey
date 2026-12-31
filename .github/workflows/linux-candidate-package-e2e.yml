@@ -61,22 +61,22 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
-      # A connection that stalled took apt up to five minutes to give up, three
-      # times in one run. The last file in this folder wins, hence the name.
-      - name: Let apt give up on a stalled download after seconds
-        run: |
-          printf 'Acquire::%s;\n' 'Retries "3"' 'http::Timeout "15"' 'https::Timeout "15"' \
-            | sudo tee /etc/apt/apt.conf.d/zzz-stalled-downloads
-          apt-config dump Acquire::Retries Acquire::http::Timeout Acquire::https::Timeout
-
+      # Azure's mirror sometimes sends 100 kB/s to a runner on which all else is
+      # fast. That took 13 and 21 minutes instead of 10 seconds. What it has not
+      # sent by then comes from Ubuntu's own server, here and in the steps below.
       - name: Host prerequisites for real Tauri package build
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
-            librsvg2-dev patchelf build-essential xdg-utils unzip cmake \
-            clang libclang-dev ninja-build
+          packages=(libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+            build-essential xdg-utils unzip cmake clang libclang-dev ninja-build)
+          if ! { sudo timeout 60 apt-get update &&
+            sudo timeout 90 apt-get install -y --download-only "${packages[@]}"; }; then
+            echo "::notice::Azure's mirror is slow or failed, going on with Ubuntu's own server"
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
+            sudo apt-get update
+          fi
+          sudo apt-get install -y "${packages[@]}"
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
