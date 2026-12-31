@@ -315,6 +315,7 @@ pub mod config_revisions;
 mod login_path;
 mod sessions;
 pub mod session_mail;
+pub mod sqlite_start;
 pub mod skill_activation;
 mod skill_activation_commands;
 pub mod skill_learning;
