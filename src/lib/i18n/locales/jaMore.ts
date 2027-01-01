@@ -1076,6 +1076,7 @@ export const jaMore: Record<string, string> = {
   "Studio.backends": "リモートバックエンド",
   "Studio.backendAdd": "バックエンドを追加",
   "Studio.backendsEmpty": "なし。管理されたエンジンが上の重みファイルを実行します。自分で動かしている ComfyUI や、このマシンに GPU がない場合のホスト型画像 API を使うには、バックエンドを追加してください。",
+  "Studio.backendModelCountOne": "1 個のモデル",
   "Studio.backendModelCount": "{{count}} 個のモデル",
   "Studio.backend.title": "リモートバックエンドを追加",
   "Studio.backend.hint": "ここでは何もインストールされません。Studio が保存するのはアドレスと、ホスト型サービスの場合に使う保存済みのプロバイダーキーの指定だけです。このフォームにキーは入力しません。",

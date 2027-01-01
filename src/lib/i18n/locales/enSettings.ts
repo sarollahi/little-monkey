@@ -3498,6 +3498,7 @@ export const enSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "Supported",
   "RuntimeHubRuntimes.residentModels": "Resident models",
   "RuntimeHubRuntimes.inventory": "Inventory",
+  "RuntimeHubRuntimes.modelsOne": "1 model",
   "RuntimeHubRuntimes.models": "{{count}} models",
   "RuntimeHubRuntimes.lastChecked": "Last checked",
   "RuntimeHubRuntimes.loadModel": "Load a model in {{label}}",

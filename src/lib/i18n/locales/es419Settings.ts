@@ -2259,6 +2259,7 @@ export const es419Settings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "Compatible",
   "RuntimeHubRuntimes.residentModels": "Modelos cargados",
   "RuntimeHubRuntimes.inventory": "Inventario",
+  "RuntimeHubRuntimes.modelsOne": "1 modelo",
   "RuntimeHubRuntimes.models": "{{count}} modelos",
   "RuntimeHubRuntimes.lastChecked": "Última verificación",
   "RuntimeHubRuntimes.loadModel": "Cargar un modelo en {{label}}",

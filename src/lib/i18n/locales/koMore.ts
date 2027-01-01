@@ -1076,6 +1076,7 @@ export const koMore: Record<string, string> = {
   "Studio.backends": "원격 백엔드",
   "Studio.backendAdd": "백엔드 추가",
   "Studio.backendsEmpty": "없음. 관리형 엔진이 위의 가중치 파일을 실행합니다. 직접 운영하는 ComfyUI나, 이 컴퓨터에 GPU가 없을 때 호스팅된 이미지 API를 쓰려면 백엔드를 추가하세요.",
+  "Studio.backendModelCountOne": "모델 1개",
   "Studio.backendModelCount": "모델 {{count}}개",
   "Studio.backend.title": "원격 백엔드 추가",
   "Studio.backend.hint": "여기에서는 아무것도 설치되지 않습니다. Studio는 주소와, 호스팅된 서비스라면 어떤 저장된 공급자 키를 쓸지만 저장합니다. 이 양식에는 키를 입력하지 않습니다.",

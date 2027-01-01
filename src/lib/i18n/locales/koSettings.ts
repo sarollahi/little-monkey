@@ -2259,6 +2259,7 @@ export const koSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "지원됨",
   "RuntimeHubRuntimes.residentModels": "불러온 모델",
   "RuntimeHubRuntimes.inventory": "목록",
+  "RuntimeHubRuntimes.modelsOne": "모델 1개",
   "RuntimeHubRuntimes.models": "모델 {{count}}개",
   "RuntimeHubRuntimes.lastChecked": "마지막 확인",
   "RuntimeHubRuntimes.loadModel": "{{label}}에 모델 불러오기",

@@ -2259,6 +2259,7 @@ export const ptSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "Compatível",
   "RuntimeHubRuntimes.residentModels": "Modelos carregados",
   "RuntimeHubRuntimes.inventory": "Inventário",
+  "RuntimeHubRuntimes.modelsOne": "1 modelo",
   "RuntimeHubRuntimes.models": "{{count}} modelos",
   "RuntimeHubRuntimes.lastChecked": "Última verificação",
   "RuntimeHubRuntimes.loadModel": "Carregar um modelo em {{label}}",

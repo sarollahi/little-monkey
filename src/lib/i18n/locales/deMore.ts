@@ -1079,6 +1079,7 @@ export const deMore: Record<string, string> = {
   "Studio.backends": "Entfernte Backends",
   "Studio.backendAdd": "Backend hinzufügen",
   "Studio.backendsEmpty": "Keine. Die verwaltete Engine führt die Gewichtsdateien oben aus. Fügen Sie ein Backend hinzu, um ein selbst betriebenes ComfyUI oder, wenn dieser Computer keine GPU hat, eine gehostete Bild-API zu nutzen.",
+  "Studio.backendModelCountOne": "1 Modell",
   "Studio.backendModelCount": "{{count}} Modelle",
   "Studio.backend.title": "Entferntes Backend hinzufügen",
   "Studio.backend.hint": "Hier wird nichts installiert. Studio speichert nur die Adresse und bei einem gehosteten Endpunkt, welcher gespeicherte Anbieterschlüssel gilt. Ein Schlüssel wird in diesem Formular nicht eingegeben.",

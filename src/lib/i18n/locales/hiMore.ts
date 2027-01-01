@@ -1076,6 +1076,7 @@ export const hiMore: Record<string, string> = {
   "Studio.backends": "रिमोट बैकएंड",
   "Studio.backendAdd": "बैकएंड जोड़ें",
   "Studio.backendsEmpty": "कोई नहीं। प्रबंधित इंजन ऊपर की वेट फ़ाइलें चलाता है। अपना खुद का ComfyUI, या इस मशीन में GPU न होने पर कोई होस्टेड इमेज API इस्तेमाल करने के लिए बैकएंड जोड़ें।",
+  "Studio.backendModelCountOne": "1 मॉडल",
   "Studio.backendModelCount": "{{count}} मॉडल",
   "Studio.backend.title": "रिमोट बैकएंड जोड़ें",
   "Studio.backend.hint": "यहाँ कुछ भी इंस्टॉल नहीं होता। Studio केवल पता सहेजता है, और होस्टेड सेवा के लिए यह कि कौन-सी सहेजी गई प्रोवाइडर कुंजी इस्तेमाल करनी है। इस फ़ॉर्म में कोई कुंजी नहीं डाली जाती।",

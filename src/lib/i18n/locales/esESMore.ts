@@ -1077,6 +1077,7 @@ export const esESMore: Record<string, string> = {
   "Studio.backends": "Backends remotos",
   "Studio.backendAdd": "Añadir un backend",
   "Studio.backendsEmpty": "Ninguno. El motor gestionado ejecuta los archivos de pesos de arriba. Añade un backend para usar un ComfyUI propio o una API de imágenes alojada si este ordenador no tiene GPU.",
+  "Studio.backendModelCountOne": "1 modelo",
   "Studio.backendModelCount": "{{count}} modelos",
   "Studio.backend.title": "Añadir un backend remoto",
   "Studio.backend.hint": "Aquí no se instala nada. Studio solo guarda la dirección y, si es un servicio alojado, qué clave de proveedor ya guardada usar. En este formulario no se introduce ninguna clave.",

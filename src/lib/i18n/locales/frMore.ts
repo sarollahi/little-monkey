@@ -1078,6 +1078,7 @@ export const frMore: Record<string, string> = {
   "Studio.backends": "Backends distants",
   "Studio.backendAdd": "Ajouter un backend",
   "Studio.backendsEmpty": "Aucun. Le moteur géré exécute les fichiers de poids ci-dessus. Ajoutez un backend pour utiliser votre propre ComfyUI, ou une API d'images hébergée si cette machine n'a pas de GPU.",
+  "Studio.backendModelCountOne": "1 modèle",
   "Studio.backendModelCount": "{{count}} modèles",
   "Studio.backend.title": "Ajouter un backend distant",
   "Studio.backend.hint": "Rien n'est installé ici. Studio n'enregistre que l'adresse et, pour un service hébergé, la clé de fournisseur déjà enregistrée à utiliser. Aucune clé n'est saisie dans ce formulaire.",
