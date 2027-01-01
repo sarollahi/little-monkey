@@ -153,6 +153,49 @@ fn a_turn_learns_how_a_run_went_but_not_what_it_was_about() {
 /// Such a run keeps the model's progress report, or what it wrote again and again,
 /// behind the notice.
 #[test]
+fn a_recovery_is_told_with_both_models_and_the_reason() {
+    let home = Home::new();
+    let recovery = |kind, to: &str| RunEvent::RecoveryAttempted {
+        kind,
+        from: "OpenAI · gpt".to_string(),
+        to: to.to_string(),
+        reason: "503\nService Unavailable".to_string(),
+    };
+    let mut switched = begun();
+    switched.push(recovery(RecoveryKind::AlternateTarget, "OpenRouter · free"));
+    home.file("run-switched", &["/work/shop"], switched);
+    let mut waited = begun();
+    waited.push(recovery(RecoveryKind::LocalReadiness, "OpenAI · gpt"));
+    home.file("run-waited", &["/work/shop"], waited);
+    home.file("run-plain", &["/work/shop"], begun());
+    let runs = home.runs(&["/work/shop"]);
+
+    let list = runs.list("active", None).unwrap();
+    assert_eq!(list["runs"].as_array().unwrap().len(), 3);
+
+    let run = runs.read("run-switched").unwrap();
+    assert_eq!(run["state"], "running");
+    assert_eq!(
+        run["recoveries"],
+        json!([{
+            "how": "switched to another model",
+            "from": "OpenAI · gpt",
+            "to": "OpenRouter · free",
+            "reason": "503 Service Unavailable",
+            "at": "1970-01-01T00:00:02Z",
+        }])
+    );
+    assert_eq!(run["last_model"], "OpenRouter · free");
+
+    let run = runs.read("run-waited").unwrap();
+    assert_eq!(run["recoveries"][0]["how"], "waited for the local model");
+
+    let run = runs.read("run-plain").unwrap();
+    assert!(run.get("recoveries").is_none());
+    assert!(run.get("last_model").is_none());
+}
+
+#[test]
 fn a_stopped_run_gives_the_notice_and_not_what_the_model_wrote() {
     let home = Home::new();
     let runs = home.runs(&["/w"]);

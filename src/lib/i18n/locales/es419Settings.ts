@@ -4062,6 +4062,8 @@ export const es419Settings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Aprobación solicitada",
   "RunTimeline.approvalDecided": "Aprobación decidida",
   "RunTimeline.dispatchDecided": "Destino elegido",
+  "RunTimeline.switchedModel": "Se cambió a otro modelo",
+  "RunTimeline.waitedForModel": "Se esperó al modelo local",
   "RunTimeline.toolStarted": "Herramienta iniciada",
   "RunTimeline.skillInvoked": "Habilidad invocada",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), versión {{hash}}…",

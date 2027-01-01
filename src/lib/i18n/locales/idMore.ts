@@ -117,6 +117,7 @@ export const idMore: Record<string, string> = {
   "RunCenter.event.queued": "Menunggu",
   "RunCenter.event.started": "Dimulai",
   "RunCenter.event.model_delta": "Keluaran model",
+  "RunCenter.event.recovery_attempted": "Permintaan ke model dikirim ulang",
   "RunCenter.event.tool_proposed": "Alat diusulkan",
   "RunCenter.event.permission_requested": "Izin diminta",
   "RunCenter.event.permission_decided": "Izin diputuskan",

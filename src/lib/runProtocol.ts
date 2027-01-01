@@ -250,6 +250,12 @@ export type RunEventWire =
         reason: string;
       }
     >
+  /** Mirrors `RunEvent::RecoveryAttempted` — a model request failed before any
+   * of its answer arrived, and the run asked again. */
+  | Event<
+      "recovery_attempted",
+      { kind: "alternate_target" | "local_readiness"; from: string; to: string; reason: string }
+    >
   | Event<"tool_started", { tool_call_id: string }>
   /** Mirrors `RunEvent::SkillInvoked` — the exact native skill version this
    * run froze into its prompt. Written by the invocation path itself, so a

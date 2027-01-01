@@ -2648,6 +2648,17 @@ fn searchable_run_event(
             "run",
             join_search_text([policy_name.as_deref(), Some(reason.as_str())]),
         ),
+        RunEvent::RecoveryAttempted {
+            from, to, reason, ..
+        } => (
+            "recovery_attempted",
+            "run",
+            join_search_text([
+                Some(from.as_str()),
+                Some(to.as_str()),
+                Some(reason.as_str()),
+            ]),
+        ),
         RunEvent::ModelDelta { channel, text, .. } => (
             "model_delta",
             match channel {

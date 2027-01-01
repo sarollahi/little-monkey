@@ -4062,6 +4062,8 @@ export const idSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Persetujuan diminta",
   "RunTimeline.approvalDecided": "Persetujuan diputuskan",
   "RunTimeline.dispatchDecided": "Tujuan dipilih",
+  "RunTimeline.switchedModel": "Beralih ke model lain",
+  "RunTimeline.waitedForModel": "Menunggu model lokal",
   "RunTimeline.toolStarted": "Alat dimulai",
   "RunTimeline.skillInvoked": "Skill dipanggil",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), versi {{hash}}…",

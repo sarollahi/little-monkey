@@ -114,6 +114,7 @@ export const jaMore: Record<string, string> = {
   "RunCenter.event.queued": "待機中",
   "RunCenter.event.started": "開始",
   "RunCenter.event.model_delta": "モデルの出力",
+  "RunCenter.event.recovery_attempted": "モデルへのリクエストを再送信",
   "RunCenter.event.tool_proposed": "ツールの提案",
   "RunCenter.event.permission_requested": "権限の要求",
   "RunCenter.event.permission_decided": "権限の決定",

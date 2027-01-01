@@ -114,6 +114,7 @@ export const koMore: Record<string, string> = {
   "RunCenter.event.queued": "대기 중",
   "RunCenter.event.started": "시작됨",
   "RunCenter.event.model_delta": "모델 출력",
+  "RunCenter.event.recovery_attempted": "모델 요청을 다시 보냄",
   "RunCenter.event.tool_proposed": "도구 제안됨",
   "RunCenter.event.permission_requested": "권한 요청됨",
   "RunCenter.event.permission_decided": "권한 결정됨",

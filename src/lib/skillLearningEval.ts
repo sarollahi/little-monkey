@@ -155,6 +155,8 @@ async function runArm(
       systemPrompt,
       userMessage: testCase.prompt,
       maxIterations: MAX_CASE_ITERATIONS,
+      // An arm on another model would be compared for its model, not its skill.
+      sameModelOnly: true,
       toolProfile: "code",
       executionSource: "skill-learning-evaluation",
       workspaceRootOverride: sandboxPath,

@@ -114,6 +114,7 @@ export const deMore: Record<string, string> = {
   "RunCenter.event.queued": "Wartet",
   "RunCenter.event.started": "Gestartet",
   "RunCenter.event.model_delta": "Modellausgabe",
+  "RunCenter.event.recovery_attempted": "Modellanfrage erneut gesendet",
   "RunCenter.event.tool_proposed": "Werkzeug vorgeschlagen",
   "RunCenter.event.permission_requested": "Berechtigung angefragt",
   "RunCenter.event.permission_decided": "Berechtigung entschieden",

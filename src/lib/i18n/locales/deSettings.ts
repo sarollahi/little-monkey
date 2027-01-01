@@ -4062,6 +4062,8 @@ export const deSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Freigabe angefragt",
   "RunTimeline.approvalDecided": "Über Freigabe entschieden",
   "RunTimeline.dispatchDecided": "Ziel gewählt",
+  "RunTimeline.switchedModel": "Zu einem anderen Modell gewechselt",
+  "RunTimeline.waitedForModel": "Auf das lokale Modell gewartet",
   "RunTimeline.toolStarted": "Werkzeug gestartet",
   "RunTimeline.skillInvoked": "Skill aufgerufen",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), Fassung {{hash}}…",

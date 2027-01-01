@@ -36,6 +36,10 @@ import {
 import { toolsForProfile } from './tools';
 import { extractArtifacts } from './artifacts';
 import { resolveTarget } from './agentLoop';
+import { beginDurableRun, type DurableRunRecorder } from './durableRun';
+import { RecoverableTarget } from './targetRecovery';
+import { snapshotForBackgroundRun } from './targetRouting';
+import { usePermissionStore } from '../store/permissionStore';
 import {
   attemptStream,
   describeUsageTarget,
@@ -43,6 +47,7 @@ import {
   isToolCallAllowed,
   CANCELLED_TOOL_RESULT,
   stringifyToolError,
+  type AttemptResult,
   type ResolvedTarget,
 } from './turnEngine';
 import type { ChatMessage, ToolCall, ToolDef } from './llamaClient';
@@ -376,6 +381,7 @@ export async function runSideTask(taskId: string): Promise<void> {
   const controller = new AbortController();
   controllers.set(taskId, controller);
   const mutatedPaths: string[] = [];
+  let recorder: DurableRunRecorder | null = null;
 
   // Projected onto the unified process table. A side task is deliberately NOT a
   // child of the chat turn that started it — that is the whole point of a side
@@ -415,6 +421,10 @@ export async function runSideTask(taskId: string): Promise<void> {
     store.finish(taskId, status, finalReport, error);
     controllers.delete(taskId);
     processIds.delete(taskId);
+    // Without the report: a side task's text stays in this session.
+    const recorded =
+      status === 'completed' ? recorder?.complete() : status === 'cancelled' ? recorder?.cancel() : recorder?.fail(error);
+    void recorded?.catch(() => {});
     // Not awaited: this helper is synchronous and is the single terminal path
     // every outcome routes through, so blocking it on IPC would change the
     // loop's shape.
@@ -439,12 +449,15 @@ export async function runSideTask(taskId: string): Promise<void> {
       return;
     }
 
-    const modelLabel = describeUsageTarget(target);
-    useSideTaskStore.setState((state) => {
-      const existing = state.tasks[taskId];
-      if (!existing) return state;
-      return { tasks: { ...state.tasks, [taskId]: { ...existing, modelLabel } } };
-    });
+    const showModel = (shown: ResolvedTarget) => {
+      const modelLabel = describeUsageTarget(shown);
+      useSideTaskStore.setState((state) => {
+        const existing = state.tasks[taskId];
+        if (!existing) return state;
+        return { tasks: { ...state.tasks, [taskId]: { ...existing, modelLabel } } };
+      });
+    };
+    showModel(target);
     useSideTaskStore.getState().markRunning(taskId);
 
     const initialTask = useSideTaskStore.getState().tasks[taskId];
@@ -456,6 +469,37 @@ export async function runSideTask(taskId: string): Promise<void> {
     const tools: ToolDef[] = toolsForProfile(initialTask.profile);
     const mcpRegistry = emptyMcpRegistry();
     const agentLabel = `Side task "${initialTask.title}"`;
+
+    // The run's record says what the task did and how it ended. What was asked
+    // and answered is not in it, because a side task is not kept.
+    const snapshot = snapshotForBackgroundRun(target);
+    recorder = snapshot
+      ? await beginDurableRun({
+          runId: initialTask.turnId,
+          kind: 'background',
+          task: `Side task: ${initialTask.title}`,
+          target: snapshot,
+          roots: useWorkspaceStore.getState().roots,
+          permissionMode: usePermissionStore.getState().mode,
+          allowNetwork: false,
+          allowExternalMutations: false,
+          workspaceAccess: initialTask.profile === 'explore' ? 'read_only' : 'read_write',
+        }).catch(() => null)
+      : null;
+    const model = new RecoverableTarget(target, {
+      requireVision: false,
+      taskClass: initialTask.profile === 'explore' ? 'subagent_explore' : 'subagent_code',
+      signal: controller.signal,
+      onRecovery: (recovery, next) => {
+        recorder?.recordRecovery(recovery);
+        showModel(next);
+      },
+    });
+    const countUsage = (usage: NonNullable<AttemptResult['usage']>) => {
+      useSideTaskStore.getState().addUsage(taskId, usage);
+      useUsageHistoryStore.getState().recordUsage(describeUsageTarget(model.current), usage);
+      recorder?.recordUsage(usage.promptTokens, usage.completionTokens);
+    };
 
     let messages: ChatMessage[] = initialTask.messages;
 
@@ -469,12 +513,16 @@ export async function runSideTask(taskId: string): Promise<void> {
       // the parent chat SESSION's own context-usage ring (same reasoning as
       // `subagent.ts`'s identical choice); it's still recorded into the
       // global `useUsageHistoryStore` ledger just below for cost visibility.
-      const attempt = await attemptStream(target, wireHistory, tools, controller.signal, undefined, initialTask.sessionId, undefined, false);
+      // One answer of the Privacy Firewall covers both requests.
+      const privacy = { cache: new Map() };
+      const attempt = await model.request(
+        (to) => attemptStream(to, wireHistory, tools, controller.signal, undefined, initialTask.sessionId, undefined, false, undefined, undefined, true, privacy),
+        async (failed) => {
+          if (failed.usage) countUsage(failed.usage);
+        },
+      );
 
-      if (attempt.usage) {
-        useSideTaskStore.getState().addUsage(taskId, attempt.usage);
-        useUsageHistoryStore.getState().recordUsage(modelLabel, attempt.usage);
-      }
+      if (attempt.usage) countUsage(attempt.usage);
 
       if (attempt.streamError !== null) {
         return finishTerminal('error', null, attempt.streamError);
@@ -505,6 +553,11 @@ export async function runSideTask(taskId: string): Promise<void> {
           startedAt: Date.now(),
           finishedAt: null,
         });
+        const started = Date.now();
+        if (!aborted) {
+          await recorder?.recordToolProposed(toolCall.id, toolCall.function.name, toolCall.function.arguments ?? '').catch(() => {});
+          recorder?.recordToolStarted(toolCall.id);
+        }
 
         const allowed = isToolCallAllowed(toolCall, tools);
         const resultContent = aborted
@@ -523,6 +576,7 @@ export async function runSideTask(taskId: string): Promise<void> {
 
         const outcome = classifyOutcome(resultContent, aborted);
         useSideTaskStore.getState().recordToolFinished(taskId, toolCall.id, outcome, previewText(resultContent));
+        if (!aborted) await recorder?.recordToolFinished(toolCall.id, resultContent, Date.now() - started).catch(() => {});
 
         const toolMessage: ChatMessage = {
           role: 'tool',

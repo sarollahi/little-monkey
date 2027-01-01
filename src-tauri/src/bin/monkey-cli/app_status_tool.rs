@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 
 use little_monkey_lib::mcp::{McpServerEntry, McpTransport};
 use little_monkey_lib::run_ledger::{RunLedger, StoredRun};
-use little_monkey_lib::run_protocol::{ModelTargetSnapshot, RunEvent, RunEventEnvelope, RunStatus};
+use little_monkey_lib::run_protocol::{
+    ModelTargetSnapshot, RecoveryKind, RunEvent, RunEventEnvelope, RunStatus,
+};
 use little_monkey_lib::AppState;
 use serde_json::{json, Value};
 
@@ -68,7 +70,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             NAMES[1],
-            "Read how one run from list_runs went: the tools it called with outcome and duration, its checks, token use, and why it ended. Without the content of calls and answers.",
+            "Read how one run from list_runs went: the tools it called with outcome and duration, its checks, a switch to another model and the reason for it, token use, and why it ended. Without the content of calls and answers.",
             json!({ "run_id": { "type": "string", "description": "The run_id from list_runs." } }),
             json!(["run_id"]),
         ),
@@ -341,6 +343,8 @@ struct Course {
     started_at_ms: Option<u64>,
     steps: Vec<Step>,
     checks: Vec<Value>,
+    recoveries: Vec<Value>,
+    last_model: Option<String>,
     usage: Option<Value>,
     /// Permission questions without an answer, and the tool each is about.
     asking: Vec<(String, String)>,
@@ -392,6 +396,24 @@ impl Course {
                 "passed": passed,
                 "duration_ms": duration_ms,
             })),
+            RunEvent::RecoveryAttempted {
+                kind,
+                from,
+                to,
+                reason,
+            } => {
+                self.recoveries.push(json!({
+                    "how": match kind {
+                        RecoveryKind::AlternateTarget => "switched to another model",
+                        RecoveryKind::LocalReadiness => "waited for the local model",
+                    },
+                    "from": short(from),
+                    "to": short(to),
+                    "reason": short(reason),
+                    "at": date(envelope.occurred_at_ms),
+                }));
+                self.last_model = Some(short(to));
+            }
             RunEvent::UsageRecorded { usage, .. } | RunEvent::Completed { usage, .. } => {
                 self.usage = serde_json::to_value(usage).ok();
             }
@@ -422,6 +444,10 @@ impl Course {
             .collect();
         if !self.checks.is_empty() {
             described["checks"] = json!(self.checks);
+        }
+        if !self.recoveries.is_empty() {
+            described["recoveries"] = json!(self.recoveries);
+            described["last_model"] = json!(self.last_model);
         }
         if let Some(usage) = self.usage {
             described["usage"] = usage;

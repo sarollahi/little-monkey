@@ -15,10 +15,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./agentLoop', () => ({
   resolveTarget: (...args: unknown[]) => mocks.resolveTarget(...args),
-  snapshotForResolvedTarget: (...args: unknown[]) => mocks.snapshotForResolvedTarget(...args),
+}));
+
+vi.mock('./targetRouting', () => ({
+  snapshotForBackgroundRun: (...args: unknown[]) => mocks.snapshotForResolvedTarget(...args),
 }));
 
 vi.mock('../store/modelStore', () => ({
+  useModelStore: { getState: () => ({ active: null }) },
   effortForTarget: (...args: unknown[]) => mocks.effortForTarget(...args),
 }));
 

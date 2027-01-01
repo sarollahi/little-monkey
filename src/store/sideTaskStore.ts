@@ -6,8 +6,8 @@ import { translate } from "../lib/i18n";
 
 /**
  * Side Tasks (ROADMAP.md "Phase 1: Core Workspace Parity" -> "Side Tasks"):
- * parallel, interruptible work that is lighter than a daemon run (no
- * cross-window ledger, no remote queue — see `runProtocol.ts`/`runStore.ts`)
+ * parallel, interruptible work that is lighter than a daemon run (no remote
+ * queue, and nothing to resume it from — see `runProtocol.ts`/`runStore.ts`)
  * and more visible than a hidden model-requested `task` subagent call (see
  * `subagentStore.ts`) — a side task is started directly BY THE USER from a
  * piece of context they already have on screen (a chat message, a file
@@ -32,7 +32,9 @@ import { translate } from "../lib/i18n";
  * closing the app mid-run is the same as hitting Cancel. What DOES survive a
  * side task is only ever what the user explicitly promotes into a chat
  * session (which sessionStore.ts already persists) or into the workspace
- * itself (a `code`-profile task's file writes).
+ * itself (a `code`-profile task's file writes), and the run ledger's record of
+ * each attempt: title, model, tool calls and how it ended, without the prompt
+ * and the report (see `sideTaskRunner.ts`).
  */
 
 export type SideTaskStatus = "queued" | "running" | "paused" | "completed" | "error" | "cancelled";

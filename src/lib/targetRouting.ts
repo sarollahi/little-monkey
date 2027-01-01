@@ -254,7 +254,7 @@ function residentLocalModel(
 /** The live target inventory — the same set the model picker offers. Shared by
  * `snapshotForResolvedTarget` and the K9 routing candidates below so a target
  * routing can choose is by construction one the user already configured. */
-export function currentTargetInventory(): ModelTargetInventory {
+export function currentTargetInventory(localStatus?: 'ready'): ModelTargetInventory {
   const state = useModelStore.getState();
   const resident = residentLocalModel(state.installed, state.mlxChat);
   return buildModelTargetInventory({
@@ -264,7 +264,7 @@ export function currentTargetInventory(): ModelTargetInventory {
     // chat picker sets it to `ready` for an MLX load too. A model made resident
     // anywhere else is just as loaded, so say so rather than leaving the
     // inventory to conclude nothing local is running.
-    llamaStatus: state.active ? state.llamaStatus : resident ? "ready" : state.llamaStatus,
+    llamaStatus: localStatus ?? (state.active ? state.llamaStatus : resident ? "ready" : state.llamaStatus),
     ollamaModels: state.ollamaModels,
     ollamaReachable: state.ollamaReachable,
     providers: state.providers,
@@ -289,6 +289,15 @@ export function snapshotForResolvedTarget(target: ResolvedTarget): ModelTargetSn
       candidate.providerId === target.providerId &&
       candidate.model === target.model,
   ) ?? null;
+}
+
+/** `snapshotForResolvedTarget`, and also the selected local model while it is
+ * still starting. A background run waits for that model, and its record has to
+ * name it from the beginning. */
+export function snapshotForBackgroundRun(target: ResolvedTarget): ModelTargetSnapshot | null {
+  const snapshot = snapshotForResolvedTarget(target);
+  if (snapshot || target.kind !== 'local' || useModelStore.getState().llamaStatus !== 'starting') return snapshot;
+  return currentTargetInventory('ready').targets.find((candidate) => candidate.kind === 'local') ?? null;
 }
 
 /**

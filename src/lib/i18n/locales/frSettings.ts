@@ -4062,6 +4062,8 @@ export const frSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Approbation demandée",
   "RunTimeline.approvalDecided": "Approbation décidée",
   "RunTimeline.dispatchDecided": "Cible choisie",
+  "RunTimeline.switchedModel": "Passage à un autre modèle",
+  "RunTimeline.waitedForModel": "Attente du modèle local",
   "RunTimeline.toolStarted": "Outil démarré",
   "RunTimeline.skillInvoked": "Compétence appelée",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), version {{hash}}…",

@@ -55,6 +55,7 @@ export const runLocale: Record<string, string> = {
   "RunCenter.event.queued": "Queued",
   "RunCenter.event.started": "Started",
   "RunCenter.event.model_delta": "Model output",
+  "RunCenter.event.recovery_attempted": "Model request sent again",
   "RunCenter.event.tool_proposed": "Tool proposed",
   "RunCenter.event.permission_requested": "Permission requested",
   "RunCenter.event.permission_decided": "Permission decided",
