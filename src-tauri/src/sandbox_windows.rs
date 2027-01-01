@@ -328,15 +328,6 @@ pub fn create_job() -> io::Result<JobConfinement> {
 
 /// [`create_job`] with the numbers this process is entitled to.
 pub fn create_job_with(limits: JobLimits) -> io::Result<JobConfinement> {
-    // An anonymous job (null name): nothing else needs to find it, and a named
-    // one could be opened by any process in the session.
-    let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-    if handle.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // Owned from here on, so every early return below closes it.
-    let job = JobConfinement { handle };
-
     let mut configured = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
         JobMemoryLimit: limits.memory_bytes,
         ..unsafe { std::mem::zeroed() }
@@ -346,20 +337,7 @@ pub fn create_job_with(limits: JobLimits) -> io::Result<JobConfinement> {
         | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
         | JOB_OBJECT_LIMIT_JOB_MEMORY
         | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-    // Safe: `limits` is a fully initialized struct of exactly the type this
-    // information class expects, and the size is taken from that same type.
-    let set_limits = unsafe {
-        SetInformationJobObject(
-            job.handle,
-            JobObjectExtendedLimitInformation,
-            (&raw const configured).cast(),
-            u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
-                .expect("a Win32 struct size fits in u32"),
-        )
-    };
-    if set_limits == 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let job = create_job_from(&configured)?;
 
     let restrictions = JOBOBJECT_BASIC_UI_RESTRICTIONS {
         UIRestrictionsClass: JOB_OBJECT_UILIMIT_HANDLES
@@ -382,6 +360,45 @@ pub fn create_job_with(limits: JobLimits) -> io::Result<JobConfinement> {
         )
     };
     if set_ui == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(job)
+}
+
+/// A job that only holds a process tree together: ending it, or closing its last
+/// handle, ends every process in it.
+///
+/// For a program of this app that needs all the memory of the computer and a
+/// graphics card. [`create_job`] is for a command that must be confined, and its
+/// limits on memory, processes and the desktop would break such a program.
+pub fn create_tree_job() -> io::Result<JobConfinement> {
+    let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    create_job_from(&limits)
+}
+
+fn create_job_from(limits: &JOBOBJECT_EXTENDED_LIMIT_INFORMATION) -> io::Result<JobConfinement> {
+    // An anonymous job (null name): nothing else needs to find it, and a named
+    // one could be opened by any process in the session.
+    let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // Owned from here on, so every early return below closes it.
+    let job = JobConfinement { handle };
+
+    // Safe: `limits` is a fully initialized struct of exactly the type this
+    // information class expects, and the size is taken from that same type.
+    let set_limits = unsafe {
+        SetInformationJobObject(
+            job.handle,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(limits).cast(),
+            u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
+                .expect("a Win32 struct size fits in u32"),
+        )
+    };
+    if set_limits == 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(job)

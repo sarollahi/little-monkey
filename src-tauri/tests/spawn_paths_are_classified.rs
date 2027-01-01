@@ -310,6 +310,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
          owner-sourced bound rather than a `ProcessLimits` one",
     ),
     (
+        "studio_tools/tool_tree.rs",
+        Class::ManagedService,
+        "starts and ends the commands that `studio_tools.rs` builds, each as a process group \
+         or a Windows job; builds commands of its own only in its tests",
+    ),
+    (
         "studio_parity.rs",
         Class::ManagedService,
         "Character Studio's MFLUX trainer: the verified runtime's Python on a fixed module, \

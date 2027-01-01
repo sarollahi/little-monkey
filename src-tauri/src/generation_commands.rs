@@ -1798,7 +1798,7 @@ pub fn studio_tool_add(
 }
 
 #[tauri::command]
-pub fn studio_tool_remove(
+pub async fn studio_tool_remove(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     tool_id: String,
@@ -1808,7 +1808,7 @@ pub fn studio_tool_remove(
     write_state(&app, TOOLS_FILE, &tools)?;
     // A removed tool must not keep running: its process outlives the library
     // entry otherwise, holding its model in memory with no way to reach it.
-    state.studio_tool.stop(&tool_id)?;
+    state.studio_tool.stop(&tool_id).await?;
     Ok(tools)
 }
 
@@ -2029,13 +2029,13 @@ pub fn studio_tools_running(state: tauri::State<'_, AppState>) -> Result<Vec<Str
 /// `tool_id` releases one; omitting it releases every resident tool, which is
 /// what the user means by "release memory" when several are warm.
 #[tauri::command]
-pub fn studio_tool_stop(
+pub async fn studio_tool_stop(
     state: tauri::State<'_, AppState>,
     tool_id: Option<String>,
 ) -> Result<(), String> {
     match tool_id {
-        Some(tool_id) => state.studio_tool.stop(&tool_id),
-        None => state.studio_tool.stop_all(),
+        Some(tool_id) => state.studio_tool.stop(&tool_id).await,
+        None => state.studio_tool.stop_all().await,
     }
 }
 
