@@ -169,6 +169,15 @@ pub fn terminate_process_group(pid: u32) -> Result<(), String> {
     }
 }
 
+/// Sends SIGTERM to the group led by `pid` and returns at once.
+///
+/// For a caller that watches the group itself and knows how long it may take.
+/// [`terminate_process_group`] waits a fixed, short time.
+#[cfg(unix)]
+pub fn ask_process_group_to_end(pid: u32) -> Result<(), String> {
+    signal_group(pid, libc::SIGTERM)
+}
+
 /// Terminates the group now, with no grace period.
 ///
 /// The delivery a `kill` asks for and a `stop` does not. A cooperative stop

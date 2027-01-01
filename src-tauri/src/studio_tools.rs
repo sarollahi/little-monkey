@@ -48,9 +48,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
+
+mod tool_tree;
+pub use tool_tree::clean_up_left_behind;
+use tool_tree::{ToolTree, END_LIMIT, FORCE_LIMIT, QUIT_LIMIT};
 
 /// The only manifest shape this build understands. A tool declaring anything
 /// else is refused rather than guessed at — a misread input list would render
@@ -576,7 +580,7 @@ pub struct StudioToolState {
 }
 
 struct ToolProcess {
-    child: Child,
+    tree: ToolTree,
     port: u16,
     manifest: Option<ToolManifest>,
     stderr_tail: Arc<Mutex<String>>,
@@ -589,10 +593,38 @@ impl ToolProcess {
     fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
+}
 
-    fn kill(mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+/// Ends all of them at once. Waits on threads that may block, since a tool can
+/// take seconds to end and its folder is several gigabytes.
+async fn end_all(processes: impl IntoIterator<Item = ToolProcess>) -> Result<(), String> {
+    let endings: Vec<_> = processes
+        .into_iter()
+        .map(|process| tokio::task::spawn_blocking(move || process.tree.end(END_LIMIT)))
+        .collect();
+    let mut outcome = Ok(());
+    for ending in endings {
+        let ended = ending.await.map_err(|error| error.to_string());
+        outcome = outcome.and(ended.and_then(|ended| ended));
+    }
+    outcome
+}
+
+/// The tools that are ending because the app quits.
+pub struct EndingTools {
+    ended: mpsc::Receiver<()>,
+    deadline: Instant,
+}
+
+impl EndingTools {
+    /// Waits until they have ended. What is not done in time, such as removing a
+    /// large folder, is done when the app starts again.
+    pub fn wait(self) {
+        while self
+            .ended
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .is_ok()
+        {}
     }
 }
 
@@ -612,33 +644,43 @@ impl StudioToolState {
             .and_then(|state| state.get(tool_id).map(ToolProcess::base_url))
     }
 
-    /// Stops one tool. Stopping one that is not running is not an error — the
-    /// caller wanted it gone, and it is.
-    pub fn stop(&self, tool_id: &str) -> Result<(), String> {
+    /// Stops one tool and everything it started. Stopping one that is not running
+    /// is not an error — the caller wanted it gone, and it is.
+    pub async fn stop(&self, tool_id: &str) -> Result<(), String> {
         let process = self
             .running
             .lock()
             .map_err(|error| error.to_string())?
             .remove(tool_id);
-        if let Some(process) = process {
-            process.kill();
-        }
-        Ok(())
+        end_all(process).await
     }
 
-    /// Stops every tool. Used on shutdown, and by the UI's "release memory".
-    pub fn stop_all(&self) -> Result<(), String> {
-        let processes: Vec<ToolProcess> = self
+    /// Stops every tool: the UI's "release memory".
+    pub async fn stop_all(&self) -> Result<(), String> {
+        let processes = std::mem::take(&mut *self.running.lock().map_err(|e| e.to_string())?);
+        end_all(processes.into_values()).await
+    }
+
+    /// Starts to end every tool because the app quits, and returns at once, so
+    /// that the rest of the app can end meanwhile.
+    pub fn end_all_for_quit(&self) -> EndingTools {
+        let processes = self
             .running
             .lock()
-            .map_err(|error| error.to_string())?
-            .drain()
-            .map(|(_, process)| process)
-            .collect();
-        for process in processes {
-            process.kill();
+            .map(|mut running| std::mem::take(&mut *running))
+            .unwrap_or_default();
+        let (done, ended) = mpsc::channel();
+        for process in processes.into_values() {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                let _ = process.tree.end(QUIT_LIMIT);
+                let _ = done.send(());
+            });
         }
-        Ok(())
+        EndingTools {
+            ended,
+            deadline: Instant::now() + QUIT_LIMIT + FORCE_LIMIT,
+        }
     }
 
     /// `Some(message)` when that tool's child is already gone, carrying its own
@@ -648,7 +690,7 @@ impl StudioToolState {
         let Some(process) = state.get_mut(tool_id) else {
             return Ok(Some("The tool is not running".to_string()));
         };
-        let outcome = match process.child.try_wait() {
+        let outcome = match process.tree.child.try_wait() {
             Ok(Some(status)) => format!("The tool exited early ({status})"),
             Ok(None) => return Ok(None),
             Err(error) => format!("The tool is unreachable: {error}"),
@@ -666,7 +708,7 @@ impl StudioToolState {
     }
 
     /// Drops the least recently used tools until there is room for one more.
-    fn evict_to_fit(&self) -> Result<(), String> {
+    async fn evict_to_fit(&self) -> Result<(), String> {
         loop {
             let victim = {
                 let state = self.running.lock().map_err(|error| error.to_string())?;
@@ -679,7 +721,7 @@ impl StudioToolState {
                     .map(|(id, _)| id.clone())
             };
             match victim {
-                Some(id) => self.stop(&id)?,
+                Some(id) => self.stop(&id).await?,
                 None => return Ok(()),
             }
         }
@@ -712,8 +754,8 @@ impl StudioToolState {
         }
         // Either it died or it never finished starting; either way this id gets
         // a fresh process rather than a second one beside the old.
-        self.stop(&tool.id)?;
-        self.evict_to_fit()?;
+        self.stop(&tool.id).await?;
+        self.evict_to_fit().await?;
 
         let binary = PathBuf::from(&tool.path);
         if !binary.is_file() {
@@ -728,21 +770,22 @@ impl StudioToolState {
 
         let port = free_port()?;
         let base_url = format!("http://127.0.0.1:{port}");
-        let mut child = Command::new(&binary)
+        let mut command = Command::new(&binary);
+        command
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .env(TOOL_DATA_DIR_ENV, &data_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stderr(Stdio::piped());
+        let mut tree = ToolTree::spawn(command, app_data_dir)
             .map_err(|error| format!("Failed to start {}: {error}", tool.name))?;
         let tail = Arc::new(Mutex::new(String::new()));
         // Both streams, for the engine's reason: a piped stream nobody reads
         // fills its buffer and blocks the child.
-        if let Some(stream) = child.stdout.take() {
+        if let Some(stream) = tree.child.stdout.take() {
             drain_output(stream, Arc::clone(&tail));
         }
-        if let Some(stream) = child.stderr.take() {
+        if let Some(stream) = tree.child.stderr.take() {
             drain_output(stream, Arc::clone(&tail));
         }
         {
@@ -750,7 +793,7 @@ impl StudioToolState {
             state.insert(
                 tool.id.clone(),
                 ToolProcess {
-                    child,
+                    tree,
                     port,
                     manifest: None,
                     stderr_tail: tail,
@@ -764,7 +807,7 @@ impl StudioToolState {
         let mut last_error = String::new();
         while Instant::now() < deadline {
             if let Some(failure) = self.child_exited(&tool.id)? {
-                self.stop(&tool.id)?;
+                self.stop(&tool.id).await?;
                 return Err(failure);
             }
             if let Ok(response) = crate::egress::send(client.get(&endpoint)).await {
@@ -774,7 +817,7 @@ impl StudioToolState {
                     let manifest = match read_manifest(response).await {
                         Ok(manifest) => manifest,
                         Err(error) => {
-                            self.stop(&tool.id)?;
+                            self.stop(&tool.id).await?;
                             return Err(error);
                         }
                     };
@@ -789,7 +832,7 @@ impl StudioToolState {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        self.stop(&tool.id)?;
+        self.stop(&tool.id).await?;
         Err(if last_error.is_empty() {
             format!("{} did not start in time", tool.name)
         } else {
@@ -841,7 +884,7 @@ impl StudioToolState {
 
 impl Drop for StudioToolState {
     fn drop(&mut self) {
-        let _ = self.stop_all();
+        self.end_all_for_quit().wait();
     }
 }
 
@@ -1122,7 +1165,7 @@ mod tests {
         let error = state.run(&base_url, &client, &failing).await.unwrap_err();
         assert!(error.contains("on purpose"), "{error}");
 
-        state.stop("echo").unwrap();
+        state.stop("echo").await.unwrap();
         assert!(state.running_tools().is_empty());
     }
 
@@ -1186,9 +1229,9 @@ mod tests {
             "b was the least recently used"
         );
 
-        state.stop("a").unwrap();
+        state.stop("a").await.unwrap();
         assert!(!state.running_tools().contains(&"a".to_string()));
-        state.stop_all().unwrap();
+        state.stop_all().await.unwrap();
         assert!(state.running_tools().is_empty());
     }
 

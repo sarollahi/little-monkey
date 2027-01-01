@@ -1375,6 +1375,12 @@ pub fn run() {
                 process_commands::reap_desktop_processes_at_startup(&reap_app, reap_state.inner());
             }
 
+            // The same for Studio tools, which are in no process table. Not on
+            // this thread: there can be gigabytes to remove.
+            if let Ok(app_data) = app.profile_data_dir() {
+                std::thread::spawn(move || studio_tools::clean_up_left_behind(&app_data));
+            }
+
             // After the reap above, so that a turn which died with the previous
             // session is not mistaken for work.
             keep_awake::start(app.handle().clone());
@@ -2496,6 +2502,11 @@ pub fn run() {
         // get to actually be killed before the process itself exits.
         if let tauri::RunEvent::Exit = event {
             sessions::finish_pending_save();
+            // First, and waited for last: they end while everything else does.
+            let studio_tools = app_handle
+                .state::<AppState>()
+                .studio_tool
+                .end_all_for_quit();
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();
@@ -2527,6 +2538,7 @@ pub fn run() {
             state.background_shell.kill_all();
             tauri::async_runtime::block_on(mcp::disconnect_all(state.inner()));
             llama::stop_all_blocking(state.inner());
+            studio_tools.wait();
             // Last: a Studio job that loses its engine is marked as failed, and the
             // next one starts a new engine.
             state.generation_engine.end_for_quit();

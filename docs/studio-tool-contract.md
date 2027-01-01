@@ -40,8 +40,26 @@ Up to three tools stay resident at once, and each is left running between runs s
 a model is not reloaded per operation — alternating two tools (swap a face, then
 upscale the result) is the normal way these get used. Past that the least
 recently used one is stopped, so the tool being worked with is never the one
-evicted. A tool is also killed when it is removed from the library, on "Release
-memory", and on app exit.
+evicted. A tool is also stopped when it is removed from the library, on "Release
+memory", and when the app quits.
+
+## Stopping
+
+The app ends a tool together with everything it started, so a tool may start
+programs of its own.
+
+- **Linux and macOS**: every process of the tool gets `SIGTERM`. What still runs
+  after five seconds, or after two when the app quits, is ended with `SIGKILL`.
+- **Windows**: all processes are ended at once, without notice.
+
+The app also gives every start a temporary folder of its own, in `TMPDIR` or, on
+Windows, in `TMP` and `TEMP`, and removes it when the tool has ended. A one-file
+program, such as one that PyInstaller builds with `--onefile`, unpacks into that
+folder. Anything that must survive belongs in `LITTLE_MONKEY_STUDIO_TOOL_DATA_DIR`.
+
+If the app is killed, Windows ends its tools with it. On Linux and macOS they run
+on until the app starts again, which ends them. Their temporary folders are
+removed at that start on every system.
 
 ## `GET /tool/v1/manifest`
 
