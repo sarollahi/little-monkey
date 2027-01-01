@@ -99,22 +99,14 @@ jobs:
           cp packaging/face-swap/face-swap-catalog.json \
             "packaging/face-swap/publish/$ASSET_NAME.catalog.json"
 
-      # The app asks for the manifest first, and the tool answers only once it has
-      # loaded its models. Without downloads, those have to be the bundled ones.
+      # Runs both restorers on drawn faces, because CodeFormer is loaded by the
+      # first run that asks for it. Without downloads, every model has to be the
+      # bundled one.
       - name: Try the tool before anyone gets it
         shell: bash
         env:
           FACE_SWAP_DISABLE_AUTO_DOWNLOAD: "1"
-        run: |
-          set -euo pipefail
-          "packaging/face-swap/publish/$ASSET_NAME" --port 9099 &
-          for _ in {1..60}; do
-            if curl --silent --output /dev/null http://127.0.0.1:9099/; then break; fi
-            sleep 5
-          done
-          curl --silent --show-error --fail-with-body http://127.0.0.1:9099/tool/v1/manifest \
-            | grep ghost-face-swap-local
-          kill "$!"
+        run: python scripts/try-face-swap-tool.py "packaging/face-swap/publish/$ASSET_NAME"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
