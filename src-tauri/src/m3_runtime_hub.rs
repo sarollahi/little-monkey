@@ -6866,7 +6866,7 @@ fn validate_search(query: &str, limit: usize) -> M3HubResult<()> {
     Ok(())
 }
 
-fn validate_identifier(value: &str, field: &str) -> M3HubResult<()> {
+pub(crate) fn validate_identifier(value: &str, field: &str) -> M3HubResult<()> {
     if value.is_empty()
         || value.len() > MAX_IDENTIFIER_BYTES
         || value.chars().any(char::is_control)

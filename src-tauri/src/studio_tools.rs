@@ -231,12 +231,11 @@ pub fn validate_tool(tool: &StudioTool) -> Result<(), String> {
     if !Path::new(&tool.path).is_absolute() {
         return Err("A tool needs an absolute path to its executable".to_string());
     }
+    // The hub's own rule, because a managed tool gets here after its download.
+    // A stricter one refused every published version of Face Swap at that point.
     if let Some(version) = &tool.version {
-        if !is_identifier(version, 64) {
-            return Err(
-                "A tool version must be letters, digits, dots, dashes or underscores".to_string(),
-            );
-        }
+        crate::m3_runtime_hub::validate_identifier(version, "tool.version")
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

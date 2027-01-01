@@ -152,6 +152,22 @@ fn the_fixtures_are_the_published_catalogs() {
     }
 }
 
+/// What the hub installs, Studio's library must take. Otherwise a tool is refused
+/// after its whole download, as Face Swap was for versions of 65 to 67 characters.
+#[test]
+fn every_published_version_can_be_added_to_the_library() {
+    for entry in first_catalog().into_iter().chain(second_catalog()) {
+        crate::studio_tools::validate_tool(&StudioTool {
+            id: entry.component_id,
+            name: entry.display_name,
+            path: std::env::temp_dir().to_string_lossy().into_owned(),
+            version: Some(entry.version),
+            managed: true,
+        })
+        .unwrap();
+    }
+}
+
 /// App 1.14.0 reads the registry while it starts, and a date of `0` ends it.
 #[test]
 fn a_missing_date_is_stored_so_that_older_apps_can_read_it() {
