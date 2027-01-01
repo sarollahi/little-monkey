@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", async (original) => ({ ...(await original<object>()), isTauri: () => true, invoke }));
@@ -31,7 +31,8 @@ it("opens a file at a line, also when it was asked before the tab was there", as
   render(<FileTree />);
   const mark = await screen.findByLabelText("Line 2");
   expect(mark.textContent).toBe("two");
-  expect(scrolled).toHaveBeenCalled();
+  // An effect scrolls, and it can run a moment after the line is there.
+  await waitFor(() => expect(scrolled).toHaveBeenCalled());
   expect(invoke).toHaveBeenCalledWith("tool_read_file", { path: "src/b.ts" });
 
   act(() => useFilePlaceStore.getState().show({ path: "src/b.ts", line: 99 }));
