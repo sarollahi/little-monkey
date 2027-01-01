@@ -40,6 +40,7 @@ import { startRunCapsuleReplay } from "../../lib/runCapsuleReplay";
 import { errorMessage } from "../../lib/errors";
 import { formatTimestamp } from "../../lib/format";
 import { statusTone as sharedStatusTone } from "../../lib/statusTone";
+import { questionFor } from "../../lib/i18n/runNotes";
 import { wordFor } from "../../lib/i18n/words";
 
 interface RunCenterProps {
@@ -54,6 +55,9 @@ interface PendingApproval {
   expiresAtMs: number;
   riskLevel: string | null;
 }
+
+/** Goes into the run's record, which is in English: see `runNotes.ts`. */
+const CANCEL_REASON = "Stopped from Run Center";
 
 const TERMINAL = new Set<RunStatus>(["succeeded", "failed", "cancelled", "needs_reconciliation"]);
 
@@ -175,9 +179,9 @@ export function RunCenter({ onClose }: RunCenterProps) {
     setActionError(null);
     try {
       if (daemonManaged) {
-        await daemonCancel(selectedRunId, t("RunCenter.cancelReason"));
+        await daemonCancel(selectedRunId, CANCEL_REASON);
       } else {
-        await requestRunCancellation(selectedRunId, t("RunCenter.cancelReason"));
+        await requestRunCancellation(selectedRunId, CANCEL_REASON);
       }
       await refreshRun(selectedRunId);
     } catch (caught) {
@@ -394,8 +398,8 @@ export function RunCenter({ onClose }: RunCenterProps) {
                       return (
                         <article key={approval.requestId} className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm">
                           <div className="flex items-start justify-between gap-3">
-                            <div><p className="font-medium">{approval.toolName}</p><p className="mt-1 text-xs text-muted">{approval.detail}</p></div>
-                            {approval.riskLevel && <StatusPill tone="warning">{approval.riskLevel}</StatusPill>}
+                            <div><p className="font-medium">{approval.toolName}</p><p className="mt-1 text-xs text-muted">{questionFor(approval.detail)}</p></div>
+                            {approval.riskLevel && <StatusPill tone="warning">{wordFor(approval.riskLevel)}</StatusPill>}
                           </div>
                           <p className="mt-2 font-mono text-[10px] text-faint" title={approval.operationSha256}>{t("RunCenter.digest")}: {approval.operationSha256.slice(0, 16)}…</p>
                           <p className="mt-1 text-[11px] text-faint">{t("RunCenter.expires")}: {formatTimestamp(approval.expiresAtMs)}</p>

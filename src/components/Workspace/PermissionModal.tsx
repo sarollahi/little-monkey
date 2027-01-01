@@ -6,6 +6,7 @@ import { sessionDisplayTitle, useSessionStore } from "../../store/sessionStore";
 import { Button, StatusPill } from "../ui";
 import type { PillTone } from "../ui";
 import { useT } from "../../lib/i18n";
+import { noteFor } from "../../lib/i18n/runNotes";
 import { errorMessage } from "../../lib/errors";
 
 /** Maps a risk level to the `StatusPill` tone used for its badge — a floored
@@ -65,7 +66,7 @@ function RiskAnnotation({ pending, t }: { pending: PermissionRequest; t: (key: s
       </div>
       {pending.risk_reason && (
         <p className="text-xs text-muted">
-          <span className="font-medium text-faint">{t("PermissionModal.riskReasonLabel")}</span> {pending.risk_reason}
+          <span className="font-medium text-faint">{t("PermissionModal.riskReasonLabel")}</span> {noteFor(pending.risk_reason)}
         </p>
       )}
     </div>

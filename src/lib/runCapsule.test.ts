@@ -16,7 +16,9 @@ import {
   type RunStatus,
   type UsageSnapshotWire,
 } from "./runProtocol";
-import { translate } from "./i18n";
+import { useLocaleStore } from "../store/localeStore";
+import { loadLocaleTranslations, translate } from "./i18n";
+import { DEFAULT_LOCALE } from "./i18n/locales";
 
 const UNKNOWN_CAPABILITY = { state: "unknown" as const, evidence: "not assessed in tests" };
 const CAPABILITIES: ModelCapabilitiesSnapshotWire = {
@@ -154,6 +156,20 @@ describe("buildRunCapsule", () => {
       ["Waited for the local model", "OpenAI · gpt: 503 Service Unavailable"],
     ]);
     expect(translate("RunCenter.event.recovery_attempted")).toBe("Model request sent again");
+  });
+
+  it("tells the known reasons of a recovery in the chosen language", async () => {
+    await loadLocaleTranslations("de-DE");
+    useLocaleStore.setState({ locale: "de-DE" });
+    try {
+      const { timeline } = buildRunCapsule(makeRun(), [
+        envelope(1, { type: "recovery_attempted", payload: { kind: "local_readiness", from: "Qwen 3", to: "Qwen 3", reason: "Qwen 3 was still starting." } }),
+        envelope(2, { type: "recovery_attempted", payload: { kind: "alternate_target", from: "A", to: "B", reason: "No reason given." } }),
+      ]);
+      expect(timeline.map(({ summary }) => summary)).toEqual(["Qwen 3: Qwen 3 war noch nicht fertig gestartet.", "A → B: Kein Grund angegeben."]);
+    } finally {
+      useLocaleStore.setState({ locale: DEFAULT_LOCALE });
+    }
   });
 
   it("populates every evidence section from the durable event stream", () => {

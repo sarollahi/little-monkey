@@ -151,6 +151,7 @@ export {
 };
 import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
+import { noteFor } from './i18n/runNotes';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
 import { announceTurnEnd, noteTurnTarget, noteTurnWaiting } from './turnEnd';
@@ -2000,7 +2001,8 @@ function daemonProjectionContent(
     return projection.output || projection.summary || 'Background turn completed.';
   }
   if (projection.terminalStatus === 'cancelled') {
-    return projection.output || projection.status || 'Background turn stopped.';
+    // The reason is a note from the run's record, which is in English.
+    return projection.output || noteFor(projection.status) || 'Background turn stopped.';
   }
   const error = projection.error || projection.status || 'The resident agent did not complete the turn.';
   if (stoppedEarly(error)) {

@@ -196,9 +196,10 @@ release penetration test. Accessibility is audited in CI over every screen in a
 real browser, and [docs/accessibility.md](docs/accessibility.md) says what that
 does not cover. All ten non-English languages have their own text for every
 key, and a build with one missing fails, as does one with a text written straight
-into a component. Still open there: error details, the notes a run keeps in its
-record, and everything the native core and the command line report are in English
-everywhere; and no native speaker has read the translations through yet.
+into a component. The notes in a run's record stay English there and are shown in
+the chosen language. Still open: error details, and everything the native core and
+the command line report are in English everywhere; and no native speaker has read
+the translations through yet.
 
 Every release is also installed the way a user does it before it is published, with
 apt, the Windows setup and the macOS disk image: over the previous release, started

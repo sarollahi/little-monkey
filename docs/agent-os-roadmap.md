@@ -5415,8 +5415,8 @@ this project does not have; Linux has no OS-level binary signature to verify,
 which is why the integrity check reports the runtime digests as the whole of
 the evidence there), a release penetration test, the texts that are still in
 English only (some 900 error details and validation messages in `src/lib` and
-`src/store`, the notes a run keeps in its record, and what the native core and the
-command line report), and a read-through of the translations by native speakers.
+`src/store`, and what the native core and the command line report), and a
+read-through of the translations by native speakers.
 
 **Acceptance:** ROADMAP #8 in full, plus a startup self-integrity check that
 verifies the app's own binary signature and the digests of every managed
