@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampToolNumber,
   missingRequired,
+  shortToolVersion,
   toolDefaults,
   type ToolInput,
   type ToolManifest,
@@ -102,5 +103,20 @@ describe("clampToolNumber", () => {
 
   it("leaves an unbounded number alone", () => {
     expect(clampToolNumber(input("free", { kind: "number" }), "1000")).toBe(1000);
+  });
+});
+
+describe("shortToolVersion", () => {
+  it("cuts the commit and drops the system", () => {
+    const commit = "ee935f98d5ce7cb8d1cf3db09a08df92845b3ba5";
+    for (const system of ["linux-x86_64", "windows-x86_64", "macos-aarch64"]) {
+      expect(shortToolVersion(`ghost-3_256-${commit}-${system}`)).toBe("ghost-3_256-ee935f98");
+    }
+  });
+
+  it("leaves any other version alone", () => {
+    for (const version of ["1.2.0", "2027-01-01", "company-7", "1.0-linux-x86_64-beta"]) {
+      expect(shortToolVersion(version)).toBe(version);
+    }
   });
 });

@@ -2390,6 +2390,7 @@ pub fn run() {
             studio_parity::studio_workflow_run,
             generation_commands::studio_tools_running,
             generation_commands::studio_tool_import_catalog,
+            generation_commands::studio_tool_offers,
             m7_companion::m7_image_generate,
             m7_companion::m7_image_gallery,
             m7_companion::m7_image_data_url,

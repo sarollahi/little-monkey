@@ -86,6 +86,8 @@ export const studioLocale: Record<string, string> = {
   "Studio.tools.install": "Install",
   "Studio.tools.installing": "Installing…",
   "Studio.tools.installed": "Installed",
+  "Studio.tools.update": "Update",
+  "Studio.tools.updating": "Updating…",
   "Studio.tools.remove": "Remove this tool",
   "Studio.tools.addLocal": "Add your own binary",
   "Studio.tools.addLocalHint":
@@ -109,7 +111,7 @@ export const studioLocale: Record<string, string> = {
   "Studio.tools.clearImage": "Remove this image",
   "Studio.tools.fromGallery": "Use the newest result",
   "Studio.tools.results": "Results",
-  "Studio.tools.version": "Version {version}",
+  "Studio.tools.version": "Version {{version}}",
   "Studio.tools.licenseDetails": "View license details",
 
   "Studio.noneForTab": "No model in your library can do this yet",

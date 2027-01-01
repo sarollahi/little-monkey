@@ -53,6 +53,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod tool_tree;
+pub(crate) mod versions;
 pub use tool_tree::clean_up_left_behind;
 use tool_tree::{ToolTree, END_LIMIT, FORCE_LIMIT, QUIT_LIMIT};
 
@@ -577,6 +578,11 @@ const MAX_RESIDENT_TOOLS: usize = 3;
 #[derive(Default)]
 pub struct StudioToolState {
     running: Mutex<HashMap<String, ToolProcess>>,
+    /// One lock per tool that keeps its version and its process together: shared
+    /// while the tool starts or runs, exclusive while its version is replaced.
+    /// Without it an update would end a run halfway, or the old version could
+    /// start again between being stopped and being replaced.
+    versions: Mutex<HashMap<String, Arc<tokio::sync::RwLock<()>>>>,
 }
 
 struct ToolProcess {
@@ -635,6 +641,30 @@ impl StudioToolState {
             .lock()
             .map(|state| state.keys().cloned().collect())
             .unwrap_or_default()
+    }
+
+    fn version_lock(&self, tool_id: &str) -> Result<Arc<tokio::sync::RwLock<()>>, String> {
+        let mut versions = self.versions.lock().map_err(|error| error.to_string())?;
+        Ok(Arc::clone(versions.entry(tool_id.to_string()).or_default()))
+    }
+
+    /// Held while a tool starts or runs: its version stays what it is meanwhile.
+    pub async fn keep_version(
+        &self,
+        tool_id: &str,
+    ) -> Result<tokio::sync::OwnedRwLockReadGuard<()>, String> {
+        Ok(self.version_lock(tool_id)?.read_owned().await)
+    }
+
+    /// Lets a run finish, then stops the tool. It cannot start again while the
+    /// guard is held, which is the time to put another version in its place.
+    pub async fn stop_to_replace(
+        &self,
+        tool_id: &str,
+    ) -> Result<tokio::sync::OwnedRwLockWriteGuard<()>, String> {
+        let replacing = self.version_lock(tool_id)?.write_owned().await;
+        self.stop(tool_id).await?;
+        Ok(replacing)
     }
 
     pub fn base_url(&self, tool_id: &str) -> Option<String> {
@@ -1233,6 +1263,58 @@ mod tests {
         assert!(!state.running_tools().contains(&"a".to_string()));
         state.stop_all().await.unwrap();
         assert!(state.running_tools().is_empty());
+    }
+
+    /// An update must not end a run halfway, and the old program must be gone
+    /// before the new version takes its place: a warm tool answers for whatever
+    /// its id points at.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_version_is_replaced_after_the_run_and_with_the_tool_stopped() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("examples/studio-tool-echo.mjs");
+        if Command::new("node")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_err()
+        {
+            eprintln!("skipping: no node on this host");
+            return;
+        }
+        let tool = StudioTool {
+            id: "echo".to_string(),
+            name: "Echo".to_string(),
+            path: example.to_string_lossy().to_string(),
+            version: None,
+            managed: true,
+        };
+        let state = StudioToolState::default();
+        let run = state.keep_version("echo").await.unwrap();
+        state
+            .ensure_ready(&tool, &test_app_data_dir(), &test_client())
+            .await
+            .unwrap();
+
+        let mut replacing = Box::pin(state.stop_to_replace("echo"));
+        let soon = Duration::from_millis(200);
+        assert!(tokio::time::timeout(soon, &mut replacing).await.is_err());
+        assert_eq!(state.running_tools(), vec!["echo".to_string()]);
+
+        drop(run);
+        let replacing = replacing.await.unwrap();
+        assert!(state.running_tools().is_empty());
+        // Neither a run nor a start gets in before the new version is in place,
+        // and other tools are not held up.
+        assert!(tokio::time::timeout(soon, state.keep_version("echo"))
+            .await
+            .is_err());
+        state.keep_version("another").await.unwrap();
+        drop(replacing);
+        state.keep_version("echo").await.unwrap();
     }
 
     /// A tool that is not there must fail with the path, and must not leave a

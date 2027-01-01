@@ -7117,6 +7117,9 @@ pub enum M3ComponentKind {
 /// never reports an update for a pinned component, no matter what the
 /// registry contains, until the operator explicitly installs a different
 /// version (which re-pins to that new version).
+///
+/// Studio offers the newest version of a tool whatever its channel is, see
+/// [`crate::studio_tools::versions`]. Nothing upgrades by itself there either.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum M3ComponentChannel {
@@ -7153,7 +7156,19 @@ pub struct M3ComponentCatalogEntry {
     pub metadata: BTreeMap<String, String>,
 }
 
+/// What the local registry stores as the date of an entry that has none.
+///
+/// Not the `0` such an entry arrives with: app versions up to 1.14.0 refuse that,
+/// and they read the registry while they start. Going back to one of them would
+/// leave an app that does not open.
+pub(crate) const COMPONENT_WITHOUT_DATE_MS: u64 = 1;
+
 impl M3ComponentCatalogEntry {
+    /// When this version was published, if its publisher said so.
+    pub(crate) fn published_at(&self) -> Option<u64> {
+        (self.published_at_ms > COMPONENT_WITHOUT_DATE_MS).then_some(self.published_at_ms)
+    }
+
     fn asset_key(&self) -> String {
         sha256_hex(self.component_id.as_bytes())
     }
@@ -7202,7 +7217,11 @@ impl M3ComponentCatalogEntry {
             ));
         }
         validate_download_url(&self.download_url, cfg!(test))?;
-        validate_timestamp(self.published_at_ms, "component.publishedAtMs")?;
+        // `0` is a catalog built without a date, such as the first two of Face
+        // Swap. That says nothing against the component, so it is not refused.
+        if self.published_at_ms != 0 {
+            validate_timestamp(self.published_at_ms, "component.publishedAtMs")?;
+        }
         if let Some(note) = &self.compatibility_note {
             validate_text(
                 note,
