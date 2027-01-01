@@ -20,7 +20,7 @@ use crate::m3_runtime_hub::{
     M3InstalledModelView, M3JetsonInfo, M3ModelCapabilities, M3OperationContext, M3RuntimeDriver,
     M3RuntimeHub, M3RuntimeHubDependencies, M3RuntimeKind, M3RuntimeReconciler,
     M3RuntimeStatusView, ReqwestM3DownloadTransport, RuntimeAdapterM3Driver,
-    StaticM3ComponentSource, SystemM3Clock,
+    StaticM3ComponentSource, SystemM3Clock, COMPONENT_WITHOUT_DATE_MS,
 };
 // MLX is Metal-only, so the module and everything that assembles it are compiled
 // into the macOS build alone.
@@ -1320,11 +1320,15 @@ pub fn component_registry_entries(root: &Path) -> M3HubResult<Vec<M3ComponentCat
 /// reads `source_id`: identity is `component_id`, and a version is keyed on
 /// version/digest/URL. The digest and the publisher-key check that actually
 /// establish trust are untouched.
+///
+/// An entry without a date gets the one the registry has for that, see
+/// [`COMPONENT_WITHOUT_DATE_MS`].
 fn adopt_into_registry(entries: Vec<M3ComponentCatalogEntry>) -> Vec<M3ComponentCatalogEntry> {
     entries
         .into_iter()
         .map(|mut entry| {
             entry.source_id = COMPONENT_REGISTRY_SOURCE_ID.to_string();
+            entry.published_at_ms = entry.published_at_ms.max(COMPONENT_WITHOUT_DATE_MS);
             entry
         })
         .collect()
@@ -1370,11 +1374,15 @@ fn load_component_sources(root: &Path) -> M3HubResult<Vec<Arc<dyn M3ComponentSou
 /// [`M3ComponentCatalogEntry::registry_key`] — the backend's one definition, so a
 /// fetched catalog and an imported file cannot be adopted by two subtly different
 /// rules.
+///
+/// Versions accumulate, except those of Studio tools, where the arriving one takes
+/// the place of the one before it: see [`crate::studio_tools::versions`].
 pub fn merge_component_registry_entries(
     hub: &M3ComponentHub,
     incoming: Vec<M3ComponentCatalogEntry>,
 ) -> M3HubResult<Vec<M3ComponentCatalogEntry>> {
-    let held = component_registry_entries(hub.root())?;
+    let mut held = component_registry_entries(hub.root())?;
+    crate::studio_tools::versions::drop_superseded(&mut held, &incoming);
     // A `BTreeMap` rather than insertion order: the file is rewritten on every
     // adoption, and a stable order is what keeps two idempotent syncs from
     // producing two different files. `list_registry` sorts for display anyway.
