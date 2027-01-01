@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 
 import type { ModelTargetSnapshot, CapabilityAssessment } from "./modelTargets";
 import type { RoutingDecision } from "./modelRouting";
+import type { RecoveryAttempt } from "./targetRecovery";
 import {
   EMPTY_USAGE,
   RUN_PROTOCOL_SCHEMA_VERSION,
@@ -580,6 +581,18 @@ export class DurableRunRecorder {
         chosen_key: decision.chosenKey,
         changed_from_active: decision.changedFromActive,
         reason: decision.reason,
+      },
+    });
+  }
+
+  /** Written before the second request goes out, so that it is on record
+   * whatever becomes of that request. */
+  recordRecovery(recovery: RecoveryAttempt): void {
+    void this.enqueue({
+      type: "recovery_attempted",
+      payload: {
+        ...recovery,
+        reason: boundedText(this.redact(recovery.reason), EVENT_TEXT_CHUNK_BYTES).value.trim() || "No reason given.",
       },
     });
   }

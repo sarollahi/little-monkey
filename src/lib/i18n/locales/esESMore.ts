@@ -114,6 +114,7 @@ export const esESMore: Record<string, string> = {
   "RunCenter.event.queued": "En cola",
   "RunCenter.event.started": "Iniciada",
   "RunCenter.event.model_delta": "Salida del modelo",
+  "RunCenter.event.recovery_attempted": "Petición al modelo enviada de nuevo",
   "RunCenter.event.tool_proposed": "Herramienta propuesta",
   "RunCenter.event.permission_requested": "Permiso solicitado",
   "RunCenter.event.permission_decided": "Permiso decidido",

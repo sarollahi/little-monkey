@@ -139,6 +139,7 @@ import {
   type RoutedTarget,
   type RoutingContext,
 } from './targetRouting';
+import { attemptSequence, buildFailoverChain, failedBeforeContent } from './targetRecovery';
 
 export {
   resolveTarget,
@@ -1390,51 +1391,6 @@ function activeTargetSatisfiesVision(requireVision: boolean): boolean {
     return model ? isVisionCapableOllamaModel(model) : false;
   }
   return isVisionCapableLocalModel();
-}
-
-/**
- * Builds the cloud-provider failover/vision-switch chain: the currently
- * active provider target first (if it qualifies), then every other
- * has-key provider with a cached model list, each represented by its
- * `lastModelForProvider` pick (or first cached model) — filtered to a
- * vision-capable model of that provider when `requireVision` is set.
- * Local llama.cpp and Ollama deliberately never appear here: "try another
- * free-tier provider" doesn't apply to a single local machine, so only
- * cloud providers participate in this chain (Ollama can still be the
- * *primary* target, and still participates in vision-switch search — see
- * `findVisionCandidate` — just not in this error-driven chain).
- */
-function buildFailoverChain(requireVision: boolean): ResolvedTarget[] {
-  const state = useModelStore.getState();
-  const chain: ResolvedTarget[] = [];
-
-  if (state.activeProvider === 'provider' && state.activeProviderId && state.activeProviderModel) {
-    if (!requireVision || isVisionCapableProviderModel(state.activeProviderId, state.activeProviderModel)) {
-      chain.push({ kind: 'provider', providerId: state.activeProviderId, model: state.activeProviderModel });
-    }
-  }
-
-  for (const provider of state.providers) {
-    if (!provider.has_key) continue;
-    if (chain.some((c) => c.kind === 'provider' && c.providerId === provider.id)) continue;
-
-    const models = state.providerModels[provider.id] ?? [];
-    if (models.length === 0) continue;
-
-    if (!requireVision) {
-      const preferred = state.lastModelForProvider[provider.id];
-      const modelId = preferred && models.some((m) => m.id === preferred) ? preferred : models[0].id;
-      chain.push({ kind: 'provider', providerId: provider.id, model: modelId });
-      continue;
-    }
-
-    const preferred = state.lastModelForProvider[provider.id];
-    const preferredIsVision = preferred && isVisionCapableProviderModel(provider.id, preferred);
-    const visionModel = preferredIsVision ? preferred : models.find((m) => isVisionCapableProviderModel(provider.id, m.id))?.id;
-    if (visionModel) chain.push({ kind: 'provider', providerId: provider.id, model: visionModel });
-  }
-
-  return chain;
 }
 
 /**
@@ -2977,8 +2933,6 @@ async function runAgentTurnBody(
     }
   }
 
-  const initialProviderTarget =
-    primaryTarget.kind === 'provider' ? primaryTarget : null;
   // A matched K9 policy supplies this turn's attempt order, replacing the
   // fixed provider chain — "failover follows a fixed sequence" was the other
   // half of what K9 owed. Ignored when the Privacy Firewall redirected this
@@ -2987,26 +2941,12 @@ async function runAgentTurnBody(
   // turning failover off means one attempt whether a policy matched or not.
   const policySequence =
     primaryTarget === routed.target && routed.sequence.length > 0 ? routed.sequence : null;
-  let sequence: ResolvedTarget[];
-  if (!settings.autoFailoverEnabled) {
-    sequence = [primaryTarget];
-  } else if (policySequence) {
-    sequence = policySequence;
-  } else if (initialProviderTarget) {
-    sequence = [
-      initialProviderTarget,
-      ...buildFailoverChain(requireVision).filter(
-        (candidate) =>
-          !(
-            candidate.kind === 'provider'
-            && candidate.providerId === initialProviderTarget.providerId
-            && candidate.model === initialProviderTarget.model
-          ),
-      ),
-    ];
-  } else {
-    sequence = [primaryTarget];
-  }
+  let sequence = attemptSequence({
+    primary: primaryTarget,
+    policySequence,
+    requireVision,
+    failoverEnabled: settings.autoFailoverEnabled,
+  });
   let sequenceIndex = 0;
   let target = sequence[0];
 
@@ -3881,7 +3821,7 @@ async function runAgentTurnBody(
     // failed attempt is dropped and re-added *after* the switch notice, so
     // `updateLastMessage` below keeps targeting the placeholder rather than
     // clobbering the notice that was just inserted after it.
-    while (attempt.streamError !== null && !attempt.contentStarted && sequenceIndex + 1 < sequence.length) {
+    while (failedBeforeContent(attempt) && sequenceIndex + 1 < sequence.length) {
       if (attempt.usage) {
         durable.recorder?.recordUsage(attempt.usage.promptTokens, attempt.usage.completionTokens);
       }

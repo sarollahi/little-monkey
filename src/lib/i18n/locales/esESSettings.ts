@@ -4062,6 +4062,8 @@ export const esESSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Aprobación solicitada",
   "RunTimeline.approvalDecided": "Aprobación decidida",
   "RunTimeline.dispatchDecided": "Destino elegido",
+  "RunTimeline.switchedModel": "Se ha cambiado a otro modelo",
+  "RunTimeline.waitedForModel": "Se ha esperado al modelo local",
   "RunTimeline.toolStarted": "Herramienta iniciada",
   "RunTimeline.skillInvoked": "Habilidad invocada",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), versión {{hash}}…",

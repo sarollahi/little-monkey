@@ -114,6 +114,7 @@ export const frMore: Record<string, string> = {
   "RunCenter.event.queued": "En attente",
   "RunCenter.event.started": "Démarrée",
   "RunCenter.event.model_delta": "Sortie du modèle",
+  "RunCenter.event.recovery_attempted": "Requête au modèle renvoyée",
   "RunCenter.event.tool_proposed": "Outil proposé",
   "RunCenter.event.permission_requested": "Autorisation demandée",
   "RunCenter.event.permission_decided": "Autorisation tranchée",

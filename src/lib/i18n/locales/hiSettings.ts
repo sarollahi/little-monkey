@@ -4062,6 +4062,8 @@ export const hiSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "अनुमोदन माँगा गया",
   "RunTimeline.approvalDecided": "अनुमोदन पर फ़ैसला",
   "RunTimeline.dispatchDecided": "लक्ष्य चुना गया",
+  "RunTimeline.switchedModel": "दूसरे मॉडल पर स्विच किया गया",
+  "RunTimeline.waitedForModel": "लोकल मॉडल की प्रतीक्षा की गई",
   "RunTimeline.toolStarted": "टूल शुरू हुआ",
   "RunTimeline.skillInvoked": "स्किल चलाया गया",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), वर्शन {{hash}}…",

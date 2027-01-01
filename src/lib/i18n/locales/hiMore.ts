@@ -114,6 +114,7 @@ export const hiMore: Record<string, string> = {
   "RunCenter.event.queued": "प्रतीक्षारत",
   "RunCenter.event.started": "शुरू हुआ",
   "RunCenter.event.model_delta": "मॉडल आउटपुट",
+  "RunCenter.event.recovery_attempted": "मॉडल अनुरोध फिर से भेजा गया",
   "RunCenter.event.tool_proposed": "टूल प्रस्तावित",
   "RunCenter.event.permission_requested": "अनुमति माँगी गई",
   "RunCenter.event.permission_decided": "अनुमति पर निर्णय",

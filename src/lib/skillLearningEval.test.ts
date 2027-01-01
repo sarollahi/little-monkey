@@ -234,6 +234,12 @@ describe("runCandidateEvaluation", () => {
     expect(api.destroySandboxes).toHaveBeenCalledWith("eval-abc");
   });
 
+  it("never lets an arm go on with another model", async () => {
+    await runCandidateEvaluation("learn-1", new AbortController().signal, client() as never);
+    expect(runHeadlessAgent.mock.calls.length).toBeGreaterThan(1);
+    for (const [params] of runHeadlessAgent.mock.calls) expect(params).toMatchObject({ sameModelOnly: true });
+  });
+
   it("checks the starting state in its own copy, with the source workspace's config", async () => {
     const api = client();
     await runCandidateEvaluation("learn-1", new AbortController().signal, api as never);

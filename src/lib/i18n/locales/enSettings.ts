@@ -4712,6 +4712,8 @@ export const enSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Approval requested",
   "RunTimeline.approvalDecided": "Approval decided",
   "RunTimeline.dispatchDecided": "Dispatch decided",
+  "RunTimeline.switchedModel": "Switched to another model",
+  "RunTimeline.waitedForModel": "Waited for the local model",
   "RunTimeline.toolStarted": "Tool started",
   "RunTimeline.skillInvoked": "Skill invoked",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), version {{hash}}…",

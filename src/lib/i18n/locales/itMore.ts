@@ -114,6 +114,7 @@ export const itMore: Record<string, string> = {
   "RunCenter.event.queued": "In coda",
   "RunCenter.event.started": "Avviata",
   "RunCenter.event.model_delta": "Output del modello",
+  "RunCenter.event.recovery_attempted": "Richiesta al modello inviata di nuovo",
   "RunCenter.event.tool_proposed": "Strumento proposto",
   "RunCenter.event.permission_requested": "Permesso richiesto",
   "RunCenter.event.permission_decided": "Permesso deciso",

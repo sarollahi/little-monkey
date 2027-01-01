@@ -2710,6 +2710,7 @@ fn event_type(event: &RunEvent) -> &'static str {
         RunEvent::PermissionRequested { .. } => "permission_requested",
         RunEvent::PermissionDecided { .. } => "permission_decided",
         RunEvent::RoutingDecided { .. } => "routing_decided",
+        RunEvent::RecoveryAttempted { .. } => "recovery_attempted",
         RunEvent::ToolStarted { .. } => "tool_started",
         RunEvent::SkillInvoked { .. } => "skill_invoked",
         RunEvent::ToolFinished { .. } => "tool_finished",

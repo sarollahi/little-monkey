@@ -4062,6 +4062,8 @@ export const itSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Approvazione richiesta",
   "RunTimeline.approvalDecided": "Approvazione decisa",
   "RunTimeline.dispatchDecided": "Destinazione scelta",
+  "RunTimeline.switchedModel": "Passaggio a un altro modello",
+  "RunTimeline.waitedForModel": "Attesa del modello locale",
   "RunTimeline.toolStarted": "Strumento avviato",
   "RunTimeline.skillInvoked": "Skill richiamata",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), versione {{hash}}…",

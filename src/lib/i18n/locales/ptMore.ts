@@ -114,6 +114,7 @@ export const ptMore: Record<string, string> = {
   "RunCenter.event.queued": "Na fila",
   "RunCenter.event.started": "Iniciada",
   "RunCenter.event.model_delta": "Saída do modelo",
+  "RunCenter.event.recovery_attempted": "Solicitação ao modelo enviada novamente",
   "RunCenter.event.tool_proposed": "Ferramenta proposta",
   "RunCenter.event.permission_requested": "Permissão solicitada",
   "RunCenter.event.permission_decided": "Permissão decidida",

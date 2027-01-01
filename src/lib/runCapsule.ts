@@ -252,6 +252,12 @@ function timelineSummary(envelope: RunEventEnvelopeWire): { title: string; summa
     // The reason is the whole point of the event: it is the sentence that names
     // the policy, which is what "which policy chose this target" asks for.
     case "routing_decided": return { title: translate("RunTimeline.dispatchDecided"), summary: shortText(event.payload.reason) };
+    case "recovery_attempted": return {
+      title: translate(event.payload.kind === "alternate_target" ? "RunTimeline.switchedModel" : "RunTimeline.waitedForModel"),
+      summary: event.payload.kind === "alternate_target"
+        ? `${event.payload.from} → ${event.payload.to}: ${shortText(event.payload.reason)}`
+        : `${event.payload.to}: ${shortText(event.payload.reason)}`,
+    };
     case "tool_started": return { title: translate("RunTimeline.toolStarted"), summary: event.payload.tool_call_id };
     case "skill_invoked": return { title: translate("RunTimeline.skillInvoked"), summary: translate("RunTimeline.skillAt", { command: event.payload.command, scope: wordFor(event.payload.scope), hash: event.payload.sha256.slice(0, 12) }) };
     case "tool_finished": return { title: translate("RunTimeline.toolFinished"), summary: translate("RunTimeline.toolOutcome", { outcome: wordFor(event.payload.outcome), ms: event.payload.duration_ms }) };

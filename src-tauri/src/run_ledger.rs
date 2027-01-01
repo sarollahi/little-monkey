@@ -5223,6 +5223,7 @@ fn derive_event_effects(event: &RunEvent) -> EventEffects<'_> {
         // fact about *why* this run's target was chosen, recorded beside the
         // snapshot that records what it was.
         RunEvent::RoutingDecided { .. } => ("routing_decided", None, Projection::None),
+        RunEvent::RecoveryAttempted { .. } => ("recovery_attempted", None, Projection::None),
         RunEvent::ToolStarted { .. } => ("tool_started", None, Projection::None),
         RunEvent::SkillInvoked { .. } => ("skill_invoked", None, Projection::None),
         RunEvent::ToolFinished { .. } => ("tool_finished", None, Projection::None),

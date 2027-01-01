@@ -4062,6 +4062,8 @@ export const jaSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "承認を依頼",
   "RunTimeline.approvalDecided": "承認の判断",
   "RunTimeline.dispatchDecided": "割り当て先を決定",
+  "RunTimeline.switchedModel": "別のモデルに切り替え",
+  "RunTimeline.waitedForModel": "ローカルモデルの準備を待機",
   "RunTimeline.toolStarted": "ツールを開始",
   "RunTimeline.skillInvoked": "スキルを呼び出し",
   "RunTimeline.skillAt": "/{{command}}（{{scope}}）、版 {{hash}}…",

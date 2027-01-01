@@ -701,6 +701,10 @@ pub fn normalize_semantic_stream(events: &[RunEventEnvelope]) -> Vec<NormalizedS
                         "routing_decided",
                         serde_json::json!({ "policy": policy_name, "reason": reason }),
                     )),
+                    RunEvent::RecoveryAttempted { kind, from, to, reason } => normalized.push(semantic(
+                        "recovery_attempted",
+                        serde_json::json!({ "kind": kind, "from": from, "to": to, "reason": reason }),
+                    )),
                     RunEvent::ToolProposed { tool_name, arguments, mutation, .. } => normalized.push(semantic(
                         "tool_proposed",
                         serde_json::json!({ "tool": tool_name, "arguments": arguments.value, "mutation": mutation }),

@@ -4062,6 +4062,8 @@ export const koSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "승인 요청됨",
   "RunTimeline.approvalDecided": "승인 결정됨",
   "RunTimeline.dispatchDecided": "실행 대상 결정됨",
+  "RunTimeline.switchedModel": "다른 모델로 전환함",
+  "RunTimeline.waitedForModel": "로컬 모델을 기다림",
   "RunTimeline.toolStarted": "도구 시작됨",
   "RunTimeline.skillInvoked": "스킬 호출됨",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), 버전 {{hash}}…",

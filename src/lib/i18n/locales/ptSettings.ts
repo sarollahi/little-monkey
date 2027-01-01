@@ -4062,6 +4062,8 @@ export const ptSettings: Record<string, string> = {
   "RunTimeline.approvalRequested": "Aprovação solicitada",
   "RunTimeline.approvalDecided": "Aprovação decidida",
   "RunTimeline.dispatchDecided": "Destino escolhido",
+  "RunTimeline.switchedModel": "Mudança para outro modelo",
+  "RunTimeline.waitedForModel": "Espera pelo modelo local",
   "RunTimeline.toolStarted": "Ferramenta iniciada",
   "RunTimeline.skillInvoked": "Skill chamada",
   "RunTimeline.skillAt": "/{{command}} ({{scope}}), versão {{hash}}…",
