@@ -80,8 +80,9 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "verify.rs",
         Class::AgentShell,
         "verify commands come from the user's Settings rather than from a model, and are \
-         executed on the agent's behalf after a turn writes files; the command's own \
-         timeout is its wall limit and the class defaults bound the tree",
+         executed on the agent's behalf after a turn writes files; the Tests panel \
+         runs the project's test tools here too, when the user presses a button; the \
+         command's own timeout is its wall limit and the class defaults bound the tree",
     ),
     (
         "hooks.rs",

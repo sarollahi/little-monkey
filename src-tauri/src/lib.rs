@@ -399,6 +399,7 @@ pub mod dev_servers;
 // directly, the same AppHandle-free-core reasoning as `web`/`rules`/`memory`
 // above.
 pub mod verify;
+mod test_list;
 // `pub` so `monkey-cli`'s `task.rs` (design doc slice 1) can call
 // `parse_recipe`/`render_recipe`/`discover_recipes`/`resolve_recipe`
 // directly, the same AppHandle-free-core reasoning as every other module
@@ -1810,6 +1811,8 @@ pub fn run() {
             verify::verify_get_config,
             verify::verify_set_config,
             verify::verify_run,
+            test_list::test_list_find,
+            test_list::test_list_run,
             stacks::stacks_list,
             stacks::stacks_create,
             stacks::stacks_delete,

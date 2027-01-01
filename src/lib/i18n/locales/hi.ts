@@ -1506,6 +1506,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.remove": "हटाएँ",
   "ChromeSettings.removeHint": "एक्सटेंशन को ब्राउज़र से भी हटा दें।",
   "App.rightPanelSimulator": "iOS Simulator",
+  "App.rightPanelTests": "टेस्ट",
   "SimulatorPanel.device": "डिवाइस",
   "SimulatorPanel.start": "{{device}} शुरू करें",
   "SimulatorPanel.starting": "शुरू हो रहा है…",

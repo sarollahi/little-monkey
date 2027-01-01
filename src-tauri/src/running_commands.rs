@@ -1,5 +1,6 @@
 //! The commands that the app runs and waits for, and their end when the app is closed:
-//! verification, shell commands of an agent, runs in a disposable copy, and hooks.
+//! verification, shell commands of an agent, runs in a disposable copy, hooks, and the
+//! runs of the Tests panel.
 //!
 //! The app holds their time limits and is the only reader of their output. One that went
 //! on without it would have neither until the next start of the app finds it.

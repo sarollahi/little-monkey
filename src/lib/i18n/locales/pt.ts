@@ -1506,6 +1506,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.remove": "Remover",
   "ChromeSettings.removeHint": "Remova também a extensão do navegador.",
   "App.rightPanelSimulator": "iOS Simulator",
+  "App.rightPanelTests": "Testes",
   "SimulatorPanel.device": "Dispositivo",
   "SimulatorPanel.start": "Iniciar {{device}}",
   "SimulatorPanel.starting": "Iniciando…",
