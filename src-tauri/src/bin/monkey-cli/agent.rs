@@ -2730,7 +2730,9 @@ async fn run_tool_loop(
         .unwrap_or(turn_limits::DEFAULT_MAX_ROUNDS);
     let mut stop_notice = turn_limits::round_limit_message(max_iterations);
     let mut repeats = RepeatGuard::default();
-    let mut budget = ContextBudget::new(&options.context, &tools_vec);
+    let mut budget = ContextBudget::new(&options.context, &tools_vec).with_commands(
+        background_shell_tool::CommandList::for_turn(state, &tools_vec),
+    );
     // Callers hand over a history that ends with the message to answer.
     let mut turn_start = history.len().saturating_sub(1);
     let mut received_local_notes=std::collections::HashSet::new();
