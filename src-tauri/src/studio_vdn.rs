@@ -1033,16 +1033,24 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn the_worker_and_what_it_started_end_with_their_job() {
+        // By its full path: `cargo test` makes PATH so long that cmd does not find
+        // `ping` by its name.
+        let render = crate::verify::tests::long_running_command();
         let mut command = tokio::process::Command::new("cmd");
-        command.args(["/C", "ping -n 300 127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null());
-        let process = Worker::new().start(&mut command).unwrap().expect("the app is not quitting");
+        command.args(["/C", &render]).stdin(Stdio::null()).stdout(Stdio::null());
+        let mut process = Worker::new().start(&mut command).unwrap()
+            .expect("the app is not quitting");
         let pid = process.child.id().unwrap();
         let mut started = Vec::new();
         assert!(within_ten_seconds(|| {
             let nodes = crate::process_tree::snapshot().unwrap();
             started = crate::process_tree::owned_identities(&nodes, pid);
-            started.len() >= 2
-        }).await, "the worker and what it started: {started:?}");
+            // Not only counted: Windows lists the window of a console program as its
+            // child.
+            started.iter().any(|process| crate::process_tree::process_image_path(process.pid)
+                .is_some_and(|path| path.to_lowercase().ends_with("ping.exe")))
+        }).await, "the worker did not start its render process: {started:?}, {:?}",
+            process.child.try_wait());
         drop(process);
         assert!(within_ten_seconds(|| !started.iter().any(ProcessIdentity::is_running)).await);
     }
