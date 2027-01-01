@@ -109,6 +109,8 @@ Release assets also include the versioned IDE clients: `little-monkey-vscode-1.0
 
 The browser extension is there too, as `little-monkey-chrome-<version>.zip`, for Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which keeps only the one from [Mozilla's store](https://addons.mozilla.org/firefox/addon/browser@little-monkey/). Safari has its extension from the Mac app. The app brings the same files along, so **Settings → Browser extension** is the shorter way; see [Setup](docs/setup.md#browser-extension-releases).
 
+The phone app is a download of its own. On an Android phone, open [its latest release](https://github.com/AA-Box/little-monkey-mobile/releases/latest), download the `.apk` and open it; Android asks once whether your browser may install apps. There is no download for iPhone and iPad: Apple does not allow installing an app from a file, and the app is not in the App Store yet. The phone app works together with Little Monkey on a computer; see [how to connect the two](https://github.com/AA-Box/little-monkey-mobile#first-connection).
+
 Building from source instead: [Development](#development).
 
 ## Quick start
@@ -167,6 +169,7 @@ Serves the OpenAI-compatible routes, the Anthropic Messages subset, and native-O
 | **Extensions** | Sandboxed WASM extensions with a full `monkey extensions` developer loop, a signed static-registry marketplace with fail-closed updates, MCP servers from a single `.mcpb` file, and one unified Ecosystem catalog |
 | **Runs &amp; limits** | Ten tracked process kinds, durable stop/suspend/resume from anywhere, and budgets that record *which* limit fired |
 | **On your desktop** | A tray or menu bar icon, a shortcut that starts a chat from anywhere, notifications when a chat is done or needs you, a computer that stays awake while an agent works, a page that shows what the app keeps on disk, and a browser panel whose cookies, storage and history you can clear |
+| **On your phone** | An [Android app](https://github.com/AA-Box/little-monkey-mobile/releases/latest) that pairs with your computer by a short code: chat, follow runs, answer approvals, start saved workflows and send notes, pictures, files and voice notes, each only if you gave the phone that right. The last chats and runs stay readable without the computer. The iPhone app is not in the App Store yet |
 | **Languages** | English, German, French, Italian, Spanish (Spain and Latin America), Brazilian Portuguese, Indonesian, Japanese, Korean and Hindi; when something fails, the cause is named in your language and the original English text follows |
 
 Every one of these has its boundary written down: **[full feature list](docs/features.md)** · **[what each stops short of](docs/limitations.md)**
