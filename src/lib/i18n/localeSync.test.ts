@@ -16,6 +16,9 @@
  *    ended up English in every language. Now its texts come in all languages,
  *    or the check says which are missing. A text that is rightly the same
  *    everywhere, such as a product name, is still written down in each one.
+ * 5. **Every placeholder is one that `t()` fills.** It knows `{{count}}` only.
+ *    Check 2 does not see a `{count}` that English has as well, and the app
+ *    shows it as it is written. This one reads English too.
  *
  * What it cannot check is that a translation is *good*. It does catch the
  * shortcut of copying the English sentence into every language.
@@ -157,6 +160,40 @@ describe("every language has its own texts", () => {
     });
     expect(copied, "these read the same as English in every language").toEqual([]);
   });
+});
+
+/** Texts with a placeholder that `t()` leaves alone, because the component puts the value in itself. */
+const FILLED_BY_THE_COMPONENT: Record<string, string> = {
+  // `CollapsedBar` in ReviewPanel.tsx is given the text and the number of lines, and replaces `{count}`.
+  "ReviewPanel.unmodifiedLines": "{count}",
+};
+
+/**
+ * What is left in a text of placeholders that `t()` does not fill: `{count}`,
+ * `{{count}`, `{{ count }}`. An example in JSON has quotes in its braces and is
+ * no placeholder.
+ */
+function unfilledIn(value: string): string {
+  return (value.replace(/\{\{\w+\}\}/g, "").match(/\{+[^{}"]+\}+/g) ?? []).join(" ");
+}
+
+describe("every placeholder is one that t() fills", () => {
+  it("knows a placeholder from an example in JSON", () => {
+    expect(unfilledIn("Release all {count}")).toBe("{count}");
+    expect(unfilledIn("{{count} of {{ total }}, {{done}}")).toBe("{{count} {{ total }}");
+    expect(unfilledIn('{{count}} times {"path": "src/index.ts"}')).toBe("");
+  });
+
+  for (const { code } of LOCALES) {
+    it(`in ${code}`, () => {
+      const dict = ALL_TRANSLATIONS[code];
+      // An exception that no longer applies is reported as well.
+      const wrong = [...new Set([...baseKeys, ...Object.keys(FILLED_BY_THE_COMPONENT)])]
+        .filter((key) => unfilledIn(dict[key] ?? "") !== (FILLED_BY_THE_COMPONENT[key] ?? ""))
+        .map((key) => `${key}: ${dict[key]}`);
+      expect(wrong, "the app shows these braces as they are; write {{name}} with two on each side").toEqual([]);
+    });
+  }
 });
 
 describe("the way a person is addressed", () => {
