@@ -1458,6 +1458,7 @@ fn desktop_chat_options(
         pictures: tool_profile.pictures_enabled,
         page_check: tool_profile.page_check_enabled,
         remote_workspace: None,
+        recovery: None,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
         context,
@@ -5438,6 +5439,11 @@ async fn run_inner(
             options.beside_the_app = true;
             options.chat_id = snapshot.session_id.clone();
             options.checkpoint = snapshot.checkpoint.clone();
+            options.recovery = Some(Arc::new(crate::target_recovery::TargetRecovery::new(
+                snapshot.target.clone(),
+                snapshot.execution_base_url.clone(),
+                snapshot.stand_ins.clone(),
+            )));
         }
         if let Some(remote) = &snapshot.remote_workspace {
             let keep = options.checkpoint.as_ref().map(|turn| turn.max_keep);

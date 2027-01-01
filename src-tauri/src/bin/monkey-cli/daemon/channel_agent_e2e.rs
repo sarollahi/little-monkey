@@ -1205,7 +1205,8 @@ fn autonomous_coordinator_runs_through_the_resident_daemon_end_to_end() {
 }
 
 /// Runs `body` in a process whose home is a fresh directory, relaunching this
-/// test binary once to get there. See the module doc for why.
+/// test binary once to get there. See the module doc for why. `module` is one of
+/// the daemon's, or another one's path from `crate::`.
 pub(crate) fn in_isolated_process(
     module: &'static str,
     name: &'static str,
@@ -1553,7 +1554,10 @@ fn relaunch(module: &str, name: &str) {
 
     let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
         .arg("--exact")
-        .arg(format!("daemon::{module}::{name}"))
+        .arg(match module.strip_prefix("crate::") {
+            Some(module) => format!("{module}::{name}"),
+            None => format!("daemon::{module}::{name}"),
+        })
         .arg("--nocapture")
         .arg("--test-threads=1")
         .env(CHILD_ENV, "1")

@@ -1,7 +1,7 @@
 /**
  * What happens when a model request fails before any of its answer arrived.
  *
- * Two users. The chat loop (`agentLoop.ts`) takes its attempt order from
+ * Two users in this window. The chat loop (`agentLoop.ts`) takes its attempt order from
  * {@link attemptSequence} and keeps its own notices and run records.
  * Background agents (`headlessAgentRunner.ts`, `sideTaskRunner.ts`) send every
  * request through a {@link RecoverableTarget}, which allows one recovery for the
@@ -9,13 +9,18 @@
  *
  * Once anything of an answer arrived, a failure is final. A model may have
  * asked for a tool by then, and asking again could run it twice.
+ *
+ * Installed chat runs in the resident runner, which keeps the same rules in
+ * `target_recovery.rs`. It cannot see the settings and the providers' models, so
+ * {@link standInsForRunner} goes with every turn.
  */
 import { invoke } from '@tauri-apps/api/core';
 
-import { useModelStore } from '../store/modelStore';
+import { effortForTarget, useModelStore } from '../store/modelStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { errorMessage } from './errors';
 import type { RoutingTaskClass } from './modelRouting';
+import type { ModelTargetSnapshot } from './modelTargets';
 import {
   assertRoutingSensitivity,
   describeMissingTargetSnapshot,
@@ -102,6 +107,55 @@ export function attemptSequence({ primary, policySequence, requireVision, failov
   ];
 }
 
+/** Whether `candidate` may go on with the work of a provider that failed: another
+ * model of that provider would most likely fail the same way. */
+function canStandIn(candidate: ResolvedTarget, failedProviderId: string, taskClass: RoutingTaskClass): boolean {
+  if (candidate.kind !== 'provider' || candidate.providerId === failedProviderId) return false;
+  if (snapshotForResolvedTarget(candidate)?.capabilities.toolCalling.state === 'no') return false;
+  try {
+    assertRoutingSensitivity(candidate, taskClass);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A provider that the resident runner may go on with. */
+export interface StandIn {
+  snapshot: ModelTargetSnapshot;
+  pictures: boolean;
+  effort: string | null;
+  limitTokens: number | null;
+}
+
+/** Who may take over a chat turn in the resident runner, in the order in which
+ * they are asked for. The runner takes the first that can go on with what the
+ * turn has become by then: only it knows whether a tool has added a picture, so
+ * a provider whose usual model sees none is also listed with one that does. */
+export function standInsForRunner({ primary, policySequence }: {
+  primary: ResolvedTarget;
+  /** The order of a matched dispatch policy, which replaces the usual one. */
+  policySequence: ResolvedTarget[] | null;
+}): StandIn[] {
+  if (primary.kind !== 'provider' || !useSettingsStore.getState().autoFailoverEnabled) return [];
+  const candidates = policySequence ?? [...buildFailoverChain(false), ...buildFailoverChain(true)];
+  const standIns = new Map<string, StandIn>();
+  for (const candidate of candidates) {
+    if (candidate.kind !== 'provider' || !canStandIn(candidate, primary.providerId, 'chat')) continue;
+    const snapshot = snapshotForResolvedTarget(candidate);
+    if (!snapshot || standIns.has(snapshot.key)) continue;
+    const model = useModelStore.getState().providerModels[candidate.providerId]
+      ?.find((entry) => entry.id === candidate.model);
+    standIns.set(snapshot.key, {
+      snapshot,
+      pictures: isVisionCapableProviderModel(candidate.providerId, candidate.model),
+      effort: effortForTarget(candidate) ?? null,
+      limitTokens: model?.context_length || null,
+    });
+  }
+  return [...standIns.values()].slice(0, MAX_STAND_INS);
+}
+
 /** One recovery, as the run's record names it. `from` and `to` are the same for
  * `local_readiness`. */
 export interface RecoveryAttempt {
@@ -122,6 +176,9 @@ export interface RecoverableTargetOptions {
   /** Called before the second request goes out. */
   onRecovery: (recovery: RecoveryAttempt, target: ResolvedTarget) => void;
 }
+
+/** The runner refuses a turn with more. */
+const MAX_STAND_INS = 64;
 
 /** A managed start reports its own failure after a minute. This is only for one
  * that never reports, such as a first MLX start that downloads its runtime. */
@@ -225,22 +282,13 @@ export class RecoverableTarget {
     };
   }
 
-  /** The first provider that can do this run's work, other than the one that
-   * failed: another model of it would most likely fail the same way. */
+  /** The first other provider that can do this run's work. */
   private alternateProvider(failedProviderId: string): ResolvedTarget | null {
     if (!useSettingsStore.getState().autoFailoverEnabled) return null;
     const { requireVision, sameModelOnly, taskClass } = this.options;
     if (sameModelOnly) return null;
-    return buildFailoverChain(requireVision).find((candidate) => {
-      if (candidate.kind !== 'provider' || candidate.providerId === failedProviderId) return false;
-      if (snapshotForResolvedTarget(candidate)?.capabilities.toolCalling.state === 'no') return false;
-      try {
-        assertRoutingSensitivity(candidate, taskClass);
-        return true;
-      } catch {
-        return false;
-      }
-    }) ?? null;
+    return buildFailoverChain(requireVision)
+      .find((candidate) => canStandIn(candidate, failedProviderId, taskClass)) ?? null;
   }
 
   private localStatus() {

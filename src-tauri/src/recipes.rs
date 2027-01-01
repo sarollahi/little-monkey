@@ -122,6 +122,7 @@ const MAX_DESKTOP_HISTORY_MESSAGES: usize = 2_000;
 const MAX_DESKTOP_SNAPSHOT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_DESKTOP_MCP_SERVERS: usize = 64;
 const MAX_DESKTOP_STACKS: usize = 128;
+const MAX_DESKTOP_STAND_INS: usize = 64;
 
 /// One exact workspace root used to reconstruct the desktop's multi-root
 /// sandbox inside the daemon-owned CLI task process. `WorkspaceContext`
@@ -209,6 +210,23 @@ pub struct DesktopToolProfileSnapshot {
     pub page_check_enabled: bool,
 }
 
+/// A provider that may go on with the turn if its own one fails before any of an
+/// answer arrived. The app lists them in the order in which they are asked for,
+/// and none while "Auto-failover between providers" is off.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopStandInSnapshot {
+    pub target: ModelTargetSnapshot,
+    /// Whether this model can see pictures.
+    pub pictures: bool,
+    /// The effort that is chosen for this model.
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// This model's window in tokens, as the desktop knows it.
+    #[serde(default)]
+    pub limit_tokens: Option<u64>,
+}
+
 /// How the turn keeps its history inside the model's context window, frozen
 /// from the desktop's context settings when the turn was sent.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -282,6 +300,8 @@ pub struct DesktopTurnSnapshot {
     /// Set instead of `workspace` when the chat works on another computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_workspace: Option<RemoteWorkspaceSnapshot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stand_ins: Vec<DesktopStandInSnapshot>,
 }
 
 /// A folder on another computer, or in WSL, that a chat works in.
@@ -392,6 +412,13 @@ fn valid_digest(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
+fn valid_effort(effort: Option<&str>) -> bool {
+    matches!(
+        effort,
+        None | Some("low" | "medium" | "high" | "xhigh" | "max")
+    )
+}
+
 impl DesktopGenerationSettingsSnapshot {
     fn validate(&self) -> Result<(), String> {
         if self.temperature.is_some_and(|value| !value.is_finite())
@@ -419,11 +446,7 @@ impl DesktopGenerationSettingsSnapshot {
         {
             return Err("desktop keep_alive is invalid".to_string());
         }
-        if self
-            .effort
-            .as_deref()
-            .is_some_and(|value| !matches!(value, "low" | "medium" | "high" | "xhigh" | "max"))
-        {
+        if !valid_effort(self.effort.as_deref()) {
             return Err("desktop effort is invalid".to_string());
         }
         if self.think.as_ref().is_some_and(|value| {
@@ -458,6 +481,38 @@ fn permission_mode_token(mode: &RunPermissionMode) -> &'static str {
 }
 
 impl DesktopTurnSnapshot {
+    fn validate_stand_ins(&self) -> Result<(), String> {
+        if self.stand_ins.is_empty() {
+            return Ok(());
+        }
+        // What a local model was given may have to stay on this computer.
+        let ModelTargetSnapshot::Provider { provider_id, .. } = &self.target else {
+            return Err("a desktop turn on a local model cannot have stand-ins".to_string());
+        };
+        if self.stand_ins.len() > MAX_DESKTOP_STAND_INS {
+            return Err(format!(
+                "a desktop turn has more than {MAX_DESKTOP_STAND_INS} stand-ins"
+            ));
+        }
+        for stand_in in &self.stand_ins {
+            stand_in
+                .target
+                .validate()
+                .map_err(|error| error.to_string())?;
+            let another = matches!(
+                &stand_in.target,
+                ModelTargetSnapshot::Provider { provider_id: other, .. } if other != provider_id
+            );
+            if !another {
+                return Err("a desktop stand-in must be another provider".to_string());
+            }
+            if !valid_effort(stand_in.effort.as_deref()) || stand_in.limit_tokens == Some(0) {
+                return Err("desktop stand-in settings are out of range".to_string());
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate_for_recipe(&self, recipe: &Recipe) -> Result<(), String> {
         if self.schema_version != DESKTOP_TURN_SCHEMA_VERSION {
             return Err(format!(
@@ -514,6 +569,7 @@ impl DesktopTurnSnapshot {
                 )
             }
         }
+        self.validate_stand_ins()?;
         if let Some(workspace) = &self.workspace {
             workspace.validate().map_err(|error| error.to_string())?;
         } else if recipe.workspace.is_some() || !self.execution_roots.is_empty() {
@@ -2493,6 +2549,7 @@ mod tests {
             context_policy: None,
             checkpoint: None,
             remote_workspace: None,
+            stand_ins: Vec::new(),
         });
         recipe
     }
@@ -2611,6 +2668,69 @@ mod tests {
         assert!(validate_recipe(&changed_model)
             .unwrap_err()
             .contains("frozen model target"));
+    }
+
+    #[test]
+    fn only_another_provider_may_stand_in() {
+        let own = desktop_recipe().desktop_turn.unwrap().target;
+        let stand_in = |change: fn(&mut DesktopStandInSnapshot)| {
+            let mut stand_in = DesktopStandInSnapshot {
+                target: own.clone(),
+                pictures: false,
+                effort: Some("high".to_string()),
+                limit_tokens: Some(128_000),
+            };
+            if let ModelTargetSnapshot::Provider { provider_id, .. } = &mut stand_in.target {
+                *provider_id = "another".to_string();
+            }
+            change(&mut stand_in);
+            let mut recipe = desktop_recipe();
+            recipe.desktop_turn.as_mut().unwrap().stand_ins = vec![stand_in];
+            recipe
+        };
+        let accepted = stand_in(|_| {});
+        validate_recipe(&accepted).expect("another provider");
+        // A turn without any is sent as it always was, which older runners accept.
+        let written = |recipe: &Recipe| serde_json::to_string(recipe).unwrap();
+        assert!(written(&accepted).contains("stand_ins"));
+        assert!(!written(&desktop_recipe()).contains("stand_ins"));
+
+        for refused in [
+            stand_in(|one| one.effort = Some("huge".to_string())),
+            stand_in(|one| one.limit_tokens = Some(0)),
+            stand_in(|one| {
+                one.target = desktop_recipe().desktop_turn.unwrap().target;
+            }),
+        ] {
+            assert!(validate_recipe(&refused).unwrap_err().contains("stand-in"));
+        }
+        let mut crowd = accepted;
+        let turn = crowd.desktop_turn.as_mut().unwrap();
+        turn.stand_ins = vec![turn.stand_ins[0].clone(); MAX_DESKTOP_STAND_INS + 1];
+        assert!(validate_recipe(&crowd).unwrap_err().contains("stand-ins"));
+
+        // What a local model was given never goes to a provider.
+        let mut local = crowd.desktop_turn.unwrap();
+        local.stand_ins.truncate(1);
+        let ModelTargetSnapshot::Provider {
+            target_id,
+            label,
+            model,
+            capabilities,
+            ..
+        } = own
+        else {
+            panic!("the fixture has a provider");
+        };
+        local.target = ModelTargetSnapshot::ManagedLlama {
+            target_id,
+            label,
+            model_id: model,
+            model_path: "/models/a.gguf".to_string(),
+            capabilities,
+            estimated_memory_bytes: None,
+        };
+        assert!(local.validate_stand_ins().unwrap_err().contains("local"));
     }
 
     #[test]

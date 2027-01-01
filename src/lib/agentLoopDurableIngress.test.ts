@@ -141,6 +141,8 @@ interface SubmittedRecipe {
     history: Array<{ role: string; content: string }>;
     context_policy: Record<string, unknown>;
     tool_profile: Record<string, unknown>;
+    target: Record<string, unknown>;
+    stand_ins?: unknown[];
   };
 }
 
@@ -233,6 +235,45 @@ describe("what a background turn spends", () => {
   it("does not stop a model on this computer", async () => {
     useCostControlStore.setState({ entries: [{ id: "e", occurredAtMs: Date.now(), targetKey: "k", targetLabel: "k", sessionId: "x", runId: "x", costUsd: 5, usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 } }] });
     expect(await spend("local-openai-compatible")).toBe(false);
+  });
+});
+
+describe("a provider that may fail", () => {
+  const provider = (id: string, label: string) =>
+    ({ id, label, base_url: `https://${id}.example`, is_custom: false, has_key: true, is_extension: false });
+  const initial = useSettingsStore.getState().autoFailoverEnabled;
+  afterEach(() => useSettingsStore.setState({ autoFailoverEnabled: initial }));
+
+  /** Sends one turn to the first provider and returns what the runner was given. */
+  const send = async (autoFailoverEnabled: boolean) => {
+    const answer = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (command: string, args: { content: string }) =>
+      command === "privacy_firewall_preview"
+        ? { verdict: "allow", findings: [], redactedPreview: args.content }
+        : answer(command, args));
+    useModelStore.setState({
+      providers: [provider("openai", "OpenAI"), provider("groq", "Groq")],
+      providerModels: { openai: [{ id: "gpt" }], groq: [{ id: "llama", context_length: 64_000, vision: false }] },
+      activeProvider: "provider", activeProviderId: "openai", activeProviderModel: "gpt",
+    });
+    useSettingsStore.setState({ autoFailoverEnabled });
+    await runAgentTurn("s-1", "explain what this project does");
+    return submittedRecipe().desktop_turn;
+  };
+
+  it("sends the other providers along, which the runner cannot look up", async () => {
+    const turn = await send(true);
+    expect(turn.target).toMatchObject({ kind: "provider", provider_id: "openai", model: "gpt" });
+    expect(turn.stand_ins).toEqual([{
+      target: expect.objectContaining({ kind: "provider", provider_id: "groq", model: "llama", endpoint: "https://groq.example" }),
+      pictures: false, effort: null, limit_tokens: 64_000,
+    }]);
+    // The model that is selected in the app is still the same.
+    expect(useModelStore.getState()).toMatchObject({ activeProviderId: "openai", activeProviderModel: "gpt" });
+  });
+
+  it("sends nobody along while the setting is off", async () => {
+    expect(await send(false)).not.toHaveProperty("stand_ins");
   });
 });
 

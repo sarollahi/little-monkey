@@ -14,9 +14,11 @@ vi.mock("./llamaClient", async (original) => ({
 
 import { runHeadlessAgent, type RunHeadlessAgentParams } from "./headlessAgentRunner";
 import { cancelSideTask, runSideTask } from "./sideTaskRunner";
-import { attemptSequence, failedBeforeContent } from "./targetRecovery";
+import { attemptSequence, failedBeforeContent, standInsForRunner } from "./targetRecovery";
 import type { StreamEvent } from "./llamaClient";
+import { providerModelTargetKey } from "./modelTargets";
 import type { RunEventWire } from "./runProtocol";
+import type { ResolvedTarget } from "./turnEngine";
 import { useCostControlStore } from "../store/costControlStore";
 import { useModelStore, type ModelInfo } from "../store/modelStore";
 import { usePrivacyFirewallStore } from "../store/privacyFirewallStore";
@@ -62,6 +64,11 @@ function nowReady(port = 8095) {
   native.llama = { status: "ready", port, model_path: qwen.path };
   useModelStore.setState({ llamaStatus: "ready" });
 }
+const localOnly = (taskClass: string) => [{
+  id: "p", name: "Local only", enabled: true, taskClasses: [taskClass], preferredTargetKeys: [],
+  requiresTools: false, sensitivity: "local_only", maxInputPerMillionUsd: null, maxOutputPerMillionUsd: null,
+  maxTimeToFirstTokenMs: null,
+}] as never;
 const providersAsked = () => sent.provider.mock.calls.map(([id]) => id);
 const recoveries = () => events.flatMap(({ event }) => (event.type === "recovery_attempted" ? [event.payload] : []));
 /** A side task ends in the app first, and in its record right after. */
@@ -199,13 +206,7 @@ describe.each([["a headless run", headless], ["a side task", sideTask]])("recove
   });
 
   it("does not switch to another provider under a local-only policy", async () => {
-    useRoutingPolicyStore.setState({
-      policies: [{
-        id: "p", name: "Local only", enabled: true, taskClasses: ["subagent_explore"], preferredTargetKeys: [],
-        requiresTools: false, sensitivity: "local_only", maxInputPerMillionUsd: null, maxOutputPerMillionUsd: null,
-        maxTimeToFirstTokenMs: null,
-      }] as never,
-    });
+    useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
     sent.provider.mockImplementation(() => stream(down));
 
     expect(await start().done).toMatchObject({ state: "error" });
@@ -399,5 +400,53 @@ describe("the chat's attempt order", () => {
     expect(failedBeforeContent(attempt)).toBe(true);
     expect(failedBeforeContent({ ...attempt, contentStarted: true })).toBe(false);
     expect(failedBeforeContent({ ...attempt, streamError: null })).toBe(false);
+  });
+});
+
+describe("who may take over a turn in the resident runner", () => {
+  const openai: ResolvedTarget = { kind: "provider", providerId: "openai", model: "gpt" };
+  const gemini: ResolvedTarget = { kind: "provider", providerId: "gemini", model: "flash" };
+  const ollama: ResolvedTarget = { kind: "ollama", baseUrl: "http://127.0.0.1:11434", model: "qwen" };
+  const standIns = (policySequence: ResolvedTarget[] | null = null, primary: ResolvedTarget = openai) =>
+    standInsForRunner({ primary, policySequence })
+      .map(({ snapshot, ...rest }) => ({ name: `${snapshot.label} ${snapshot.displayName}`, ...rest }));
+  const names = (...args: Parameters<typeof standIns>) => standIns(...args).map(({ name }) => name);
+
+  it("lists the other providers with what the runner cannot know about their models", () => {
+    useModelStore.setState({
+      providerModels: {
+        openai: [{ id: "gpt" }, { id: "gpt-old" }],
+        anthropic: [{ id: "claude", context_length: 200_000, vision: true }],
+        gemini: [{ id: "flash", vision: false }, { id: "pro", vision: true }],
+      },
+    });
+    useModelStore.getState().setEffortForTarget(providerModelTargetKey("anthropic", "claude"), "high");
+    expect(standIns()).toEqual([
+      { name: "Anthropic claude", pictures: true, effort: "high", limitTokens: 200_000 },
+      // Its usual model, and one for a turn that has pictures by then.
+      { name: "Gemini flash", pictures: false, effort: null, limitTokens: null },
+      { name: "Gemini pro", pictures: true, effort: null, limitTokens: null },
+    ]);
+  });
+
+  it("keeps the order of a dispatch policy, without the provider that failed or a local model", () => {
+    expect(names([openai, ollama, gemini])).toEqual(["Gemini flash"]);
+  });
+
+  it("leaves out a model that is known to call no tools", () => {
+    useModelStore.setState({
+      providerModels: { openai: [{ id: "gpt" }], anthropic: [{ id: "claude", tool_calling: false }], gemini: [{ id: "flash" }] },
+    });
+    expect(names()).toEqual(["Gemini flash"]);
+  });
+
+  it("lists nobody while the setting is off, for a local model, or under a local-only policy", () => {
+    expect(names()).toEqual(["Anthropic claude", "Gemini flash"]);
+    expect(names(null, ollama)).toEqual([]);
+    useRoutingPolicyStore.setState({ policies: localOnly("chat") });
+    expect(names()).toEqual([]);
+    useRoutingPolicyStore.setState({ policies: [] });
+    useSettingsStore.setState({ autoFailoverEnabled: false });
+    expect(names()).toEqual([]);
   });
 });

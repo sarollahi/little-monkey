@@ -61,6 +61,7 @@ mod sse;
 mod stacks_cli;
 mod standards_cli;
 mod support_bundle_cli;
+mod target_recovery;
 mod task;
 mod telecom_audit;
 mod telecom_cli;
@@ -353,6 +354,7 @@ impl ChatFlags {
             pictures: false,
             page_check: false,
             remote_workspace: None,
+            recovery: None,
         })
     }
 }
