@@ -27,7 +27,7 @@ import {
 } from './turnEngine';
 import { applyAllowedToolsRestriction } from './allowedTools';
 import { RecoverableTarget } from './targetRecovery';
-import { snapshotForBackgroundRun } from './targetRouting';
+import { backgroundTarget, snapshotForBackgroundRun } from './targetRouting';
 import { FileReadCoverage } from './fileReadCoverage';
 import { protectToolResult } from './untrustedContent';
 import { isVisionCapableProviderModel } from './visionModels';
@@ -207,8 +207,14 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
   };
 
   try {
-    const target = await resolveTarget();
     const toolProfile = params.toolProfile ?? 'code';
+    const taskClass = toolProfile === 'explore' ? 'subagent_explore' : 'subagent_code';
+    const sendsPictures = Array.isArray(params.userContent) && params.userContent.some((part) => part.type === 'image_url');
+    const { target, decision } = backgroundTarget(await resolveTarget(), {
+      taskClasses: [taskClass],
+      requiresVision: params.requireVision || sendsPictures,
+      sameModelOnly: params.sameModelOnly,
+    });
     const restrictedTools = applyAllowedToolsRestriction(
       toolsForProfile(toolProfile),
       params.allowedTools?.length ? new Set(params.allowedTools) : null,
@@ -242,10 +248,11 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
           workspaceAccess: toolProfile === 'explore' ? 'read_only' : 'read_write',
         }).catch(() => null)
       : null;
+    if (decision) recorder?.recordRoutingDecision(decision);
     const model = new RecoverableTarget(target, {
-      requireVision: Array.isArray(params.userContent) && params.userContent.some((part) => part.type === 'image_url'),
+      requireVision: sendsPictures,
       sameModelOnly: params.sameModelOnly,
-      taskClass: toolProfile === 'explore' ? 'subagent_explore' : 'subagent_code',
+      taskClass,
       signal,
       onRecovery: (recovery) => recorder?.recordRecovery(recovery),
     });

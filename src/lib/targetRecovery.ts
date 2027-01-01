@@ -207,13 +207,16 @@ export class RecoverableTarget {
   }
 
   /** Sends one request, and once per run a second one if the first failed before
-   * content. `beforeRetry` may throw to forbid it; `sent` is false if the first
+   * content. Throws if a local-only policy forbids the run's model.
+   * `beforeRetry` may throw to forbid the second request; `sent` is false if the first
    * request never went out because the local model was still starting. */
   async request(
     send: (target: ResolvedTarget) => Promise<AttemptResult>,
     beforeRetry?: (failed: AttemptResult, sent: boolean) => Promise<void>,
   ): Promise<AttemptResult> {
     const { signal } = this.options;
+    // Before every request: the policy may have been turned on during the run.
+    assertRoutingSensitivity(this.current, this.options.taskClass);
     const starting = !this.recovered && this.localStatus() === 'starting';
     const first: AttemptResult = starting
       ? { ...STOPPED, streamError: `${this.local?.name} was still starting.` }

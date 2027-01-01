@@ -18,6 +18,8 @@ vi.mock('./agentLoop', () => ({
 }));
 
 vi.mock('./targetRouting', () => ({
+  assertRoutingSensitivity: () => {},
+  backgroundTarget: (target: unknown) => ({ target, decision: null }),
   snapshotForBackgroundRun: (...args: unknown[]) => mocks.snapshotForResolvedTarget(...args),
 }));
 

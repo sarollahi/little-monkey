@@ -38,7 +38,8 @@ import { extractArtifacts } from './artifacts';
 import { resolveTarget } from './agentLoop';
 import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { RecoverableTarget } from './targetRecovery';
-import { snapshotForBackgroundRun } from './targetRouting';
+import type { RoutingDecision } from './modelRouting';
+import { backgroundTarget, snapshotForBackgroundRun } from './targetRouting';
 import { usePermissionStore } from '../store/permissionStore';
 import {
   attemptStream,
@@ -437,9 +438,11 @@ export async function runSideTask(taskId: string): Promise<void> {
   };
 
   try {
+    const taskClass = useSideTaskStore.getState().tasks[taskId]?.profile === 'explore' ? 'subagent_explore' : 'subagent_code';
     let target: ResolvedTarget;
+    let decision: RoutingDecision | null;
     try {
-      target = await resolveTarget();
+      ({ target, decision } = backgroundTarget(await resolveTarget(), { taskClasses: [taskClass] }));
     } catch (err) {
       finishTerminal('error', null, errorMessage(err));
       return;
@@ -486,9 +489,10 @@ export async function runSideTask(taskId: string): Promise<void> {
           workspaceAccess: initialTask.profile === 'explore' ? 'read_only' : 'read_write',
         }).catch(() => null)
       : null;
+    if (decision) recorder?.recordRoutingDecision(decision);
     const model = new RecoverableTarget(target, {
       requireVision: false,
-      taskClass: initialTask.profile === 'explore' ? 'subagent_explore' : 'subagent_code',
+      taskClass,
       signal: controller.signal,
       onRecovery: (recovery, next) => {
         recorder?.recordRecovery(recovery);

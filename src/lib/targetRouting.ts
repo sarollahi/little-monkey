@@ -38,6 +38,7 @@ import {
   routeRequest,
   type RoutingCandidate,
   type RoutingDecision,
+  type RoutingPolicy,
   type RoutingTaskClass,
 } from './modelRouting';
 import { getActiveChatTarget, useModelStore, type MlxChatStatus as MlxChatStatusPayload } from '../store/modelStore';
@@ -466,14 +467,69 @@ export interface RoutedTarget {
  * switch-to-local still overrides a policy. Nothing here reads or writes a
  * permission mode, a workspace root, or an egress rule.
  */
+/** The local-only policy that forbids `target` for this work, if there is one. */
+function localOnlyPolicyAgainst(target: ResolvedTarget, taskClass: RoutingTaskClass): RoutingPolicy | null {
+  const policy = matchPolicy(useRoutingPolicyStore.getState().policies, taskClass);
+  // A managed local model runs here whatever its state: one that is still
+  // starting has no snapshot yet, and a background run waits for it.
+  if (policy?.sensitivity !== 'local_only' || target.kind === 'local') return null;
+  const snapshot = snapshotForResolvedTarget(target);
+  return snapshot && routingCandidate(snapshot).isLocal ? null : policy;
+}
+
 /** Local-only dispatch is a hard boundary, including explicit subagent pins. */
 export function assertRoutingSensitivity(target: ResolvedTarget, taskClass: RoutingTaskClass): void {
-  const policy = matchPolicy(useRoutingPolicyStore.getState().policies, taskClass);
-  if (policy?.sensitivity !== 'local_only') return;
-  const snapshot = snapshotForResolvedTarget(target);
-  if (!snapshot || !routingCandidate(snapshot).isLocal) {
+  const policy = localOnlyPolicyAgainst(target, taskClass);
+  if (policy) {
     throw new Error(`“${policy.name}” requires local execution. Select a compatible local model in Settings → Local Models and retry.`);
   }
+}
+
+/** Whether the agents that a turn starts may run on the turn's own model, which
+ * is the only one the resident runner has for them. */
+export function mayRunSubagents(target: ResolvedTarget): boolean {
+  return !localOnlyPolicyAgainst(target, 'subagent_explore') && !localOnlyPolicyAgainst(target, 'subagent_code');
+}
+
+/** What an autonomous task does: it reads, and it changes files. */
+export const AUTONOMOUS_WORK: readonly RoutingTaskClass[] = ['subagent_explore', 'subagent_code'];
+
+/** The same boundary for a model that was frozen earlier, perhaps before the
+ * policy was turned on, and now goes to the background service. */
+export function assertFrozenTargetSensitivity(snapshot: ModelTargetSnapshot, taskClasses: readonly RoutingTaskClass[]): void {
+  const target = resolvedFromSnapshot(snapshot);
+  // Only a managed local model has no streamable form here.
+  if (target) for (const taskClass of taskClasses) assertRoutingSensitivity(target, taskClass);
+}
+
+/**
+ * The model that a background agent starts with. It is the one that is selected
+ * in the app, unless a local-only policy covers the work and that model runs
+ * elsewhere. Then a local one takes the work, or nothing is sent and this throws.
+ * Other policies do not choose for background agents.
+ */
+export function backgroundTarget(
+  selected: ResolvedTarget,
+  work: {
+    /** Every class that the agent's work belongs to. */
+    taskClasses: readonly RoutingTaskClass[];
+    requiresVision?: boolean;
+    /** The run is about the selected model, so no other one may take its place. */
+    sameModelOnly?: boolean;
+  },
+): { target: ResolvedTarget; decision: RoutingDecision | null } {
+  let target = selected;
+  let decision: RoutingDecision | null = null;
+  for (const taskClass of work.taskClasses) {
+    if (!localOnlyPolicyAgainst(target, taskClass)) continue;
+    if (work.sameModelOnly) assertRoutingSensitivity(target, taskClass);
+    ({ target, decision } = routeFromActive(target, {
+      taskClass,
+      requiresVision: work.requiresVision ?? false,
+      requiresTools: true,
+    }));
+  }
+  return { target, decision };
 }
 
 export function routeFromActive(active: ResolvedTarget, context: RoutingContext): RoutedTarget {
