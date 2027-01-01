@@ -3,6 +3,7 @@ import { ShieldQuestion } from "lucide-react";
 import { errorMessage } from "../../lib/errors";
 import { formatTimestamp } from "../../lib/format";
 import { shownError, useT } from "../../lib/i18n";
+import { questionFor } from "../../lib/i18n/runNotes";
 import type { RunApproval } from "../../lib/runApproval";
 import { decideRunPermission, type PermissionDecision } from "../../lib/runProtocol";
 import { useRunApprovalStore } from "../../store/runApprovalStore";
@@ -46,7 +47,7 @@ function Request({ approval }: { approval: RunApproval }) {
           <p className="text-xs text-muted">{t("RunApprovalBar.title")}</p>
           <p className="break-words font-medium text-foreground">{activityCallCommandLine(call)}</p>
           {approval.question
-            ? <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-foreground">{approval.question}</p>
+            ? <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-foreground">{questionFor(approval.question)}</p>
             : <p className="text-xs text-muted">{t("RunApprovalBar.notShown")}</p>}
           {approval.sensitive && <p className="text-xs font-medium text-danger">{t("PermissionModal.riskFlooredText")}</p>}
         </div>

@@ -61,6 +61,7 @@ import { Button } from '../ui';
 import { Phrase } from "../ui";
 import { useT, shownError } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
+import { noteFor } from "../../lib/i18n/runNotes";
 import { wordFor } from "../../lib/i18n/words";
 
 /**
@@ -896,7 +897,7 @@ export function SwarmPanel() {
               {' '}· {t("SwarmPanel.pricedNewlyDispatchedAgents", { covered: cost?.covered ?? 0, dispatched: cost?.dispatched ?? 0 })}</p>;
           })()}
           {row.routing.length===0 ? <p>{t("SwarmPanel.modelRoutingUnavailableMissionOlder")}</p> :
-            row.routing.map((entry,index)=><p key={index} className="mt-1 break-words">{entry.agent} → {entry.targetLabel} · {entry.policyName ?? t("SwarmPanel.defaultPinned")} · {entry.reason}</p>)}
+            row.routing.map((entry,index)=><p key={index} className="mt-1 break-words">{entry.agent} → {entry.targetLabel} · {entry.policyName ?? t("SwarmPanel.defaultPinned")} · {noteFor(entry.reason)}</p>)}
         </details>)}
       </div>
       <div className="rounded-lg border border-border bg-surface p-3">

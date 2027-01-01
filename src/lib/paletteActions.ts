@@ -325,7 +325,7 @@ export async function runSearchKnowledge(
     const response = await useKnowledgeV2Store
       .getState()
       .query(stackId, trimmedQuery, DEFAULT_HYBRID_CONFIG, [], false, 4_096, runId);
-    await recorder?.complete(translate("PaletteActions.resultS", { count: response.search.hits.length, trimmedQuery }));
+    await recorder?.complete(`${response.search.hits.length} result(s) for "${trimmedQuery}".`);
     return { runId, response };
   } catch (error) {
     await recorder?.fail(error);

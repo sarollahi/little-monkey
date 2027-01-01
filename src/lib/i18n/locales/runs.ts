@@ -30,7 +30,6 @@ export const runLocale: Record<string, string> = {
   "RunCenter.allowRun": "Allow for run",
   "RunCenter.deny": "Deny",
   "RunCenter.requestCancellation": "Stop",
-  "RunCenter.cancelReason": "Stopped from Run Center",
   "RunCenter.pause": "Pause",
   "RunCenter.resume": "Resume",
   "RunCenter.retry": "Retry",

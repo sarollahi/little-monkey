@@ -30,6 +30,11 @@ const localeLoaders: Record<LocaleCode, () => Promise<Record<string, string>>> =
   "es-ES": () => joined(import("./locales/esES").then((file) => file.esES), import("./locales/esESSettings").then((file) => file.esESSettings)),
 };
 
+/** The notes of a run as they are written, to recognise them by: see `runNotes.ts`. English shows them as they are. */
+async function loadRunNotes(): Promise<void> {
+  Object.assign(en, (await import("./locales/runNotes")).runNotes);
+}
+
 const localeLoads = new Map<LocaleCode, Promise<void>>();
 const listeners = new Set<() => void>();
 let translationsRevision = 0;
@@ -43,8 +48,8 @@ export function loadLocaleTranslations(locale: LocaleCode): Promise<void> {
   const inFlight = localeLoads.get(locale);
   if (inFlight) return inFlight;
 
-  const load = localeLoaders[locale]()
-    .then((dict) => {
+  const load = Promise.all([localeLoaders[locale](), locale === DEFAULT_LOCALE ? undefined : loadRunNotes()])
+    .then(([dict]) => {
       TRANSLATIONS[locale] = dict;
       translationsRevision += 1;
       for (const listener of listeners) listener();

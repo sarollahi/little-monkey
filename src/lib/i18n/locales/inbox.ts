@@ -57,7 +57,6 @@ export const inboxLocale: Record<string, string> = {
   "AgentInbox.deny": "Deny",
   "AgentInbox.markExpired": "Mark expired",
   "AgentInbox.cancel": "Cancel run",
-  "AgentInbox.cancelReason": "Cancelled from Agent Inbox",
   "AgentInbox.pause": "Pause",
   "AgentInbox.resume": "Resume",
   "AgentInbox.retry": "Retry",
