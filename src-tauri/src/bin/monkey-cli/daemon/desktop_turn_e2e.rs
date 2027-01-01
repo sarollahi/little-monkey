@@ -866,3 +866,73 @@ async fn on_another_computer(root: PathBuf) {
         assert_eq!(answer.exists(), there);
     }
 }
+
+/// The turn finds itself among the runs of its folder, and a run by its id.
+#[test]
+fn a_turn_can_ask_what_the_app_is_doing() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_turn_can_ask_what_the_app_is_doing",
+        |root| Box::pin(asks_about_the_app(root)),
+    );
+}
+
+async fn asks_about_the_app(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let model = HttpFixture::spawn(|head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        let last = || -> Option<Value> {
+            let request: Value = serde_json::from_str(body).ok()?;
+            let text = request["messages"].as_array()?.last()?["content"]
+                .as_str()?
+                .to_string();
+            let line = text.lines().find(|line| line.starts_with('{'))?;
+            serde_json::from_str(line).ok()
+        };
+        match results(body) {
+            0 => calls("list_runs", json!({ "state": "active" })),
+            1 => match last() {
+                Some(list) if list["runs"][0]["this_answer"] == true => {
+                    calls("read_run", json!({ "run_id": list["runs"][0]["run_id"] }))
+                }
+                _ => says("The run is missing."),
+            },
+            2 => match last() {
+                Some(run) if run["steps"][0]["outcome"] == "succeeded" => {
+                    calls("list_mcp_servers", json!({}))
+                }
+                _ => says("The step is missing."),
+            },
+            _ => match last() {
+                Some(list) if list["servers"] == json!([]) => says("All was found."),
+                _ => says("The servers are missing."),
+            },
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit(&root, &recipe(&model.base, Some(&project), None));
+    runner
+        .work("the turn", |runner| {
+            matches!(
+                runner.state(0),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
+        })
+        .await;
+    let events = runner.events(0);
+    assert!(
+        events.contains("All was found."),
+        "{events}\n{}\n{:?}",
+        runner.logs(),
+        questions(&model).last()
+    );
+}

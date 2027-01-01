@@ -25,6 +25,7 @@ use little_monkey_lib::web;
 use little_monkey_lib::workspace;
 use little_monkey_lib::AppState;
 
+use crate::app_status_tool;
 use crate::background_shell_tool;
 use crate::browser_panel_tool;
 use crate::chrome_tool;
@@ -136,6 +137,9 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "run_program"
             | "search_chats"
             | "read_chat"
+            | "list_runs"
+            | "read_run"
+            | "list_mcp_servers"
             | "search_accounts"
             | "read_account_item"
             | "read_calendar"
@@ -1819,6 +1823,9 @@ async fn execute_tool_call(
             )
             .and_then(|chat| serde_json::to_value(chat).map_err(|e| e.to_string())),
         },
+        name if options.beside_the_app && app_status_tool::NAMES.contains(&name) => {
+            app_status_tool::run(state, perms, name, &args).await
+        }
         other => Err(format!("Unknown tool \"{other}\"")),
     };
 
@@ -2635,6 +2642,7 @@ async fn run_tool_loop(
         tools_vec.extend(browser_panel_tool::definition(options.pictures));
         browser = begin_browser_turn(&options.chat_id).await?;
         tools_vec.extend(simulator_tool::definition());
+        tools_vec.extend(app_status_tool::definitions());
     }
     if options.beside_the_app || !options.browser_sites.is_empty() {
         tools_vec.extend(chrome_tool::definition(

@@ -801,7 +801,7 @@ pub fn normalize_semantic_stream(events: &[RunEventEnvelope]) -> Vec<NormalizedS
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use little_monkey_lib::run_protocol::{
         CapabilityAssessment, CapabilityState, ClientKind, ModelCapabilitiesSnapshot,
@@ -870,7 +870,7 @@ mod tests {
         }
     }
 
-    fn spec(run_id: &str, key: &str) -> RunSpec {
+    pub(crate) fn spec(run_id: &str, key: &str) -> RunSpec {
         RunSpec {
             schema_version: RUN_PROTOCOL_SCHEMA_VERSION,
             run_id: run_id.to_string(),

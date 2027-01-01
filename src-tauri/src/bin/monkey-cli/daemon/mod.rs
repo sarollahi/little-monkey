@@ -34,7 +34,7 @@ mod ingress_contract;
 pub(crate) mod ingress_store;
 mod interrupted_turns;
 mod issue_to_pr_monitor;
-mod ledger;
+pub(crate) mod ledger;
 mod lock;
 /// The whole path against a real provider account, agent included.
 #[cfg(test)]
