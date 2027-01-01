@@ -2539,6 +2539,9 @@ pub fn run() {
             tauri::async_runtime::block_on(mcp::disconnect_all(state.inner()));
             llama::stop_all_blocking(state.inner());
             studio_tools.wait();
+            // Last: a Studio job that loses its engine is marked as failed, and the
+            // next one starts a new engine.
+            state.generation_engine.end_for_quit();
         }
     });
 }
@@ -2682,6 +2685,23 @@ mod tests {
              function and call it directly.",
             unregistered.len(),
             unregistered.join("\n  "),
+        );
+    }
+
+    /// The handler needs a running app, so this reads it. What the call does is
+    /// tested in `generation.rs`.
+    #[test]
+    fn the_studio_engine_is_ended_last_when_the_app_quits() {
+        let handler = include_str!("lib.rs")
+            .split_once("if let tauri::RunEvent::Exit = event {")
+            .expect("run() handles RunEvent::Exit")
+            .1
+            .split_once("\n        }\n")
+            .expect("the handler is closed at its opening indentation")
+            .0;
+        assert_eq!(
+            handler.lines().last().map(str::trim),
+            Some("state.generation_engine.end_for_quit();")
         );
     }
 }
