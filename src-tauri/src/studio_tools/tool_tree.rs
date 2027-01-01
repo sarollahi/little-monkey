@@ -360,11 +360,9 @@ mod tests {
 
     #[cfg(windows)]
     fn starter() -> Command {
+        let child = crate::verify::tests::long_running_command();
         let mut command = Command::new("cmd");
-        command.args([
-            "/C",
-            "echo data>%TEMP%\\unpacked& ping -n 300 127.0.0.1 >NUL",
-        ]);
+        command.args(["/C", &format!("echo data>%TEMP%\\unpacked& {child}")]);
         command
     }
 
@@ -382,7 +380,7 @@ mod tests {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let tree = ToolTree::spawn(command, &app_data.0).expect("the tool starts");
+        let mut tree = ToolTree::spawn(command, &app_data.0).expect("the tool starts");
         let root = tree.child.id();
         let mut both = Vec::new();
         assert!(
@@ -397,7 +395,9 @@ mod tests {
                 });
                 both.len() == 2
             }),
-            "the tool did not start its child: {both:?}"
+            "the tool did not start its child: {both:?}, {:?}{}",
+            tree.child.try_wait(),
+            crate::verify::tests::lookup_context()
         );
         (tree, both)
     }
