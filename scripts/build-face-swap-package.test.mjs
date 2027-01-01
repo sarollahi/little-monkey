@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -61,6 +61,7 @@ const build = (environment = {}) =>
       FACE_SWAP_CODEFORMER_LICENSE_FILE: asset("licenses/codeformer-license.txt"),
       FACE_SWAP_DOWNLOAD_URL: "https://example.com/face-swap",
       FACE_SWAP_SIGNING_KEY: privateKey.export({ type: "pkcs8", format: "pem" }),
+      SOURCE_DATE_EPOCH: "1798812098",
       ...environment,
     },
   });
@@ -68,12 +69,13 @@ let built;
 const buildOnce = () => (built ??= build());
 const posixOnly = { skip: process.platform === "win32" && "the stand-in for Python is a script with a shebang" };
 
-test("a binary that Node cannot read at once gets its size, digest and signature", posixOnly, () => {
+test("a binary that Node cannot read at once gets its size, digest, date and signature", posixOnly, () => {
   const { status, stderr } = buildOnce();
   assert.equal(status, 0, stderr);
   const [entry] = JSON.parse(readFileSync(join(root, "packaging/face-swap/face-swap-catalog.json"), "utf8"));
   assert.equal(entry.sizeBytes, SIZE);
   assert.equal(entry.sha256, SHA256);
+  assert.equal(entry.publishedAtMs, 1798812098000);
   const { publisherSignatureAlgorithm, publisherSignatureKeyId, publisherSignatureBase64, ...metadata } = entry.metadata;
   assert.equal(publisherSignatureAlgorithm, "ed25519");
   assert.equal(publisherSignatureKeyId, "release-2026-1");
@@ -105,4 +107,14 @@ test("a model under another name is refused, because the tool would not find it"
   const { status, stderr } = build({ FACE_SWAP_MODEL: asset("models/other.onnx") });
   assert.notEqual(status, 0);
   assert.match(stderr, /other\.onnx must be named ghost_3_256\.onnx/);
+});
+
+test("a catalog without a date is refused before the build, because app 1.14.0 would not accept it", posixOnly, () => {
+  for (const SOURCE_DATE_EPOCH of [undefined, "", "0", "-1", "today"]) {
+    rmSync(join(root, "arguments.json"), { force: true });
+    const { status, stderr } = build({ SOURCE_DATE_EPOCH });
+    assert.notEqual(status, 0, `accepted ${SOURCE_DATE_EPOCH}`);
+    assert.match(stderr, /SOURCE_DATE_EPOCH must be the publication time/);
+    assert.ok(!existsSync(join(root, "arguments.json")), "the build had already started");
+  }
 });

@@ -92,6 +92,7 @@ jobs:
           FACE_SWAP_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/download/face-swap-ghost-3_256-${{ github.sha }}/face-swap-ghost-3_256-${{ matrix.target }}${{ matrix.extension }}
         run: |
           export FACE_SWAP_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           pnpm face-swap:package
           mkdir -p packaging/face-swap/publish
           cp "packaging/face-swap/dist/studio-tool-face-swap${{ matrix.extension }}" \
