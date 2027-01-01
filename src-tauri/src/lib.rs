@@ -399,6 +399,7 @@ pub mod dev_servers;
 // directly, the same AppHandle-free-core reasoning as `web`/`rules`/`memory`
 // above.
 pub mod verify;
+mod test_list;
 // `pub` so `monkey-cli`'s `task.rs` (design doc slice 1) can call
 // `parse_recipe`/`render_recipe`/`discover_recipes`/`resolve_recipe`
 // directly, the same AppHandle-free-core reasoning as every other module
@@ -599,6 +600,8 @@ pub struct AppState {
     /// segmenter. Not diffusion and not the engine: a separate program
     /// speaking `studio_tools`' small HTTP contract.
     pub studio_tool: studio_tools::StudioToolState,
+    /// The runs of the Tests panel.
+    pub test_runs: test_list::TestRuns,
     pub llama: std::sync::Mutex<llama::LlamaState>,
     pub chat_pool: llama::pool::ChatPool,
     /// The loopback OpenAI endpoint in front of the MLX runtime, when an MLX
@@ -888,6 +891,7 @@ impl Default for AppState {
             generation_engine: Default::default(),
             mlx_chat: Default::default(),
             studio_tool: Default::default(),
+            test_runs: Default::default(),
             llama: Default::default(),
             chat_pool: Default::default(),
             embed_llama: std::sync::Mutex::new(llama::LlamaState::for_embeddings()),
@@ -1806,6 +1810,8 @@ pub fn run() {
             verify::verify_get_config,
             verify::verify_set_config,
             verify::verify_run,
+            test_list::test_list_find,
+            test_list::test_list_run,
             stacks::stacks_list,
             stacks::stacks_create,
             stacks::stacks_delete,
@@ -2509,6 +2515,7 @@ pub fn run() {
                 .studio_tool
                 .end_all_for_quit();
             let vdn_worker = studio_vdn::end_for_quit();
+            test_list::stop_all_for_quit(app_handle.state::<AppState>().inner());
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();
@@ -2540,6 +2547,7 @@ pub fn run() {
             state.background_shell.kill_all();
             tauri::async_runtime::block_on(mcp::disconnect_all(state.inner()));
             llama::stop_all_blocking(state.inner());
+            test_list::wait_for_all_to_end(state.inner());
             vdn_worker.wait();
             studio_tools.wait();
             // Last: a Studio job that loses its engine is marked as failed, and the

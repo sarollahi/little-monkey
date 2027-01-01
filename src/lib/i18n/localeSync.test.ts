@@ -161,7 +161,7 @@ describe("every language has its own texts", () => {
 
 describe("the way a person is addressed", () => {
   /** What a click sends to the model, which is spoken to as a chat partner. */
-  const TO_THE_MODEL = /^(?:ChatWindow\.continuePrompt|NewPullRequest\.askAgentMessage|PullRequestBar\.\w+Message)$/;
+  const TO_THE_MODEL = /^(?:ChatWindow\.continuePrompt|NewPullRequest\.askAgentMessage|PullRequestBar\.\w+Message|TestsPanel\.fixMessage)$/;
   /** A path in an example. */
   const PATH = /\/du\//;
 

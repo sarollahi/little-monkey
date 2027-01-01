@@ -1548,6 +1548,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.remove": "Hapus",
   "ChromeSettings.removeHint": "Hapus juga ekstensinya dari browser.",
   "App.rightPanelSimulator": "iOS Simulator",
+  "App.rightPanelTests": "Tes",
   "SimulatorPanel.device": "Perangkat",
   "SimulatorPanel.start": "Mulai {{device}}",
   "SimulatorPanel.starting": "Memulai…",

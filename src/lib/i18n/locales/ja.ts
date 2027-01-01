@@ -1507,6 +1507,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.remove": "削除",
   "ChromeSettings.removeHint": "ブラウザからも拡張機能を削除してください。",
   "App.rightPanelSimulator": "iOS シミュレータ",
+  "App.rightPanelTests": "テスト",
   "SimulatorPanel.device": "デバイス",
   "SimulatorPanel.start": "{{device}} を起動",
   "SimulatorPanel.starting": "起動中…",

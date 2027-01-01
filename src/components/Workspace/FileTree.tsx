@@ -8,6 +8,7 @@ import { previewKind } from "../../lib/documentPreview";
 import { primaryRoot, useWorkspaceStore } from "../../store/workspaceStore";
 import { useSessionStore } from "../../store/sessionStore";
 import { draftKey, isChanged, lineEnd, useFileDraftStore } from "../../store/fileDraftStore";
+import { useFilePlaceStore } from "../../store/filePlaceStore";
 import { buildSelectedFilesSideTaskSeed, useSideTaskStore } from "../../store/sideTaskStore";
 import { lookInFolder, useRemoteFolder } from "../../lib/chatFolder";
 import type { RemoteWorkspace } from "../../lib/remoteWorkspace";
@@ -32,6 +33,40 @@ const INDENT_PX = 12;
 const BASE_INDENT_PX = 6;
 const ICON_SIZE = 16;
 const MAX_PREVIEW_CHARS = 200_000;
+
+/** Lines kept in front of the one to show, when a file is too long to show whole. */
+const LINES_BEFORE = 300;
+
+/** What of a file is shown: all of it, or as much as fits with `line` in it. */
+function partToShow(content: string, line: number | null): { text: string; firstLine: number } {
+  const start = content.slice(0, MAX_PREVIEW_CHARS);
+  if (line === null || content.length <= MAX_PREVIEW_CHARS || start.split("\n").length > line) return { text: start, firstLine: 1 };
+  const firstLine = Math.max(1, line - LINES_BEFORE);
+  const text = content.split("\n").slice(firstLine - 1).join("\n");
+  return { text: text.slice(0, MAX_PREVIEW_CHARS), firstLine };
+}
+
+/** A file with its line numbers and one line marked, which is scrolled to. */
+function MarkedLines({ text, firstLine, line }: { text: string; firstLine: number; line: number }) {
+  const { t } = useT();
+  const mark = useRef<HTMLElement>(null);
+  const lines = text.split("\n");
+  const index = Math.min(Math.max(line - firstLine, 0), lines.length - 1);
+  useEffect(() => mark.current?.scrollIntoView({ block: "center" }), [text, line]);
+  const rest = (from: number, to: number) => lines.slice(from, to).map((each) => `${each}\n`).join("");
+  return (
+    <div className="flex font-mono text-[11px] leading-relaxed">
+      <pre aria-hidden="true" className="shrink-0 select-none pr-3 text-right text-faint">
+        {lines.map((_, offset) => firstLine + offset).join("\n")}
+      </pre>
+      <pre className="min-w-0 flex-1 text-muted">
+        {rest(0, index)}
+        <mark ref={mark} aria-label={t("FileTree.markedLine", { line: firstLine + index })} className="block bg-accent-soft text-foreground">{lines[index] || " "}</mark>
+        {rest(index + 1, lines.length)}
+      </pre>
+    </div>
+  );
+}
 
 function formatError(err: unknown): string {
   if (typeof err === "string") return err;
@@ -223,6 +258,9 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewTruncated, setPreviewTruncated] = useState(false);
+  /** The line to go to in the chosen file, if it was opened at one. */
+  const [line, setLine] = useState<number | null>(null);
+  const [firstLine, setFirstLine] = useState(1);
   const [enlarged, setEnlarged] = useState(false);
   // A slow file must not end up under the name of one that was chosen later.
   const latestPath = useRef<string | null>(null);
@@ -258,8 +296,17 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function handleSelectFile(path: string) {
+  const place = useFilePlaceStore((state) => state.place);
+  useEffect(() => {
+    if (!place || remote) return;
+    void handleSelectFile(place.path, place.line);
+    useFilePlaceStore.getState().taken();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place]);
+
+  async function handleSelectFile(path: string, at: number | null = null) {
     setSelectedPath(path);
+    setLine(at);
     latestPath.current = path;
     setPreviewError(null);
     if (previewKind(path)) {
@@ -276,7 +323,9 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
       const content = await lookInFolder<string>(remote, "tool_read_file", path);
       if (latestPath.current !== path) return;
       const truncated = content.length > MAX_PREVIEW_CHARS;
-      setPreviewContent(truncated ? content.slice(0, MAX_PREVIEW_CHARS) : content);
+      const part = partToShow(content, at);
+      setPreviewContent(part.text);
+      setFirstLine(part.firstLine);
       setPreviewTruncated(truncated);
       onSelectFile?.(path, content);
     } catch (err) {
@@ -361,7 +410,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
       {selectedPath && (
         <div
           className={`flex flex-col border-t border-border bg-surface-2 ${
-            showsDocument || draft ? "min-h-0 flex-[2]" : "max-h-72 shrink-0"
+            showsDocument || draft || line !== null ? "min-h-0 flex-[2]" : "max-h-72 shrink-0"
           }`}
         >
           <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-2 px-3 py-1.5">
@@ -429,6 +478,7 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               path={selectedPath}
               draftId={draftId}
               draft={draft}
+              line={line}
               onDone={(content) => {
                 if (content === null) return void handleSelectFile(selectedPath);
                 if (latestPath.current === selectedPath) {
@@ -446,9 +496,13 @@ export function FileTree({ className = "", onSelectFile }: FileTreeProps) {
               {previewError && <p className="text-xs text-danger">{shownError(previewError)}</p>}
               {previewContent !== null && !previewLoading && !previewError && (
                 <>
-                  <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">
-                    {previewContent}
-                  </pre>
+                  {line !== null ? (
+                    <MarkedLines text={previewContent} firstLine={firstLine} line={line} />
+                  ) : (
+                    <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted">
+                      {previewContent}
+                    </pre>
+                  )}
                   {previewTruncated && (
                     <p className="mt-2 text-[11px] italic text-faint">
                       {t("FileTree.previewTruncated", { maxSize: formatSize(MAX_PREVIEW_CHARS) })}

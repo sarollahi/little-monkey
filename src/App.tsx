@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useReducer, useRef, useState } from "
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Activity, Columns2, Ellipsis, FileDiff, FolderTree, GitPullRequest, Globe2, ListTodo, Maximize2, Minimize2, PanelRight, Plus, Smartphone, SquareTerminal, X } from "lucide-react";
+import { Activity, Columns2, Ellipsis, FileDiff, FolderTree, GitPullRequest, Globe2, ListChecks, ListTodo, Maximize2, Minimize2, PanelRight, Plus, Smartphone, SquareTerminal, X } from "lucide-react";
 
 import ChatSessionList from "./components/Chat/ChatSessionList";
 import ExternalConversationView from "./components/Chat/ExternalConversationView";
@@ -37,6 +37,7 @@ import { primaryRoot, useWorkspaceStore } from "./store/workspaceStore";
 import { useModelStore } from "./store/modelStore";
 import { useMcpStore } from "./store/mcpStore";
 import { useArtifactStore } from "./store/artifactStore";
+import { useFilePlaceStore } from "./store/filePlaceStore";
 import { selectPermissionPrompting, usePermissionStore } from "./store/permissionStore";
 import { useShortcutStore } from "./store/shortcutStore";
 import { useRecipeStore, subscribeToRecipeChanges } from "./store/recipeStore";
@@ -129,6 +130,7 @@ import {
   StudioPanel,
   SyntheticMonitoringPanel,
   TerminalPanel,
+  TestsPanel,
   TrustScorecardsPanel,
   VisualEditModePanel,
   WorkCanvasPanel,
@@ -164,6 +166,7 @@ type RightTabKind =
   | "diff"
   | "terminal"
   | "files"
+  | "tests"
   | "backgroundTasks"
   | "processes"
   | "browser"
@@ -178,6 +181,7 @@ const RIGHT_TAB_KINDS: readonly RightTabKind[] = [
   "simulator",
   "sideTasks",
   "files",
+  "tests",
   "backgroundTasks",
   "processes",
 ];
@@ -190,6 +194,7 @@ const RIGHT_TAB_LABEL_KEYS: Record<RightTabKind, string> = {
   simulator: "App.rightPanelSimulator",
   sideTasks: "App.sideTaskPaneTitle",
   files: "App.rightPanelWorkspace",
+  tests: "App.rightPanelTests",
   backgroundTasks: "App.rightPanelBackgroundTasks",
   processes: "App.rightPanelProcesses",
 };
@@ -215,6 +220,7 @@ const RIGHT_TAB_SHORTCUT_IDS: Record<
   simulator: null,
   sideTasks: "openSideTaskPane",
   files: "openFiles",
+  tests: null,
   backgroundTasks: "openBackgroundTasksPanel",
   processes: "openProcessesPanel",
 };
@@ -240,6 +246,8 @@ function RightTabIcon({ kind, size }: { kind: RightTabKind; size: number }) {
       return <Columns2 size={size} className={className} />;
     case "files":
       return <FolderTree size={size} className={className} />;
+    case "tests":
+      return <ListChecks size={size} className={className} />;
     case "processes":
       return <Activity size={size} className={className} />;
     default:
@@ -619,6 +627,16 @@ function App() {
     window.addEventListener(SIDE_TASK_PANEL_OPEN_REQUEST_EVENT, revealSideTasks);
     return () => window.removeEventListener(SIDE_TASK_PANEL_OPEN_REQUEST_EVENT, revealSideTasks);
   }, [openRightTab]);
+
+  // A line of a file to look at, such as the one where a test failed. The Files
+  // tab goes there; an artifact would be in front of it.
+  const filePlace = useFilePlaceStore((state) => state.place);
+  useEffect(() => {
+    if (!filePlace) return;
+    useArtifactStore.getState().close();
+    setWorkspacePanelOpen(true);
+    openRightTab("files");
+  }, [filePlace, openRightTab]);
 
   // Dock moves migrate the terminal between its two homes: re-docked to the
   // bottom (via the panel's dock button) it leaves the tab strip; re-docked
@@ -1771,6 +1789,8 @@ function App() {
                         <BackgroundTasksPanel sessionId={activeSessionId} onClose={() => closeRightTab("backgroundTasks")} />
                       ) : kind === "simulator" ? (
                         <SimulatorPanel sessionId={activeSessionId} onClose={() => closeRightTab("simulator")} />
+                      ) : kind === "tests" ? (
+                        <TestsPanel sessionId={activeSessionId} onClose={() => closeRightTab("tests")} />
                       ) : kind === "processes" ? (
                         <ProcessesPanel onClose={() => closeRightTab("processes")} />
                       ) : (

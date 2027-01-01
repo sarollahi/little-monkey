@@ -1506,6 +1506,7 @@ const translated: Record<string, string> = {
   "ChromeSettings.remove": "제거",
   "ChromeSettings.removeHint": "브라우저에서도 확장 프로그램을 제거하세요.",
   "App.rightPanelSimulator": "iOS 시뮬레이터",
+  "App.rightPanelTests": "테스트",
   "SimulatorPanel.device": "기기",
   "SimulatorPanel.start": "{{device}} 시작",
   "SimulatorPanel.starting": "시작하는 중…",
