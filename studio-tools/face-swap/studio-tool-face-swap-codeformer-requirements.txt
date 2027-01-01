@@ -1,11 +1,5 @@
-# Install this optional file only when enabling CodeFormer.
+# Install this optional file only when enabling CodeFormer. The tool imports the
+# network alone from the CodeFormer source, so what the rest of that source
+# needs is not here.
 torch>=2.0,<3
 torchvision>=0.15,<1
-addict>=2.4,<3
-future>=0.18,<2
-lmdb>=1.4,<2
-PyYAML>=6,<7
-requests>=2.31,<3
-scikit-image>=0.21,<1
-tqdm>=4.66,<5
-yapf>=0.40,<1

@@ -168,8 +168,6 @@ function run() {
       ...addFile(modelLicense, "licenses/model-license.txt"),
       ...(codeformerHome
         ? [
-            "--paths",
-            codeformerHome,
             "--hidden-import",
             "torch",
             "--hidden-import",
@@ -178,12 +176,7 @@ function run() {
             "torch",
             "--collect-all",
             "torchvision",
-            "--collect-submodules",
-            "basicsr",
-            "--hidden-import",
-            "basicsr.archs.codeformer_arch",
-            "--hidden-import",
-            "basicsr.archs.vqgan_arch",
+            // The tool imports the network from these files, as it does without a package.
             "--add-data",
             `${codeformerHome}${DATA_SEPARATOR}codeformer-source`,
           ]

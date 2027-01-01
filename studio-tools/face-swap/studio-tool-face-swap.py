@@ -16,6 +16,7 @@ import argparse
 import base64
 import binascii
 import hashlib
+import importlib
 import ipaddress
 import json
 import os
@@ -25,6 +26,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import types
 import urllib.error
 import urllib.request
 import zipfile
@@ -486,6 +488,31 @@ def codeformer_root() -> Path:
     )
 
 
+def import_codeformer_network(source: Path, torch: Any) -> Any:
+    """Import the CodeFormer network alone from the pinned source.
+
+    The `basicsr` in that source imports its whole training side as soon as any
+    part of it is imported. That needs packages the tool has no use for and a
+    version file that upstream only writes when it is installed. Bare packages
+    in place of `basicsr` and `basicsr.archs` leave what the network itself
+    imports.
+    """
+    for name in ("basicsr", "basicsr.archs"):
+        package = types.ModuleType(name)
+        package.__path__ = [str(source.joinpath(*name.split(".")))]
+        sys.modules[name] = package
+    # The source compiles one small function with `torch.jit.script`, which
+    # PyTorch 2.16 removed. It gives the same result when it is not compiled.
+    without_script = not hasattr(torch.jit, "script")
+    if without_script:
+        torch.jit.script = lambda function: function
+    try:
+        return importlib.import_module("basicsr.archs.codeformer_arch").CodeFormer
+    finally:
+        if without_script:
+            del torch.jit.script
+
+
 def verify_sha256(path: Path, env_name: str, label: str) -> None:
     expected = os.environ.get(env_name, "").strip().lower()
     require_hash = os.environ.get("FACE_SWAP_REQUIRE_MODEL_HASH", "0") == "1"
@@ -635,8 +662,6 @@ class FaceSwapRuntime:
     def _load_codeformer(self) -> None:
         if self._codeformer is not None:
             return
-        import importlib
-
         try:
             torch = importlib.import_module("torch")
         except ImportError:
@@ -664,6 +689,7 @@ class FaceSwapRuntime:
                     ],
                     check=True,
                 )
+                importlib.invalidate_caches()
                 torch = importlib.import_module("torch")
             except (OSError, ImportError, subprocess.CalledProcessError) as error:
                 raise ToolError(
@@ -678,14 +704,8 @@ class FaceSwapRuntime:
         source = codeformer_root()
         model_path = find_codeformer_model(model_root())
         verify_sha256(model_path, "FACE_SWAP_CODEFORMER_SHA256", "CodeFormer model")
-        if str(source) not in sys.path:
-            sys.path.insert(0, str(source))
         try:
-            registry = importlib.import_module("basicsr.utils.registry")
-            importlib.import_module("basicsr.archs")
-            arch_registry = registry.ARCH_REGISTRY
-
-            net = arch_registry.get("CodeFormer")(
+            net = import_codeformer_network(source, torch)(
                 dim_embd=512,
                 codebook_size=1024,
                 n_head=8,

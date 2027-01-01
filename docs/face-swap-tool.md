@@ -90,8 +90,10 @@ license. Here, “source” means the CodeFormer program checkout — not the in
 image. When the user selects CodeFormer in Studio, its optional PyTorch
 dependencies, official source checkout, and trained checkpoint (`codeformer.pth`)
 are downloaded and installed automatically into the same private environment.
-The source and checkpoint are pinned and SHA-256 verified. To use separately
-licensed/custom files instead, provide:
+The source and checkpoint are pinned and SHA-256 verified. The tool imports the
+restoration network alone from that source, so PyTorch and torchvision are all it
+adds to the environment; the training side of the source is never loaded. To use
+separately licensed/custom files instead, provide:
 
 ```sh
 export FACE_SWAP_CODEFORMER_HOME=/absolute/path/to/pinned/CodeFormer
@@ -135,6 +137,15 @@ The published builds run on the processor on every system. The Linux build
 installs the CPU build of PyTorch for that reason: the default one carries CUDA,
 which the tool cannot use without the GPU build of ONNX Runtime, and with it the
 file is over the 2 GiB that GitHub allows for a release file.
+
+Before anything is published, the workflow swaps two drawn faces with each build,
+with and without CodeFormer. The same check works on a build of your own and on the
+launcher, with a Python that has OpenCV; the second argument is a folder for the
+images:
+
+```sh
+python scripts/try-face-swap-tool.py studio-tools/face-swap/studio-tool-face-swap images
+```
 
 References: [GHOST](https://github.com/ai-forever/ghost), [FaceFusion GHOST
 definitions](https://github.com/facefusion/facefusion/blob/master/facefusion/processors/modules/face_swapper/core.py),
