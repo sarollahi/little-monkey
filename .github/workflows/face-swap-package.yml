@@ -88,11 +88,12 @@ jobs:
           FACE_SWAP_CODEFORMER_HOME: ${{ runner.temp }}/face-swap-assets/codeformer-source
           FACE_SWAP_CODEFORMER_MODEL: ${{ runner.temp }}/face-swap-assets/models/codeformer.pth
           FACE_SWAP_CODEFORMER_LICENSE_FILE: ${{ runner.temp }}/face-swap-assets/licenses/codeformer-license.txt
-          FACE_SWAP_VERSION: ghost-3_256-${{ github.sha }}-${{ matrix.target }}
           FACE_SWAP_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/download/face-swap-ghost-3_256-${{ github.sha }}/face-swap-ghost-3_256-${{ matrix.target }}${{ matrix.extension }}
         run: |
           export FACE_SWAP_PYTHON="$(python -c 'import sys; print(sys.executable)')"
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          # App 1.14.0 cannot install a version of more than 64 characters.
+          export FACE_SWAP_VERSION="ghost-3_256-${GITHUB_SHA::12}-${{ matrix.target }}"
           pnpm face-swap:package
           mkdir -p packaging/face-swap/publish
           cp "packaging/face-swap/dist/studio-tool-face-swap${{ matrix.extension }}" \

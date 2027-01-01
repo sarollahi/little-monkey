@@ -89,6 +89,10 @@ function run() {
   if (downloadUrl && !downloadUrl.startsWith("https://")) {
     throw new Error("FACE_SWAP_DOWNLOAD_URL must use HTTPS for Runtime Hub catalogs");
   }
+  // App 1.14.0 checks the version only after the download, when it adds the tool.
+  if (downloadUrl && !/^[A-Za-z0-9._-]{1,64}$/.test(VERSION)) {
+    throw new Error(`FACE_SWAP_VERSION must be 1 to 64 letters, digits, dots, dashes or underscores: ${VERSION}`);
+  }
   // App 1.14.0 refuses a catalog without a date. The signature covers the date,
   // so it cannot be added afterwards.
   const publishedAtMs = Number(process.env.SOURCE_DATE_EPOCH ?? 0) * 1000;

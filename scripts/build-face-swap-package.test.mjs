@@ -118,3 +118,13 @@ test("a catalog without a date is refused before the build, because app 1.14.0 w
     assert.ok(!existsSync(join(root, "arguments.json")), "the build had already started");
   }
 });
+
+test("a version that app 1.14.0 could not install is refused before the build", posixOnly, () => {
+  for (const FACE_SWAP_VERSION of [`ghost-3_256-${"a".repeat(40)}-linux-x86_64`, "ghost 3", ""]) {
+    rmSync(join(root, "arguments.json"), { force: true });
+    const { status, stderr } = build({ FACE_SWAP_VERSION });
+    assert.notEqual(status, 0, `accepted ${FACE_SWAP_VERSION}`);
+    assert.match(stderr, /FACE_SWAP_VERSION must be 1 to 64/);
+    assert.ok(!existsSync(join(root, "arguments.json")), "the build had already started");
+  }
+});
