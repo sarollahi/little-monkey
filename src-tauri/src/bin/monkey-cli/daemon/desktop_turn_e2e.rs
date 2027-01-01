@@ -1,7 +1,8 @@
 //! Whole chat turns of the desktop app, from the recipe the window hands over to
 //! what the runner's own `task run` child did: one whose process dies half way,
-//! one that works in a folder on another computer, one that breaks its page, and
-//! one that outgrows the context window while its commands run.
+//! one that works in a folder on another computer, one that breaks its page, one
+//! that outgrows the context window while its commands run, and one whose
+//! provider is down.
 //!
 //! The harness is that of [`super::channel_agent_e2e`]: the real command line
 //! program, the real engine and an isolated home. Only the model is a stand-in,
@@ -177,6 +178,7 @@ fn recipe(model: &str, folder: Option<&Path>, remote: Option<RemoteWorkspaceSnap
             max_keep: 20,
         }),
         remote_workspace: remote,
+        stand_ins: Vec::new(),
     };
     json!({
         "version": 1,
@@ -935,4 +937,92 @@ async fn asks_about_the_app(root: PathBuf) {
         runner.logs(),
         questions(&model).last()
     );
+}
+
+/// The provider that the chat uses is down, and the one that the app named goes
+/// on with the turn.
+#[test]
+fn a_turn_goes_on_with_another_provider() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_turn_goes_on_with_another_provider",
+        |root| Box::pin(with_another_provider(root)),
+    );
+}
+
+async fn with_another_provider(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let down = HttpFixture::spawn(|_, _, _| {
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndown"
+            .to_string()
+    })
+    .expect("the provider of the chat");
+    let other = HttpFixture::spawn(|_, body, _| match results(body) {
+        0 => calls("write_file", json!({ "path": "a.txt", "content": "one\n" })),
+        _ => says("All is done."),
+    })
+    .expect("the other provider");
+
+    let mut runner = Runner::new();
+    let data = little_monkey_lib::app_paths::data_dir().expect("the data folder");
+    let custom = [("down", &down), ("other", &other)]
+        .map(|(id, server)| json!({ "id": id, "label": id, "base_url": server.base }));
+    let providers = json!({ "custom": custom }).to_string();
+    std::fs::write(data.join("providers.json"), providers).expect("the providers");
+    std::env::set_var("LITTLE_MONKEY_API_KEY", "test-key");
+    let provider = |id: &str, server: &HttpFixture| {
+        crate::target_recovery::tests::target(json!({
+            "kind": "provider",
+            "label": format!("{id} · {MODEL}"),
+            "provider_id": id,
+            "endpoint": server.base,
+            "model": MODEL,
+            "credential_ref_id": format!("credential:{id}"),
+        }))
+    };
+    let mut turn = recipe("", Some(&project), None);
+    turn["target"] = json!({ "provider": "down", "model": MODEL });
+    turn["desktop_turn"]["execution_base_url"] = Value::Null;
+    turn["desktop_turn"]["target"] = json!(provider("down", &down));
+    turn["desktop_turn"]["stand_ins"] = json!([{
+        "target": provider("other", &other), "pictures": false, "effort": null, "limit_tokens": null,
+    }]);
+    runner.submit(&root, &turn);
+    runner
+        .work("the turn", |runner| {
+            matches!(
+                runner.state(0),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
+        })
+        .await;
+    let events = runner.events(0);
+    assert_eq!(
+        runner.state(0),
+        Some(JobState::Succeeded),
+        "{events}\n{}",
+        runner.logs()
+    );
+    assert!(events.contains("All is done."), "{events}");
+    let written = std::fs::read_to_string(project.join("a.txt"));
+    assert_eq!(written.unwrap_or_default(), "one\n");
+    assert_eq!((questions(&down).len(), questions(&other).len()), (1, 2));
+    let events: Vec<Value> = serde_json::from_str(&events).expect("events");
+    let recoveries: Vec<&Value> = events
+        .iter()
+        .map(|envelope| &envelope["event"])
+        .filter(|event| event["type"] == "recovery_attempted")
+        .map(|event| &event["payload"])
+        .collect();
+    let [recovery] = recoveries[..] else {
+        panic!("one recovery: {recoveries:?}");
+    };
+    assert_eq!(recovery["kind"], "alternate_target");
+    assert_eq!(recovery["from"], format!("down · {MODEL}"));
+    assert_eq!(recovery["to"], format!("other · {MODEL}"));
 }

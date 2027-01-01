@@ -33,6 +33,7 @@ import {
 } from "./durableRun";
 import { ingressTurnResume, ingressTurnShow, isRefusedResume } from "./ingressClient";
 import { turnTimeoutSeconds } from "./turnLimits";
+import type { StandIn } from "./targetRecovery";
 import type { ModelTargetSnapshot } from "./modelTargets";
 import type { PermissionMode } from "../store/permissionStore";
 import type { WorkspaceRootInfo } from "../store/workspaceStore";
@@ -118,6 +119,14 @@ interface FrozenMcpServerWire {
   tool_allowlist: string[] | null;
 }
 
+/** Who may go on with the turn if its provider fails before it answers. */
+interface FrozenStandInWire {
+  target: ModelTargetSnapshotWire;
+  pictures: boolean;
+  effort: string | null;
+  limit_tokens: number | null;
+}
+
 interface DesktopTurnRecipe {
   version: 1;
   name: string;
@@ -167,6 +176,9 @@ interface DesktopTurnRecipe {
     checkpoint?: FrozenCheckpointWire;
     /** Set instead of `workspace` when the chat works on another computer. */
     remote_workspace?: RemoteWorkspace;
+    /** Left out if there are none, like the two above: an older runner refuses a
+     * turn with a field that it does not know. */
+    stand_ins?: FrozenStandInWire[];
   };
 }
 
@@ -205,6 +217,7 @@ export interface BuildDaemonDesktopRecipeOptions {
   attachedStackNames: readonly string[];
   attachments: FrozenAttachmentInput[];
   workspaceMutationRequired: boolean;
+  standIns?: readonly StandIn[];
 }
 
 export interface ActiveDaemonDesktopTurn {
@@ -220,6 +233,8 @@ export interface ActiveDaemonDesktopTurn {
   checkpoints?: readonly string[];
   /** What the run waits for, whose event is before `lastSequence` too. */
   approval?: RunApproval;
+  /** Who went on with the run, from the same events. */
+  takeover?: RunTakeover;
   /** Which of the operator's own surfaces submitted the turn — the origin half
    * of its durable identity, needed to ask the backend about it. Absent on a
    * link stored by an older build, which was always the composer. */
@@ -228,6 +243,17 @@ export interface ActiveDaemonDesktopTurn {
    * log is keyed by — the run id is not. Absent on a link stored by an older
    * build, and the hold reason is simply not shown for those. */
   jobId?: string;
+}
+
+/** All tokens a run has used so far, and when that was last measured. */
+interface RunUsage { total: UsageSnapshotWire; atMs: number }
+
+/** Another provider went on with a run after its own one had failed. */
+export interface RunTakeover {
+  /** As the run's record names it. */
+  to: string;
+  /** What the run had used by then, so at the price of its own model. */
+  before?: RunUsage;
 }
 
 export interface DaemonTurnProjection {
@@ -241,8 +267,8 @@ export interface DaemonTurnProjection {
   error: string | null;
   summary: string | null;
   lastSequence: number;
-  /** All tokens the run has used so far, and when that was last measured. */
-  usage?: { total: UsageSnapshotWire; atMs: number };
+  usage?: RunUsage;
+  takeover?: RunTakeover;
   /** What the run's latest prompt was made of. */
   context?: ContextSnapshotWire;
   /** What the run waits for, as long as it can be answered. */
@@ -252,8 +278,9 @@ export interface DaemonTurnProjection {
 export interface WatchDaemonTurnCallbacks {
   onProjection: (projection: DaemonTurnProjection) => void;
   /** The run used more tokens. `total` counts from the run's start, and a
-   * replay after a restart reports it again. */
-  onUsage?: (run: RunRecord, total: UsageSnapshotWire, atMs: number) => void;
+   * replay after a restart reports it again. `takenOverBy` is who used what is
+   * new, if that was not the run's own target. */
+  onUsage?: (run: RunRecord, total: UsageSnapshotWire, atMs: number, takenOverBy?: string) => void;
   onContext?: (context: ContextSnapshotWire) => void;
   onLinkChanged?: (link: ActiveDaemonDesktopTurn) => void;
 }
@@ -452,6 +479,11 @@ export async function buildDaemonDesktopRecipe(
       context_policy: options.contextPolicy,
       ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
       ...(options.remoteWorkspace ? { remote_workspace: options.remoteWorkspace } : {}),
+      ...(options.standIns?.length ? {
+        stand_ins: options.standIns.map(({ snapshot, pictures, effort, limitTokens }) => ({
+          target: modelTargetToRunWire(snapshot), pictures, effort, limit_tokens: limitTokens,
+        })),
+      } : {}),
     },
   };
 }
@@ -647,6 +679,7 @@ function emptyProjection(link: ActiveDaemonDesktopTurn): DaemonTurnProjection {
     steps: link.lastSequence > 0 ? link.steps ?? [] : [],
     checkpoints: link.checkpoints ?? [],
     approval: stillOpen(link.approval),
+    takeover: link.takeover,
     status: "Queued in the resident runner…",
     terminal: false,
     terminalStatus: null,
@@ -678,6 +711,14 @@ export function projectDaemonTurnEvents(
       case "model_delta":
         if (event.payload.channel === "assistant") next.output += event.payload.text;
         else next.status = event.payload.text;
+        break;
+      case "recovery_attempted":
+        if (event.payload.kind === "alternate_target") {
+          next.takeover = { to: event.payload.to, before: next.usage };
+          next.status = `Going on with ${event.payload.to}…`;
+        } else {
+          next.status = `Waiting until ${event.payload.to} is ready…`;
+        }
         break;
       case "tool_proposed": next.status = `Preparing ${event.payload.tool_name}…`; break;
       case "tool_started": next.status = "Running an approved tool…"; break;
@@ -968,7 +1009,10 @@ export async function watchDaemonDesktopTurn(
       const { usage: usedBefore, context: contextBefore } = projection;
       projection = projectDaemonTurnEvents(projection, events, observableRun);
       if (projection.usage && projection.usage !== usedBefore) {
-        callbacks.onUsage?.(run, projection.usage.total, projection.usage.atMs);
+        const { usage, takeover } = projection;
+        // Both can be new in the same page of events.
+        if (takeover?.before) callbacks.onUsage?.(run, takeover.before.total, takeover.before.atMs);
+        if (usage !== takeover?.before) callbacks.onUsage?.(run, usage.total, usage.atMs, takeover?.to);
       }
       if (projection.context && projection.context !== contextBefore) callbacks.onContext?.(projection.context);
       link = {
@@ -978,6 +1022,7 @@ export async function watchDaemonDesktopTurn(
         steps: projection.steps,
         checkpoints: projection.checkpoints,
         approval: projection.approval,
+        takeover: projection.takeover,
       };
       saveActiveDaemonTurn(link);
       callbacks.onLinkChanged?.(link);
@@ -999,7 +1044,7 @@ export async function watchDaemonDesktopTurn(
             : [];
           const output = followUp.goesOn && projection.output ? `${projection.output.trimEnd()}\n\n` : "";
           watched.add(followUp.runId);
-          link = { ...link, runId: followUp.runId, lastSequence: 0, output, steps: before };
+          link = { ...link, runId: followUp.runId, lastSequence: 0, output, steps: before, takeover: undefined };
           removeActiveDaemonTurn(finished);
           projection = {
             ...emptyProjection(link),

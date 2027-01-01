@@ -7,6 +7,7 @@ import { recordRunUsage } from "./backgroundUsage";
 import { providerModelTargetKey } from "./modelTargets";
 import type { ModelTargetSnapshotWire, RunRecord } from "./runProtocol";
 import { useCostControlStore } from "../store/costControlStore";
+import { useModelStore } from "../store/modelStore";
 import { useUsageHistoryStore } from "../store/usageHistoryStore";
 
 const cloud = { kind: "provider", provider_id: "acme", model: "big" } as ModelTargetSnapshotWire;
@@ -53,4 +54,18 @@ it("says a cloud model without a rate has an unknown price, and a local one is f
 it("records nothing before the first measurement", () => {
   recordRunUsage("s", run("r1"), used(0, 0), 1);
   expect(entries()).toEqual([]);
+});
+
+it("charges what came after a recovery to the provider that took over", () => {
+  useModelStore.setState({
+    providers: [{ id: "other", label: "Other", base_url: "https://other.example", is_custom: false, has_key: true, is_extension: false }],
+    providerModels: { other: [{ id: "small" }] },
+  });
+  useCostControlStore.getState().setRate(providerModelTargetKey("other", "small"), { inputPerMillionUsd: 3, outputPerMillionUsd: 3 });
+  recordRunUsage("s", run("r1"), used(1_000_000, 0), 5);
+  recordRunUsage("s", run("r1"), used(3_000_000, 0), 9, "Other · small");
+  // The provider was removed in the meantime.
+  recordRunUsage("s", run("r2"), used(10, 0), 12, "Gone · model");
+  expect(entries().map((entry) => [entry.targetLabel, entry.costUsd]))
+    .toEqual([["acme · big", 1], ["other · small", 6], ["Gone · model", null]]);
 });

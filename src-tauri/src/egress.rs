@@ -956,7 +956,7 @@ fn record(guard: &'static str, denial: EgressDenial) -> EgressDenial {
 /// Returns the typed denial embedded in a reqwest failure, when a policy refused
 /// the request. Callers use this to preserve the actionable egress code instead
 /// of flattening a redirect refusal into reqwest's generic transport wording.
-pub(crate) fn denial_from_error(error: &reqwest::Error) -> Option<&EgressDenial> {
+pub fn denial_from_error(error: &reqwest::Error) -> Option<&EgressDenial> {
     let mut source = error.source();
     while let Some(current) = source {
         if let Some(denial) = current.downcast_ref::<EgressDenial>() {

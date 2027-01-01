@@ -604,6 +604,14 @@ impl ModelTargetSnapshot {
         }
     }
 
+    pub fn label(&self) -> &str {
+        match self {
+            Self::ManagedLlama { label, .. }
+            | Self::Ollama { label, .. }
+            | Self::Provider { label, .. } => label,
+        }
+    }
+
     pub fn validate(&self) -> ProtocolValidationResult {
         match self {
             Self::ManagedLlama {

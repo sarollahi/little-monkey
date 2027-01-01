@@ -475,6 +475,35 @@ describe("daemon desktop routing and event replay", () => {
     expect(contexts).toEqual([{ messages_tokens: 5 }]);
   });
 
+  it("says who used what once another provider has taken over, also after a restart", async () => {
+    const usage = (input_tokens: number) => ({ input_tokens, output_tokens: 0, cached_input_tokens: 0, model_calls: 1, tool_calls: 0, cost_micros: null });
+    const used = (sequence: number, input_tokens: number) => ({ sequence, occurred_at_ms: sequence * 10, event: { type: "usage_recorded", payload: { usage: usage(input_tokens) } } });
+    const recovery = { kind: "alternate_target", from: "OpenAI · gpt", to: "Other · small", reason: "500" };
+    mocks.loadRunEvents
+      // All of it can come at once.
+      .mockResolvedValueOnce([used(1, 7), { sequence: 2, occurred_at_ms: 20, event: { type: "recovery_attempted", payload: recovery } }, used(3, 9)] as RunEventEnvelopeWire[])
+      .mockRejectedValue(new Error("the app closes"));
+    mocks.getRun.mockResolvedValue({ status: "running" } as RunRecord);
+    const seen: unknown[] = [];
+    const onUsage = (_run: RunRecord, total: { input_tokens: number }, _atMs: number, by?: string) => seen.push([total.input_tokens, by]);
+    const start = { sessionId: "s", turnId: "t", runId: "r", assistantIndex: 1, lastSequence: 0, output: "" };
+    const app = new AbortController();
+    let link: ActiveDaemonDesktopTurn = start;
+    const statuses: string[] = [];
+    void watchDaemonDesktopTurn(start, app.signal, {
+      onProjection: ({ status }) => statuses.push(status), onUsage, onLinkChanged: (changed) => { link = changed; },
+    }, false);
+    await vi.waitFor(() => expect(seen).toEqual([[7, undefined], [9, "Other · small"]]));
+    expect(statuses).toContain("Going on with Other · small…");
+    app.abort();
+
+    mocks.loadRunEvents.mockReset().mockResolvedValue([used(4, 12)] as RunEventEnvelopeWire[]);
+    mocks.getRun.mockResolvedValue({ status: "succeeded" } as RunRecord);
+    mocks.ingressTurnShow.mockResolvedValue(null);
+    await watchDaemonDesktopTurn(link, new AbortController().signal, { onProjection: () => {}, onUsage });
+    expect(seen[seen.length - 1]).toEqual([12, "Other · small"]);
+  });
+
   it("refuses to fabricate a missing daemon run after reconnect", async () => {
     mocks.getRun.mockResolvedValue(null);
     mocks.loadRunEvents.mockResolvedValue([]);

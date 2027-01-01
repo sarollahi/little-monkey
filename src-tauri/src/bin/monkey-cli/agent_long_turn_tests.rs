@@ -112,14 +112,14 @@ async fn respond(socket: &mut tokio::net::TcpStream, status: &str, body: &str) {
     let _ = socket.shutdown().await;
 }
 
-struct Workspace {
+pub(super) struct Workspace {
     root: std::path::PathBuf,
-    state: AppState,
+    pub(super) state: AppState,
 }
 
 impl Workspace {
     /// Files `0.txt`, `1.txt`, … of about `bytes` each.
-    fn with_files(count: usize, bytes: usize) -> Self {
+    pub(super) fn with_files(count: usize, bytes: usize) -> Self {
         let root = std::env::temp_dir().join(format!(
             "little-monkey-long-turn-{}",
             uuid::Uuid::new_v4().simple()
@@ -504,7 +504,7 @@ async fn an_answer_without_an_end_is_cut_off_and_kept_once() {
 
 /// Keeps the events of a run as the app would get them.
 #[derive(Default)]
-struct Recorded(Mutex<Vec<RunEvent>>);
+pub(super) struct Recorded(pub(super) Mutex<Vec<RunEvent>>);
 
 impl crate::durable_run::CliRunEventSink for Recorded {
     fn emit(&self, event: RunEvent) -> Result<(), String> {
@@ -530,7 +530,7 @@ impl crate::durable_run::CliRunEventSink for Recorded {
 
 impl Recorded {
     /// `id tool` of each call as it began, then `id outcome` as it ended.
-    fn calls(&self) -> Vec<String> {
+    pub(super) fn calls(&self) -> Vec<String> {
         let events = self.0.lock().unwrap();
         events
             .iter()

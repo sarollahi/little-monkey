@@ -17,6 +17,7 @@ use crate::ollama_api::{self, ChatEvent, ChatMetrics, NativeChatReq};
 use crate::sse::{CallFilter, SseParser, StreamEvent, ToolCallEvent};
 use crate::turn_limits;
 
+#[derive(Debug)]
 pub enum Target {
     Local {
         base_url: String,
@@ -108,6 +109,9 @@ pub struct ChatOptions {
     pub page_check: bool,
     /// The folder on another computer that the file tools and the shell work in.
     pub remote_workspace: Option<std::sync::Arc<crate::remote_tools::RemoteWorkspace>>,
+    /// What happens when a request fails before any of its answer arrived. Only
+    /// a chat turn of the desktop app has one.
+    pub recovery: Option<std::sync::Arc<crate::target_recovery::TargetRecovery>>,
     /// `--max-rounds`; `None` means `turn_limits::DEFAULT_MAX_ROUNDS`.
     pub max_rounds: Option<usize>,
     /// How this turn keeps its history inside the model's context window.
@@ -119,6 +123,14 @@ pub struct ChatOptions {
     /// Suppress assistant text on stdout. `task run --json` uses this so its
     /// stdout is exactly one JSON document; agent status still goes to stderr.
     pub quiet: bool,
+}
+
+impl ChatOptions {
+    /// Whether the model that answers by now can see pictures.
+    pub fn sees_pictures(&self) -> bool {
+        let stand_in = self.recovery.as_ref().and_then(|one| one.stand_in());
+        self.pictures && stand_in.is_none_or(|one| one.pictures)
+    }
 }
 
 /// Parses a `--format` value: `json`, an inline JSON schema, or `@path` to a
@@ -237,6 +249,44 @@ pub struct TurnResult {
     /// The model only went on with the same passage, so it was stopped there.
     /// `content` has that passage once.
     pub stuck: bool,
+}
+
+/// How far a request got that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailedAt {
+    /// This app did not let it out, so nothing is wrong with the server.
+    Refused,
+    /// The server could not be reached or, if it is a local one, still loads its
+    /// model.
+    NotUp,
+    BeforeAnswer,
+    /// Some text or a part of a tool call had arrived.
+    InAnswer,
+}
+
+impl FailedAt {
+    /// For a request that got no response.
+    pub fn sending(error: &reqwest::Error) -> Self {
+        if egress::denial_from_error(error).is_some() {
+            Self::Refused
+        } else if error.is_timeout() {
+            Self::BeforeAnswer
+        } else {
+            Self::NotUp
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct TurnFailure {
+    pub message: String,
+    pub at: FailedAt,
+}
+
+impl std::fmt::Display for TurnFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
 }
 
 type DeltaObserver<'a> = &'a mut dyn FnMut(&str) -> Result<(), String>;
@@ -387,7 +437,23 @@ pub async fn stream_turn_observed(
     messages: &[serde_json::Value],
     tools: &[serde_json::Value],
     options: &ChatOptions,
+    observer: Option<DeltaObserver<'_>>,
+) -> Result<TurnResult, TurnFailure> {
+    let mut at = FailedAt::BeforeAnswer;
+    stream_turn(client, target, messages, tools, options, observer, &mut at)
+        .await
+        .map_err(|message| TurnFailure { message, at })
+}
+
+/// `at` is where the turn stands, for the case that it fails there.
+async fn stream_turn(
+    client: &reqwest::Client,
+    target: &Target,
+    messages: &[serde_json::Value],
+    tools: &[serde_json::Value],
+    options: &ChatOptions,
     mut observer: Option<DeltaObserver<'_>>,
+    at: &mut FailedAt,
 ) -> Result<TurnResult, String> {
     let started = std::time::Instant::now();
     if let Target::Local {
@@ -397,8 +463,10 @@ pub async fn stream_turn_observed(
     } = target
     {
         let model = model.clone().unwrap_or_default();
-        return stream_turn_native(client, &model, messages, tools, options, started, observer)
-            .await;
+        return stream_turn_native(
+            client, &model, messages, tools, options, started, observer, at,
+        )
+        .await;
     }
 
     let request = match target {
@@ -454,11 +522,15 @@ pub async fn stream_turn_observed(
 
     // The SSE body stays a stream: `bytes_stream` below consumes it frame by
     // frame and the meter is a passthrough.
-    let response = egress::send(request)
-        .await
-        .map_err(|e| format!("Request failed: {e}"))?;
+    let response = egress::send(request).await.map_err(|e| {
+        *at = FailedAt::sending(&e);
+        format!("Request failed: {e}")
+    })?;
     if !response.status().is_success() {
         let status = response.status();
+        if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+            *at = FailedAt::NotUp;
+        }
         let detail = response.text().await.unwrap_or_default();
         return Err(format!(
             "Request failed ({status}){}",
@@ -498,19 +570,25 @@ pub async fn stream_turn_observed(
             let chunk = chunk.map_err(|e| format!("Stream error: {e}"))?;
             let text = acc.push(&chunk);
             if !text.is_empty() {
-                for event in parser.feed(&text) {
+                let events = parser.feed(&text);
+                if parser.answer_began() {
+                    *at = FailedAt::InAnswer;
+                }
+                for event in events {
                     if apply(event)? {
                         break 'answer;
                     }
                 }
             }
         }
-        if let Some(tail) = acc.finish() {
-            for event in parser.feed(&tail) {
-                apply(event)?;
-            }
+        let mut events = acc
+            .finish()
+            .map_or_else(Vec::new, |tail| parser.feed(&tail));
+        events.extend(parser.flush());
+        if parser.answer_began() {
+            *at = FailedAt::InAnswer;
         }
-        for event in parser.flush() {
+        for event in events {
             apply(event)?;
         }
     }
@@ -541,6 +619,7 @@ pub async fn stream_turn_observed(
 /// object) and are adapted into the same `ToolCallEvent` shape the OpenAI
 /// SSE path produces — a synthesized `call_N` id and the arguments
 /// re-serialized to a string — so `agent.rs` consumes both paths uniformly.
+#[allow(clippy::too_many_arguments)]
 async fn stream_turn_native(
     client: &reqwest::Client,
     model: &str,
@@ -549,6 +628,7 @@ async fn stream_turn_native(
     options: &ChatOptions,
     started: std::time::Instant,
     mut observer: Option<DeltaObserver<'_>>,
+    at: &mut FailedAt,
 ) -> Result<TurnResult, String> {
     let mut opts = serde_json::Map::new();
     if let Some(temperature) = options.temperature {
@@ -601,7 +681,10 @@ async fn stream_turn_native(
     let mut filter = CallFilter::new(tools);
     let mut guard = StuckGuard::default();
 
-    let ended = ollama_api::chat_stream(client, &req, |event| {
+    let mut answer_began = false;
+
+    let ended = ollama_api::chat_stream(client, &req, at, |event| {
+        answer_began |= matches!(event, ChatEvent::Content(_) | ChatEvent::ToolCall(_));
         match event {
             ChatEvent::Thinking(text) => {
                 if !options.hide_thinking && !options.quiet {
@@ -674,6 +757,9 @@ async fn stream_turn_native(
         Ok(())
     })
     .await;
+    if answer_began {
+        *at = FailedAt::InAnswer;
+    }
     if guard.end.is_none() {
         ended?;
     }

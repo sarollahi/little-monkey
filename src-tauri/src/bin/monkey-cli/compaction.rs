@@ -100,6 +100,8 @@ pub struct ContextBudget {
     /// How far estimates have proved too low for this model's tokenizer.
     scale: f64,
     recovered: bool,
+    /// Whether this is about the model that took over in the run's recovery.
+    follows: bool,
     commands: Option<CommandList>,
 }
 
@@ -119,8 +121,22 @@ impl ContextBudget {
                 .sum(),
             scale: 1.0,
             recovered: false,
+            follows: false,
             commands: None,
         }
+    }
+
+    /// Another model has taken over for the rest of the run, so what was learned
+    /// about the first one no longer holds. To be called before every request.
+    pub fn follow(&mut self, limit_tokens: Option<u64>) {
+        if std::mem::replace(&mut self.follows, true) {
+            return;
+        }
+        self.policy.limit_tokens = limit_tokens;
+        self.limit = None;
+        self.limit_lookups_left = 1;
+        self.scale = 1.0;
+        self.recovered = false;
     }
 
     /// Lets a compaction tell the model which background commands it has.
@@ -675,6 +691,25 @@ mod tests {
         assert!(open.is_empty(), "unanswered calls {open:?}");
         assert!(is_role(&history[0], "system"));
         assert!(is_role(&history[1], "user"), "{}", history[1]);
+    }
+
+    #[test]
+    fn a_model_that_takes_over_brings_its_own_window() {
+        let mut budget = ContextBudget::new(&CompactionSettings::default(), &[]);
+        budget.limit = Some(8_192);
+        budget.scale = 2.0;
+        budget.recovered = true;
+        budget.follow(Some(128_000));
+        assert_eq!(budget.policy.limit_tokens, Some(128_000));
+        assert_eq!(
+            (budget.limit, budget.scale, budget.recovered),
+            (None, 1.0, false)
+        );
+        // What is learned about the new one stays.
+        budget.limit = Some(128_000);
+        budget.recovered = true;
+        budget.follow(Some(128_000));
+        assert_eq!((budget.limit, budget.recovered), (Some(128_000), true));
     }
 
     #[test]

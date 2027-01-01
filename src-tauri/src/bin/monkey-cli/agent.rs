@@ -200,7 +200,8 @@ type DeltaObserver<'a> = &'a mut dyn FnMut(&str) -> Result<(), String>;
 
 /// One request for the model's next message, with everything around it that
 /// every loop in this file needs: room in the context window first, usage
-/// counted, and one second try when the endpoint says the request was too long.
+/// counted, one second try when the endpoint says the request was too long, and
+/// the run's recovery when it failed before any of its answer arrived.
 ///
 /// `history` may come back shorter than it went in; `turn_start`, the index of
 /// the message this turn answers, is kept pointing at it.
@@ -217,13 +218,23 @@ async fn next_reply(
     usage: &mut UsageSnapshot,
     mut observer: Option<DeltaObserver<'_>>,
 ) -> Result<chat::TurnResult, String> {
-    if let Some(compacted) = budget
-        .make_room(client, target, options, history, turn_start)
-        .await
-    {
-        account_for_compaction(&compacted, perms, usage)?;
-    }
+    let mut room_made = false;
     loop {
+        let stand_in = options.recovery.as_ref().and_then(|one| one.stand_in());
+        let own_options = stand_in.as_ref().map(|one| one.options(options));
+        let options = own_options.as_ref().unwrap_or(options);
+        let target = stand_in.as_ref().map_or(target, |one| &one.target);
+        if let Some(stand_in) = &stand_in {
+            budget.follow(stand_in.limit_tokens);
+        }
+        if !std::mem::replace(&mut room_made, true) {
+            if let Some(compacted) = budget
+                .make_room(client, target, options, history, turn_start)
+                .await
+            {
+                account_for_compaction(&compacted, perms, usage)?;
+            }
+        }
         add_model_calls(usage, 1)?;
         record_usage(perms, usage)?;
         let estimate = compaction::estimate_history(history);
@@ -239,7 +250,7 @@ async fn next_reply(
             },
         )
         .await;
-        let error = match reply {
+        let failure = match reply {
             Ok(result) => {
                 if let Some(turn_usage) = &result.usage {
                     budget.record_prompt_tokens(estimate, turn_usage.prompt_tokens);
@@ -262,21 +273,33 @@ async fn next_reply(
                 record_usage_and_context(perms, usage, context)?;
                 return Ok(result);
             }
-            Err(error) => error,
+            Err(failure) => failure,
         };
-        if !compaction::is_context_overflow(&error) {
-            if tool_pictures::remove_refused(history, &error) {
+        if compaction::is_context_overflow(&failure.message) {
+            if let Some(compacted) = budget
+                .recover(client, target, options, history, turn_start)
+                .await
+            {
+                account_for_compaction(&compacted, perms, usage)?;
                 continue;
             }
-            return Err(error);
+        } else if tool_pictures::remove_refused(history, &failure.message) {
+            continue;
         }
-        match budget
-            .recover(client, target, options, history, turn_start)
-            .await
-        {
-            Some(compacted) => account_for_compaction(&compacted, perms, usage)?,
-            None => return Err(error),
+        let recovered = match &options.recovery {
+            Some(recovery) => {
+                recovery
+                    .recover(client, &failure, history, |event| {
+                        emit_run_event(perms, event)
+                    })
+                    .await?
+            }
+            None => false,
+        };
+        if !recovered {
+            return Err(failure.message);
         }
+        room_made = false;
     }
 }
 
@@ -1625,14 +1648,14 @@ async fn execute_tool_call(
             background_shell_tool::kill(state, &args).await
         }
         browser_panel_tool::NAME if options.beside_the_app => {
-            browser_panel_tool::run(perms, &args, &options.chat_id, options.pictures).await
+            browser_panel_tool::run(perms, &args, &options.chat_id, options.sees_pictures()).await
         }
         chrome_tool::NAME if options.beside_the_app || !options.browser_sites.is_empty() => {
             let around = chrome_tool::Around {
                 chat: &options.chat_id,
                 checkpoint: checkpoint_id,
                 files: options.remote_workspace.is_none(),
-                pictures: options.pictures,
+                pictures: options.sees_pictures(),
                 sites: &options.browser_sites,
             };
             chrome_tool::run(state, perms, &args, around).await
@@ -2639,7 +2662,7 @@ async fn run_tool_loop(
             background_shell_tool::offer(&mut tools_vec, state, perms);
             tools_vec.extend(dev_server_tool::definition(state, perms));
         }
-        tools_vec.extend(browser_panel_tool::definition(options.pictures));
+        tools_vec.extend(browser_panel_tool::definition(options.sees_pictures()));
         browser = begin_browser_turn(&options.chat_id).await?;
         tools_vec.extend(simulator_tool::definition());
         tools_vec.extend(app_status_tool::definitions());
@@ -2648,7 +2671,7 @@ async fn run_tool_loop(
         tools_vec.extend(chrome_tool::definition(
             &options.chat_id,
             perms,
-            options.pictures,
+            options.sees_pictures(),
             options.remote_workspace.is_none(),
             &options.browser_sites,
         ));
@@ -2885,7 +2908,8 @@ async fn run_tool_loop(
             {
                 statusln!(options, "\n[page check] looking at the page…");
                 let started = std::time::Instant::now();
-                match page_check::run(state, perms, &options.chat_id, options.pictures).await {
+                let pictures = options.sees_pictures();
+                match page_check::run(state, perms, &options.chat_id, pictures).await {
                     Ok(Some(outcome)) => {
                         statusln!(options, "[page check] {}", outcome.summary());
                         verification_index = verification_index
@@ -3137,6 +3161,10 @@ async fn stop_with_report(
 #[cfg(test)]
 #[path = "agent_long_turn_tests.rs"]
 mod long_turn_tests;
+
+#[cfg(test)]
+#[path = "agent_target_recovery_tests.rs"]
+mod target_recovery_tests;
 
 #[cfg(test)]
 mod tests {

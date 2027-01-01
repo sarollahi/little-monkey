@@ -139,7 +139,7 @@ import {
   type RoutedTarget,
   type RoutingContext,
 } from './targetRouting';
-import { attemptSequence, buildFailoverChain, failedBeforeContent } from './targetRecovery';
+import { attemptSequence, buildFailoverChain, failedBeforeContent, standInsForRunner } from './targetRecovery';
 
 export {
   resolveTarget,
@@ -2062,8 +2062,8 @@ async function attachDaemonTurnToChat(
         }, observer);
       },
       onContext: (context) => showContext(link.sessionId, context),
-      onUsage: (run, total, atMs) => {
-        recordRunUsage(link.sessionId, run, total, atMs);
+      onUsage: (run, total, atMs, takenOverBy) => {
+        recordRunUsage(link.sessionId, run, total, atMs, takenOverBy);
         // A budget that pauses is checked before every request in this window.
         // The runner cannot see it, so its turn is stopped from here instead.
         if (observer || controller.signal.aborted || !usesProvider(run.spec.target)) return;
@@ -2414,6 +2414,10 @@ async function runDaemonAgentTurn(
     attachedStackNames: attachedStacks.map((stack) => stack.name),
     attachments: frozenAttachments,
     workspaceMutationRequired: mutationRequired,
+    standIns: standInsForRunner({
+      primary: resolvedTarget,
+      policySequence: routed.sequence.length > 0 ? routed.sequence : null,
+    }),
   });
   const queued = await submitDaemonDesktopTurn(turnId, recipe, origin);
   // Create the daemon job's process record here, with this turn as its parent.

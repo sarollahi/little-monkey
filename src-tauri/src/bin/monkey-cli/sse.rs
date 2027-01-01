@@ -42,6 +42,7 @@ struct PendingToolCall {
 pub struct SseParser {
     line_buffer: String,
     pending: HashMap<u64, PendingToolCall>,
+    answer_began: bool,
 }
 
 impl SseParser {
@@ -76,6 +77,12 @@ impl SseParser {
             self.flush_pending(&mut events);
         }
         events
+    }
+
+    /// Whether any text or any part of a tool call has arrived. The call itself
+    /// is only reported once it is complete.
+    pub fn answer_began(&self) -> bool {
+        self.answer_began
     }
 
     fn flush_pending(&mut self, events: &mut Vec<StreamEvent>) {
@@ -152,6 +159,7 @@ impl SseParser {
             .and_then(|c| c.as_str())
         {
             if !content.is_empty() {
+                self.answer_began = true;
                 events.push(StreamEvent::Delta(content.to_string()));
             }
         }
@@ -161,6 +169,7 @@ impl SseParser {
             .and_then(|t| t.as_array())
         {
             for fragment in tool_calls {
+                self.answer_began = true;
                 let index = fragment.get("index").and_then(|i| i.as_u64()).unwrap_or(0);
                 let entry = self.pending.entry(index).or_default();
                 if let Some(id) = fragment.get("id").and_then(|i| i.as_str()) {
