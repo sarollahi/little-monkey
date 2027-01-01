@@ -124,15 +124,16 @@ sessions and messages, saved-workflow launch, capture upload, and device
 self-revocation — each behind its own explicit pairing capability, so a
 runner-only pairing can never reach them. Recently viewed runs, timelines,
 chats and artifacts stay readable without the node, labelled with their age;
-queued work waits for a tap when the node is back.
+queued work waits for a tap when the node is back. The signed Android app is
+[a download](https://github.com/AA-Box/little-monkey-mobile/releases/latest).
 
 **Remaining:**
 
 - **Push delivery.** Requires an operator-selected push provider and a
   node-side notification bridge. Local foreground notifications work today.
 - **Store release.** Physical-device pairing, background notification
-  behavior, per-OS pinned transport, signing, and store submission remain
-  release gates needing real devices and publisher credentials.
+  behavior, per-OS pinned transport, and store submission remain release gates
+  needing real devices and publisher credentials.
 
 ## 6. Fine-tuning, adapters, and distillation *(training built, distillation not)*
 

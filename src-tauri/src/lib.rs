@@ -2396,6 +2396,7 @@ pub fn run() {
             studio_parity::studio_workflow_run,
             generation_commands::studio_tools_running,
             generation_commands::studio_tool_import_catalog,
+            generation_commands::studio_tool_offers,
             m7_companion::m7_image_generate,
             m7_companion::m7_image_gallery,
             m7_companion::m7_image_data_url,
@@ -2508,11 +2509,12 @@ pub fn run() {
         // get to actually be killed before the process itself exits.
         if let tauri::RunEvent::Exit = event {
             sessions::finish_pending_save();
-            // First, and waited for last: they end while everything else does.
+            // These first, and waited for last: they end while everything else does.
             let studio_tools = app_handle
                 .state::<AppState>()
                 .studio_tool
                 .end_all_for_quit();
+            let vdn_worker = studio_vdn::end_for_quit();
             test_list::stop_all_for_quit(app_handle.state::<AppState>().inner());
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
@@ -2546,6 +2548,7 @@ pub fn run() {
             tauri::async_runtime::block_on(mcp::disconnect_all(state.inner()));
             llama::stop_all_blocking(state.inner());
             test_list::wait_for_all_to_end(state.inner());
+            vdn_worker.wait();
             studio_tools.wait();
             // Last: a Studio job that loses its engine is marked as failed, and the
             // next one starts a new engine.

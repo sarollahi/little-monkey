@@ -15,6 +15,8 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 
+import type { M3ComponentCatalogEntry } from "./runtimeHubClient";
+
 /** Rolling catalog published by the face-swap package workflow. */
 export const DEFAULT_STUDIO_TOOL_CATALOG_URL =
   "https://github.com/sarollahi/little-monkey/releases/download/face-swap-catalog/face-swap-catalog.json";
@@ -66,6 +68,31 @@ export interface StudioTool {
    *  against a declared SHA-256. False is a binary the user pointed at
    *  themselves — allowed, and labelled so the two are never confused. */
   managed: boolean;
+}
+
+/** One row of the list of available tools: a tool's newest version, and what
+ *  taking it would be. The backend decides both, see
+ *  `src-tauri/src/studio_tools/versions.rs`. */
+export interface StudioToolOffer {
+  entry: M3ComponentCatalogEntry;
+  state: "install" | "update" | "installed";
+  /** When this version was published, if its publisher said so. */
+  publishedAtMs: number | null;
+  /** Only set when several publishers offer this tool. */
+  publisher: string | null;
+}
+
+/**
+ * A version as a person can read it.
+ *
+ * Face Swap names its versions after the commit and the system they were built
+ * for. The system is always this one, and the start of a commit is enough to
+ * tell two versions apart. Any other version is shown as it is.
+ */
+export function shortToolVersion(version: string): string {
+  return version
+    .replace(/-(linux|macos|windows)-(x86_64|aarch64)$/, "")
+    .replace(/[0-9a-f]{40}/, (commit) => commit.slice(0, 8));
 }
 
 export type ToolInputValue = string | number | boolean;
@@ -164,9 +191,7 @@ export const toolsClient = {
   stop: (toolId?: string) => invoke<void>("studio_tool_stop", { toolId: toolId ?? null }),
   /** Merges a published catalog's `studio_tool` entries into the component
    *  registry, which is what puts them behind the one-click Install. */
-  importCatalog: (path: string) =>
-    invoke<import("./runtimeHubClient").M3ComponentCatalogEntry[]>(
-      "studio_tool_import_catalog",
-      { path },
-    ),
+  importCatalog: (path: string) => invoke<void>("studio_tool_import_catalog", { path }),
+  /** What can be installed or updated, from the catalogs adopted so far. */
+  offers: () => invoke<StudioToolOffer[]>("studio_tool_offers"),
 };

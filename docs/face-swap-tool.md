@@ -73,7 +73,8 @@ The values above are placeholders and must not be copied literally. The tool
 also accepts `FACE_SWAP_MODEL` for a local GHOST 3_256 model path.
 
 After the published catalog refreshes, open **Studio → Tools** and click **Install**
-on Face Swap. You do not need to add a binary manually. **Add your own binary**
+on Face Swap. You do not need to add a binary manually. Later versions are offered
+there as an **Update**. **Add your own binary**
 and **Import catalog** remain available for offline/self-hosted installs:
 
 ```text

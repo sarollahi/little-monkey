@@ -188,6 +188,24 @@ to add or replace an inference runtime; entries of other kinds are dropped.
 Importing merges rather than replaces, so a second publisher's catalog does not
 discard the first's.
 
+### Publishing a new version
+
+Hand out a catalog with the new `version`, `sha256`, `sizeBytes` and
+`downloadUrl` and the same `componentId`. Studio shows one row per tool, for its
+newest version: **Install** if the tool is not installed, **Update** if an older
+version is, **Installed** if it is that version. An update finishes a run that
+has begun, stops the tool and starts the new version.
+
+- The catalog that arrives last replaces the versions before it. An older
+  catalog does not, if both say when they were published: set `publishedAtMs`.
+  It is also the date Studio shows beside the version. `0` means that the date is
+  not known. App 1.14.0 and earlier refuse a catalog that contains a `0`.
+- Versions replace each other only if they come from the same publisher, which is
+  the repository for a `downloadUrl` on github.com and the host for any other.
+  The same tool from somebody else is a row of its own.
+- This is about Studio tools only. Runtimes keep all their versions in
+  Settings → Runtime Hub → Components.
+
 A binary you point at yourself is labelled **Your own** and is not checked by
 anything — allowed for the same reason a weight file from your own disk is
 allowed, and labelled so the two are never confused.
