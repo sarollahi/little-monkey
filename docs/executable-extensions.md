@@ -249,6 +249,19 @@ All meaningful effects go through the declared host brokers. Three consecutive
 runtime failures trigger protective disable; validation, trust and approval
 errors do not count as guest crashes.
 
+On Linux and Windows, Wasmtime compiles a component to machine code. On macOS it
+interprets the component instead: the hardened runtime of a signed Mac app ends
+the whole app when it runs code that it has written itself, and the entitlements
+that allow it would allow it for everything in the app. Answers and limits are
+the same in both. Fuel counts instructions and not time, so the slower one does
+not run out sooner. Only the memory a component starts with costs a little more:
+Windows and macOS copy it and charge one unit for each byte, rounded up to 4 KB
+on Windows and 64 KB when interpreted, out of a budget of 50 million. Linux
+charges nothing for it. Measured with the
+`simple-tool` example in a release build: preparing it takes equally long, a
+small call takes 0.13 ms instead of 0.06 ms, and one that echoes 60 KB of text
+takes 77 ms instead of 1.7 ms.
+
 An invocation that stops early names the ceiling that stopped it: a spent fuel
 budget, the wall clock, an ordinary trap, and cancellation each report their
 own error. Cancellation is the one that is not a failure — it leaves the trap

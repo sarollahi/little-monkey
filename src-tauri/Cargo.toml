@@ -394,7 +394,9 @@ matrix-sdk = { version = "0.20.1", default-features = false, features = ["e2e-en
 mime = "0.3"
 # Executable extensions are WebAssembly components only. Keep Wasmtime's
 # optional surface narrow: no cache/profiling/debug-server/native plugin path,
-# and Preview 2 is the sole WASI ABI linked into extension stores.
+# and Preview 2 is the sole WASI ABI linked into extension stores. `pulley` is
+# the interpreter that macOS needs, for extensions (`build_engine` in
+# executable_extensions.rs) and for `run_program` (program_runtime).
 wasmtime = { version = "=48.0.12", default-features = false, features = ["async", "cranelift", "component-model", "pulley", "runtime", "std"] }
 wasmtime-wasi = { version = "=48.0.12", default-features = false, features = ["p2"] }
 
