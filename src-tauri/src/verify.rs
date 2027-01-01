@@ -30,6 +30,7 @@
 //! — by construction, not by a runtime check. A model can only ever trigger
 //! verification indirectly, by mutating files, never by naming this command.
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -187,10 +188,10 @@ fn find_command<'a>(config: &'a VerifyConfig, command_id: &str) -> Option<&'a Ve
 /// truncation flag on the wire, so the marker in the text is the only signal —
 /// unlike the shell tool, whose callers may need to parse the output as a whole
 /// document.
-struct CapturedVerifyOutput {
-    code: Option<i32>,
-    stdout: String,
-    stderr: String,
+pub(crate) struct CapturedVerifyOutput {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
 }
 
 /// Core, `AppHandle`-free execution logic — a near-copy of
@@ -218,17 +219,93 @@ pub async fn run_command_impl(
     turn_id: Option<&str>,
     projector: std::sync::Arc<dyn crate::process_table::ProcessProjector>,
 ) -> VerifyResult {
-    let started = Instant::now();
-
     #[cfg(target_os = "windows")]
     let (shell, shell_flag) = ("cmd", "/C");
     #[cfg(not(target_os = "windows"))]
     let (shell, shell_flag) = ("sh", "-c");
 
-    let mut command_builder = tokio::process::Command::new(shell);
+    let run = run_prepared(
+        state,
+        PreparedCommand {
+            program: shell.into(),
+            args: vec![shell_flag.into(), (&cmd.command).into()],
+            dir: root,
+            env: &[],
+            timeout: Duration::from_secs(
+                cmd.timeout_secs
+                    .unwrap_or(DEFAULT_VERIFY_TIMEOUT_SECS)
+                    .max(1),
+            ),
+            output_cap: VERIFY_OUTPUT_CAP,
+            cancel_key: turn_id.unwrap_or_default(),
+            turn_id,
+        },
+        projector,
+    )
+    .await;
+    let (code, stdout, stderr) = match run.outcome {
+        Ok(output) => (output.code, output.stdout, output.stderr),
+        Err(message) => (None, String::new(), message),
+    };
+    VerifyResult {
+        command_id: cmd.id.clone(),
+        label: cmd.label.clone(),
+        kind: cmd.kind.clone(),
+        code,
+        stdout,
+        stderr,
+        duration_ms: run.duration_ms,
+        timed_out: run.timed_out,
+    }
+}
+
+/// A program with its arguments, for [`run_prepared`]. What goes in here comes
+/// from the user's settings or from this app, never from a model.
+pub(crate) struct PreparedCommand<'a> {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    pub dir: &'a Path,
+    pub env: &'a [(&'a str, &'a str)],
+    pub timeout: Duration,
+    /// Bytes kept of each stream, from its end.
+    pub output_cap: usize,
+    /// What `tools_cancel_running` stops this by.
+    pub cancel_key: &'a str,
+    /// The chat turn this belongs to, for the process table.
+    pub turn_id: Option<&'a str>,
+}
+
+pub(crate) struct PreparedRun {
+    /// `Err` says why there is no result: it did not start, was stopped, or went
+    /// over a limit.
+    pub outcome: Result<CapturedVerifyOutput, String>,
+    pub timed_out: bool,
+    pub cancelled: bool,
+    pub duration_ms: u64,
+}
+
+/// Runs one program under the limits of a verify command. See [`run_command_impl`].
+pub(crate) async fn run_prepared(
+    state: &AppState,
+    command: PreparedCommand<'_>,
+    projector: std::sync::Arc<dyn crate::process_table::ProcessProjector>,
+) -> PreparedRun {
+    let started = Instant::now();
+    let PreparedCommand {
+        program,
+        args,
+        dir: root,
+        env,
+        timeout,
+        output_cap,
+        cancel_key,
+        turn_id,
+    } = command;
+
+    let mut command_builder = tokio::process::Command::new(program);
     command_builder
-        .arg(shell_flag)
-        .arg(&cmd.command)
+        .args(args)
+        .envs(env.iter().copied())
         .current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -254,12 +331,6 @@ pub async fn run_command_impl(
         &mut command_builder,
     );
 
-    let timeout = Duration::from_secs(
-        cmd.timeout_secs
-            .unwrap_or(DEFAULT_VERIFY_TIMEOUT_SECS)
-            .max(1),
-    );
-
     // The same resource controller every agent shell runs under, for the same
     // reason: a verify command is a build or a test runner, so the process that
     // holds the machine is a *grandchild* of this `sh -c` and the deadline above
@@ -277,20 +348,16 @@ pub async fn run_command_impl(
             LimitSource::UserOverride,
             ProcessLimits {
                 max_wall_ms: Some(u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX)),
-                max_output_bytes: Some(u64::try_from(VERIFY_OUTPUT_CAP).unwrap_or(u64::MAX)),
+                max_output_bytes: Some(u64::try_from(output_cap).unwrap_or(u64::MAX)),
                 ..ProcessLimits::default()
             },
         ),
     ]));
-    let failed_to_start = |message: String| VerifyResult {
-        command_id: cmd.id.clone(),
-        label: cmd.label.clone(),
-        kind: cmd.kind.clone(),
-        code: None,
-        stdout: String::new(),
-        stderr: message,
-        duration_ms: started.elapsed().as_millis() as u64,
+    let failed_to_start = |message: String| PreparedRun {
+        outcome: Err(message),
         timed_out: false,
+        cancelled: false,
+        duration_ms: started.elapsed().as_millis() as u64,
     };
     // The row, before the spawn rather than after the wait — and the command does
     // not run without it. A verify command that fails to `exec` is exactly the
@@ -390,7 +457,7 @@ pub async fn run_command_impl(
     // Each turn gets its own cancellation channel so Stop in one pane never
     // kills a command the other pane's turn is still running — exact
     // `tool_run_shell` pattern (see `AppState::tool_cancel`'s doc comment).
-    let cancel_key = turn_id.unwrap_or_default().to_string();
+    let cancel_key = cancel_key.to_string();
     let cancel: Option<Arc<Notify>> = state.tool_cancel.lock().ok().map(|mut guard| {
         guard
             .entry(cancel_key.clone())
@@ -411,11 +478,11 @@ pub async fn run_command_impl(
             child.wait(),
             crate::output_cap::drain_capped(
                 stdout_pipe.expect("stdout was piped at spawn"),
-                Some(VERIFY_OUTPUT_CAP)
+                Some(output_cap)
             ),
             crate::output_cap::drain_capped(
                 stderr_pipe.expect("stderr was piped at spawn"),
-                Some(VERIFY_OUTPUT_CAP)
+                Some(output_cap)
             ),
         )?;
         Ok::<_, std::io::Error>(CapturedVerifyOutput {
@@ -480,13 +547,15 @@ pub async fn run_command_impl(
         }
     };
 
+    let mut cancelled = false;
     let (outcome, timed_out): (Result<CapturedVerifyOutput, String>, bool) = {
         let (outcome, timed_out, breach, sample) = match &cancel {
             Some(cancel) => tokio::select! {
                 result = supervised => result,
-                _ = cancel.notified() => (
-                    Err("Command cancelled by the user".to_string()), false, None, None
-                ),
+                _ = cancel.notified() => {
+                    cancelled = true;
+                    (Err("Command cancelled by the user".to_string()), false, None, None)
+                }
             },
             // Lock poisoned — extremely unlikely, and cancellation simply isn't
             // available for this run; every limit still applies.
@@ -542,29 +611,11 @@ pub async fn run_command_impl(
         }
     }
 
-    let duration_ms = started.elapsed().as_millis() as u64;
-
-    match outcome {
-        Ok(output) => VerifyResult {
-            command_id: cmd.id.clone(),
-            label: cmd.label.clone(),
-            kind: cmd.kind.clone(),
-            code: output.code,
-            stdout: output.stdout,
-            stderr: output.stderr,
-            duration_ms,
-            timed_out: false,
-        },
-        Err(message) => VerifyResult {
-            command_id: cmd.id.clone(),
-            label: cmd.label.clone(),
-            kind: cmd.kind.clone(),
-            code: None,
-            stdout: String::new(),
-            stderr: message,
-            duration_ms,
-            timed_out,
-        },
+    PreparedRun {
+        outcome,
+        timed_out,
+        cancelled,
+        duration_ms: started.elapsed().as_millis() as u64,
     }
 }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { useT, shownError } from "../../lib/i18n";
@@ -13,11 +13,14 @@ export function TextFileEditor({
   path,
   draftId,
   draft,
+  line = null,
   onDone,
 }: {
   path: string;
   draftId: string;
   draft: FileDraft;
+  /** Where to put the cursor, if the file was opened at a line. */
+  line?: number | null;
   /** Called once the draft is gone, with what the file holds, or `null` when
    * it should be read again. */
   onDone: (content: string | null) => void;
@@ -29,6 +32,18 @@ export function TextFileEditor({
   /** What the file holds now, when that is not what was opened. */
   const [other, setOther] = useState<string | null>(null);
   const changed = isChanged(draft);
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const editor = field.current;
+    if (!editor || line === null) return;
+    const lines = editor.value.split("\n");
+    const before = lines.slice(0, line - 1);
+    const start = before.reduce((length, text) => length + text.length + 1, 0);
+    editor.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+    // No line is wrapped, so all are of the same height.
+    editor.scrollTop = (before.length / lines.length) * editor.scrollHeight - editor.clientHeight / 2;
+  }, [line]);
 
   const finish = (content: string | null) => {
     dropDraft(draftId);
@@ -53,6 +68,7 @@ export function TextFileEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <textarea
+        ref={field}
         autoFocus
         aria-label={t("TextFileEditor.label", { path })}
         spellCheck={false}

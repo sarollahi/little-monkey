@@ -1,0 +1,524 @@
+//! The tests of the open project: which there are, and what came out when they ran.
+//!
+//! Finding them ([`find`]) only reads files. A cloned project runs nothing by being
+//! opened; its code runs when the user presses a button in the Tests panel. The
+//! panel sends the ids of what it was shown, and the command is put together here
+//! ([`plan`]) from a fresh look at the folder, as a program with its arguments and
+//! without a shell. A model cannot reach these commands, for the same reason as
+//! those of [`crate::verify`]: their names do not start with `tool_`.
+//!
+//! What a tool reports ([`report`]) is matched with what was found. The tool is
+//! right where the two differ: a test that only it knows, such as one made in a
+//! loop, is added, and one that it says nothing about counts as not run.
+
+mod find;
+mod plan;
+mod report;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::process_table::ProcessProjector;
+use crate::verify::{run_prepared, PreparedCommand};
+use crate::{agent_worktrees::strip_verbatim, workspace, AppState};
+
+/// A first run may have to compile everything. The user can stop it at any time.
+const TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// Cargo and Go report on their output, so all of it has to fit.
+const OUTPUT_CAP: usize = 16 * 1024 * 1024;
+/// How long the app waits for the runs it stops when it is closed.
+const QUIT_LIMIT: Duration = Duration::from_secs(5);
+/// How much of its output is shown when a tool ended without a report.
+const SHOWN_OUTPUT: usize = 8_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tool {
+    Vitest,
+    Jest,
+    Node,
+    Cargo,
+    Pytest,
+    Go,
+}
+
+impl Tool {
+    fn key(self) -> &'static str {
+        match self {
+            Tool::Vitest => "vitest",
+            Tool::Jest => "jest",
+            Tool::Node => "node",
+            Tool::Cargo => "cargo",
+            Tool::Pytest => "pytest",
+            Tool::Go => "go",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestList {
+    /// The folder that was looked through.
+    pub folder: String,
+    pub groups: Vec<TestGroup>,
+    /// There are more files than this list holds.
+    pub cut: bool,
+}
+
+/// The tests that one tool runs from one folder.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestGroup {
+    pub id: String,
+    pub tool: Tool,
+    /// Below the project's folder, with `/` between the parts. Empty for that
+    /// folder itself.
+    pub folder: String,
+    pub files: Vec<TestFile>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestFile {
+    /// Below the project's folder, as for [`TestGroup::folder`].
+    pub path: String,
+    pub tests: Vec<TestCase>,
+    /// What Cargo builds this file into.
+    #[serde(skip)]
+    target: Option<Target>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestCase {
+    /// Tells it from the others in its file.
+    pub id: String,
+    /// From the outermost group to the test itself.
+    pub name: Vec<String>,
+    pub line: Option<u32>,
+    /// No file says it. The tool made it known when it ran.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub added: bool,
+    /// For each part of the name, what it can look like in a report where that is
+    /// not simply the same text.
+    #[serde(skip)]
+    patterns: Vec<Option<String>>,
+}
+
+impl TestCase {
+    fn new(name: Vec<String>, line: Option<u32>) -> Self {
+        Self {
+            id: id_of(&name),
+            patterns: vec![None; name.len()],
+            name,
+            line,
+            added: false,
+        }
+    }
+
+    fn added(name: Vec<String>, line: Option<u32>) -> Self {
+        Self {
+            added: true,
+            ..Self::new(name, line)
+        }
+    }
+}
+
+fn id_of(name: &[String]) -> String {
+    name.join("\n")
+}
+
+/// One of the programs that Cargo makes of a package, with the module that a file
+/// is in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Target {
+    kind: TargetKind,
+    /// The file it starts from, below the package's folder.
+    root: String,
+    module: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum TargetKind {
+    Lib,
+    Bin(String),
+    Test(String),
+}
+
+/// What the panel asks for: a file, or some of its tests.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Chosen {
+    pub path: String,
+    /// Their ids. All of the file's without it.
+    pub tests: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    Passed,
+    Failed,
+    Skipped,
+    NotRun,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Place {
+    pub path: String,
+    pub line: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Failure {
+    pub message: String,
+    pub place: Option<Place>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestReport {
+    pub outcome: Outcome,
+    pub duration_ms: Option<f64>,
+    pub failure: Option<Failure>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FileReport {
+    pub path: String,
+    /// The file itself does not work, so its tests could not run.
+    pub failure: Option<Failure>,
+    /// By the ids of the tests.
+    pub tests: BTreeMap<String, TestReport>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Ended {
+    Finished,
+    Stopped,
+    TimedOut,
+    /// The tool is not among the project's packages.
+    NotInstalled,
+    /// There is no such program on this computer.
+    NoProgram,
+    /// It ended without saying how the tests went, or with a complaint of its own.
+    Failed,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunReport {
+    /// As the files are now, with the tests that only the tool knew.
+    pub group: TestGroup,
+    pub files: Vec<FileReport>,
+    pub ended: Ended,
+    /// What the tool said, when `ended` needs an explanation. The name of the
+    /// program for [`Ended::NoProgram`].
+    pub detail: Option<String>,
+    pub duration_ms: u64,
+}
+
+/// The ids of the runs there are, so that none goes on after the app was closed.
+#[derive(Default)]
+pub struct TestRuns {
+    ids: Mutex<BTreeSet<String>>,
+    ended: Condvar,
+}
+
+impl TestRuns {
+    fn begin(&self, id: &str) -> Running<'_> {
+        let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        ids.insert(id.to_string());
+        Running {
+            runs: self,
+            id: id.to_string(),
+        }
+    }
+}
+
+struct Running<'a> {
+    runs: &'a TestRuns,
+    id: String,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let mut ids = self.runs.ids.lock().unwrap_or_else(PoisonError::into_inner);
+        ids.remove(&self.id);
+        self.runs.ended.notify_all();
+    }
+}
+
+/// Stops every run because the app quits, and returns at once, so that the rest of
+/// the app can end meanwhile.
+pub fn stop_all_for_quit(state: &AppState) {
+    let ids = state.test_runs.ids.lock();
+    let ids = ids.unwrap_or_else(PoisonError::into_inner);
+    let Ok(mut stops) = state.tool_cancel.lock() else {
+        return;
+    };
+    for id in ids.iter() {
+        // A run that has not started its program yet finds this when it does.
+        stops.entry(id.clone()).or_default().notify_one();
+    }
+}
+
+/// Waits until what [`stop_all_for_quit`] stopped has ended.
+pub fn wait_for_all_to_end(state: &AppState) {
+    let ids = state.test_runs.ids.lock();
+    let ids = ids.unwrap_or_else(PoisonError::into_inner);
+    let _ = state
+        .test_runs
+        .ended
+        .wait_timeout_while(ids, QUIT_LIMIT, |ids| !ids.is_empty());
+}
+
+/// The tests of the open folder.
+#[tauri::command]
+pub async fn test_list_find(state: tauri::State<'_, AppState>) -> Result<TestList, String> {
+    let root = strip_verbatim(workspace::primary_root_canon(state.inner())?);
+    tauri::async_runtime::spawn_blocking(move || find::find(&root))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// Runs the tests of one group: all of them, or those in `chosen`. `run_id` is what
+/// `tools_cancel_running` stops it by.
+#[tauri::command]
+pub async fn test_list_run(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    run_id: String,
+    group: String,
+    chosen: Option<Vec<Chosen>>,
+) -> Result<RunReport, String> {
+    let root = strip_verbatim(workspace::primary_root_canon(state.inner())?);
+    run(
+        state.inner(),
+        &root,
+        &run_id,
+        &group,
+        chosen,
+        crate::bounded_execution::AppProcessProjector::shared(app),
+    )
+    .await
+}
+
+async fn run(
+    state: &AppState,
+    root: &Path,
+    run_id: &str,
+    group: &str,
+    chosen: Option<Vec<Chosen>>,
+    projector: std::sync::Arc<dyn ProcessProjector>,
+) -> Result<RunReport, String> {
+    if run_id.is_empty() {
+        return Err("A test run needs an id".to_string());
+    }
+    let _running = state.test_runs.begin(run_id);
+    let folder = root.to_path_buf();
+    let found = tokio::task::spawn_blocking(move || find::find(&folder))
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut group = found
+        .groups
+        .into_iter()
+        .find(|candidate| candidate.id == group)
+        .ok_or_else(|| "These tests are no longer in the project".to_string())?;
+    let selection = Selection::new(&mut group, chosen)?;
+
+    let report_dir = ReportDir::new()?;
+    let plan = match plan::plan(root, &group, &selection, report_dir.path()) {
+        Ok(plan) => plan,
+        Err(problem) => {
+            let (ended, detail) = match problem {
+                plan::Problem::NotInstalled => (Ended::NotInstalled, None),
+                plan::Problem::NoProgram(name) => (Ended::NoProgram, Some(name)),
+                plan::Problem::Other(message) => (Ended::Failed, Some(message)),
+            };
+            return Ok(RunReport {
+                group,
+                files: Vec::new(),
+                ended,
+                detail,
+                duration_ms: 0,
+            });
+        }
+    };
+    let result = run_prepared(
+        state,
+        PreparedCommand {
+            program: plan.program,
+            args: plan.args,
+            dir: &plan.dir,
+            env: &[("NO_COLOR", "1"), ("CARGO_TERM_COLOR", "never")],
+            timeout: TIMEOUT,
+            output_cap: OUTPUT_CAP,
+            cancel_key: run_id,
+            turn_id: None,
+        },
+        projector,
+    )
+    .await;
+    let duration_ms = result.duration_ms;
+    let output = match result.outcome {
+        Ok(output) => output,
+        Err(message) => {
+            let ended = match (result.cancelled, result.timed_out) {
+                (true, _) => Ended::Stopped,
+                (_, true) => Ended::TimedOut,
+                _ => Ended::Failed,
+            };
+            return Ok(RunReport {
+                group,
+                files: Vec::new(),
+                ended,
+                detail: (ended == Ended::Failed).then_some(message),
+                duration_ms,
+            });
+        }
+    };
+
+    let written = plan
+        .report
+        .as_deref()
+        .and_then(|path| std::fs::read(path).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    let root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let parsed = report::parse(
+            &root,
+            &group,
+            written.as_deref(),
+            &output.stdout,
+            &output.stderr,
+        );
+        let files = report::merge(&mut group, &selection, parsed);
+        let explained = files.iter().any(|file| {
+            file.failure.is_some()
+                || file
+                    .tests
+                    .values()
+                    .any(|test| test.outcome == Outcome::Failed)
+        });
+        let failed = output.code != Some(0) && !explained;
+        RunReport {
+            group,
+            files,
+            ended: if failed {
+                Ended::Failed
+            } else {
+                Ended::Finished
+            },
+            detail: failed.then(|| shown_output(&output.stdout, &output.stderr)),
+            duration_ms,
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// The end of what a tool printed, its errors last.
+fn shown_output(stdout: &str, stderr: &str) -> String {
+    let parts: Vec<String> = [stdout, stderr]
+        .into_iter()
+        .map(|text| {
+            let text = report::without_colors(text).trim().to_string();
+            crate::output_cap::cap_tail(text, SHOWN_OUTPUT / 2).0
+        })
+        .filter(|text| !text.is_empty())
+        .collect();
+    parts.join("\n\n")
+}
+
+/// Which files and tests of a group to run.
+struct Selection {
+    /// Nothing was left out.
+    everything: bool,
+    /// By path. `None` stands for all tests of the file.
+    files: BTreeMap<String, Option<BTreeSet<String>>>,
+}
+
+impl Selection {
+    /// Checks `chosen` against what was found. A test that only the tool knows is
+    /// in no file's text; it is taken by its name and added to `group`.
+    fn new(group: &mut TestGroup, chosen: Option<Vec<Chosen>>) -> Result<Self, String> {
+        let Some(chosen) = chosen else {
+            return Ok(Self {
+                everything: true,
+                files: group
+                    .files
+                    .iter()
+                    .map(|file| (file.path.clone(), None))
+                    .collect(),
+            });
+        };
+        let mut files = BTreeMap::new();
+        for Chosen { path, tests } in chosen {
+            let file = group
+                .files
+                .iter_mut()
+                .find(|file| file.path == path)
+                .ok_or_else(|| format!("There are no tests in {path} any more"))?;
+            for id in tests.iter().flatten() {
+                if !file.tests.iter().any(|test| test.id == *id) {
+                    let name: Vec<String> = id.split('\n').map(str::to_string).collect();
+                    file.tests.push(TestCase::added(name, None));
+                }
+            }
+            files.insert(path, tests.map(|ids| ids.into_iter().collect()));
+        }
+        if files.is_empty() {
+            return Err("No tests were chosen".to_string());
+        }
+        Ok(Self {
+            everything: false,
+            files,
+        })
+    }
+
+    fn has(&self, path: &str, id: &str) -> bool {
+        self.files
+            .get(path)
+            .is_some_and(|tests| tests.as_ref().is_none_or(|tests| tests.contains(id)))
+    }
+}
+
+/// A folder of its own for what a tool writes, gone when the run is over.
+struct ReportDir(std::path::PathBuf);
+
+impl ReportDir {
+    fn new() -> Result<Self, String> {
+        let path =
+            std::env::temp_dir().join(format!("little-monkey-tests-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path)
+            .map_err(|error| format!("Could not create {}: {error}", path.display()))?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ReportDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `path` below `root` with `/` between its parts, if it is in there.
+fn below(root: &Path, path: &Path) -> Option<String> {
+    let inner = path.strip_prefix(root).ok()?;
+    let parts: Vec<_> = inner
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    Some(parts.join("/"))
+}

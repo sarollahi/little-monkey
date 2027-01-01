@@ -103,6 +103,9 @@ export const ProcessesPanel = lazy(() =>
 export const SimulatorPanel = lazy(() =>
   import("../components/Simulator/SimulatorPanel").then(({ SimulatorPanel }) => ({ default: SimulatorPanel })),
 );
+export const TestsPanel = lazy(() =>
+  import("../components/Tests/TestsPanel").then(({ TestsPanel }) => ({ default: TestsPanel })),
+);
 export const GlobalSearch = lazy(() =>
   import("../components/Search/GlobalSearch").then(({ GlobalSearch }) => ({ default: GlobalSearch })),
 );
