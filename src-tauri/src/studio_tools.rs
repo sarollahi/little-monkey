@@ -55,18 +55,19 @@ use std::time::{Duration, Instant};
 mod tool_tree;
 pub(crate) mod versions;
 pub use tool_tree::clean_up_left_behind;
-use tool_tree::{ToolTree, END_LIMIT, FORCE_LIMIT, QUIT_LIMIT};
+pub(crate) use tool_tree::is_tool_folder;
+use tool_tree::{unpack_root, ToolTree, END_LIMIT, FORCE_LIMIT, QUIT_LIMIT};
 
 /// The only manifest shape this build understands. A tool declaring anything
 /// else is refused rather than guessed at — a misread input list would render
 /// a form that silently drops what the user typed.
 pub const TOOL_MANIFEST_SCHEMA_VERSION: u32 = 1;
 
-/// How long a tool gets to answer `/tool/v1/manifest` after launch. Generous
-/// because a tool loads its own model — a face-swap ONNX is a few hundred
-/// megabytes — but far short of the engine's 300s, since nothing here loads
-/// diffusion weights.
-const READY_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a tool gets to answer `/tool/v1/manifest` after launch. As long as
+/// the engine, because a tool loads its own model and a one-file tool first
+/// unpacks itself onto a disk: the first start of Face Swap took 110 seconds from
+/// an SSD.
+const READY_TIMEOUT: Duration = Duration::from_secs(300);
 /// Manifests are a page of JSON. Anything larger is a tool trying to make the
 /// app buffer for it.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
@@ -539,9 +540,54 @@ fn tool_data_dir(app_data_dir: &Path, tool_id: &str) -> Result<PathBuf, String> 
     Ok(directory)
 }
 
+/// Why a tool is not ready.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StartError {
+    /// There is not enough room for what the tool unpacks. Studio says that in
+    /// the language of the app. How much room it needs is known only to the tool.
+    #[serde(rename_all = "camelCase")]
+    NoRoom {
+        tool: String,
+        folder: PathBuf,
+        /// What was free there when the tool was started.
+        free_bytes: u64,
+    },
+    /// Anything else, as a sentence.
+    #[serde(untagged)]
+    Other(String),
+}
+
+impl From<String> for StartError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+/// Whether a one-file program says that it could not write what it unpacks. On a
+/// disk that works, that means there is no room left.
+///
+/// The words are those of PyInstaller's starter. Its return code -1 is a failed
+/// write and nothing else; damaged data has other codes.
+fn ran_out_of_room(output: &str) -> bool {
+    const NOT_WRITTEN: [&str; 4] = [
+        "decompression resulted in return code -1!",
+        "failed to write data chunk!",
+        "No space left on device",
+        "Disk quota exceeded",
+    ];
+    output.contains("Failed to extract ") && NOT_WRITTEN.iter().any(|text| output.contains(text))
+}
+
+/// How long the last words of a tool that has ended may take to arrive.
+const LAST_WORDS_LIMIT: Duration = Duration::from_secs(1);
+
 /// Keeps the last [`MAX_STDERR_TAIL`] bytes of a tool's output so a launch
 /// failure reports the tool's own words rather than a bare exit code.
-fn drain_output(stream: impl Read + Send + 'static, tail: Arc<Mutex<String>>) {
+fn drain_output(
+    stream: impl Read + Send + 'static,
+    tail: Arc<Mutex<String>>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
             if let Ok(mut buffer) = tail.lock() {
@@ -558,7 +604,7 @@ fn drain_output(stream: impl Read + Send + 'static, tail: Arc<Mutex<String>>) {
                 }
             }
         }
-    });
+    })
 }
 
 /// How many tool sidecars may be resident at once.
@@ -763,7 +809,7 @@ impl StudioToolState {
         tool: &StudioTool,
         app_data_dir: &Path,
         client: &reqwest::Client,
-    ) -> Result<(String, ToolManifest), String> {
+    ) -> Result<(String, ToolManifest), StartError> {
         // A warm tool answers from its cached manifest. Touched here so that
         // reusing it also protects it from eviction.
         if self.child_exited(&tool.id)?.is_none() {
@@ -788,11 +834,11 @@ impl StudioToolState {
 
         let binary = PathBuf::from(&tool.path);
         if !binary.is_file() {
-            return Err(format!(
+            return Err(StartError::Other(format!(
                 "{} is not installed at {}",
                 tool.name,
                 binary.display()
-            ));
+            )));
         }
         ensure_executable(&binary)?;
         let data_dir = tool_data_dir(app_data_dir, &tool.id)?;
@@ -806,16 +852,19 @@ impl StudioToolState {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut tree = ToolTree::spawn(command, app_data_dir)
-            .map_err(|error| format!("Failed to start {}: {error}", tool.name))?;
+        let not_started = |error| format!("Failed to start {}: {error}", tool.name);
+        let unpack_root = unpack_root().map_err(not_started)?;
+        let free_bytes = crate::storage_usage::free_bytes(&unpack_root);
+        let mut tree = ToolTree::spawn(command, app_data_dir, &unpack_root).map_err(not_started)?;
         let tail = Arc::new(Mutex::new(String::new()));
+        let mut readers = Vec::new();
         // Both streams, for the engine's reason: a piped stream nobody reads
         // fills its buffer and blocks the child.
         if let Some(stream) = tree.child.stdout.take() {
-            drain_output(stream, Arc::clone(&tail));
+            readers.push(drain_output(stream, Arc::clone(&tail)));
         }
         if let Some(stream) = tree.child.stderr.take() {
-            drain_output(stream, Arc::clone(&tail));
+            readers.push(drain_output(stream, Arc::clone(&tail)));
         }
         {
             let mut state = self.running.lock().map_err(|error| error.to_string())?;
@@ -835,9 +884,23 @@ impl StudioToolState {
         let deadline = Instant::now() + READY_TIMEOUT;
         let mut last_error = String::new();
         while Instant::now() < deadline {
-            if let Some(failure) = self.child_exited(&tool.id)? {
+            if self.child_exited(&tool.id)?.is_some() {
+                // What it said last can be read only after it has ended.
+                let limit = Instant::now() + LAST_WORDS_LIMIT;
+                while !readers.iter().all(|reader| reader.is_finished()) && Instant::now() < limit {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let failure = self.child_exited(&tool.id)?.unwrap_or_default();
                 self.stop(&tool.id).await?;
-                return Err(failure);
+                eprintln!("little-monkey: {} did not start: {failure}", tool.name);
+                return Err(match free_bytes {
+                    Some(free_bytes) if ran_out_of_room(&failure) => StartError::NoRoom {
+                        tool: tool.name.clone(),
+                        folder: unpack_root,
+                        free_bytes,
+                    },
+                    _ => StartError::Other(failure),
+                });
             }
             if let Ok(response) = crate::egress::send(client.get(&endpoint)).await {
                 if response.status().is_success() {
@@ -847,7 +910,7 @@ impl StudioToolState {
                         Ok(manifest) => manifest,
                         Err(error) => {
                             self.stop(&tool.id).await?;
-                            return Err(error);
+                            return Err(error.into());
                         }
                     };
                     if let Ok(mut state) = self.running.lock() {
@@ -862,11 +925,11 @@ impl StudioToolState {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         self.stop(&tool.id).await?;
-        Err(if last_error.is_empty() {
+        Err(StartError::Other(if last_error.is_empty() {
             format!("{} did not start in time", tool.name)
         } else {
             last_error
-        })
+        }))
     }
 
     /// Runs `inputs` against an already-ready tool.
@@ -1316,6 +1379,72 @@ mod tests {
         state.keep_version("echo").await.unwrap();
     }
 
+    /// What the starter of a one-file program says, word for word.
+    const NO_ROOM: &str = "[PYI-4242:ERROR] Failed to extract torch/lib/libtorch_cpu.so: \
+         decompression resulted in return code -1!";
+
+    #[test]
+    fn a_failed_write_is_told_from_damaged_data() {
+        assert!(ran_out_of_room(NO_ROOM));
+        assert!(ran_out_of_room(
+            "[PYI-7:ERROR] Failed to extract a.bin: failed to write data chunk!\n\
+             fwrite: No space left on device"
+        ));
+        assert!(ran_out_of_room(
+            "[PYI-7:ERROR] Failed to extract a.bin: failed to open target file!\n\
+             fopen: No space left on device"
+        ));
+        assert!(!ran_out_of_room(&NO_ROOM.replace("-1!", "-3!")));
+        assert!(!ran_out_of_room(
+            "[PYI-7:ERROR] Failed to extract a.bin: failed to open target file!\n\
+             fopen: Permission denied"
+        ));
+        // Not while it unpacked, so it may be another disk that is full.
+        assert!(!ran_out_of_room(
+            "OSError: [Errno 28] No space left on device"
+        ));
+    }
+
+    /// A tool that cannot unpack itself says so with its last words. They can be
+    /// read only after it has ended, here a good deal later.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_tool_without_room_to_unpack_says_where_the_room_is_missing() {
+        let app_data_dir = test_app_data_dir();
+        fs::create_dir_all(&app_data_dir).unwrap();
+        let path = app_data_dir.join("one-file-tool");
+        let start = async |words: &str| {
+            let script = format!("#!/bin/sh\n(sleep 0.3; echo '{words}' >&2) &\nexit 255\n");
+            fs::write(&path, script).unwrap();
+            let tool = StudioTool {
+                id: "face-swap".to_string(),
+                name: "Face Swap".to_string(),
+                path: path.to_string_lossy().to_string(),
+                version: None,
+                managed: true,
+            };
+            let state = StudioToolState::default();
+            let error = state
+                .ensure_ready(&tool, &app_data_dir, &test_client())
+                .await
+                .unwrap_err();
+            assert!(state.running_tools().is_empty());
+            serde_json::to_value(error).unwrap()
+        };
+
+        let error = start(NO_ROOM).await;
+        let no_room = &error["noRoom"];
+        assert_eq!(no_room["tool"], "Face Swap", "{error}");
+        assert_eq!(no_room["folder"], serde_json::json!(unpack_root().unwrap()));
+        assert!(no_room["freeBytes"].as_u64().is_some_and(|free| free > 0));
+
+        // Anything else stays the sentence it was.
+        let error = start(&NO_ROOM.replace("-1!", "-3!")).await;
+        let error = error.as_str().unwrap();
+        assert!(error.contains("return code -3!"), "{error}");
+        fs::remove_dir_all(&app_data_dir).unwrap();
+    }
+
     /// A tool that is not there must fail with the path, and must not leave a
     /// half-started process behind.
     #[tokio::test]
@@ -1332,6 +1461,9 @@ mod tests {
             .ensure_ready(&tool, &test_app_data_dir(), &test_client())
             .await
             .unwrap_err();
+        let StartError::Other(error) = error else {
+            panic!("{error:?}");
+        };
         assert!(error.contains("/nonexistent/studio-tool-ghost"), "{error}");
         assert!(state.running_tools().is_empty());
     }

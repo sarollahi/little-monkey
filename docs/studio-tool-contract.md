@@ -57,6 +57,11 @@ Windows, in `TMP` and `TEMP`, and removes it when the tool has ended. A one-file
 program, such as one that PyInstaller builds with `--onefile`, unpacks into that
 folder. Anything that must survive belongs in `LITTLE_MONKEY_STUDIO_TOOL_DATA_DIR`.
 
+That folder is in `~/.cache/com.littlemonkey.app` on Linux, because `/tmp` is often
+a memory disk there that is too small for a large tool. On macOS and Windows it is
+in the system's temporary folder. If a PyInstaller program cannot write what it
+unpacks, Studio says that there is not enough space, and where.
+
 If the app is killed, Windows ends its tools with it. On Linux and macOS they run
 on until the app starts again, which ends them. Their temporary folders are
 removed at that start on every system.
@@ -64,7 +69,7 @@ removed at that start on every system.
 ## `GET /tool/v1/manifest`
 
 Answer once you are ready to serve runs — the app polls this until it succeeds
-and treats the first success as "loaded". You have 120 seconds.
+and treats the first success as "loaded". You have 300 seconds.
 
 ```json
 {

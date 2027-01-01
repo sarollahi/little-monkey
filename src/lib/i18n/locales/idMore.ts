@@ -1014,6 +1014,7 @@ export const idMore: Record<string, string> = {
   "Studio.tools.unmanagedHint": "Program yang Anda tunjuk sendiri. Aplikasi tidak mengunduhnya dan tidak memeriksa sidik berkasnya.",
   "Studio.tools.select": "Pilih alat untuk melihat fungsinya.",
   "Studio.tools.starting": "Memulai alat…",
+  "Studio.tools.noRoom": "{{tool}} tidak dapat dimulai karena ruang di {{folder}} tidak cukup. Alat ini mengekstrak dirinya di sana setiap kali dimulai, dan ruang kosongnya hanya {{free}}. Kosongkan ruang di disk itu, lalu coba lagi.",
   "Studio.tools.settings": "Pengaturan",
   "Studio.tools.run": "Jalankan",
   "Studio.tools.running": "Sedang berjalan…",

@@ -1849,7 +1849,7 @@ pub async fn studio_tool_manifest(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     tool_id: String,
-) -> Result<studio_tools::ToolManifest, String> {
+) -> Result<studio_tools::ToolManifest, studio_tools::StartError> {
     let _starting = state.studio_tool.keep_version(&tool_id).await?;
     let tool = find_tool(&app, &tool_id)?;
     let app_data_dir = studio_tool_app_data_dir(&app)?;
@@ -1872,7 +1872,7 @@ pub async fn studio_tool_run(
     state: tauri::State<'_, AppState>,
     tool_id: String,
     inputs: std::collections::BTreeMap<String, serde_json::Value>,
-) -> Result<Vec<GenerationEntry>, String> {
+) -> Result<Vec<GenerationEntry>, studio_tools::StartError> {
     let _running = state.studio_tool.keep_version(&tool_id).await?;
     let tool = find_tool(&app, &tool_id)?;
     let app_data_dir = studio_tool_app_data_dir(&app)?;

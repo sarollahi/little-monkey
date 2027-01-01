@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import type { StudioTool, StudioToolOffer } from "../../lib/studioTools";
+import { loadLocaleTranslations } from "../../lib/i18n";
+import { useLocaleStore } from "../../store/localeStore";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -93,7 +95,10 @@ beforeEach(() => {
   mocks.manifest.mockResolvedValue({ schemaVersion: 1, id: ID, name: "Face Swap", inputs: [] });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useLocaleStore.setState({ locale: "en-US" });
+});
 
 describe("the list of available tools", () => {
   it("offers a tool that is not installed", async () => {
@@ -192,5 +197,54 @@ describe("updating a tool", () => {
     await screen.findByText(/the download stopped/);
     expect((await button("Update")).disabled).toBe(false);
     expect(mocks.add).not.toHaveBeenCalled();
+  });
+});
+
+describe("a tool that has no room to unpack", () => {
+  // The path of Windows, where "AppData" reads like a cause of its own.
+  const folder = "C:\\Users\\a\\AppData\\Local\\Temp";
+  const noRoom = { noRoom: { tool: "Face Swap", folder, freeBytes: 1_100_000_000 } };
+
+  const start = async () => {
+    mocks.list.mockResolvedValue([tool(NEW)]);
+    mocks.offers.mockResolvedValue([]);
+    render(<ToolPanel railSlot={null} />);
+    fireEvent.click(await screen.findByText("Face Swap (GHOST 3_256)"));
+  };
+
+  it("says so, and where, and starts when it is clicked again", async () => {
+    mocks.manifest.mockRejectedValueOnce(noRoom);
+    await start();
+    const message = await screen.findByText(/there is not enough space in/);
+    expect(message.textContent).toContain(folder);
+    expect(message.textContent).toContain("only 1.1 GB was free");
+
+    fireEvent.click(screen.getByText("Face Swap (GHOST 3_256)"));
+    await waitFor(() => expect(mocks.manifest).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/there is not enough space in/)).toBeNull());
+
+    // It runs now, so another click leaves it alone.
+    fireEvent.click(screen.getByText("Face Swap (GHOST 3_256)"));
+    expect(mocks.manifest).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["de-DE", "es-419", "es-ES", "fr-FR", "hi-IN", "id-ID", "it-IT", "ja-JP", "ko-KR", "pt-BR"] as const)(
+    "says it in %s, without an English sentence behind it",
+    async (locale) => {
+      await loadLocaleTranslations(locale);
+      useLocaleStore.setState({ locale });
+      mocks.manifest.mockRejectedValue(noRoom);
+      await start();
+      const message = (await screen.findByText((text) => text.includes(folder))).textContent ?? "";
+      expect(message).toContain("Face Swap");
+      expect(message).toContain("1.1 GB");
+      expect(message).not.toMatch(/\{|enough space|\($/);
+    },
+  );
+
+  it("shows any other failure as it was", async () => {
+    mocks.manifest.mockRejectedValue("The tool exited early (exit status: 1)");
+    await start();
+    await screen.findByText("The tool exited early (exit status: 1)");
   });
 });

@@ -21,10 +21,12 @@
 //! still unpacking. Every start therefore gets a temporary folder of its own, and
 //! a file in the app's data says which start it belongs to. If the app is killed,
 //! [`clean_up_left_behind`] finds that file at the next start, ends the tool if it
-//! still runs and removes the folder.
+//! still runs and removes the folder. The file holds the whole path, so that also
+//! works for a folder in a place that an older version of the app has chosen.
 
 use crate::process_tree::ProcessIdentity;
 use serde::{Deserialize, Serialize};
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,36 @@ const TEMP_DIR_ENV: &[&str] = &["TMPDIR"];
 #[cfg(windows)]
 const TEMP_DIR_ENV: &[&str] = &["TMP", "TEMP"];
 
+/// The folder in which every start of a tool gets a temporary folder of its own.
+///
+/// - **Linux**: the app's cache folder. `/tmp` is often a memory disk there, half
+///   as large as the memory, and a tool can unpack more than that. The app's data
+///   folder would not do: its path is so long that the sockets a Python program
+///   creates below it exceed the 107 characters Linux allows.
+/// - **macOS and Windows**: the system's temporary folder. It is on a disk, its
+///   path is short, and no backup or roaming profile takes it along.
+pub(super) fn unpack_root() -> io::Result<PathBuf> {
+    let root = if cfg!(target_os = "linux") {
+        crate::app_paths::cache_dir()
+    } else {
+        None
+    }
+    .unwrap_or_else(std::env::temp_dir);
+    fs::create_dir_all(&root).map_err(|error| at(&root, error))?;
+    Ok(root)
+}
+
+/// Whether a folder in [`unpack_root`] belongs to a tool.
+pub(crate) fn is_tool_folder(name: &OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|name| name.starts_with(TEMP_DIR_PREFIX))
+}
+
+/// Says where it failed: on a full disk, that is what the person needs to know.
+fn at(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
 /// What the next start of the app needs to clean up after this one.
 #[derive(Serialize, Deserialize)]
 struct RunRecord {
@@ -67,24 +99,27 @@ struct TempDir {
 }
 
 impl TempDir {
-    fn create(app_data_dir: &Path) -> io::Result<Self> {
+    fn create(app_data_dir: &Path, unpack_root: &Path) -> io::Result<Self> {
         let records = app_data_dir.join(RECORDS_DIR_NAME);
-        fs::create_dir_all(&records)?;
+        fs::create_dir_all(&records).map_err(|error| at(&records, error))?;
         let id = uuid::Uuid::new_v4().simple().to_string();
         let name = format!("{TEMP_DIR_PREFIX}{}", &id[..12]);
         let folder = Self {
-            path: std::env::temp_dir().join(&name),
+            path: unpack_root.join(&name),
             record: records.join(format!("{name}.json")),
         };
         // The record first: a folder nobody remembers would stay forever.
-        folder.remember(None)?;
+        if let Err(error) = folder.remember(None) {
+            let _ = fs::remove_file(folder.partial_record());
+            return Err(at(&records, error));
+        }
         #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         if let Err(error) = builder.create(&folder.path) {
             let _ = fs::remove_file(&folder.record);
-            return Err(error);
+            return Err(at(unpack_root, error));
         }
         Ok(folder)
     }
@@ -96,9 +131,13 @@ impl TempDir {
             boot: crate::process_tree::boot_marker(),
             temp_dir: self.path.clone(),
         };
-        let partial = self.record.with_extension("partial");
+        let partial = self.partial_record();
         fs::write(&partial, serde_json::to_vec(&record)?)?;
         fs::rename(&partial, &self.record)
+    }
+
+    fn partial_record(&self) -> PathBuf {
+        self.record.with_extension("partial")
     }
 
     /// Keeps the record if the folder cannot be removed, so that the next start
@@ -128,9 +167,14 @@ pub(super) struct ToolTree {
 }
 
 impl ToolTree {
-    /// Starts `command` so that everything it starts can be ended with it.
-    pub(super) fn spawn(mut command: Command, app_data_dir: &Path) -> io::Result<Self> {
-        let temp_dir = TempDir::create(app_data_dir)?;
+    /// Starts `command` so that everything it starts can be ended with it. Its
+    /// temporary folder is made in `unpack_root`, which is [`unpack_root()`].
+    pub(super) fn spawn(
+        mut command: Command,
+        app_data_dir: &Path,
+        unpack_root: &Path,
+    ) -> io::Result<Self> {
+        let temp_dir = TempDir::create(app_data_dir, unpack_root)?;
         for name in TEMP_DIR_ENV {
             command.env(name, &temp_dir.path);
         }
@@ -282,11 +326,7 @@ pub fn clean_up_left_behind(app_data_dir: &Path) {
         else {
             continue;
         };
-        let ours = record
-            .temp_dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with(TEMP_DIR_PREFIX));
+        let ours = record.temp_dir.file_name().is_some_and(is_tool_folder);
         // Another running app, or this one: a tool may have started meanwhile. Not
         // `is_still_alive`: Windows can still know an app that was killed.
         let in_use = record.app.is_some_and(|app| app.is_running());
@@ -379,12 +419,20 @@ mod tests {
 
     /// Starts `command` and waits until it has started its own child. Returns
     /// both processes.
-    fn start(mut command: Command, app_data: &AppData) -> (ToolTree, Vec<ProcessIdentity>) {
+    fn start(command: Command, app_data: &AppData) -> (ToolTree, Vec<ProcessIdentity>) {
+        start_in(command, app_data, &app_data.0)
+    }
+
+    fn start_in(
+        mut command: Command,
+        app_data: &AppData,
+        unpack_root: &Path,
+    ) -> (ToolTree, Vec<ProcessIdentity>) {
         command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let mut tree = ToolTree::spawn(command, &app_data.0).expect("the tool starts");
+        let mut tree = ToolTree::spawn(command, &app_data.0, unpack_root).expect("the tool starts");
         let root = tree.child.id();
         let mut both = Vec::new();
         assert!(
@@ -476,7 +524,7 @@ mod tests {
             return;
         };
         let app_data = AppData(app_data.into());
-        let (tree, processes) = start(starter(), &app_data);
+        let (tree, processes) = start_in(starter(), &app_data, &unpack_root().unwrap());
         fs::write(
             app_data.0.join("started"),
             serde_json::to_vec(&processes).unwrap(),
@@ -491,6 +539,9 @@ mod tests {
     fn the_next_start_cleans_up_after_an_app_that_was_killed() {
         let app_data = AppData::new();
         let (_, module) = module_path!().split_once("::").unwrap();
+        // A full or small temporary folder must not matter on Linux.
+        let (cache, system_temp) = (app_data.0.join("cache"), app_data.0.join("temp"));
+        fs::create_dir(&system_temp).unwrap();
         let mut app = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--ignored",
@@ -498,6 +549,8 @@ mod tests {
                 &format!("{module}::an_app_with_a_tool"),
             ])
             .env(APP_DATA_ENV, &app_data.0)
+            .env("XDG_CACHE_HOME", &cache)
+            .envs(TEMP_DIR_ENV.iter().map(|name| (name, &system_temp)))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -524,6 +577,12 @@ mod tests {
         let record: RunRecord = serde_json::from_slice(&fs::read(record.path()).unwrap()).unwrap();
         assert_eq!(record.app, Some(app_identity));
         assert!(record.tool.is_some_and(|tool| processes.contains(&tool)));
+        let unpack_root = if cfg!(target_os = "linux") {
+            cache.join("com.littlemonkey.app")
+        } else {
+            system_temp
+        };
+        assert_eq!(record.temp_dir.parent(), Some(&*unpack_root));
 
         // The app still runs, so its tool is not touched.
         clean_up_left_behind(&app_data.0);
@@ -542,6 +601,45 @@ mod tests {
         assert!(!record.temp_dir.exists());
         assert_eq!(records(&app_data), 0);
         let _ = app.wait();
+    }
+
+    /// Until tools got a place of their own on Linux, all of them unpacked there.
+    #[test]
+    fn a_folder_left_in_the_systems_temporary_folder_is_removed_too() {
+        let app_data = AppData::new();
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("lm-tool-{}", &id[..12]);
+        let folder = std::env::temp_dir().join(&name);
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("unpacked"), "data").unwrap();
+        let records = app_data.0.join(RECORDS_DIR_NAME);
+        fs::create_dir(&records).unwrap();
+        let record = serde_json::json!({
+            "app": null, "tool": null, "boot": null, "temp_dir": folder,
+        });
+        fs::write(records.join(format!("{name}.json")), record.to_string()).unwrap();
+
+        clean_up_left_behind(&app_data.0);
+
+        assert!(!folder.exists());
+        assert_eq!(self::records(&app_data), 0);
+    }
+
+    #[test]
+    fn a_start_that_fails_for_its_folder_says_which_folder() {
+        let app_data = AppData::new();
+        let in_the_way = app_data.0.join("file");
+        fs::write(&in_the_way, "").unwrap();
+
+        let error = ToolTree::spawn(starter(), &app_data.0, &in_the_way)
+            .err()
+            .unwrap();
+
+        assert!(
+            error.to_string().contains(in_the_way.to_str().unwrap()),
+            "{error}"
+        );
+        assert_eq!(records(&app_data), 0);
     }
 
     /// The system closes the handles of an app that ends, however it ends.

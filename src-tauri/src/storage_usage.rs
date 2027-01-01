@@ -16,6 +16,7 @@ use tauri::Manager;
 
 use crate::process_table::{ProcessFilter, ProcessKind, ProcessTable, ProcessTableError};
 use crate::profiles::ProfileScopedPaths;
+use crate::studio_tools::is_tool_folder;
 use crate::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -112,10 +113,15 @@ struct Meter {
 
 impl Meter {
     /// What `path` takes on disk. Links are counted, not followed: what they
-    /// point to may lie anywhere.
+    /// point to may lie anywhere. What a running tool has unpacked directly in
+    /// `path` is left out.
     fn measure(&mut self, path: &Path) -> u64 {
         let mut bytes = 0;
-        for entry in walkdir::WalkDir::new(path).follow_links(false) {
+        for entry in walkdir::WalkDir::new(path)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|entry| entry.depth() != 1 || !is_tool_folder(entry.file_name()))
+        {
             match entry.and_then(|entry| entry.metadata()) {
                 Ok(metadata) => bytes += self.size_of(&metadata),
                 // Files come and go while the app works.
@@ -230,6 +236,11 @@ fn report(root: &Path, webview: &[PathBuf]) -> StorageReport {
     for folder in webview {
         if folder.is_dir() && !folder.starts_with(root) && !root.starts_with(folder) {
             add(StorageKind::Webview, folder.clone());
+            // On Linux, running tools are unpacked beside it.
+            let children = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            for tool in children.filter(|child| is_tool_folder(&child.file_name())) {
+                add(StorageKind::Engines, tool.path());
+            }
         }
     }
 
@@ -407,6 +418,21 @@ mod tests {
         );
         assert_eq!(report.unreadable, 0);
         assert!(report.free_bytes.is_some_and(|free| free > 0));
+    }
+
+    /// They lie in the cache folder on Linux, and are no cache of the window.
+    #[test]
+    fn what_a_running_tool_has_unpacked_counts_as_an_engine() {
+        let data = Folder::new();
+        let cache = Folder::new();
+        cache.write("Cache/entry", 100);
+        cache.write("lm-tool-0123456789ab/_MEI1/library", 800);
+
+        let report = report(&data.0, &[cache.0.clone()]);
+
+        assert!(bytes(&report, StorageKind::Engines) >= 800 * 1024);
+        let webview = bytes(&report, StorageKind::Webview);
+        assert!((100 * 1024..200 * 1024).contains(&webview), "{webview}");
     }
 
     #[test]

@@ -95,6 +95,22 @@ export function shortToolVersion(version: string): string {
     .replace(/[0-9a-f]{40}/, (commit) => commit.slice(0, 8));
 }
 
+/** Why a tool did not start: there is not enough room for what it unpacks.
+ *  Mirrors `StartError::NoRoom` in `src-tauri/src/studio_tools.rs`; every other
+ *  failure is a sentence. */
+export interface ToolNoRoom {
+  noRoom: {
+    tool: string;
+    folder: string;
+    /** What was free there when the tool was started. */
+    freeBytes: number;
+  };
+}
+
+export function isToolNoRoom(cause: unknown): cause is ToolNoRoom {
+  return typeof cause === "object" && cause !== null && "noRoom" in cause;
+}
+
 export type ToolInputValue = string | number | boolean;
 
 /** What the form holds. An absent key is an untouched control. */
