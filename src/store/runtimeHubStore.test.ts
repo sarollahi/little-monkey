@@ -63,6 +63,7 @@ const mocks = vi.hoisted(() => ({
     componentCheckUpdates: vi.fn(),
     componentSyncCatalog: vi.fn(),
     componentInstall: vi.fn(),
+    componentRemoveVersion: vi.fn(),
     mlxInstallComponent: vi.fn(),
     mfluxInstallComponent: vi.fn(),
   },
@@ -524,6 +525,36 @@ describe("runtimeHubStore", () => {
       }));
       expect(setupError()).toBeUndefined();
     });
+  });
+
+  // Both packages are unpacked from the file that the hub downloaded. Without it
+  // there is nothing to repair them from.
+  it.each([
+    ["MLX", "mlx-runtime-apple-silicon", "ensureMlxRuntime", "mlxInstallComponent"],
+    ["MFLUX", "mflux-image-runtime-apple-silicon", "ensureMfluxRuntime", "mfluxInstallComponent"],
+  ] as const)("downloads the same %s package again when its file is gone", async (_, componentId, ensure, repair) => {
+    const reinstall = { componentId, kind: "mflux_image_runtime", version: "the-installed-one" };
+    useRuntimeHubStore.setState({
+      hardware: hardware as never,
+      runtimes: [{ descriptor: { runtimeId: "mlx", kind: "mlx" }, canInfer: false }] as never,
+      componentRegistry: [{ ...reinstall, version: "a-newer-one" }] as never,
+      installedComponents: [{
+        componentId,
+        channel: "stable",
+        versions: [{ version: "the-installed-one", active: true, fileState: "missing", reinstall }],
+      }] as never,
+    });
+    mocks.client.componentInstall.mockResolvedValue({});
+    mocks.client.componentInstalled.mockResolvedValue([]);
+    mocks.client.componentListRegistry.mockResolvedValue([]);
+
+    await useRuntimeHubStore.getState()[ensure]();
+
+    expect(mocks.client[repair]).not.toHaveBeenCalled();
+    expect(mocks.client.componentInstall).toHaveBeenCalledOnce();
+    expect(mocks.client.componentInstall).toHaveBeenCalledWith(expect.objectContaining({
+      request: { entry: reinstall },
+    }));
   });
 
   it("refreshes MLX readiness after repairing an active component", async () => {

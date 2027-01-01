@@ -1940,6 +1940,7 @@ pub fn run() {
             m3_commands::m3_component_check_updates,
             m3_commands::m3_component_install,
             m3_commands::m3_component_activate_version,
+            m3_commands::m3_component_remove_version,
             #[cfg(target_os = "macos")]
             m3_commands::m3_mlx_install,
             #[cfg(target_os = "macos")]

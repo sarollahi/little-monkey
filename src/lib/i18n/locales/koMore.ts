@@ -1004,6 +1004,8 @@ export const koMore: Record<string, string> = {
   "Studio.tools.select": "도구를 선택하면 하는 일을 볼 수 있습니다.",
   "Studio.tools.starting": "도구를 시작하는 중…",
   "Studio.tools.noRoom": "{{folder}}에 공간이 부족하여 {{tool}}을(를) 시작하지 못했습니다. 이 도구는 시작할 때마다 그곳에 압축을 푸는데, 남은 공간이 {{free}}뿐이었습니다. 해당 디스크의 공간을 확보한 다음 다시 시도하세요.",
+  "Studio.tools.fileMissing": "이 도구의 파일이 없어져 시작할 수 없습니다. 다시 설치하거나 제거하세요.",
+  "Studio.tools.fileDamaged": "이 도구의 파일이 손상되어 시작할 수 없습니다. 다시 설치하거나 제거하세요.",
   "Studio.tools.settings": "설정",
   "Studio.tools.run": "실행",
   "Studio.tools.running": "실행 중…",

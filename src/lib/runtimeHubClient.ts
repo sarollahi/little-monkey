@@ -241,12 +241,24 @@ export type M3ProjectorVerificationState =
   | "unverified"
   | "verified";
 
+/** Whether the file of an installed version is there and as large as it was. A
+ *  version whose file is not "ready" is never started or loaded. */
+export type M3InstalledFileState = "ready" | "missing" | "damaged";
+
+/** The state of the file in use, of a model or of a component. */
+export function activeFileState(installed: {
+  versions: { active: boolean; fileState: M3InstalledFileState }[];
+}): M3InstalledFileState {
+  return installed.versions.find((version) => version.active)?.fileState ?? "ready";
+}
+
 export interface M3InstalledVersion {
   versionKey: string;
   revision: string;
   sha256: string;
   sizeBytes: number;
   artifactPath: string;
+  fileState: M3InstalledFileState;
   installedAtMs: number;
   active: boolean;
   license: M3ModelLicense;
@@ -343,6 +355,9 @@ export interface M3InstalledComponentVersion {
   sizeBytes: number;
   sourceUrl: string;
   artifactPath: string;
+  fileState: M3InstalledFileState;
+  /** What installs this version again. Only set if its file is not "ready". */
+  reinstall: M3ComponentCatalogEntry | null;
   installedAtMs: number;
   publishedAtMs: number;
   active: boolean;
@@ -1478,6 +1493,10 @@ export const runtimeHubClient = {
   componentActivateVersion: (
     args: OperationArgs & { request: { componentId: string; versionKey: string } },
   ) => invoke<M3InstalledComponent>("m3_component_activate_version", args),
+  /** Removes a version whose file is missing or damaged. Any other is refused. */
+  componentRemoveVersion: (
+    args: OperationArgs & { request: { componentId: string; versionKey: string } },
+  ) => invoke<void>("m3_component_remove_version", args),
   /** Installs and activates a signed MLX service package built by
    *  `pnpm mlx:package`. The pinned release key over the manifest is what
    *  makes the directory trustworthy, so any path the user picks is fine. */

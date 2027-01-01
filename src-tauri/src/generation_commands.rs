@@ -26,6 +26,7 @@ use crate::artifact_store::ArtifactStore;
 use crate::generation::{
     self, EngineCommand, GenerationEngineKind, GenerationModelSpec, GenerationRequest, JobProgress,
 };
+use crate::m3_runtime_hub::{unusable_file_message, M3InstalledFileState};
 use crate::managed_runtime::{self, STABLE_DIFFUSION};
 use crate::profiles::ProfileScopedPaths;
 use crate::studio_tools;
@@ -1803,19 +1804,55 @@ pub async fn studio_tool_add(
     Ok(tools)
 }
 
+/// Removes a tool from the library.
+///
+/// The Runtime Hub keeps a downloaded file, so that adding the tool again needs no
+/// download. Of a version whose file is missing or damaged there is nothing to keep,
+/// so that leaves the hub too.
 #[tauri::command]
 pub async fn studio_tool_remove(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
     tool_id: String,
 ) -> Result<Vec<studio_tools::StudioTool>, String> {
-    let mut tools: Vec<studio_tools::StudioTool> = read_state(&app, TOOLS_FILE)?;
+    let tools: Vec<studio_tools::StudioTool> = read_state(&app, TOOLS_FILE)?;
+    if let Some(tool) = tools.iter().find(|tool| tool.id == tool_id && tool.managed) {
+        studio_tools::versions::remove_broken_version(&m3.component_hub, tool)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    remove_from_library(&app, &state, &tool_id).await
+}
+
+async fn remove_from_library(
+    app: &AppHandle,
+    state: &AppState,
+    tool_id: &str,
+) -> Result<Vec<studio_tools::StudioTool>, String> {
+    let mut tools: Vec<studio_tools::StudioTool> = read_state(app, TOOLS_FILE)?;
     tools.retain(|tool| tool.id != tool_id);
-    write_state(&app, TOOLS_FILE, &tools)?;
+    write_state(app, TOOLS_FILE, &tools)?;
     // A removed tool must not keep running: its process outlives the library
     // entry otherwise, holding its model in memory with no way to reach it.
-    state.studio_tool.stop(&tool_id).await?;
+    state.studio_tool.stop(tool_id).await?;
     Ok(tools)
+}
+
+/// For Settings, which removes the version of a component and not a tool.
+pub(crate) async fn forget_studio_tool_at(
+    app: &AppHandle,
+    state: &AppState,
+    artifact: &Path,
+) -> Result<(), String> {
+    let tools: Vec<studio_tools::StudioTool> = read_state(app, TOOLS_FILE)?;
+    for tool in tools
+        .iter()
+        .filter(|tool| Path::new(&tool.path) == artifact)
+    {
+        remove_from_library(app, state, &tool.id).await?;
+    }
+    Ok(())
 }
 
 fn find_tool(app: &AppHandle, tool_id: &str) -> Result<studio_tools::StudioTool, String> {
@@ -1835,6 +1872,30 @@ fn tool_client(timeout: Duration) -> Result<reqwest::Client, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Refuses to start a downloaded tool whose file is not the one that was installed.
+///
+/// A file that the user picked has no digest it could be held against.
+async fn check_tool_file(
+    m3: &crate::m3_commands::M3CommandState,
+    state: &AppState,
+    tool: &studio_tools::StudioTool,
+) -> Result<(), String> {
+    if !tool.managed || state.studio_tool.is_warm(&tool.id) {
+        return Ok(());
+    }
+    let hub = Arc::clone(&m3.component_hub);
+    let (id, path) = (tool.id.clone(), PathBuf::from(&tool.path));
+    let file_state =
+        tauri::async_runtime::spawn_blocking(move || hub.check_component_file(&id, &path))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+    match file_state {
+        M3InstalledFileState::Ready => Ok(()),
+        broken => Err(unusable_file_message(&tool.name, broken)),
+    }
+}
+
 fn studio_tool_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.profile_data_dir()
         .map_err(|error| format!("Failed to resolve the Studio tool data directory: {error}"))
@@ -1848,10 +1909,12 @@ fn studio_tool_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 pub async fn studio_tool_manifest(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
     tool_id: String,
 ) -> Result<studio_tools::ToolManifest, studio_tools::StartError> {
     let _starting = state.studio_tool.keep_version(&tool_id).await?;
     let tool = find_tool(&app, &tool_id)?;
+    check_tool_file(&m3, &state, &tool).await?;
     let app_data_dir = studio_tool_app_data_dir(&app)?;
     let client = tool_client(Duration::from_secs(30))?;
     let (_, manifest) = state
@@ -1870,11 +1933,13 @@ pub async fn studio_tool_manifest(
 pub async fn studio_tool_run(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
     tool_id: String,
     inputs: std::collections::BTreeMap<String, serde_json::Value>,
 ) -> Result<Vec<GenerationEntry>, studio_tools::StartError> {
     let _running = state.studio_tool.keep_version(&tool_id).await?;
     let tool = find_tool(&app, &tool_id)?;
+    check_tool_file(&m3, &state, &tool).await?;
     let app_data_dir = studio_tool_app_data_dir(&app)?;
     let client = tool_client(Duration::from_secs(30))?;
     let (base_url, manifest) = state

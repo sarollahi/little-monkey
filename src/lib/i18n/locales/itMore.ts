@@ -1010,6 +1010,8 @@ export const itMore: Record<string, string> = {
   "Studio.tools.select": "Scegli uno strumento per vedere cosa fa.",
   "Studio.tools.starting": "Avvio dello strumento…",
   "Studio.tools.noRoom": "{{tool}} non si è avviato perché non c'è abbastanza spazio in {{folder}}. Lo strumento si decomprime lì a ogni avvio e c'erano solo {{free}} liberi. Libera spazio su quel disco, poi riprova.",
+  "Studio.tools.fileMissing": "Il file di questo strumento non c'è più, quindi non può avviarsi. Installalo di nuovo o rimuovilo.",
+  "Studio.tools.fileDamaged": "Il file di questo strumento è danneggiato, quindi non può avviarsi. Installalo di nuovo o rimuovilo.",
   "Studio.tools.settings": "Impostazioni",
   "Studio.tools.run": "Esegui",
   "Studio.tools.running": "In esecuzione…",

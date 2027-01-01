@@ -189,6 +189,8 @@ interface RuntimeHubStoreState {
   /** Installs a signed MLX service package from a directory on this machine. */
   installMlxPackage: (packageDirectory: string) => Promise<void>;
   activateComponentVersion: (componentId: string, versionKey: string) => Promise<void>;
+  /** Removes a version whose file is missing or damaged. */
+  removeComponentVersion: (componentId: string, versionKey: string) => Promise<void>;
   replaceComponentRegistry: (entries: M3ComponentCatalogEntry[]) => Promise<void>;
   /** Folds a catalog's entries into the registry through the backend's merge, so
    *  an import adds to what this machine knows instead of replacing it. */
@@ -710,6 +712,11 @@ export const useRuntimeHubStore = create<RuntimeHubStoreState>((set, get) => {
         if (active && mlxRuntime.canInfer) {
           return;
         }
+        if (active?.reinstall) {
+          // The tree is unpacked from the downloaded file, and that is gone too.
+          await get().installComponent(active.reinstall);
+          return;
+        }
         if (active) {
           // The component index can outlive a damaged or manually removed
           // active MLX tree. Rehydrate it from the already digest-verified
@@ -764,6 +771,11 @@ export const useRuntimeHubStore = create<RuntimeHubStoreState>((set, get) => {
           (component) => component.componentId === MFLUX_COMPONENT_ID,
         );
         const active = installed?.versions.find((version) => version.active);
+        if (active?.reinstall) {
+          // The tree is unpacked from the downloaded file, and that is gone too.
+          await get().installComponent(active.reinstall);
+          return;
+        }
         if (active) {
           // The component hub can retain a verified artifact while the
           // production package tree is missing or damaged. Reinstalling from
@@ -840,6 +852,25 @@ export const useRuntimeHubStore = create<RuntimeHubStoreState>((set, get) => {
       begin(key, operationId);
       try {
         await runtimeHubClient.componentActivateVersion({
+          operationId,
+          timeoutMs: 30_000,
+          request: { componentId, versionKey },
+        });
+        await get().refreshComponents();
+      } catch (error) {
+        fail(key, error);
+        throw error;
+      } finally {
+        finish(key);
+      }
+    },
+
+    removeComponentVersion: async (componentId, versionKey) => {
+      const key = `component-remove:${componentId}`;
+      const operationId = createM3OperationId("component-remove");
+      begin(key, operationId);
+      try {
+        await runtimeHubClient.componentRemoveVersion({
           operationId,
           timeoutMs: 30_000,
           request: { componentId, versionKey },
