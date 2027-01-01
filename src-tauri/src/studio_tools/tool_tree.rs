@@ -287,8 +287,9 @@ pub fn clean_up_left_behind(app_data_dir: &Path) {
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with(TEMP_DIR_PREFIX));
-        // Another running app, or this one: a tool may have started meanwhile.
-        let in_use = record.app.is_some_and(|app| app.is_still_alive());
+        // Another running app, or this one: a tool may have started meanwhile. Not
+        // `is_still_alive`: Windows can still know an app that was killed.
+        let in_use = record.app.is_some_and(|app| app.is_running());
         if !ours || in_use {
             continue;
         }
@@ -333,6 +334,9 @@ mod tests {
     use crate::process_tree::{owned_identities, snapshot};
     use std::process::Stdio;
     use std::sync::{Arc, Mutex};
+
+    /// Tells [`an_app_with_a_tool`] where the data of the app is.
+    const APP_DATA_ENV: &str = "LITTLE_MONKEY_TEST_TOOL_APP_DATA";
 
     struct AppData(PathBuf);
 
@@ -463,28 +467,81 @@ mod tests {
         assert_eq!(records(&app_data), 0);
     }
 
+    /// The app of the test below. It starts a tool, says which processes that are
+    /// and runs until it is killed.
+    #[test]
+    #[ignore = "started by the_next_start_cleans_up_after_an_app_that_was_killed"]
+    fn an_app_with_a_tool() {
+        let Some(app_data) = std::env::var_os(APP_DATA_ENV) else {
+            return;
+        };
+        let app_data = AppData(app_data.into());
+        let (tree, processes) = start(starter(), &app_data);
+        fs::write(
+            app_data.0.join("started"),
+            serde_json::to_vec(&processes).unwrap(),
+        )
+        .unwrap();
+        // Only if the test ended without killing it.
+        std::thread::sleep(Duration::from_secs(60));
+        let _ = tree.end(END_LIMIT);
+    }
+
     #[test]
     fn the_next_start_cleans_up_after_an_app_that_was_killed() {
         let app_data = AppData::new();
-        let (mut tree, processes) = start(starter(), &app_data);
-        let folder = tree.temp_dir.path.clone();
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let mut app = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                &format!("{module}::an_app_with_a_tool"),
+            ])
+            .env(APP_DATA_ENV, &app_data.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let app_identity = ProcessIdentity::of(app.id()).unwrap();
+        let mut processes: Vec<ProcessIdentity> = Vec::new();
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                fs::read(app_data.0.join("started"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                    .map(|started| processes = started)
+                    .is_some()
+            }),
+            "the app did not start its tool: {:?}",
+            app.try_wait()
+        );
+        let record = fs::read_dir(app_data.0.join(RECORDS_DIR_NAME))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        let record: RunRecord = serde_json::from_slice(&fs::read(record.path()).unwrap()).unwrap();
+        assert_eq!(record.app, Some(app_identity));
+        assert!(record.tool.is_some_and(|tool| processes.contains(&tool)));
 
-        // The app that started the tool still runs, so it is not touched.
+        // The app still runs, so its tool is not touched.
         clean_up_left_behind(&app_data.0);
         assert_eq!(running(&processes).len(), 2);
-        assert!(folder.join("unpacked").is_file());
+        assert!(record.temp_dir.join("unpacked").is_file());
 
-        let mut record: RunRecord =
-            serde_json::from_slice(&fs::read(&tree.temp_dir.record).unwrap()).unwrap();
-        assert_eq!(record.tool.map(|tool| tool.pid), Some(tree.child.id()));
-        record.app.as_mut().unwrap().start_time += 1;
-        fs::write(&tree.temp_dir.record, serde_json::to_vec(&record).unwrap()).unwrap();
+        app.kill().unwrap();
+        assert!(wait_until(FORCE_LIMIT, || !app_identity.is_running()));
+        // Nobody has waited for the app, so the system still knows it. Windows did
+        // the same for an app that was killed with no handle to it left open.
+        // macOS gives no start time for such a process.
+        assert!(cfg!(target_os = "macos") || app_identity.is_still_alive());
         clean_up_left_behind(&app_data.0);
 
         assert!(wait_until(FORCE_LIMIT, || running(&processes).is_empty()));
-        assert!(!folder.exists());
+        assert!(!record.temp_dir.exists());
         assert_eq!(records(&app_data), 0);
-        let _ = tree.child.wait();
+        let _ = app.wait();
     }
 
     /// The system closes the handles of an app that ends, however it ends.
