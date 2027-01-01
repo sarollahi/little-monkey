@@ -75,7 +75,13 @@ also accepts `FACE_SWAP_MODEL` for a local GHOST 3_256 model path.
 After the published catalog refreshes, open **Studio → Tools** and click **Install**
 on Face Swap. You do not need to add a binary manually. Later versions are offered
 there as an **Update**. **Add your own binary**
-and **Import catalog** remain available for offline/self-hosted installs:
+and **Import catalog** remain available for offline/self-hosted installs.
+
+The published tool unpacks itself at every start, which takes about 2.8 GB until it
+is stopped: on Linux in `~/.cache/com.littlemonkey.app`, on macOS and Windows in the
+system's temporary folder. Without that room it does not start, and Studio says so.
+
+The path of the local launcher:
 
 ```text
 studio-tools/face-swap/studio-tool-face-swap

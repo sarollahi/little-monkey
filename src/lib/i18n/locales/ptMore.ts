@@ -1006,6 +1006,7 @@ export const ptMore: Record<string, string> = {
   "Studio.tools.unmanagedHint": "Um programa que você mesmo indicou. O app não o baixou nem verificou o hash.",
   "Studio.tools.select": "Escolha uma ferramenta para ver o que ela faz.",
   "Studio.tools.starting": "Iniciando a ferramenta…",
+  "Studio.tools.noRoom": "{{tool}} não iniciou porque não há espaço suficiente em {{folder}}. A ferramenta é descompactada ali a cada início, e só havia {{free}} livres. Libere espaço nesse disco e tente novamente.",
   "Studio.tools.settings": "Configurações",
   "Studio.tools.run": "Executar",
   "Studio.tools.running": "Executando…",

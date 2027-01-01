@@ -1007,6 +1007,7 @@ export const es419More: Record<string, string> = {
   "Studio.tools.unmanagedHint": "Un programa que indicaste tú. La aplicación no lo descargó ni verificó su huella.",
   "Studio.tools.select": "Elige una herramienta para ver qué hace.",
   "Studio.tools.starting": "Iniciando la herramienta…",
+  "Studio.tools.noRoom": "{{tool}} no se inició porque no hay suficiente espacio en {{folder}}. La herramienta se descomprime ahí en cada inicio y solo había {{free}} libres. Libera espacio en ese disco y vuelve a intentarlo.",
   "Studio.tools.settings": "Configuración",
   "Studio.tools.run": "Ejecutar",
   "Studio.tools.running": "Ejecutando…",

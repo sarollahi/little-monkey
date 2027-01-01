@@ -24,6 +24,7 @@ import { formatBytes, studioClient, type GenerationEntry } from "../../lib/studi
 import { CreatorHubPanel } from "./CreatorHubPanel";
 import {
   clampToolNumber,
+  isToolNoRoom,
   missingRequired,
   shortToolVersion,
   toolDefaults,
@@ -34,6 +35,7 @@ import {
   type ToolInput,
   type ToolInputs,
   type ToolManifest,
+  type ToolNoRoom,
 } from "../../lib/studioTools";
 import { createM3OperationId, runtimeHubClient } from "../../lib/runtimeHubClient";
 import { formatDate } from "../../lib/format";
@@ -50,8 +52,9 @@ export function ToolPanel({ railSlot }: Props) {
   const [tools, setTools] = useState<StudioTool[]>([]);
   const [available, setAvailable] = useState<StudioToolOffer[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
-  /** Counts installs, so that the selected tool starts again after its update. */
-  const [installs, setInstalls] = useState(0);
+  /** Counts up to start the selected tool again: after its update, and when it
+   *  did not start and is clicked once more. */
+  const [starts, setStarts] = useState(0);
   const [manifest, setManifest] = useState<ToolManifest | null>(null);
   const [values, setValues] = useState<ToolInputs>({});
   const [results, setResults] = useState<GenerationEntry[]>([]);
@@ -60,7 +63,7 @@ export function ToolPanel({ railSlot }: Props) {
   const [installing, setInstalling] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | ToolNoRoom | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -151,7 +154,7 @@ export function ToolPanel({ railSlot }: Props) {
         // release buttons are offered at all.
         setRunningTools(await toolsClient.running());
       } catch (cause) {
-        if (!cancelled) setError(String(cause));
+        if (!cancelled) setError(isToolNoRoom(cause) ? cause : String(cause));
       } finally {
         if (!cancelled) setStarting(false);
       }
@@ -159,7 +162,12 @@ export function ToolPanel({ railSlot }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [selectedId, installs]);
+  }, [selectedId, starts]);
+
+  const select = (toolId: string) => {
+    if (toolId === selectedId && !manifest && !starting) setStarts((count) => count + 1);
+    setSelectedId(toolId);
+  };
 
   const install = async ({ entry }: StudioToolOffer) => {
     setInstalling(entry.downloadUrl);
@@ -188,7 +196,7 @@ export function ToolPanel({ railSlot }: Props) {
       );
       await loadOffers();
       setSelectedId(component.componentId);
-      setInstalls((count) => count + 1);
+      setStarts((count) => count + 1);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -281,7 +289,7 @@ export function ToolPanel({ railSlot }: Props) {
       }
       setPreviews(shown);
     } catch (cause) {
-      setError(String(cause));
+      setError(isToolNoRoom(cause) ? cause : String(cause));
     } finally {
       setBusy(false);
     }
@@ -303,7 +311,13 @@ export function ToolPanel({ railSlot }: Props) {
 
       {error && (
         <p className="mb-3 rounded border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-          {shownError(error)}
+          {isToolNoRoom(error)
+            ? t("Studio.tools.noRoom", {
+                tool: error.noRoom.tool,
+                folder: error.noRoom.folder,
+                free: formatBytes(error.noRoom.freeBytes),
+              })
+            : shownError(error)}
         </p>
       )}
 
@@ -328,7 +342,7 @@ export function ToolPanel({ railSlot }: Props) {
                 <button
                   type="button"
                   className="min-w-0 flex-1 text-left"
-                  onClick={() => setSelectedId(tool.id)}
+                  onClick={() => select(tool.id)}
                 >
                   <span className="flex items-center gap-2">
                     <span className="truncate text-xs font-medium">{tool.name}</span>

@@ -1005,6 +1005,7 @@ export const jaMore: Record<string, string> = {
   "Studio.tools.unmanagedHint": "ご自身で指定したプログラムです。アプリによるダウンロードやハッシュの確認は行われていません。",
   "Studio.tools.select": "ツールを選ぶと、できることが表示されます。",
   "Studio.tools.starting": "ツールを起動中…",
+  "Studio.tools.noRoom": "{{folder}} の空き容量が足りないため、{{tool}} を起動できませんでした。このツールは起動のたびにそこへ展開されますが、空きは {{free}} しかありませんでした。そのディスクの空き容量を増やしてから、もう一度お試しください。",
   "Studio.tools.settings": "設定",
   "Studio.tools.run": "実行",
   "Studio.tools.running": "実行中…",

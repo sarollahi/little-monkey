@@ -1005,6 +1005,7 @@ export const hiMore: Record<string, string> = {
   "Studio.tools.unmanagedHint": "यह प्रोग्राम आपने खुद चुना है। ऐप ने इसे न डाउनलोड किया, न इसका हैश जाँचा।",
   "Studio.tools.select": "कोई टूल चुनें और देखें कि वह क्या करता है।",
   "Studio.tools.starting": "टूल शुरू हो रहा है…",
+  "Studio.tools.noRoom": "{{tool}} शुरू नहीं हुआ, क्योंकि {{folder}} में पर्याप्त जगह नहीं है। यह टूल हर बार शुरू होने पर वहीं अनपैक होता है, और वहाँ केवल {{free}} जगह खाली थी। उस डिस्क पर जगह खाली करें, फिर दोबारा कोशिश करें।",
   "Studio.tools.settings": "सेटिंग्स",
   "Studio.tools.run": "चलाएं",
   "Studio.tools.running": "चल रहा है…",
