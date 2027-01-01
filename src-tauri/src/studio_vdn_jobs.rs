@@ -674,6 +674,9 @@ pub fn start_background_recovery(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let Ok(jobs) = list(&app) else { return; };
         prune_native_cache(&app, &jobs);
+        if let Ok(folder) = app.profile_data_dir() {
+            crate::studio_vdn::remove_worker_leftovers(&folder.join("studio-vdn-h3"));
+        }
         for j in jobs {
             if let Ok(Some(entry_id)) = published_entry(&app, &j.id) {
                 let _ = modify(&app, &j.id, |record| {

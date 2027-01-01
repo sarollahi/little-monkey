@@ -10,9 +10,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
+use crate::process_tree::ProcessIdentity;
 use crate::profiles::ProfileScopedPaths;
 
 const MAX_PROMPT: usize = 8192;
@@ -20,6 +21,12 @@ const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_VIDEO_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_LOG_BYTES: u64 = 256 * 1024;
 const MAX_DURATION: Duration = Duration::from_secs(4 * 60 * 60);
+/// How long the worker may take to end by itself when the app quits, where the
+/// user waits for it.
+const QUIT_LIMIT: Duration = Duration::from_secs(2);
+/// What the workers create beside their output and remove when they end. The
+/// first holds the weights that do not fit in memory.
+const WORKER_TEMP_PREFIXES: [&str; 3] = ["vdn-spill-", "vdn-video-refs-", ".vdn-temporal-"];
 const WORKER: &str = include_str!("../../scripts/studio-vdn-h3-worker.py");
 const SAMPLER_SOURCE: &str = include_str!("../../scripts/studio_vdn_sampler.py");
 const LEARNED_UPSCALER_SOURCE: &str = include_str!("../../scripts/studio_vdn_learned_upscaler.py");
@@ -475,6 +482,142 @@ fn brief_error(path: &Path) -> String {
     compact.chars().take(400).collect()
 }
 
+/// The worker that was started last, and whether the app is quitting. There is
+/// never more than one: see [`register`].
+struct Worker {
+    #[cfg(unix)]
+    process: Option<ProcessIdentity>,
+    app_quits: bool,
+}
+
+static CURRENT_WORKER: Mutex<Worker> = Mutex::new(Worker::new());
+
+impl Worker {
+    const fn new() -> Self {
+        Self {
+            #[cfg(unix)]
+            process: None,
+            app_quits: false,
+        }
+    }
+
+    /// Starts the worker, or nothing when the app is quitting.
+    fn start(
+        &mut self,
+        command: &mut tokio::process::Command,
+    ) -> std::io::Result<Option<WorkerProcess>> {
+        if self.app_quits {
+            return Ok(None);
+        }
+        // Windows ends the job when the app is gone, and the whole worker with it.
+        #[cfg(windows)]
+        let job = crate::sandbox_windows::create_tree_job()?;
+        #[cfg(windows)]
+        let child = crate::managed_spawn_windows::spawn_suspended_tokio(&job, command, 0)?;
+        #[cfg(unix)]
+        let child = command.spawn()?;
+        #[cfg(unix)]
+        {
+            self.process = child.id().and_then(ProcessIdentity::of);
+        }
+        Ok(Some(WorkerProcess {
+            child,
+            #[cfg(windows)]
+            _job: job,
+        }))
+    }
+
+    fn end_for_quit(&mut self) -> EndingWorker {
+        self.app_quits = true;
+        let deadline = Instant::now() + QUIT_LIMIT;
+        #[cfg(windows)]
+        let processes = Vec::new();
+        #[cfg(unix)]
+        let processes = self
+            .process
+            .take()
+            .filter(ProcessIdentity::is_running)
+            .map(|worker| {
+                // Listed before it ends: afterwards nothing says whose they were.
+                let mut processes = with_what_it_started(worker);
+                if !processes.contains(&worker) {
+                    processes.push(worker);
+                }
+                unsafe { libc::kill(worker.pid as libc::pid_t, libc::SIGTERM); }
+                processes
+            })
+            .unwrap_or_default();
+        EndingWorker { processes, deadline }
+    }
+}
+
+struct WorkerProcess {
+    child: tokio::process::Child,
+    #[cfg(windows)]
+    _job: crate::sandbox_windows::JobConfinement,
+}
+
+#[cfg(unix)]
+fn with_what_it_started(process: ProcessIdentity) -> Vec<ProcessIdentity> {
+    crate::process_tree::snapshot()
+        .map(|nodes| crate::process_tree::owned_identities(&nodes, process.pid))
+        .unwrap_or_default()
+}
+
+/// The worker and what it started, asked to end because the app quits.
+pub struct EndingWorker {
+    processes: Vec<ProcessIdentity>,
+    deadline: Instant,
+}
+
+impl EndingWorker {
+    /// Waits until they have ended, and kills what has not in time.
+    pub fn wait(self) {
+        while self.processes.iter().any(ProcessIdentity::is_running) {
+            if Instant::now() >= self.deadline {
+                #[cfg(unix)]
+                for process in self.processes.iter().filter(|process| process.is_running()) {
+                    for started in with_what_it_started(*process) {
+                        crate::os_signal::kill_by_identity(started);
+                    }
+                    crate::os_signal::kill_by_identity(*process);
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// Asks the worker to end because the app quits, and returns at once, so that
+/// the rest of the app can end meanwhile.
+///
+/// Asked, not killed: the worker passes it on to the process that renders, which
+/// then removes the weights it has put on the disk. From here on no worker starts
+/// and none that ends is recorded as failed, so the next start of the app
+/// continues the job.
+pub fn end_for_quit() -> EndingWorker {
+    CURRENT_WORKER.lock().unwrap_or_else(|error| error.into_inner()).end_for_quit()
+}
+
+fn app_quits() -> bool {
+    CURRENT_WORKER.lock().unwrap_or_else(|error| error.into_inner()).app_quits
+}
+
+/// Removes what a worker left in `directory` because it was killed. Only for the
+/// start of the app, before a worker runs.
+pub(crate) fn remove_worker_leftovers(directory: &Path) {
+    let Ok(entries) = std::fs::read_dir(directory) else { return; };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // `file_type` does not follow a link, so nothing outside is removed.
+        if WORKER_TEMP_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+            && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Terminate worker children (torchrun process groups) before killing the wrapper.
 async fn stop_vdn_worker(child: &mut tokio::process::Child) {
     #[cfg(unix)]
@@ -652,8 +795,12 @@ pub async fn generation_vdn_run(
         process.arg("--refs");
         for reference in &request.reference_image_paths { process.arg(reference); }
     }
-    let mut child = process.spawn().map_err(|error|
-        format!("Could not start the installed Python VDN environment: {error}"))?;
+    let started = CURRENT_WORKER.lock().map_err(|error| error.to_string())?
+        .start(&mut process)
+        .map_err(|error|
+            format!("Could not start the installed Python VDN environment: {error}"))?;
+    let Some(mut worker) = started else { return std::future::pending().await; };
+    let child = &mut worker.child;
     let _ = app.emit("studio://vdn-progress", VdnProgress {
         job_id: &request.job_id, phase: "running", detail: "OpenVDN model loading",
     });
@@ -685,6 +832,11 @@ pub async fn generation_vdn_run(
         };
         break event;
     };
+    if matches!(&outcome, Outcome::Completed(status) if !status.success()) && app_quits() {
+        // It was asked to end. Its job stays recorded as running, which is what the
+        // next start continues.
+        return std::future::pending().await;
+    }
     let result = match outcome {
         Outcome::Completed(status) if status.success() => (|| -> Result<
             crate::generation_commands::GenerationEntry, String
@@ -731,15 +883,15 @@ pub async fn generation_vdn_run(
             "VDN worker failed: {}", brief_error(&stderr_path)
         )),
         Outcome::Cancelled => {
-            stop_vdn_worker(&mut child).await;
+            stop_vdn_worker(child).await;
             Err("VDN generation cancelled".into())
         },
         Outcome::TimedOut => {
-            stop_vdn_worker(&mut child).await;
+            stop_vdn_worker(child).await;
             Err("VDN inference exceeded the four-hour limit".into())
         },
         Outcome::RightsRevoked(reason) => {
-            stop_vdn_worker(&mut child).await;
+            stop_vdn_worker(child).await;
             Err(format!("VDN license no longer permits inference: {reason}"))
         },
     };
@@ -810,6 +962,125 @@ pub fn generation_vdn_cancel(job_id: String) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder of its own for one test, removed at its end.
+    struct TestFolder(PathBuf);
+    impl TestFolder {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("vdn-quit-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for TestFolder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn within_ten_seconds(mut reached: impl FnMut() -> bool) -> bool {
+        for _ in 0..500 {
+            if reached() { return true; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    /// Starts a worker that runs `render` in a process of its own, as the real
+    /// ones do, and passes the request to end on to it.
+    #[cfg(unix)]
+    async fn running_worker(folder: &Path, render: &str)
+        -> (Worker, WorkerProcess, Vec<ProcessIdentity>) {
+        std::fs::write(folder.join("render.sh"), render).unwrap();
+        let mut command = tokio::process::Command::new("sh");
+        command.arg("-c")
+            .arg("trap 'kill -TERM $render; exit 143' TERM; sh render.sh & render=$!; wait")
+            .current_dir(folder).stdin(Stdio::null()).kill_on_drop(true);
+        let mut worker = Worker::new();
+        let process = worker.start(&mut command).unwrap().expect("the app is not quitting");
+        assert!(within_ten_seconds(|| folder.join("ready").exists()).await);
+        let started = with_what_it_started(worker.process.unwrap());
+        assert!(started.len() >= 2, "the worker and its render process: {started:?}");
+        (worker, process, started)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn quitting_lets_the_render_process_remove_its_files() {
+        let folder = TestFolder::new();
+        let (mut worker, mut process, started) = running_worker(&folder.0,
+            "mkdir vdn-spill-x; trap 'rm -r vdn-spill-x; exit' TERM; : > ready; \
+             while :; do sleep 0.05; done").await;
+        let asked = Instant::now();
+        let ending = worker.end_for_quit();
+        assert!(asked.elapsed() < QUIT_LIMIT, "the rest of the app must not wait for it");
+        ending.wait();
+        assert!(!started.iter().any(ProcessIdentity::is_running));
+        assert!(!folder.0.join("vdn-spill-x").exists());
+        assert!(!process.child.wait().await.unwrap().success());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn quitting_kills_a_render_process_that_does_not_end() {
+        let folder = TestFolder::new();
+        let (mut worker, _process, started) = running_worker(&folder.0,
+            "trap '' TERM; : > ready; while :; do sleep 0.05; done").await;
+        worker.end_for_quit().wait();
+        assert!(within_ten_seconds(|| !started.iter().any(ProcessIdentity::is_running)).await);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_worker_and_what_it_started_end_with_their_job() {
+        let mut command = tokio::process::Command::new("cmd");
+        command.args(["/C", "ping -n 300 127.0.0.1"]).stdin(Stdio::null()).stdout(Stdio::null());
+        let process = Worker::new().start(&mut command).unwrap().expect("the app is not quitting");
+        let pid = process.child.id().unwrap();
+        let mut started = Vec::new();
+        assert!(within_ten_seconds(|| {
+            let nodes = crate::process_tree::snapshot().unwrap();
+            started = crate::process_tree::owned_identities(&nodes, pid);
+            started.len() >= 2
+        }).await, "the worker and what it started: {started:?}");
+        drop(process);
+        assert!(within_ten_seconds(|| !started.iter().any(ProcessIdentity::is_running)).await);
+    }
+
+    #[tokio::test]
+    async fn no_worker_starts_while_the_app_quits() {
+        let mut worker = Worker::new();
+        worker.end_for_quit().wait();
+        let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+        command.arg("--list").stdout(Stdio::null());
+        assert!(worker.start(&mut command).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_quit_handler_ends_the_worker() {
+        let app = include_str!("lib.rs");
+        let quit = app.split("if let tauri::RunEvent::Exit = event {").nth(1).unwrap();
+        let quit = &quit[..quit.find("#[cfg(test)]").unwrap()];
+        let asked = quit.find("let vdn_worker = studio_vdn::end_for_quit();").unwrap();
+        let waited = quit.find("vdn_worker.wait();").unwrap();
+        assert!(asked < quit.find("block_on").unwrap() && asked < waited);
+    }
+
+    #[test]
+    fn only_what_a_worker_left_is_removed() {
+        let folder = TestFolder::new();
+        for name in ["vdn-spill-a1", "vdn-video-refs-b2", ".vdn-temporal-c3",
+                     "temporal-segments", "step-checkpoints"] {
+            std::fs::create_dir(folder.0.join(name)).unwrap();
+            std::fs::write(folder.0.join(name).join("data"), "x").unwrap();
+        }
+        std::fs::write(folder.0.join("vdn-spill-file"), "x").unwrap();
+        remove_worker_leftovers(&folder.0);
+        let mut left: Vec<_> = std::fs::read_dir(&folder.0).unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["step-checkpoints", "temporal-segments", "vdn-spill-file"]);
+    }
 
     #[test]
     fn rust_engine_selector_never_falls_through_to_unlicensed_diffusers() {
