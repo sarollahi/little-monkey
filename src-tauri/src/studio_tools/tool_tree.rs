@@ -1,0 +1,549 @@
+//! One started Studio tool: the program, everything it starts and the folder it
+//! unpacks into.
+//!
+//! A published tool is usually a one-file program. Its starter unpacks the real
+//! tool, several gigabytes, into a temporary folder, runs it as its child and
+//! removes the folder when that has ended. Ending only the starter leaves the
+//! real tool running with its models in memory, and the folder on the disk.
+//!
+//! So a tool is asked to end first, and after a limit everything it started is
+//! ended by force:
+//!
+//! - **Linux and macOS**: each tool leads a process group. SIGTERM goes to the
+//!   whole group, SIGKILL after the limit.
+//! - **Windows**: each tool runs in a job. A program without a console cannot be
+//!   asked to end there, so the job is ended at once. Windows also ends it when
+//!   the app itself ends, however that happens.
+//!
+//! # Why the app removes the folder as well
+//!
+//! The starter cannot when it was ended by force, on Windows, or while it was
+//! still unpacking. Every start therefore gets a temporary folder of its own, and
+//! a file in the app's data says which start it belongs to. If the app is killed,
+//! [`clean_up_left_behind`] finds that file at the next start, ends the tool if it
+//! still runs and removes the folder.
+
+use crate::process_tree::ProcessIdentity;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+/// How long a tool may take to end by itself. A starter needs it to remove the
+/// folder; the tool is normally gone at once.
+pub(super) const END_LIMIT: Duration = Duration::from_secs(5);
+/// The same when the app quits, where the user waits for it.
+pub(super) const QUIT_LIMIT: Duration = Duration::from_secs(2);
+/// How long a tool may take to disappear after it was ended by force.
+pub(super) const FORCE_LIMIT: Duration = Duration::from_secs(2);
+/// Windows refuses to delete a file that a virus scanner is still reading.
+const FOLDER_LIMIT: Duration = Duration::from_secs(2);
+const POLL: Duration = Duration::from_millis(20);
+
+const RECORDS_DIR_NAME: &str = "studio-tool-runs";
+/// Short, because a tool puts long paths below it and Windows allows 260
+/// characters.
+const TEMP_DIR_PREFIX: &str = "lm-tool-";
+#[cfg(not(windows))]
+const TEMP_DIR_ENV: &[&str] = &["TMPDIR"];
+#[cfg(windows)]
+const TEMP_DIR_ENV: &[&str] = &["TMP", "TEMP"];
+
+/// What the next start of the app needs to clean up after this one.
+#[derive(Serialize, Deserialize)]
+struct RunRecord {
+    app: Option<ProcessIdentity>,
+    tool: Option<ProcessIdentity>,
+    boot: Option<String>,
+    temp_dir: PathBuf,
+}
+
+/// The temporary folder of one start and the file that remembers it.
+struct TempDir {
+    path: PathBuf,
+    record: PathBuf,
+}
+
+impl TempDir {
+    fn create(app_data_dir: &Path) -> io::Result<Self> {
+        let records = app_data_dir.join(RECORDS_DIR_NAME);
+        fs::create_dir_all(&records)?;
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let name = format!("{TEMP_DIR_PREFIX}{}", &id[..12]);
+        let folder = Self {
+            path: std::env::temp_dir().join(&name),
+            record: records.join(format!("{name}.json")),
+        };
+        // The record first: a folder nobody remembers would stay forever.
+        folder.remember(None)?;
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        if let Err(error) = builder.create(&folder.path) {
+            let _ = fs::remove_file(&folder.record);
+            return Err(error);
+        }
+        Ok(folder)
+    }
+
+    fn remember(&self, tool: Option<ProcessIdentity>) -> io::Result<()> {
+        let record = RunRecord {
+            app: ProcessIdentity::of(std::process::id()),
+            tool,
+            boot: crate::process_tree::boot_marker(),
+            temp_dir: self.path.clone(),
+        };
+        let partial = self.record.with_extension("partial");
+        fs::write(&partial, serde_json::to_vec(&record)?)?;
+        fs::rename(&partial, &self.record)
+    }
+
+    /// Keeps the record if the folder cannot be removed, so that the next start
+    /// of the app tries again.
+    fn remove(&self) -> io::Result<()> {
+        let deadline = Instant::now() + FOLDER_LIMIT;
+        while let Err(error) = fs::remove_dir_all(&self.path) {
+            if !self.path.exists() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err(error);
+            }
+            std::thread::sleep(POLL);
+        }
+        // Without its folder a record does no harm.
+        let _ = fs::remove_file(&self.record);
+        Ok(())
+    }
+}
+
+pub(super) struct ToolTree {
+    pub(super) child: Child,
+    #[cfg(windows)]
+    job: crate::sandbox_windows::JobConfinement,
+    temp_dir: TempDir,
+}
+
+impl ToolTree {
+    /// Starts `command` so that everything it starts can be ended with it.
+    pub(super) fn spawn(mut command: Command, app_data_dir: &Path) -> io::Result<Self> {
+        let temp_dir = TempDir::create(app_data_dir)?;
+        for name in TEMP_DIR_ENV {
+            command.env(name, &temp_dir.path);
+        }
+        let tree = match Self::start(&mut command) {
+            #[cfg(unix)]
+            Ok(child) => Self { child, temp_dir },
+            #[cfg(windows)]
+            Ok((child, job)) => Self {
+                child,
+                job,
+                temp_dir,
+            },
+            Err(error) => {
+                let _ = temp_dir.remove();
+                return Err(error);
+            }
+        };
+        // Only needed if the app is killed, so a tool that runs is not stopped
+        // for it.
+        if let Some(identity) = ProcessIdentity::of(tree.child.id()) {
+            let _ = tree.temp_dir.remember(Some(identity));
+        }
+        Ok(tree)
+    }
+
+    #[cfg(unix)]
+    fn start(command: &mut Command) -> io::Result<Child> {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0).spawn()
+    }
+
+    #[cfg(windows)]
+    fn start(command: &mut Command) -> io::Result<(Child, crate::sandbox_windows::JobConfinement)> {
+        let job = crate::sandbox_windows::create_tree_job()?;
+        let child = crate::managed_spawn_windows::spawn_suspended_std(&job, command, 0)?;
+        Ok((child, job))
+    }
+
+    /// Ends the tool and everything it started, then removes its folder.
+    ///
+    /// Blocks for at most `limit` while the tool ends by itself, and after that
+    /// for as long as force and the folder need. Only a tool that still runs is an
+    /// error: a folder that cannot be removed now is removed when the app starts
+    /// again.
+    pub(super) fn end(mut self, limit: Duration) -> Result<(), String> {
+        self.end_processes(limit)?;
+        let _ = self.temp_dir.remove();
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn end_processes(&mut self, limit: Duration) -> Result<(), String> {
+        let child = &mut self.child;
+        end_group(child.id(), limit, || !matches!(child.try_wait(), Ok(None)))
+    }
+
+    #[cfg(windows)]
+    fn end_processes(&mut self, _limit: Duration) -> Result<(), String> {
+        let asked = self.job.terminate_result();
+        let (child, job) = (&mut self.child, &self.job);
+        // Their files stay locked until the processes are really gone.
+        let ended = wait_until(FORCE_LIMIT, || {
+            !matches!(child.try_wait(), Ok(None))
+                && job
+                    .accounting()
+                    .is_ok_and(|accounting| accounting.active_processes == 0)
+        });
+        match (ended, asked) {
+            (true, _) => Ok(()),
+            (false, Ok(())) => Err("The tool could not be ended".to_string()),
+            (false, Err(error)) => Err(format!("The tool could not be ended: {error}")),
+        }
+    }
+}
+
+/// Ends the process group of `leader`, and what left the group since.
+///
+/// The signals' own results are not used: macOS reports a group in which nothing
+/// runs any more as a missing permission. What counts is what still runs.
+#[cfg(unix)]
+fn end_group(
+    leader: u32,
+    limit: Duration,
+    mut leader_ended: impl FnMut() -> bool,
+) -> Result<(), String> {
+    use crate::process_tree::{owned_identities, process_group_members, snapshot};
+
+    // Listed before anything ends: a process that left the group is only known by
+    // its parent. Not for a leader that is gone, whose number may be someone
+    // else's by now.
+    let started = if leader_ended() {
+        Vec::new()
+    } else {
+        snapshot()
+            .map(|nodes| owned_identities(&nodes, leader))
+            .unwrap_or_default()
+    };
+    let mut group_ended = || {
+        leader_ended()
+            && !process_group_members(leader)
+                .into_iter()
+                .filter_map(ProcessIdentity::of)
+                .any(|member| member.is_running())
+    };
+
+    if group_ended() {
+        return Ok(());
+    }
+    let _ = crate::os_signal::ask_process_group_to_end(leader);
+    if !wait_until(limit, &mut group_ended) {
+        let _ = crate::os_signal::kill_process_group(leader);
+    }
+    for process in &started {
+        crate::os_signal::kill_by_identity(*process);
+    }
+    if wait_until(FORCE_LIMIT, || {
+        group_ended() && !started.iter().any(ProcessIdentity::is_running)
+    }) {
+        Ok(())
+    } else {
+        Err("The tool could not be ended".to_string())
+    }
+}
+
+fn wait_until(limit: Duration, mut reached: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + limit;
+    loop {
+        if reached() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Ends the tools and removes the folders of an app that was killed.
+///
+/// Blocks, and may have gigabytes to remove: not for the main thread.
+pub fn clean_up_left_behind(app_data_dir: &Path) {
+    let Ok(entries) = fs::read_dir(app_data_dir.join(RECORDS_DIR_NAME)) else {
+        return;
+    };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let Some(record) = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<RunRecord>(&bytes).ok())
+        else {
+            continue;
+        };
+        let ours = record
+            .temp_dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(TEMP_DIR_PREFIX));
+        // Another running app, or this one: a tool may have started meanwhile.
+        let in_use = record.app.is_some_and(|app| app.is_still_alive());
+        if !ours || in_use {
+            continue;
+        }
+        // After a restart of the computer, the same number and start time can be
+        // those of another program.
+        let same_boot = record.boot == crate::process_tree::boot_marker();
+        if let Some(tool) = record.tool.filter(|tool| same_boot && tool.is_running()) {
+            if end_left_behind(tool).is_err() {
+                continue;
+            }
+        }
+        let _ = TempDir {
+            path: record.temp_dir,
+            record: path,
+        }
+        .remove();
+    }
+}
+
+#[cfg(unix)]
+fn end_left_behind(tool: ProcessIdentity) -> Result<(), String> {
+    end_group(tool.pid, END_LIMIT, || !tool.is_running())
+}
+
+/// Windows has ended the job together with the app. This is for a tool that is
+/// still there all the same.
+#[cfg(windows)]
+fn end_left_behind(tool: ProcessIdentity) -> Result<(), String> {
+    // Its own result also counts a child that was gone before its turn came.
+    let _ = crate::os_signal::kill_process_group(tool.pid);
+    if wait_until(FORCE_LIMIT, || !tool.is_running()) {
+        Ok(())
+    } else {
+        Err("The tool could not be ended".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{StudioToolState, ToolProcess};
+    use super::*;
+    use crate::process_tree::{owned_identities, snapshot};
+    use std::process::Stdio;
+    use std::sync::{Arc, Mutex};
+
+    struct AppData(PathBuf);
+
+    impl AppData {
+        fn new() -> Self {
+            let path =
+                std::env::temp_dir().join(format!("lm-tool-tree-test-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for AppData {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A program that unpacks a file into its temporary folder and then runs
+    /// another program, as the starter of a one-file program does.
+    #[cfg(unix)]
+    fn starter() -> Command {
+        shell("echo data > \"$TMPDIR/unpacked\"; sleep 300 & wait")
+    }
+
+    #[cfg(windows)]
+    fn starter() -> Command {
+        let mut command = Command::new("cmd");
+        command.args([
+            "/C",
+            "echo data>%TEMP%\\unpacked& ping -n 300 127.0.0.1 >NUL",
+        ]);
+        command
+    }
+
+    #[cfg(unix)]
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("bash");
+        command.args(["-c", script]);
+        command
+    }
+
+    /// Starts `command` and waits until it has started its own child. Returns
+    /// both processes.
+    fn start(mut command: Command, app_data: &AppData) -> (ToolTree, Vec<ProcessIdentity>) {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let tree = ToolTree::spawn(command, &app_data.0).expect("the tool starts");
+        let root = tree.child.id();
+        let mut both = Vec::new();
+        assert!(
+            wait_until(Duration::from_secs(20), || {
+                both = owned_identities(&snapshot().unwrap(), root);
+                // Windows lists the window of a console program as its child.
+                both.retain(|process| {
+                    !cfg!(windows)
+                        || process.pid == root
+                        || crate::process_tree::process_image_path(process.pid)
+                            .is_some_and(|path| path.to_lowercase().ends_with("ping.exe"))
+                });
+                both.len() == 2
+            }),
+            "the tool did not start its child: {both:?}"
+        );
+        (tree, both)
+    }
+
+    fn insert(state: &StudioToolState, id: &str, tree: ToolTree) {
+        state.running.lock().unwrap().insert(
+            id.to_string(),
+            ToolProcess {
+                tree,
+                port: 0,
+                manifest: None,
+                stderr_tail: Arc::new(Mutex::new(String::new())),
+                last_used: Instant::now(),
+            },
+        );
+    }
+
+    fn running(processes: &[ProcessIdentity]) -> Vec<ProcessIdentity> {
+        processes
+            .iter()
+            .copied()
+            .filter(ProcessIdentity::is_running)
+            .collect()
+    }
+
+    fn records(app_data: &AppData) -> usize {
+        fs::read_dir(app_data.0.join(RECORDS_DIR_NAME))
+            .unwrap()
+            .count()
+    }
+
+    #[tokio::test]
+    async fn stopping_a_tool_ends_what_it_started_and_removes_its_folder() {
+        let app_data = AppData::new();
+        let (tree, processes) = start(starter(), &app_data);
+        let folder = tree.temp_dir.path.clone();
+        assert!(folder.join("unpacked").is_file());
+        assert_eq!(running(&processes).len(), 2);
+        let state = StudioToolState::default();
+        insert(&state, "tool", tree);
+
+        state.stop("tool").await.unwrap();
+
+        assert_eq!(running(&processes), []);
+        assert!(!folder.exists());
+        assert_eq!(records(&app_data), 0);
+    }
+
+    #[test]
+    fn quitting_ends_every_tool_and_what_it_started() {
+        let app_data = AppData::new();
+        let state = StudioToolState::default();
+        let mut processes = Vec::new();
+        for id in ["a", "b"] {
+            let (tree, both) = start(starter(), &app_data);
+            insert(&state, id, tree);
+            processes.extend(both);
+        }
+
+        state.end_all_for_quit().wait();
+
+        assert_eq!(running(&processes), []);
+        assert_eq!(records(&app_data), 0);
+    }
+
+    #[test]
+    fn the_next_start_cleans_up_after_an_app_that_was_killed() {
+        let app_data = AppData::new();
+        let (mut tree, processes) = start(starter(), &app_data);
+        let folder = tree.temp_dir.path.clone();
+
+        // The app that started the tool still runs, so it is not touched.
+        clean_up_left_behind(&app_data.0);
+        assert_eq!(running(&processes).len(), 2);
+        assert!(folder.join("unpacked").is_file());
+
+        let mut record: RunRecord =
+            serde_json::from_slice(&fs::read(&tree.temp_dir.record).unwrap()).unwrap();
+        assert_eq!(record.tool.map(|tool| tool.pid), Some(tree.child.id()));
+        record.app.as_mut().unwrap().start_time += 1;
+        fs::write(&tree.temp_dir.record, serde_json::to_vec(&record).unwrap()).unwrap();
+        clean_up_left_behind(&app_data.0);
+
+        assert!(wait_until(FORCE_LIMIT, || running(&processes).is_empty()));
+        assert!(!folder.exists());
+        assert_eq!(records(&app_data), 0);
+        let _ = tree.child.wait();
+    }
+
+    /// The system closes the handles of an app that ends, however it ends.
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_job_ends_the_tool_and_what_it_started() {
+        let app_data = AppData::new();
+        let (tree, processes) = start(starter(), &app_data);
+        let folder = tree.temp_dir.path.clone();
+        drop(tree);
+        assert!(wait_until(FORCE_LIMIT, || running(&processes).is_empty()));
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_gets_time_to_end_by_itself() {
+        let app_data = AppData::new();
+        let finished = app_data.0.join("finished");
+        let mut command =
+            shell("trap 'sleep 0.3; echo > \"$FINISHED\"; exit' TERM; sleep 300 & wait");
+        command.env("FINISHED", &finished);
+        let (tree, processes) = start(command, &app_data);
+
+        tree.end(Duration::from_secs(20)).unwrap();
+
+        assert!(finished.exists());
+        assert_eq!(running(&processes), []);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_that_does_not_end_is_ended_by_force() {
+        let app_data = AppData::new();
+        // An ignored signal stays ignored in the child.
+        let (tree, processes) = start(shell("trap '' TERM; sleep 300 & wait"), &app_data);
+        let folder = tree.temp_dir.path.clone();
+
+        tree.end(Duration::from_millis(200)).unwrap();
+
+        assert_eq!(running(&processes), []);
+        assert!(!folder.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_left_the_group_is_ended_too() {
+        let app_data = AppData::new();
+        // Job control gives every background program a group of its own.
+        let (tree, processes) = start(shell("set -m; sleep 300 & wait"), &app_data);
+        let root = tree.child.id();
+        assert_eq!(
+            crate::process_tree::process_group_members(root),
+            [root],
+            "the child is still in the group of the tool"
+        );
+
+        tree.end(Duration::from_secs(20)).unwrap();
+
+        assert_eq!(running(&processes), []);
+    }
+}

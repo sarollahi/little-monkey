@@ -396,7 +396,7 @@ pub fn measure_members(members: &BTreeSet<u32>) -> Option<TreeUsage> {
 /// The unit differs per platform (Mach absolute seconds, kernel jiffies since
 /// boot, Windows FILETIME) and is deliberately not normalised: nothing compares
 /// it across hosts, and converting it would invite comparing it across boots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProcessIdentity {
     pub pid: u32,
     pub start_time: u64,
