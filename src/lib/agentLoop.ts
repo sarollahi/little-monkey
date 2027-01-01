@@ -130,6 +130,7 @@ import { useArtifactStore } from '../store/artifactStore';
 import {
   applyTargetSwitch,
   describeMissingTargetSnapshot,
+  mayRunSubagents,
   resolveTarget,
   resolvedTargetSupportsVision,
   routeFromActive,
@@ -2403,7 +2404,9 @@ async function runDaemonAgentTurn(
       max_keep: settings.checkpointRetention,
     },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
-    subagentsEnabled: settings.subagentsEnabled,
+    // The runner gives its agents the turn's own model. They are not offered where
+    // a local-only policy for their work forbids that one.
+    subagentsEnabled: settings.subagentsEnabled && mayRunSubagents(resolvedTarget),
     // Not for a turn that someone other than the user at this window may have started.
     chatSearchEnabled: settings.chatSearchEnabled && interactive,
     picturesEnabled: resolvedTargetSupportsVision(resolvedTarget),

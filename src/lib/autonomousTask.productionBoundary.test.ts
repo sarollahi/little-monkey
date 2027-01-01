@@ -22,14 +22,19 @@ vi.mock("./agentWorktree", () => ({
 }));
 
 import { createAutonomousTask, createTaskPlan, installTaskPlan } from "./autonomousTask";
-import { buildAutonomousPlacementRunSpec, defaultAutonomousTaskRuntime, runAutonomousTask } from "./autonomousTaskRunner";
+import { buildAutonomousPlacementRunSpec, defaultAutonomousTaskRuntime, resumeAutonomousTask, runAutonomousTask, submitAutonomousTaskToDaemon } from "./autonomousTaskRunner";
+import { useRoutingPolicyStore } from "../store/routingPolicyStore";
+import { invoke } from "@tauri-apps/api/core";
 import { agentWorktreeClient } from "./agentWorktree";
 
 const target = { kind: "provider", key: "provider:test:model", label: "test", displayName: "test", providerId: "test", endpoint: "https://example.test", model: "model", credentialRefId: "credential:test", capabilities: { toolCalling: { state: "yes", evidence: "test" }, vision: { state: "unknown", evidence: "test" } }, availability: { status: "available", evidence: "test" } } as never;
 const roots = [{ id: "root", path: "/tmp", label: "workspace", is_primary: true }];
 const permissions = { mode: "auto", unattended: true, allowNetwork: false, allowExternalMutations: false };
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  useRoutingPolicyStore.setState({ policies: [], lastDecision: null });
+});
 
 describe("default autonomous runtime production boundary", () => {
   it("rolls back an out-of-scope shared mutation before bounded repair", async () => {
@@ -52,6 +57,17 @@ describe("default autonomous runtime production boundary", () => {
     const spec = buildAutonomousPlacementRunSpec(installTaskPlan(base, plan), sourceNode, kind);
     const receiver = await promisify(execFile)(process.execPath, ["-e", "const spec=JSON.parse(process.argv[1]); const node=spec.autonomous_task.task_snapshot.plan.nodes[0]; if(node.executionPlacement.kind !== 'local' || node.executionPlacement.placementFulfilled !== true) process.exit(2); console.log(node.requestedExecutionPlacement.kind)", JSON.stringify(spec)]);
     expect(receiver.stdout.trim()).toBe(kind);
+  });
+
+  it.each(["subagent_explore", "subagent_code"] as const)("sends a frozen cloud model nowhere under a local-only policy for %s", async (taskClass) => {
+    const base = createAutonomousTask({ objective: "edit allowed.ts", targetSnapshot: target, workspaceRoots: roots, permissionSnapshot: permissions, constraints: { strategy: "DIRECT" }, planningContext: { relevantFiles: ["allowed.ts"] } });
+    const plan = createTaskPlan("edit allowed.ts", "DIRECT", 1, base.planningContext);
+    const node = plan.nodes.find((entry) => entry.taskClass === "implementation")!;
+    useRoutingPolicyStore.getState().addPolicy({ name: "Stay here", enabled: true, taskClasses: [taskClass], sensitivity: "local_only" });
+    expect(() => buildAutonomousPlacementRunSpec(installTaskPlan(base, plan), node, "remote_node")).toThrow("requires local execution");
+    await expect(submitAutonomousTaskToDaemon(base)).rejects.toThrow("requires local execution");
+    await expect(resumeAutonomousTask({ task: base })).rejects.toThrow("requires local execution");
+    expect(vi.mocked(invoke)).not.toHaveBeenCalledWith("autonomous_task_submit", expect.anything());
   });
 
   it("classifies a lost external target without scheduling a generic repair", async () => {
