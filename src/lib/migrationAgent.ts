@@ -23,6 +23,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import { resolveTarget } from './agentLoop';
+import { backgroundTarget } from './targetRouting';
 import type { ChatMessage } from './llamaClient';
 import { effortForTarget } from '../store/modelStore';
 import { attemptStream } from './turnEngine';
@@ -279,7 +280,8 @@ export async function generateMigrationPlan(
   const trimmedGoal = goal.trim();
   if (!trimmedGoal) throw new Error('Enter a migration goal first.');
 
-  const target = await resolveTarget();
+  // The plan is read from the project, and the agent that follows it changes files.
+  const { target } = backgroundTarget(await resolveTarget(), { taskClasses: ['subagent_explore', 'subagent_code'] });
   const effort = effortForTarget(target);
   const manifests = await readManifestExcerpts();
   const messages = buildMigrationPlanMessages(trimmedGoal, manifests);

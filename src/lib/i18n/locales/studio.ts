@@ -264,6 +264,7 @@ export const studioLocale: Record<string, string> = {
   "Studio.backendAdd": "Add a backend",
   "Studio.backendsEmpty":
     "None. The managed engine runs the weight files above. Add a backend to reach a ComfyUI you run yourself, or a hosted image API when this machine has no GPU.",
+  "Studio.backendModelCountOne": "1 model",
   "Studio.backendModelCount": "{{count}} models",
   "Studio.backend.title": "Add a remote backend",
   "Studio.backend.hint":

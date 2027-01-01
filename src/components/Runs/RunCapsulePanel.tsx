@@ -33,6 +33,8 @@ import { loadRunEvents, type RunEventEnvelopeWire, type RunRecord } from "../../
 import { Button, StatusPill, type PillTone } from "../ui";
 import { errorMessage } from "../../lib/errors";
 import { formatBytes, formatDuration, formatTimestamp } from "../../lib/format";
+import { noteFor, questionFor } from "../../lib/i18n/runNotes";
+import "../../lib/i18n/settingsTexts";
 import { wordFor } from "../../lib/i18n/words";
 
 interface RunCapsulePanelProps {
@@ -61,6 +63,13 @@ function replayTone(classification: ReplayClassification): PillTone {
 
 function formatCost(value: number | null): string {
   return value === null ? "—" : `$${(value / 1_000_000).toFixed(4)}`;
+}
+
+/** What a run has in one line of the comparison. The task and the model keep their own names. */
+function comparedValue(key: string, value: string, t: (key: string) => string): string {
+  if (key === "replay") return t(`RunCapsule.replay.${value}`);
+  if (key === "status" || key === "kind") return wordFor(value);
+  return key === "duration" || key === "usage" || key === "verification" ? noteFor(value) : value;
 }
 
 function EvidenceSection({
@@ -93,7 +102,7 @@ function EmptyEvidence({ children }: { children: ReactNode }) {
 
 export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, actionBusy, onReplay }: RunCapsulePanelProps) {
   const { t } = useT();
-  const capsule = useMemo(() => buildRunCapsule(run, events), [events, run]);
+  const capsule = useMemo(() => buildRunCapsule(run, events), [events, run, t]);
   const [compareRunId, setCompareRunId] = useState("");
   const [compareCapsule, setCompareCapsule] = useState<RunCapsule | null>(null);
   const [comparisonLoading, setComparisonLoading] = useState(false);
@@ -234,7 +243,7 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
               {capsule.replay.safeFromStart ? <ShieldCheck size={16} /> : <AlertTriangle size={16} />}
               {t("RunCapsule.replayTitle")}
             </h4>
-            <p className="mt-1 text-xs leading-relaxed text-muted">{capsule.replay.guarantee}</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">{noteFor(capsule.replay.guarantee)}</p>
             <p className="mt-2 text-xs font-medium text-foreground">{t("RunCapsule.boundary")}: {t(`RunCapsule.boundary.${capsule.replay.boundary}`)}</p>
           </div>
           <Button variant="primary" className="min-h-11 shrink-0" disabled={!safeReplayAvailable || actionBusy} title={replayUnavailableReason ?? undefined} onClick={() => void replay()}>
@@ -243,12 +252,12 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
         </div>
         {replayUnavailableReason && <p className="mt-2 text-xs text-muted">{replayUnavailableReason}</p>}
         <ul className="mt-3 list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted">
-          {capsule.replay.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+          {capsule.replay.reasons.map((reason) => <li key={reason}>{noteFor(reason)}</li>)}
         </ul>
         {capsule.replay.externalEffects.length > 0 && (
           <div className="mt-3 rounded-lg border border-danger/20 bg-background/50 p-3">
             <p className="text-xs font-semibold text-foreground">{t("RunCapsule.externalEffects")}</p>
-            <ul className="mt-1 list-disc pl-5 text-xs text-muted">{capsule.replay.externalEffects.map((effect) => <li key={effect}>{effect}</li>)}</ul>
+            <ul className="mt-1 list-disc pl-5 text-xs text-muted">{capsule.replay.externalEffects.map((effect) => <li key={effect}>{noteFor(effect)}</li>)}</ul>
           </div>
         )}
       </section>
@@ -274,7 +283,7 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
 
         <EvidenceSection icon={<FlaskConical size={15} />} title={t("RunCapsule.verifications")} count={capsule.verifications.length}>
           {capsule.verifications.length === 0 ? <EmptyEvidence>{t("RunCapsule.noVerifications")}</EmptyEvidence> : (
-            <ul className="space-y-2">{capsule.verifications.map((verification) => <li key={verification.verificationId} className="flex items-start gap-2 rounded-md bg-background p-2 text-xs">{verification.passed ? <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-success" /> : <AlertTriangle size={15} className="mt-0.5 shrink-0 text-danger" />}<div><p className="font-medium text-foreground">{verification.name}</p><p className="mt-1 leading-relaxed text-muted">{verification.summary}</p></div></li>)}</ul>
+            <ul className="space-y-2">{capsule.verifications.map((verification) => <li key={verification.verificationId} className="flex items-start gap-2 rounded-md bg-background p-2 text-xs">{verification.passed ? <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-success" /> : <AlertTriangle size={15} className="mt-0.5 shrink-0 text-danger" />}<div><p className="font-medium text-foreground">{noteFor(verification.name)}</p><p className="mt-1 leading-relaxed text-muted">{noteFor(verification.summary)}</p></div></li>)}</ul>
           )}
         </EvidenceSection>
 
@@ -287,7 +296,7 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
         <EvidenceSection icon={<ShieldCheck size={15} />} title={t("RunCapsule.approvalsConnectors")} count={capsule.approvals.length + capsule.connectorCalls.length}>
           {capsule.approvals.length === 0 && capsule.connectorCalls.length === 0 ? <EmptyEvidence>{t("RunCapsule.noApprovalsConnectors")}</EmptyEvidence> : (
             <div className="space-y-3">
-              {capsule.approvals.map((approval) => <div key={approval.requestId} className="rounded-md bg-background p-2 text-xs"><div className="flex items-center justify-between gap-2"><p className="font-medium">{approval.toolName}</p><StatusPill tone={approval.decision === "deny" || approval.decision === "expired" ? "danger" : approval.decision === "pending" ? "warning" : "success"}>{wordFor(approval.decision)}</StatusPill></div><p className="mt-1 text-muted">{approval.detail}</p></div>)}
+              {capsule.approvals.map((approval) => <div key={approval.requestId} className="rounded-md bg-background p-2 text-xs"><div className="flex items-center justify-between gap-2"><p className="font-medium">{approval.toolName}</p><StatusPill tone={approval.decision === "deny" || approval.decision === "expired" ? "danger" : approval.decision === "pending" ? "warning" : "success"}>{wordFor(approval.decision)}</StatusPill></div><p className="mt-1 text-muted">{questionFor(approval.detail)}</p></div>)}
               {capsule.connectorCalls.map((call) => <div key={call.toolCallId} className="rounded-md bg-background p-2 text-xs"><p className="font-mono font-medium">{call.toolName}</p><p className="mt-1 text-faint">{wordFor(call.outcome)} · {call.mutationBoundary ? t("RunCapsule.externalBoundary") : t("RunCapsule.readOnly")}</p></div>)}
             </div>
           )}
@@ -317,7 +326,7 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
         {comparisonLoading && <p className="mt-3 text-xs text-faint">{t("RunCapsule.comparing")}</p>}
         {comparison && compareCapsule && (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[36rem] border-collapse text-left text-xs"><caption className="sr-only">{t("RunCapsule.compareCaption")}</caption><thead><tr className="border-b border-border text-faint"><th className="px-2 py-2 font-medium">{t("RunCapsule.metric")}</th><th className="px-2 py-2 font-medium">{capsule.target.label}</th><th className="px-2 py-2 font-medium">{compareCapsule.target.label}</th></tr></thead><tbody>{comparison.rows.map((row) => <tr key={row.key} className={row.changed ? "bg-accent-soft/40" : ""}><th className="border-b border-border px-2 py-2 font-medium text-muted">{row.label}</th><td className="border-b border-border px-2 py-2 text-foreground">{row.left}</td><td className="border-b border-border px-2 py-2 text-foreground">{row.right}</td></tr>)}</tbody></table>
+            <table className="w-full min-w-[36rem] border-collapse text-left text-xs"><caption className="sr-only">{t("RunCapsule.compareCaption")}</caption><thead><tr className="border-b border-border text-faint"><th className="px-2 py-2 font-medium">{t("RunCapsule.metric")}</th><th className="px-2 py-2 font-medium">{capsule.target.label}</th><th className="px-2 py-2 font-medium">{compareCapsule.target.label}</th></tr></thead><tbody>{comparison.rows.map((row) => <tr key={row.key} className={row.changed ? "bg-accent-soft/40" : ""}><th className="border-b border-border px-2 py-2 font-medium text-muted">{t(`RunCapsule.compared.${row.key}`)}</th><td className="border-b border-border px-2 py-2 text-foreground">{comparedValue(row.key, row.left, t)}</td><td className="border-b border-border px-2 py-2 text-foreground">{comparedValue(row.key, row.right, t)}</td></tr>)}</tbody></table>
             <p className="mt-3 text-xs text-muted">{t("RunCapsule.changedMetrics", { count: comparison.changedFields })}</p>
           </div>
         )}
@@ -325,7 +334,7 @@ export function RunCapsulePanel({ run, events, runs, replayEngineAvailable, acti
 
       <section className="rounded-lg border border-border bg-surface-2 p-3" aria-labelledby="run-capsule-limitations-title">
         <h4 id="run-capsule-limitations-title" className="text-xs font-semibold text-foreground">{t("RunCapsule.limitations")}</h4>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted">{capsule.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}</ul>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted">{capsule.limitations.map((limitation) => <li key={limitation}>{noteFor(limitation)}</li>)}</ul>
       </section>
     </section>
   );

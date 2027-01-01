@@ -130,6 +130,7 @@ import { useArtifactStore } from '../store/artifactStore';
 import {
   applyTargetSwitch,
   describeMissingTargetSnapshot,
+  mayRunSubagents,
   resolveTarget,
   resolvedTargetSupportsVision,
   routeFromActive,
@@ -151,6 +152,7 @@ export {
 };
 import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { daemonCancel, deviceActionAvailable } from './daemonClient';
+import { noteFor } from './i18n/runNotes';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
 import { announceTurnEnd, noteTurnTarget, noteTurnWaiting } from './turnEnd';
@@ -2000,7 +2002,8 @@ function daemonProjectionContent(
     return projection.output || projection.summary || 'Background turn completed.';
   }
   if (projection.terminalStatus === 'cancelled') {
-    return projection.output || projection.status || 'Background turn stopped.';
+    // The reason is a note from the run's record, which is in English.
+    return projection.output || noteFor(projection.status) || 'Background turn stopped.';
   }
   const error = projection.error || projection.status || 'The resident agent did not complete the turn.';
   if (stoppedEarly(error)) {
@@ -2403,7 +2406,9 @@ async function runDaemonAgentTurn(
       max_keep: settings.checkpointRetention,
     },
     standardsCheckerCommandIds: frozenStandards.checkerCommandIds,
-    subagentsEnabled: settings.subagentsEnabled,
+    // The runner gives its agents the turn's own model. They are not offered where
+    // a local-only policy for their work forbids that one.
+    subagentsEnabled: settings.subagentsEnabled && mayRunSubagents(resolvedTarget),
     // Not for a turn that someone other than the user at this window may have started.
     chatSearchEnabled: settings.chatSearchEnabled && interactive,
     picturesEnabled: resolvedTargetSupportsVision(resolvedTarget),

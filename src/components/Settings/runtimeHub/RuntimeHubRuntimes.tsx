@@ -670,7 +670,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
         </div>
         <div className="rounded-md bg-surface-2 p-3">
           <p className="text-xs text-muted">{t("RuntimeHubRuntimes.inventory")}</p>
-          <p className="mt-1 text-sm font-medium text-foreground">{t("RuntimeHubRuntimes.models", { count: inventory.length })}</p>
+          <p className="mt-1 text-sm font-medium text-foreground">{inventory.length === 1 ? t("RuntimeHubRuntimes.modelsOne") : t("RuntimeHubRuntimes.models", { count: inventory.length })}</p>
         </div>
         <div className="rounded-md bg-surface-2 p-3">
           <p className="text-xs text-muted">{t("RuntimeHubRuntimes.lastChecked")}</p>

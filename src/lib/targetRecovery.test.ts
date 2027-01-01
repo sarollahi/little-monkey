@@ -206,10 +206,13 @@ describe.each([["a headless run", headless], ["a side task", sideTask]])("recove
   });
 
   it("does not switch to another provider under a local-only policy", async () => {
-    useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
-    sent.provider.mockImplementation(() => stream(down));
+    // Turned on while the first request was out, which had been allowed until then.
+    sent.provider.mockImplementation(() => {
+      useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
+      return stream(down);
+    });
 
-    expect(await start().done).toMatchObject({ state: "error" });
+    expect(await start().done).toMatchObject({ state: "error", text: "503 Service Unavailable" });
     expect(providersAsked()).toEqual(["openai"]);
   });
 
@@ -313,6 +316,91 @@ describe.each([["a headless run", headless], ["a side task", sideTask]])("recove
     await endsWith("cancelled");
     expect(sent.local).not.toHaveBeenCalled();
   });
+});
+
+describe.each([["a headless run", headless], ["a side task", sideTask]])("the first model of %s under a local-only policy", (_name, start) => {
+  const ollama = (name: string, is_cloud = false) =>
+    ({ name, size_bytes: 1, is_cloud, tool_calling: true, vision: false, modified_at: "2026-12-01T00:00:00Z" });
+
+  it("sends nothing if there is no local model, and says what to do", async () => {
+    useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
+
+    const result = await start().done;
+
+    expect(result.state).toBe("error");
+    expect(result.text).toContain("requires local execution");
+    expect(sent.provider).not.toHaveBeenCalled();
+    expect(sent.local).not.toHaveBeenCalled();
+  });
+
+  it("gives the work to a local model and leaves the selected one alone", async () => {
+    useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
+    useModelStore.setState({ ollamaModels: [ollama("big:cloud", true), ollama("qwen3")], ollamaReachable: true });
+    sent.local.mockImplementation(() => stream(text("Done."), usage));
+
+    expect(await start().done).toMatchObject({ state: "completed", text: "Done." });
+    expect(sent.provider).not.toHaveBeenCalled();
+    expect(sent.local).toHaveBeenCalledTimes(1);
+    expect(specs[0].target.label).toContain("qwen3");
+    expect(events.find(({ event }) => event.type === "routing_decided")?.event).toMatchObject({
+      payload: { policy_name: "Local only", changed_from_active: true },
+    });
+    expect(useModelStore.getState()).toMatchObject({ activeProviderId: "openai", activeProviderModel: "gpt" });
+  });
+
+  it("does not take an Ollama cloud model for a local one", async () => {
+    useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
+    useModelStore.setState({ ollamaModels: [ollama("big:cloud", true)], ollamaReachable: true, activeProvider: "ollama", activeOllamaModel: "big:cloud" });
+
+    expect((await start().done).text).toContain("requires local execution");
+    expect(sent.local).not.toHaveBeenCalled();
+  });
+
+  it("sends no further request once the policy is turned on during the run", async () => {
+    sent.provider.mockImplementation(() => {
+      useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
+      return stream(readFile, usage);
+    });
+
+    const result = await start().done;
+
+    expect(result.state).toBe("error");
+    expect(result.text).toContain("requires local execution");
+    expect(sent.provider).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a selected local model that is still starting", async () => {
+    useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
+    useLocal("starting");
+    sent.local.mockImplementation(() => stream(text("Done."), usage));
+
+    const run = start();
+    await vi.waitFor(() => expect(recoveries()).toHaveLength(1));
+    nowReady();
+
+    expect(await run.done).toMatchObject({ state: "completed" });
+    expect(sent.provider).not.toHaveBeenCalled();
+  });
+
+  it("says nothing about work of another class", async () => {
+    useRoutingPolicyStore.setState({ policies: localOnly("subagent_code") });
+    sent.provider.mockImplementation(() => stream(text("Done."), usage));
+
+    expect(await start().done).toMatchObject({ state: "completed" });
+    expect(providersAsked()).toEqual(["openai"]);
+  });
+});
+
+it("refuses a run about the selected model instead of giving it to a local one", async () => {
+  useRoutingPolicyStore.setState({ policies: localOnly("subagent_explore") });
+  useModelStore.setState({
+    ollamaModels: [{ name: "qwen3", size_bytes: 1, is_cloud: false, tool_calling: true, vision: false, modified_at: "2026-12-01T00:00:00Z" }],
+    ollamaReachable: true,
+  });
+
+  expect(await headless({ sameModelOnly: true }).done).toMatchObject({ state: "error" });
+  expect(sent.provider).not.toHaveBeenCalled();
+  expect(sent.local).not.toHaveBeenCalled();
 });
 
 describe("a side task's record", () => {
