@@ -64,6 +64,7 @@ use crate::run_protocol::{
     PermissionPolicySnapshot, RootAccess, RootGrant, RunBudgets, RunEvent, RunKind, RunSpec,
     ToolPolicyDecision, UsageSnapshot, WorkspaceContext, RUN_PROTOCOL_SCHEMA_VERSION,
 };
+use crate::running_commands::{RunningCommand, APP_CLOSED};
 use crate::{permissions, workspace, AppState};
 
 const SANDBOX_RUNS_DIR: &str = "sandbox-runs";
@@ -1456,6 +1457,7 @@ pub async fn execute_in_sandbox(
     // `None` in `monkey-cli` and in this module's own tests, which have no
     // ledger: a missing row never refuses a run.
     mut execution: Option<crate::bounded_execution::BoundedExecution>,
+    running: &RunningCommand<'_>,
 ) -> io::Result<SandboxExecOutcome> {
     let sandbox_root = plain_canonical(sandbox_root)?;
     let workspace_dir = plain_canonical(workspace_dir)?;
@@ -1616,9 +1618,9 @@ pub async fn execute_in_sandbox(
         // Supervised, so the run gets what every other platform already had: the
         // identity the attach verified, the containment on the row, and a sample
         // on every tick rather than one final number.
-        let output = {
+        let (output, app_quits) = {
             let mut observer = execution.as_mut();
-            crate::sandbox_windows::run_confined_supervised(
+            let run = crate::sandbox_windows::run_confined_supervised(
                 container.as_ref(),
                 &job,
                 shell_command,
@@ -1638,9 +1640,27 @@ pub async fn execute_in_sandbox(
                         None => execution.running(controller),
                     }
                 },
-            )
-            .await
+            );
+            tokio::pin!(run);
+            let output = running.until_app_quits(&mut run).await;
+            match output {
+                Some(output) => (output, false),
+                None => {
+                    job.terminate();
+                    // Not dropped: a thread of it still waits for the process.
+                    (run.await, true)
+                }
+            }
         };
+        if app_quits {
+            if let Some(execution) = execution.take() {
+                execution.exited(
+                    crate::process_table::ProcessExit::cancelled(APP_CLOSED),
+                    None,
+                );
+            }
+            return Err(io::Error::other(APP_CLOSED));
+        }
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let output = match output {
             Ok(output) => output,
@@ -1853,18 +1873,29 @@ pub async fn execute_in_sandbox(
         };
 
         let observer = execution.as_ref();
-        let supervised = crate::resource_control::run_under_observed(
-            &mut controller,
-            capture,
-            // Every tick, so the panel shows what a running sandboxed command is
-            // holding rather than only what it held once it was over.
-            |sample| {
-                if let Some(execution) = observer {
-                    execution.sampled(sample);
-                }
-            },
-        )
-        .await;
+        let supervised = running
+            .until_app_quits(crate::resource_control::run_under_observed(
+                &mut controller,
+                capture,
+                // Every tick, so the panel shows what a running sandboxed command is
+                // holding rather than only what it held once it was over.
+                |sample| {
+                    if let Some(execution) = observer {
+                        execution.sampled(sample);
+                    }
+                },
+            ))
+            .await;
+        let Some(supervised) = supervised else {
+            let _ = controller.terminate_tree();
+            if let Some(execution) = execution.take() {
+                execution.exited(
+                    crate::process_table::ProcessExit::cancelled(APP_CLOSED),
+                    None,
+                );
+            }
+            return Err(io::Error::other(APP_CLOSED));
+        };
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let supervised = match supervised {
@@ -2402,6 +2433,7 @@ async fn run_sandboxed_body(
     .map_err(|error| error.to_string())?;
     execution.set_parent(crate::process_table::ProcessKind::WorkflowRun, run_id);
 
+    let running = state.running_commands.begin().await;
     let outcome = execute_in_sandbox(
         sandbox_root,
         workspace_dir,
@@ -2412,9 +2444,12 @@ async fn run_sandboxed_body(
         request.allow_network,
         &request.approved_env,
         Some(execution),
+        &running,
     )
-    .await
-    .map_err(|error| format!("Failed to execute the sandboxed command: {error}"))?;
+    .await;
+    running.finish().await;
+    let outcome =
+        outcome.map_err(|error| format!("Failed to execute the sandboxed command: {error}"))?;
 
     let store = crate::artifact_commands::store_for(app, state)?;
     let stdout_blob = store
@@ -3314,6 +3349,9 @@ mod tests {
             false,
             &[],
             None,
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("command executes");
@@ -3376,6 +3414,9 @@ mod tests {
                 )
                 .expect("the in-memory ledger admits the row"),
             ),
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("the sandbox launches");
@@ -3447,6 +3488,9 @@ mod tests {
                 false,
                 &[],
                 Some(execution),
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await;
         }
@@ -3454,6 +3498,62 @@ mod tests {
             !marker.exists(),
             "the sandboxed command executed even though its process row could not be created"
         );
+
+        let _ = fs::remove_dir_all(&sandbox_root);
+        let _ = fs::remove_dir_all(&real_workspace);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_app_ends_a_sandbox_run_with_its_children() {
+        let sandbox_root = temp_dir("sandbox-app-closed");
+        let workspace_dir = sandbox_root.join("workspace");
+        fs::create_dir_all(&workspace_dir).expect("create sandbox workspace");
+        let real_workspace = temp_dir("sandbox-app-closed-real");
+        let projector = crate::test_support::RecordingProjector::shared();
+        let commands = std::sync::Arc::new(crate::running_commands::RunningCommands::default());
+        let timeout = Duration::from_secs(60);
+        // `ping` needs the network, which this has not got on Windows.
+        let command = if cfg!(windows) {
+            "cmd /C for /L %i in (1,0,2) do @rem".to_string()
+        } else {
+            crate::running_commands::tests::command_with_children()
+        };
+        let execution = crate::bounded_execution::BoundedExecution::admit(
+            projector.clone(),
+            ProcessKind::SandboxRun,
+            Some(workspace_dir.to_string_lossy().into_owned()),
+            sandbox_run_limits(timeout).to_process_limits(),
+        )
+        .expect("the in-memory ledger admits the row");
+
+        let run = {
+            let (commands, sandbox_root, real_workspace) = (
+                commands.clone(),
+                sandbox_root.clone(),
+                real_workspace.clone(),
+            );
+            tokio::spawn(async move {
+                let running = commands.begin().await;
+                let _ = execute_in_sandbox(
+                    &sandbox_root,
+                    &workspace_dir,
+                    &real_workspace,
+                    &sandbox_root.join("run.sb"),
+                    &command,
+                    timeout,
+                    false,
+                    &[],
+                    Some(execution),
+                    &running,
+                )
+                .await;
+                running.finish().await;
+            })
+        };
+        crate::running_commands::tests::check_that_closing_the_app_ends(&commands, run, || {
+            projector.rows(ProcessKind::SandboxRun).pop()
+        })
+        .await;
 
         let _ = fs::remove_dir_all(&sandbox_root);
         let _ = fs::remove_dir_all(&real_workspace);
@@ -3490,6 +3590,9 @@ mod tests {
                 )
                 .expect("the in-memory ledger admits the row"),
             ),
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("the sandbox launches");
@@ -3540,6 +3643,9 @@ mod tests {
             false,
             &[],
             None,
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("the sandbox launches");
@@ -3677,6 +3783,9 @@ mod tests {
                 allow_network,
                 &[],
                 None,
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await
             .expect("the sandbox launches");
@@ -4028,6 +4137,9 @@ mod tests {
                 allow_network,
                 &[],
                 None,
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await
             .expect("the sandbox launches");
@@ -4247,6 +4359,9 @@ mod tests {
                 allow_network,
                 &[],
                 None,
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await
             .expect("the sandbox launches");
