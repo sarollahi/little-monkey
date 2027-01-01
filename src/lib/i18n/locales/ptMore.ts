@@ -1075,6 +1075,7 @@ export const ptMore: Record<string, string> = {
   "Studio.backends": "Backends remotos",
   "Studio.backendAdd": "Adicionar um backend",
   "Studio.backendsEmpty": "Nenhum. O motor gerenciado executa os arquivos de pesos acima. Adicione um backend para usar um ComfyUI seu ou uma API de imagens hospedada quando esta máquina não tiver GPU.",
+  "Studio.backendModelCountOne": "1 modelo",
   "Studio.backendModelCount": "{{count}} modelos",
   "Studio.backend.title": "Adicionar um backend remoto",
   "Studio.backend.hint": "Nada é instalado aqui. O Studio guarda só o endereço e, para um serviço hospedado, qual chave de provedor já salva usar. Nenhuma chave é digitada neste formulário.",

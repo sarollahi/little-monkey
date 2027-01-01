@@ -1080,6 +1080,7 @@ export const itMore: Record<string, string> = {
   "Studio.backends": "Backend remoti",
   "Studio.backendAdd": "Aggiungi un backend",
   "Studio.backendsEmpty": "Nessuno. Il motore gestito esegue i file dei pesi qui sopra. Aggiungi un backend per usare un ComfyUI tuo, o un'API di immagini ospitata se questa macchina non ha una GPU.",
+  "Studio.backendModelCountOne": "1 modello",
   "Studio.backendModelCount": "{{count}} modelli",
   "Studio.backend.title": "Aggiungi un backend remoto",
   "Studio.backend.hint": "Qui non si installa nulla. Studio salva solo l'indirizzo e, per un servizio ospitato, quale chiave del provider già salvata usare. In questo modulo non si inserisce alcuna chiave.",

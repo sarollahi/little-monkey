@@ -2259,6 +2259,7 @@ export const hiSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "समर्थित",
   "RuntimeHubRuntimes.residentModels": "लोड किए मॉडल",
   "RuntimeHubRuntimes.inventory": "सूची",
+  "RuntimeHubRuntimes.modelsOne": "1 मॉडल",
   "RuntimeHubRuntimes.models": "{{count}} मॉडल",
   "RuntimeHubRuntimes.lastChecked": "आख़िरी जाँच",
   "RuntimeHubRuntimes.loadModel": "{{label}} में मॉडल लोड करें",

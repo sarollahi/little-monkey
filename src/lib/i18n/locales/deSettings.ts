@@ -2259,6 +2259,7 @@ export const deSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "Unterstützt",
   "RuntimeHubRuntimes.residentModels": "Geladene Modelle",
   "RuntimeHubRuntimes.inventory": "Bestand",
+  "RuntimeHubRuntimes.modelsOne": "1 Modell",
   "RuntimeHubRuntimes.models": "{{count}} Modelle",
   "RuntimeHubRuntimes.lastChecked": "Zuletzt geprüft",
   "RuntimeHubRuntimes.loadModel": "Modell in {{label}} laden",

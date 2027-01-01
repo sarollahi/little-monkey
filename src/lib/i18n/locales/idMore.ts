@@ -1083,6 +1083,7 @@ export const idMore: Record<string, string> = {
   "Studio.backends": "Backend jarak jauh",
   "Studio.backendAdd": "Tambah backend",
   "Studio.backendsEmpty": "Tidak ada. Mesin terkelola menjalankan berkas bobot di atas. Tambahkan backend untuk memakai ComfyUI milik Anda, atau API gambar terhosting jika mesin ini tidak punya GPU.",
+  "Studio.backendModelCountOne": "1 model",
   "Studio.backendModelCount": "{{count}} model",
   "Studio.backend.title": "Tambah backend jarak jauh",
   "Studio.backend.hint": "Tidak ada yang dipasang di sini. Studio hanya menyimpan alamatnya dan, untuk layanan terhosting, kunci penyedia tersimpan mana yang dipakai. Tidak ada kunci yang diisi di formulir ini.",

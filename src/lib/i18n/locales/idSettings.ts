@@ -2259,6 +2259,7 @@ export const idSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "Didukung",
   "RuntimeHubRuntimes.residentModels": "Model yang dimuat",
   "RuntimeHubRuntimes.inventory": "Inventaris",
+  "RuntimeHubRuntimes.modelsOne": "1 model",
   "RuntimeHubRuntimes.models": "{{count}} model",
   "RuntimeHubRuntimes.lastChecked": "Terakhir diperiksa",
   "RuntimeHubRuntimes.loadModel": "Muat model di {{label}}",

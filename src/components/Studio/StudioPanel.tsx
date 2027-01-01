@@ -1594,9 +1594,11 @@ export function StudioPanel({ mode, railSlot, onOpenModels, onOpenTools }: Props
                         : "Studio.backend.kindOpenAi",
                     )}
                     {backend.baseUrl ? ` · ${backend.baseUrl}` : ""}
-                    {` · ${t("Studio.backendModelCount", {
-                      count: String(backend.models.length),
-                    })}`}
+                    {` · ${
+                      backend.models.length === 1
+                        ? t("Studio.backendModelCountOne")
+                        : t("Studio.backendModelCount", { count: String(backend.models.length) })
+                    }`}
                   </span>
                 </span>
                 <IconButton

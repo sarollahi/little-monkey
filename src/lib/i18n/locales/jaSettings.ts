@@ -2259,6 +2259,7 @@ export const jaSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "対応",
   "RuntimeHubRuntimes.residentModels": "読み込み中のモデル",
   "RuntimeHubRuntimes.inventory": "一覧",
+  "RuntimeHubRuntimes.modelsOne": "1 モデル",
   "RuntimeHubRuntimes.models": "{{count}} モデル",
   "RuntimeHubRuntimes.lastChecked": "最終確認",
   "RuntimeHubRuntimes.loadModel": "{{label}} にモデルを読み込む",

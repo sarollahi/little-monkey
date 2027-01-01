@@ -2259,6 +2259,7 @@ export const itSettings: Record<string, string> = {
   "RuntimeHubRuntimes.supported": "Supportata",
   "RuntimeHubRuntimes.residentModels": "Modelli caricati",
   "RuntimeHubRuntimes.inventory": "Inventario",
+  "RuntimeHubRuntimes.modelsOne": "1 modello",
   "RuntimeHubRuntimes.models": "{{count}} modelli",
   "RuntimeHubRuntimes.lastChecked": "Ultimo controllo",
   "RuntimeHubRuntimes.loadModel": "Carica un modello in {{label}}",
