@@ -872,7 +872,7 @@ pub(crate) async fn supervised_foreground_shell<R: tauri::Runtime>(
     turn_id: Option<String>,
     limits: crate::process_table::ProcessLimits,
 ) -> Result<ShellCapture, String> {
-    let running = state.running_commands.begin().await;
+    let this_command = state.running_commands.begin().await;
     // No caller override today: the shell tool exposes no limit argument, so the
     // class defaults are what apply. Passing the empty record rather than
     // skipping the parameter keeps one resolution path — a future per-call
@@ -1041,7 +1041,7 @@ pub(crate) async fn supervised_foreground_shell<R: tauri::Runtime>(
         _ = cancel.notified() => {
             Err("Command cancelled by the user".to_string())
         }
-        _ = running.app_quits() => Err(APP_CLOSED.to_string()),
+        _ = this_command.app_quits() => Err(APP_CLOSED.to_string()),
         _ = shell_timeout_elapsed(state, &cancel_key) => {
             Err(format!(
                 "Command timed out after {} seconds",
@@ -1125,7 +1125,7 @@ pub(crate) async fn supervised_foreground_shell<R: tauri::Runtime>(
         }
     }
 
-    running.finish().await;
+    this_command.finish().await;
     outcome
 }
 
