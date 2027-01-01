@@ -35,10 +35,12 @@ const GIVEN_ELSEWHERE = new Set([
 ]);
 
 /** Files with a call whose values are put together at run time, so their names cannot be read. */
-const VALUES_AT_RUN_TIME = [
+const VALUES_AT_RUN_TIME = new Set([
   // `problemText` passes on what the Rust side says about a problem.
   "lib/loraTraining.ts",
-];
+  // `known` reads the values out of the note itself; `runNotes.test.ts` checks that none is left open.
+  "lib/i18n/runNotes.ts",
+]);
 
 interface Call {
   site: string;
@@ -211,6 +213,6 @@ describe("the values of placeholders", () => {
     expect(files.length).toBeGreaterThan(500);
     const { problems, unread } = withoutValues(files, en);
     expect(problems, "the app shows {{name}} to the person here; give t() the value").toEqual([]);
-    expect(unread, "the names of the values cannot be read here; write them out in the call").toEqual(VALUES_AT_RUN_TIME);
+    expect(unread.filter((file) => !VALUES_AT_RUN_TIME.has(file)), "the names of the values cannot be read here; write them out in the call").toEqual([]);
   }, 60_000);
 });
