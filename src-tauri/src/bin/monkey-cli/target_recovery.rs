@@ -232,6 +232,25 @@ impl TargetRecovery {
         }
     }
 
+    /// Refuses a request that another model would answer. The app may have
+    /// started one at this address since the turn was sent, and the answer
+    /// would not say so. A server that does not tell what it serves is asked as
+    /// before.
+    pub async fn confirm_local(&self, client: &reqwest::Client) -> Result<(), String> {
+        let (ModelTargetSnapshot::ManagedLlama { model_path, .. }, Some(url)) =
+            (&self.target, &self.local_url)
+        else {
+            return Ok(());
+        };
+        if serves(client, url, model_path).await == Some(false) {
+            return Err(format!(
+                "Another model was started instead of {}.",
+                self.target.label()
+            ));
+        }
+        Ok(())
+    }
+
     async fn look(&self, client: &reqwest::Client) -> Local {
         let (
             ModelTargetSnapshot::ManagedLlama {
@@ -248,11 +267,7 @@ impl TargetRecovery {
                 Err(_) => Local::Silent,
             };
         };
-        let ask = |path: &str| {
-            let url = format!("{}{path}", url.trim_end_matches('/'));
-            egress::send(client.get(url).timeout(LOOK_TIMEOUT))
-        };
-        match ask("/health").await {
+        match ask(client, url, "/health").await {
             Ok(response) if response.status().is_success() => {}
             Ok(response) if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE => {
                 return Local::Loading
@@ -261,22 +276,12 @@ impl TargetRecovery {
         }
         // The app may have put another model at this address. llama-server says
         // which file it serves. The MLX endpoint does not, but lists the model's id.
-        let answer = |path: &'static str| async move {
-            let response = ask(path).await.ok()?;
-            response.json::<Value>().await.ok()
-        };
-        let props = answer("/props").await.unwrap_or_default();
-        if let Some(served) = props["model_path"].as_str() {
-            let file = |path: &str| std::fs::canonicalize(path).ok();
-            let same = served == model_path
-                || file(served).is_some_and(|served| Some(served) == file(model_path));
-            return if same {
-                Local::Ready
-            } else {
-                Local::Another
-            };
+        match serves(client, url, model_path).await {
+            Some(true) => return Local::Ready,
+            Some(false) => return Local::Another,
+            None => {}
         }
-        let models = answer("/v1/models").await.unwrap_or_default();
+        let models = answer(client, url, "/v1/models").await.unwrap_or_default();
         let listed = models["data"]
             .as_array()
             .is_some_and(|models| models.iter().any(|model| model["id"] == model_id.as_str()));
@@ -286,6 +291,29 @@ impl TargetRecovery {
             Local::Silent
         }
     }
+}
+
+async fn ask(
+    client: &reqwest::Client,
+    url: &str,
+    path: &str,
+) -> Result<reqwest::Response, reqwest::Error> {
+    let url = format!("{}{path}", url.trim_end_matches('/'));
+    egress::send(client.get(url).timeout(LOOK_TIMEOUT)).await
+}
+
+async fn answer(client: &reqwest::Client, url: &str, path: &str) -> Option<Value> {
+    ask(client, url, path).await.ok()?.json().await.ok()
+}
+
+/// Whether the llama-server at `url` serves this file, if it says so.
+async fn serves(client: &reqwest::Client, url: &str, model_path: &str) -> Option<bool> {
+    let props = answer(client, url, "/props").await?;
+    let served = props["model_path"].as_str()?;
+    let file = |path: &str| std::fs::canonicalize(path).ok();
+    Some(
+        served == model_path || file(served).is_some_and(|served| Some(served) == file(model_path)),
+    )
 }
 
 #[cfg(test)]
@@ -423,6 +451,49 @@ pub(crate) mod tests {
         drop(port);
         let (result, _) = recover(&local(&gone), FailedAt::NotUp).await;
         assert!(result.unwrap_err().contains("did not become ready"));
+    }
+
+    #[tokio::test]
+    async fn no_other_model_answers_for_the_one_of_the_turn() {
+        let client = egress::hardened().build().expect("client");
+        for (served, refused) in [("/models/other.gguf", true), ("/models/qwen.gguf", false)] {
+            let server = HttpFixture::spawn(move |head, _, _| {
+                if head.contains("/props") {
+                    return json_response(&json!({ "model_path": served }).to_string());
+                }
+                let event = json!({ "choices": [{ "delta": { "content": "Hello" } }] });
+                let body = format!("data: {event}\n\ndata: [DONE]\n\n");
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            })
+            .expect("the server");
+            let target = Target::Local {
+                base_url: server.base.clone(),
+                model: None,
+                native_ollama: false,
+            };
+            let options = ChatOptions {
+                quiet: true,
+                recovery: Some(Arc::new(local(&server.base))),
+                ..Default::default()
+            };
+            let result =
+                crate::chat::stream_turn_observed(&client, &target, &[], &[], &options, None).await;
+            match result {
+                Ok(reply) => assert!(!refused && reply.content == "Hello"),
+                Err(failure) => {
+                    assert!(refused, "{}", failure.message);
+                    assert_eq!(failure.at, FailedAt::Refused);
+                    assert!(
+                        failure.message.contains("Another model"),
+                        "{}",
+                        failure.message
+                    );
+                }
+            }
+        }
     }
 
     #[tokio::test]

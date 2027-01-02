@@ -439,6 +439,22 @@ pub async fn stream_turn_observed(
     options: &ChatOptions,
     observer: Option<DeltaObserver<'_>>,
 ) -> Result<TurnResult, TurnFailure> {
+    if let (
+        Target::Local {
+            native_ollama: false,
+            ..
+        },
+        Some(recovery),
+    ) = (target, &options.recovery)
+    {
+        recovery
+            .confirm_local(client)
+            .await
+            .map_err(|message| TurnFailure {
+                message,
+                at: FailedAt::Refused,
+            })?;
+    }
     let mut at = FailedAt::BeforeAnswer;
     stream_turn(client, target, messages, tools, options, observer, &mut at)
         .await

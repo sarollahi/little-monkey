@@ -184,6 +184,10 @@ pub struct LlamaState {
     /// would just surface llama-server's own "embeddings not enabled" error,
     /// so `server.rs` returns a clearer `501` up front instead.
     pub embeddings_enabled: bool,
+    ctx_size: u32,
+    /// The selected model was unloaded to make room for the model of a chat.
+    /// The app loads it again when it is needed.
+    released: bool,
 }
 
 impl Default for LlamaState {
@@ -201,6 +205,8 @@ impl Default for LlamaState {
             vision_enabled: false,
             status: "stopped".to_string(),
             embeddings_enabled: false,
+            ctx_size: 0,
+            released: false,
         }
     }
 }
@@ -295,15 +301,19 @@ fn find_llama_server_binary_for_app(app: &AppHandle) -> Result<String, String> {
 
 /// Emit a status event (`llama://status` or `embed://status`) to all windows
 /// with the current status snapshot.
-fn emit_status(
+fn emit_status<'a>(
     app: &AppHandle,
-    event_name: &str,
+    // None for a server that is not the selected one.
+    event_name: impl Into<Option<&'a str>>,
     status: &str,
     port: u16,
     model_path: &Option<String>,
     projector_path: &Option<String>,
     vision_enabled: bool,
 ) {
+    let Some(event_name) = event_name.into() else {
+        return;
+    };
     let _ = app.emit(
         event_name,
         json!({
@@ -451,7 +461,7 @@ fn drain_llama_stderr(stream: impl Read + Send + 'static, tail: Arc<Mutex<String
 async fn spawn_and_wait_healthy(
     app: &AppHandle,
     state: &std::sync::Mutex<LlamaState>,
-    event_name: &str,
+    event_name: Option<&str>,
     binary: &str,
     args: &[String],
     port: u16,
@@ -828,6 +838,188 @@ fn record_disposition(
     RecordDisposition::Kill(pid)
 }
 
+/// A chat server that is about to be started.
+struct ChatStart<'a> {
+    model_path: &'a str,
+    projector_path: Option<&'a str>,
+    ctx_size: u32,
+    gpu_layers: i32,
+    embeddings: bool,
+    /// llama-server's arguments for the adapter that the model is switched to.
+    adapter: &'a [String],
+    cards: Option<&'a crate::graphics_cards::CardPlacement>,
+}
+
+impl ChatStart<'_> {
+    fn args(&self, port: u16, alias: &str) -> Vec<String> {
+        let mut args = chat_server_args(
+            self.model_path,
+            self.projector_path,
+            port,
+            self.ctx_size,
+            self.gpu_layers,
+            self.embeddings,
+            alias,
+            self.cards,
+        );
+        args.extend_from_slice(self.adapter);
+        args
+    }
+
+    /// Every file that the server reads.
+    fn files(&self) -> Vec<&str> {
+        let adapter = self.adapter.iter().skip(1).map(String::as_str);
+        std::iter::once(self.model_path)
+            .chain(self.projector_path)
+            .chain(adapter)
+            .collect()
+    }
+
+    fn estimate(&self) -> u64 {
+        pool::estimate(self.model_path, self.projector_path, self.ctx_size)
+    }
+
+    fn binary(&self, app: &AppHandle) -> Result<String, String> {
+        match self.cards {
+            Some(cards) => Ok(cards.binary.to_string_lossy().into_owned()),
+            None => find_llama_server_binary_for_app(app),
+        }
+    }
+
+    /// Runs the server in `slot`. The selected one, which has an `event_name`, is
+    /// on [`CHAT_PORT`] if it can. One for a chat never is: whoever finds the
+    /// selected model stopped asks there, and another one must not answer.
+    async fn run(
+        &self,
+        app: &AppHandle,
+        slot: &Mutex<LlamaState>,
+        event_name: Option<&str>,
+        binary: &str,
+        launch: Option<pool::Launch>,
+    ) -> Result<(), String> {
+        // A parked model may intentionally hold the default port.
+        // Prefer 8090 when available, otherwise ask the OS for a free port.
+        // ponytail: nothing holds the port between this probe and llama-server's own
+        // bind, so a racing process can take it in between. That race already
+        // existed on the fixed port; the single retry further down is the whole
+        // mitigation, and a bind lock would cost more than it buys.
+        let mut port = CHAT_PORT;
+        // The port the user was denied, for the error message: the one this start
+        // wanted first, not whichever fallback failed last.
+        let mut taken_port: Option<u16> = None;
+        if event_name.is_none() {
+            port = free_loopback_port()?;
+        } else if port_occupied(port).await {
+            taken_port = Some(port);
+            port = free_loopback_port()?;
+        }
+
+        let startup_alias = fresh_server_alias();
+
+        // At most two attempts: the only start failure another port can fix is a
+        // refused bind, and if a freshly allocated port is taken too, that is a
+        // machine problem rather than a race worth looping over.
+        let mut retried = false;
+        loop {
+            slot.lock().map_err(|e| e.to_string())?.port = port;
+            match spawn_and_wait_healthy(
+                app,
+                slot,
+                event_name,
+                binary,
+                &self.args(port, &startup_alias),
+                port,
+                self.model_path,
+                self.projector_path,
+                &startup_alias,
+                self.cards.map(|cards| cards.picture_card()),
+            )
+            .await
+            {
+                Ok(()) => break,
+                Err(error) if failure_is_port_bind(&error) && !retried => {
+                    retried = true;
+                    taken_port.get_or_insert(port);
+                    port = free_loopback_port()?;
+                }
+                // The user used to get the whole llama.cpp log with a bind refusal
+                // buried at the end of it. Say what happened first; keep the tail.
+                // Deliberately not claiming *why* the second attempt failed: it may
+                // have been the model, not the port.
+                Err(error) => {
+                    return Err(match taken_port {
+                        Some(taken) => format!(
+                            "Port {taken} was already in use, so the app started llama-server on port \
+                             {port} instead. That did not work either — llama-server \
+                             reported:\n{error}"
+                        ),
+                        None => error,
+                    });
+                }
+            }
+        }
+
+        let mut server = slot.lock().map_err(|e| e.to_string())?;
+        server.estimated_bytes = self.estimate();
+        server.pid_record = pid_record(&server);
+        server.alias = Some(startup_alias);
+        server.launch = launch;
+        server.embeddings_enabled = self.embeddings;
+        server.ctx_size = self.ctx_size;
+        Ok(())
+    }
+}
+
+/// What every start of a chat server checks first. The caller holds the pool's
+/// gate.
+async fn before_start(app: &AppHandle, state: &AppState) -> Result<(), String> {
+    // On a Mac the trainer and `llama.cpp` fit next to each other.
+    if !cfg!(target_os = "macos") {
+        app.state::<crate::m3_commands::M3CommandState>()
+            .mlx_ownership
+            .refuse_during_training()?;
+    }
+    if state.chat_pool.first_start() {
+        reap_recorded_chat_servers(app).await;
+    }
+    Ok(())
+}
+
+async fn adapter_arguments(app: &AppHandle, model_path: &str) -> Result<Vec<String>, String> {
+    let data = app.profile_data_dir().map_err(|error| error.to_string())?;
+    let model = PathBuf::from(model_path);
+    tokio::task::spawn_blocking(move || crate::lora_training::llama_arguments(&data, &model))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+async fn verify_for_start(
+    app: &AppHandle,
+    model_path: &str,
+    projector_path: Option<&str>,
+) -> Result<(), String> {
+    let path = PathBuf::from(model_path);
+    tokio::task::spawn_blocking(move || {
+        crate::model_sources::verify_managed_model_for_runtime(&path)
+    })
+    .await
+    .map_err(|error| format!("Managed model verification task failed: {error}"))??;
+    if let Some(projector) = projector_path {
+        crate::models::verify_projector_for_runtime(app, model_path, projector)?;
+    }
+    Ok(())
+}
+
+fn refuse_embeddings_with_projector(
+    embeddings: bool,
+    projector_path: &Option<String>,
+) -> Result<(), String> {
+    if embeddings && projector_path.is_some() {
+        return Err("A multimodal projector cannot be used when the chat server is started in embedding mode".to_string());
+    }
+    Ok(())
+}
+
 /// Start the chat `llama-server` process for the given model, waiting for it
 /// to report healthy (or fail/time out). `ctx_size` is optional — omit it
 /// (as every normal "Start" click does) to auto-size the context window from
@@ -845,42 +1037,15 @@ pub async fn llama_start(
     gpu_layers: i32,
     embeddings: bool,
 ) -> Result<u32, String> {
-    if embeddings && projector_path.is_some() {
-        return Err("A multimodal projector cannot be used when the chat server is started in embedding mode".to_string());
-    }
+    refuse_embeddings_with_projector(embeddings, &projector_path)?;
     let pool = &state.chat_pool;
     let _gate = pool.gate.lock().await;
-    // On a Mac the trainer and `llama.cpp` fit next to each other.
-    if !cfg!(target_os = "macos") {
-        app.state::<crate::m3_commands::M3CommandState>()
-            .mlx_ownership
-            .refuse_during_training()?;
-    }
-    if pool.first_start() {
-        reap_recorded_chat_servers(&app).await;
-    }
+    before_start(&app, &state).await?;
     let resolved_ctx_size = resolve_ctx_size(ctx_size, Path::new(&model_path));
-    let adapter = {
-        let data = app.profile_data_dir().map_err(|error| error.to_string())?;
-        let model = PathBuf::from(&model_path);
-        tokio::task::spawn_blocking(move || crate::lora_training::llama_arguments(&data, &model))
-            .await
-            .map_err(|error| error.to_string())??
-    };
+    let adapter = adapter_arguments(&app, &model_path).await?;
     // A warm switch only changes routing to an existing verified child.
     // Every new process must verify the payload before it can be spawned.
-    let verify = || async {
-        let path = PathBuf::from(&model_path);
-        tokio::task::spawn_blocking(move || {
-            crate::model_sources::verify_managed_model_for_runtime(&path)
-        })
-        .await
-        .map_err(|error| format!("Managed model verification task failed: {error}"))??;
-        if let Some(projector) = projector_path.as_deref() {
-            crate::models::verify_projector_for_runtime(&app, &model_path, projector)?;
-        }
-        Ok::<(), String>(())
-    };
+    let verify = || verify_for_start(&app, &model_path, projector_path.as_deref());
     let placement = crate::graphics_cards::placement_for_start(app.path().resource_dir().ok());
     let candidate = pool.has_candidate(&model_path) && adapter.is_empty();
     let cards = if candidate {
@@ -890,22 +1055,19 @@ pub async fn llama_start(
         verified?;
         cards?
     };
-    let args = chat_server_args(
-        &model_path,
-        projector_path.as_deref(),
-        0,
-        resolved_ctx_size,
+    let start = ChatStart {
+        model_path: &model_path,
+        projector_path: projector_path.as_deref(),
+        ctx_size: resolved_ctx_size,
         gpu_layers,
         embeddings,
-        "",
-        cards.as_ref(),
-    );
-    let mut files = vec![model_path.as_str()];
-    files.extend(projector_path.as_deref());
+        adapter: &adapter,
+        cards: cards.as_ref(),
+    };
     // An adapter may have changed in place. Start a newly verified process
     // for adapted models instead of reusing an old adapter.
     let launch = if adapter.is_empty() {
-        pool::Launch::new(args, &files)
+        pool::Launch::new(start.args(0, ""), &start.files())
     } else {
         None
     };
@@ -930,10 +1092,7 @@ pub async fn llama_start(
     if candidate {
         verify().await?;
     }
-    let binary = match cards.as_ref() {
-        Some(cards) => cards.binary.to_string_lossy().into_owned(),
-        None => find_llama_server_binary_for_app(&app)?,
-    };
+    let binary = start.binary(&app)?;
 
     let starting = LlamaState {
         status: "starting".into(),
@@ -941,13 +1100,13 @@ pub async fn llama_start(
         ..Default::default()
     };
     pool.park(&app, &state, starting);
-    let incoming = pool::estimate(&model_path, projector_path.as_deref(), resolved_ctx_size);
     let fits = pool
         .trim(
-            &app,
-            incoming,
+            Some(&app),
+            start.estimate(),
             pool::free_vram(cards.as_ref()),
             Some(&model_path),
+            0,
         )
         .await;
     record_chat_servers(&app, &state);
@@ -965,88 +1124,174 @@ pub async fn llama_start(
         return Err("Another local model is still processing a request. Wait for it to finish before loading this model.".into());
     }
 
-    // A parked model may intentionally hold the default port.
-    // Prefer 8090 when available, otherwise ask the OS for a free port.
-    // ponytail: nothing holds the port between this probe and llama-server's own
-    // bind, so a racing process can take it in between. That race already
-    // existed on the fixed port; the single retry further down is the whole
-    // mitigation, and a bind lock would cost more than it buys.
-    let mut port = CHAT_PORT;
-    // The port the user was denied, for the error message: the one this start
-    // wanted first, not whichever fallback failed last.
-    let mut taken_port: Option<u16> = None;
-    if port_occupied(port).await {
-        taken_port = Some(port);
-        port = free_loopback_port()?;
-    }
-
-    let startup_alias = fresh_server_alias();
-
-    // At most two attempts: the only start failure another port can fix is a
-    // refused bind, and if a freshly allocated port is taken too, that is a
-    // machine problem rather than a race worth looping over.
-    let mut retried = false;
-    loop {
-        state.llama.lock().map_err(|e| e.to_string())?.port = port;
-        let mut args = chat_server_args(
-            &model_path,
-            projector_path.as_deref(),
-            port,
-            resolved_ctx_size,
-            gpu_layers,
-            embeddings,
-            &startup_alias,
-            cards.as_ref(),
-        );
-        args.extend_from_slice(&adapter);
-
-        match spawn_and_wait_healthy(
-            &app,
-            &state.llama,
-            "llama://status",
-            &binary,
-            &args,
-            port,
-            &model_path,
-            projector_path.as_deref(),
-            &startup_alias,
-            cards.as_ref().map(|cards| cards.picture_card()),
-        )
-        .await
-        {
-            Ok(()) => break,
-            Err(error) if failure_is_port_bind(&error) && !retried => {
-                retried = true;
-                taken_port.get_or_insert(port);
-                port = free_loopback_port()?;
-            }
-            // The user used to get the whole llama.cpp log with a bind refusal
-            // buried at the end of it. Say what happened first; keep the tail.
-            // Deliberately not claiming *why* the second attempt failed: it may
-            // have been the model, not the port.
-            Err(error) => {
-                return Err(match taken_port {
-                    Some(taken) => format!(
-                        "Port {taken} was already in use, so the app started llama-server on port \
-                         {port} instead. That did not work either — llama-server \
-                         reported:\n{error}"
-                    ),
-                    None => error,
-                });
-            }
-        }
-    }
-
-    {
-        let mut server = state.llama.lock().map_err(|e| e.to_string())?;
-        server.estimated_bytes = incoming;
-        server.pid_record = pid_record(&server);
-        server.alias = Some(startup_alias);
-        server.launch = launch;
-    }
+    start
+        .run(&app, &state.llama, Some("llama://status"), &binary, launch)
+        .await?;
     record_chat_servers(&app, &state);
 
     Ok(resolved_ctx_size)
+}
+
+/// Where a chat's own model answers.
+#[derive(serde::Serialize)]
+pub struct ServedChatModel {
+    port: u16,
+    ctx_size: u32,
+    vision_enabled: bool,
+}
+
+impl ServedChatModel {
+    fn of(server: &LlamaState) -> Self {
+        Self {
+            port: server.port,
+            ctx_size: server.ctx_size,
+            vision_enabled: server.vision_enabled,
+        }
+    }
+}
+
+/// The selected server, if it is up with this model.
+fn selected_serves(state: &AppState, model_path: &str) -> Option<ServedChatModel> {
+    let mut selected = state.llama.lock().ok()?;
+    let up = selected.status == "ready"
+        && selected.model_path.as_deref() == Some(model_path)
+        && pool::is_running(&mut selected);
+    up.then(|| ServedChatModel::of(&selected))
+}
+
+/// Makes sure that exactly this model answers for a chat that has chosen it, next
+/// to the model that is selected in the app. It uses a server that has the model
+/// loaded already, or starts one of its own. For the memory it unloads idle
+/// models, the selected one last, and never one that a running answer needs.
+#[tauri::command]
+pub async fn llama_serve(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model_path: String,
+    projector_path: Option<String>,
+    gpu_layers: i32,
+    embeddings: bool,
+) -> Result<ServedChatModel, String> {
+    refuse_embeddings_with_projector(embeddings, &projector_path)?;
+    let pool = &state.chat_pool;
+    let _gate = pool.gate.lock().await;
+    if let Some(served) = selected_serves(&state, &model_path) {
+        return Ok(served);
+    }
+    before_start(&app, &state).await?;
+    let adapter = adapter_arguments(&app, &model_path).await?;
+    let mut start = ChatStart {
+        model_path: &model_path,
+        projector_path: projector_path.as_deref(),
+        ctx_size: resolve_ctx_size(None, Path::new(&model_path)),
+        gpu_layers,
+        embeddings,
+        adapter: &adapter,
+        cards: None,
+    };
+    if let Some(served) = pool.serve_again(&model_path, &start.files()) {
+        return Ok(served);
+    }
+    let (verified, cards) = tokio::join!(
+        verify_for_start(&app, &model_path, projector_path.as_deref()),
+        crate::graphics_cards::placement_for_start(app.path().resource_dir().ok()),
+    );
+    verified?;
+    let cards = cards?;
+    start.cards = cards.as_ref();
+    let binary = start.binary(&app)?;
+
+    let mut vram = pool::free_vram(start.cards);
+    loop {
+        let beside = match state.llama.lock() {
+            Ok(selected) if selected.process.is_some() => selected.estimated_bytes.max(1),
+            _ => 0,
+        };
+        let fits = pool
+            .trim(
+                Some(&app),
+                start.estimate(),
+                vram,
+                Some(&model_path),
+                beside,
+            )
+            .await;
+        if fits {
+            break;
+        }
+        if !release_selected(&app, &state).await {
+            record_chat_servers(&app, &state);
+            return Err("There is not enough memory for this model next to the ones that are in use. Wait until the other answers have finished, or choose a smaller model.".into());
+        }
+        if vram.is_some() {
+            vram = pool::current_vram(&app).await;
+        }
+    }
+    record_chat_servers(&app, &state);
+
+    let launch = pool::Launch::new(start.args(0, ""), &start.files());
+    start
+        .run(&app, pool.starting(), None, &binary, launch)
+        .await?;
+    let served = pool.add_started(&app);
+    record_chat_servers(&app, &state);
+    Ok(served)
+}
+
+/// Unloads the selected model if nothing uses it. Returns false if it stays.
+async fn release_selected(app: &AppHandle, state: &AppState) -> bool {
+    let (port, path) = match state.llama.lock() {
+        Ok(selected) if selected.status == "ready" && selected.process.is_some() => (
+            selected.port,
+            selected.model_path.clone().unwrap_or_default(),
+        ),
+        _ => return false,
+    };
+    if state.chat_pool.is_held(&path) || !pool::idle(port).await {
+        return false;
+    }
+    let Ok(mut selected) = state.llama.lock() else {
+        return false;
+    };
+    let released = LlamaState {
+        released: true,
+        ..Default::default()
+    };
+    pool::terminate(std::mem::replace(&mut *selected, released));
+    drop(selected);
+    emit_status(
+        app,
+        "llama://status",
+        "stopped",
+        CHAT_PORT,
+        &None,
+        &None,
+        false,
+    );
+    true
+}
+
+/// The port on which this model answers now, selected in the app or loaded for a
+/// chat.
+#[tauri::command]
+pub fn llama_serving(state: State<'_, AppState>, model_path: String) -> Option<u16> {
+    selected_serves(&state, &model_path)
+        .map(|served| served.port)
+        .or_else(|| state.chat_pool.port_of(&model_path))
+}
+
+/// Says which local models the running work of this window needs, all of them each
+/// time. They are not unloaded to make room for another.
+#[tauri::command]
+pub fn local_models_hold(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) {
+    let app = window.app_handle();
+    state.chat_pool.hold(window.label(), paths, |label| {
+        app.get_webview_window(label).is_some()
+    });
 }
 
 /// Explicit Stop releases both selected and parked chat models.
@@ -1071,6 +1316,7 @@ pub async fn llama_stop(app: AppHandle, state: State<'_, AppState>) -> Result<()
     llama.projector_path = None;
     llama.vision_enabled = false;
     llama.embeddings_enabled = false;
+    llama.released = false;
     let _ = app.emit(
         "llama://status",
         json!({
@@ -1095,6 +1341,7 @@ pub fn llama_status(state: State<'_, AppState>) -> Result<serde_json::Value, Str
         "projector_path": llama.projector_path,
         "vision_enabled": llama.vision_enabled,
         "embeddings_enabled": llama.embeddings_enabled,
+        "released": llama.released,
     }))
 }
 
@@ -1128,7 +1375,7 @@ pub async fn embed_server_start(
     spawn_and_wait_healthy(
         &app,
         &state.embed_llama,
-        "embed://status",
+        Some("embed://status"),
         &binary,
         &args,
         EMBED_PORT,
