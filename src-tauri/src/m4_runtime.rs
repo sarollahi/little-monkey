@@ -3,7 +3,7 @@
 //! same adapters can be used by the desktop app and the resident CLI daemon.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -129,7 +129,7 @@ pub(crate) fn protect_file(path: &Path) -> Result<(), String> {
 
 fn sync_directory(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
-    File::open(path)
+    fs::File::open(path)
         .and_then(|file| file.sync_all())
         .map_err(|e| format!("sync {}: {e}", path.display()))?;
     #[cfg(not(unix))]
