@@ -19,7 +19,6 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -32,8 +31,6 @@ use crate::{agent_worktrees::strip_verbatim, workspace, AppState};
 const TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// Cargo and Go report on their output, so all of it has to fit.
 const OUTPUT_CAP: usize = 16 * 1024 * 1024;
-/// How long the app waits for the runs it stops when it is closed.
-const QUIT_LIMIT: Duration = Duration::from_secs(5);
 /// How much of its output is shown when a tool ended without a report.
 const SHOWN_OUTPUT: usize = 8_000;
 
@@ -224,61 +221,6 @@ pub struct RunReport {
     pub duration_ms: u64,
 }
 
-/// The ids of the runs there are, so that none goes on after the app was closed.
-#[derive(Default)]
-pub struct TestRuns {
-    ids: Mutex<BTreeSet<String>>,
-    ended: Condvar,
-}
-
-impl TestRuns {
-    fn begin(&self, id: &str) -> Running<'_> {
-        let mut ids = self.ids.lock().unwrap_or_else(PoisonError::into_inner);
-        ids.insert(id.to_string());
-        Running {
-            runs: self,
-            id: id.to_string(),
-        }
-    }
-}
-
-struct Running<'a> {
-    runs: &'a TestRuns,
-    id: String,
-}
-
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        let mut ids = self.runs.ids.lock().unwrap_or_else(PoisonError::into_inner);
-        ids.remove(&self.id);
-        self.runs.ended.notify_all();
-    }
-}
-
-/// Stops every run because the app quits, and returns at once, so that the rest of
-/// the app can end meanwhile.
-pub fn stop_all_for_quit(state: &AppState) {
-    let ids = state.test_runs.ids.lock();
-    let ids = ids.unwrap_or_else(PoisonError::into_inner);
-    let Ok(mut stops) = state.tool_cancel.lock() else {
-        return;
-    };
-    for id in ids.iter() {
-        // A run that has not started its program yet finds this when it does.
-        stops.entry(id.clone()).or_default().notify_one();
-    }
-}
-
-/// Waits until what [`stop_all_for_quit`] stopped has ended.
-pub fn wait_for_all_to_end(state: &AppState) {
-    let ids = state.test_runs.ids.lock();
-    let ids = ids.unwrap_or_else(PoisonError::into_inner);
-    let _ = state
-        .test_runs
-        .ended
-        .wait_timeout_while(ids, QUIT_LIMIT, |ids| !ids.is_empty());
-}
-
 /// The tests of the open folder.
 #[tauri::command]
 pub async fn test_list_find(state: tauri::State<'_, AppState>) -> Result<TestList, String> {
@@ -321,7 +263,7 @@ async fn run(
     if run_id.is_empty() {
         return Err("A test run needs an id".to_string());
     }
-    let _running = state.test_runs.begin(run_id);
+    let running = state.running_commands.begin().await;
     let folder = root.to_path_buf();
     let found = tokio::task::spawn_blocking(move || find::find(&folder))
         .await
@@ -363,6 +305,7 @@ async fn run(
             cancel_key: run_id,
             turn_id: None,
         },
+        &running,
         projector,
     )
     .await;

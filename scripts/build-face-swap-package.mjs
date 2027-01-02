@@ -89,6 +89,16 @@ function run() {
   if (downloadUrl && !downloadUrl.startsWith("https://")) {
     throw new Error("FACE_SWAP_DOWNLOAD_URL must use HTTPS for Runtime Hub catalogs");
   }
+  // App 1.14.0 checks the version only after the download, when it adds the tool.
+  if (downloadUrl && !/^[A-Za-z0-9._-]{1,64}$/.test(VERSION)) {
+    throw new Error(`FACE_SWAP_VERSION must be 1 to 64 letters, digits, dots, dashes or underscores: ${VERSION}`);
+  }
+  // App 1.14.0 refuses a catalog without a date. The signature covers the date,
+  // so it cannot be added afterwards.
+  const publishedAtMs = Number(process.env.SOURCE_DATE_EPOCH ?? 0) * 1000;
+  if (downloadUrl && !(Number.isSafeInteger(publishedAtMs) && publishedAtMs > 0)) {
+    throw new Error("SOURCE_DATE_EPOCH must be the publication time in seconds when publishing a managed catalog");
+  }
   const modelRoot = requiredDirectory("FACE_SWAP_MODEL_ROOT", process.env.FACE_SWAP_MODEL_ROOT);
   const modelLicense = requiredFile(
     "FACE_SWAP_MODEL_LICENSE_FILE",
@@ -203,7 +213,7 @@ function run() {
       downloadUrl: downloadUrl ?? "",
       sha256: sha256File(BINARY),
       sizeBytes,
-      publishedAtMs: Number(process.env.SOURCE_DATE_EPOCH ?? 0) * 1000,
+      publishedAtMs,
       compatibilityNote: "NON-COMMERCIAL USE ONLY: public InsightFace weights are licensed for non-commercial academic research. Separate permission is required for commercial use.",
       metadata: {
         engine: "ghost-3_256",
