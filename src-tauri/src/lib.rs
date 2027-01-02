@@ -496,6 +496,7 @@ pub mod profiles;
 use crate::profiles::ProfileScopedPaths;
 pub mod profile_store;
 mod run_commands;
+pub mod running_commands;
 // `pub` so a future `monkey-cli` `task schedule` subcommand could reuse
 // `validate_cron_impl`/`next_occurrences_impl` directly, the same
 // AppHandle-free-core reasoning as every other module above — no such
@@ -601,8 +602,6 @@ pub struct AppState {
     /// segmenter. Not diffusion and not the engine: a separate program
     /// speaking `studio_tools`' small HTTP contract.
     pub studio_tool: studio_tools::StudioToolState,
-    /// The runs of the Tests panel.
-    pub test_runs: test_list::TestRuns,
     pub llama: std::sync::Mutex<llama::LlamaState>,
     pub chat_pool: llama::pool::ChatPool,
     /// The loopback OpenAI endpoint in front of the MLX runtime, when an MLX
@@ -641,6 +640,8 @@ pub struct AppState {
     /// after the tool call returns, and what gives `shell_output`/`shell_kill`
     /// something to address later. Killed on app shutdown.
     pub background_shell: background_shell::BackgroundShellManager,
+    /// The commands that the app waits for. See `running_commands.rs`.
+    pub running_commands: running_commands::RunningCommands,
     pub permissions: permissions::PermissionState,
     /// Cancellation handles for in-flight `providers_stream_chat` requests,
     /// keyed by `request_id` — see `providers::providers_cancel_chat`.
@@ -892,7 +893,6 @@ impl Default for AppState {
             generation_engine: Default::default(),
             mlx_chat: Default::default(),
             studio_tool: Default::default(),
-            test_runs: Default::default(),
             llama: Default::default(),
             chat_pool: Default::default(),
             embed_llama: std::sync::Mutex::new(llama::LlamaState::for_embeddings()),
@@ -902,6 +902,7 @@ impl Default for AppState {
             workspace_roots: Default::default(),
             terminal: Default::default(),
             background_shell: Default::default(),
+            running_commands: Default::default(),
             permissions: Default::default(),
             stream_cancels: Default::default(),
             checkpoints: Default::default(),
@@ -2519,7 +2520,10 @@ pub fn run() {
                 .studio_tool
                 .end_all_for_quit();
             let vdn_worker = studio_vdn::end_for_quit();
-            test_list::stop_all_for_quit(app_handle.state::<AppState>().inner());
+            app_handle
+                .state::<AppState>()
+                .running_commands
+                .end_all_for_quit();
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();
@@ -2551,7 +2555,7 @@ pub fn run() {
             state.background_shell.kill_all();
             tauri::async_runtime::block_on(mcp::disconnect_all(state.inner()));
             llama::stop_all_blocking(state.inner());
-            test_list::wait_for_all_to_end(state.inner());
+            state.running_commands.wait_for_all_to_end();
             vdn_worker.wait();
             studio_tools.wait();
             // Last: a Studio job that loses its engine is marked as failed, and the
