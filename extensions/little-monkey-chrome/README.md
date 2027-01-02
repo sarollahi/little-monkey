@@ -40,10 +40,27 @@ The panel connects its chat to tabs: with **Connect this tab**, or by itself wit
 - When the app's program or the worker starts anew, `background.js` tells it which sessions the browser has, and a step waits for that for a few seconds. `last-chat.js` keeps what the panel offers after the browser was closed.
 - **Disconnect**, a closed tab and a closed browser end the connection. The next message is told so once, and the chat is like any other again.
 
-- `model-choice.js` shows the models that the app sends along with what the panel shows (`chatModels.ts`), and passes on what the user picks.
+- `model-choice.js` shows the models that the app sends along with what the panel shows (`chatModels.ts`), and passes on what the user picks. The choice is the chat's: another panel, the other chats and the app keep their model. A browser window has one panel, so two tabs that need two models at the same time go into two windows. What the app and the extension say to each other about it is below.
 
 - `approval.js` answers the agent's questions about steps in web pages. The browser is paired with a code from the app's window, and signs each answer. `chrome_approvals.rs` says why, and checks it.
 
 - `recorder.js` writes down what the user does in the connected tabs, `workflow.js` lets them look it over, and `browserWorkflow.ts` makes a recipe of it. `browser_sites` in a recipe is what gives a run without a chat the browser at all, and only for those hosts.
+
+### What the panel and the app say about the model
+
+Each panel has an id of its own, `panel`. What it shows arrives as `views[panel]`, and `choice` in it is about the chat of that panel:
+
+| Field | Meaning |
+| --- | --- |
+| `models` | `{ key, name, where, group }` for each model; `where` is `local` or `cloud` |
+| `model` | The `key` of the one that answers in this chat, or `null` if there is none or it was removed |
+| `loading` | It is a local model that is loading |
+| `efforts`, `effort` | The levels that can be set for it, and the one that is |
+| `own` | Since 1.17.0: `true` if the chat has its own choice, `false` if it follows the app |
+| `app` | Since 1.17.0: `{ name, where }` of the app's model, or `null` |
+
+The panel sends `{ type: "panel", step: { panel, chat, op, choice } }`. `op: "model"` takes a `key`, or `null` to follow the app again. `op: "effort"` takes a level, or `null` to leave it to the model. `chat` is `null` before the first message; the app then keeps the choice for the chat that this message begins. Why a model cannot answer is in `failed` of the view.
+
+Older copies work with a newer app and the other way round. An older extension ignores `own` and `app`, and what the user picks is for that chat only. An older app does not send them, has one choice for all chats, and ignores `null` as a model.
 
 The question in the popup is no such chat. It takes the text of the page along once.

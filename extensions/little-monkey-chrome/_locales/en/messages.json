@@ -142,6 +142,14 @@
   "chooseModel": {
     "message": "Choose a model"
   },
+  "sameAsApp": {
+    "message": "Same as the app: $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
   "noModel": {
     "message": "No model yet. Add one in Little Monkey."
   },

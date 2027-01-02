@@ -137,11 +137,16 @@ function selectInApp(choice: ModelChoice): Promise<void> {
  *
  * A local model is loaded right away, and the promise settles when it is ready.
  */
-export async function chooseModel(sessionId: string | null | undefined, choice: ModelChoice): Promise<void> {
+export function chooseModel(sessionId: string | null | undefined, choice: ModelChoice): Promise<void> {
   if (!sessionId) return selectInApp(choice);
+  return pickModel(choice, (target) => useSessionStore.getState().setSessionModelTarget(sessionId, target));
+}
+
+/** The same for a chat that does not exist yet: `keep` gets its model. */
+export async function pickModel(choice: ModelChoice, keep: (target: ModelTargetSnapshot) => void): Promise<void> {
   const target = snapshotOf(choice) ?? await findModel(choice);
   const first = appModelKey() === null;
-  useSessionStore.getState().setSessionModelTarget(sessionId, target);
+  keep(target);
   if (first) return selectInApp(choice);
   const store = useModelStore.getState();
   if (choice.kind === "local") await store.serveLocal(choice.model);
@@ -187,11 +192,17 @@ export async function makeAppModel(sessionId: string): Promise<void> {
 
 /** Sets how hard the model thinks in this chat, which then keeps its model. */
 export function chooseEffort(sessionId: string, effort: EffortLevel | null): void {
+  const target = withEffort(ownModelOf(sessionId), effort);
+  if (target) useSessionStore.getState().setSessionModelTarget(sessionId, target);
+}
+
+/** `own`, or else the app's model, with another effort. */
+export function withEffort(own: ModelTargetSnapshot | null, effort: EffortLevel | null): ModelTargetSnapshot | null {
   const state = useModelStore.getState();
-  const target = ownModelOf(sessionId) ?? findActiveModelTarget(buildModelTargetInventory(state), state);
-  if (!target) return;
+  const target = own ?? findActiveModelTarget(buildModelTargetInventory(state), state);
+  if (!target) return null;
   const { effort: _before, ...rest } = target;
-  useSessionStore.getState().setSessionModelTarget(sessionId, effort ? { ...rest, effort } : rest);
+  return effort ? { ...rest, effort } : rest;
 }
 
 /** How far the local model at `path` is, be it the one selected in the app or one

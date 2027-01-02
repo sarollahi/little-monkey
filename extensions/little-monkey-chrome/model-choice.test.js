@@ -8,7 +8,7 @@ const models = [
   { key: "ollama:small", name: "small", where: "local", group: "Ollama" },
   { key: "provider:openai:gpt", name: "gpt", where: "cloud", group: "OpenAI" },
 ];
-const text = (key) => key;
+const text = (key, ...values) => [key, ...values].join(" ");
 const tell = vi.fn();
 const find = (id) => document.getElementById(id);
 let show;
@@ -41,6 +41,38 @@ it("passes the choice on and leaves the list alone while nothing changes", () =>
   find("effort").value = "";
   find("effort").dispatchEvent(new Event("change"));
   expect(tell).toHaveBeenCalledWith("effort", { choice: null });
+});
+
+it("lets the chat follow the app again, and says where that model runs", () => {
+  const choice = { models, model: "ollama:small", loading: false, efforts: [], effort: null, own: true, app: { name: "gpt", where: "cloud" } };
+  show(choice);
+  const [follow] = find("model").options;
+  expect([follow.value, follow.textContent]).toEqual(["", "sameAsApp gpt · inTheCloud"]);
+  expect(find("model").value).toBe("ollama:small");
+  find("model").value = "";
+  find("model").dispatchEvent(new Event("change"));
+  expect(tell).toHaveBeenCalledWith("model", { choice: null });
+
+  show({ ...choice, model: "provider:openai:gpt", own: false });
+  expect(find("model").selectedOptions[0]).toBe(find("model").options[0]);
+  // The same model, chosen for this chat, is another choice.
+  find("model").value = "provider:openai:gpt";
+  find("model").dispatchEvent(new Event("change"));
+  expect(tell).toHaveBeenLastCalledWith("model", { choice: "provider:openai:gpt" });
+});
+
+it("does not show another model in place of one that is gone", () => {
+  show({ models, model: null, loading: false, efforts: [], effort: null, own: true, app: { name: "gpt", where: "cloud" } });
+  expect(find("model").selectedOptions[0].textContent).toBe("chooseModel");
+  expect([...find("model").options].filter(({ disabled }) => disabled)).toHaveLength(1);
+  find("model").value = "";
+  find("model").dispatchEvent(new Event("change"));
+  expect(tell).toHaveBeenCalledWith("model", { choice: null });
+});
+
+it("offers no way back to an app that has one choice for all chats", () => {
+  show({ models, model: "ollama:small", loading: false, efforts: [], effort: null });
+  expect([...find("model").options].map(({ value }) => value)).toEqual(models.map(({ key }) => key));
 });
 
 it("shows that there is no model yet, and nothing when the app does not say", () => {

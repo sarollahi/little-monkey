@@ -1,8 +1,13 @@
 /**
- * Which model answers. The app has the models and the choice; this shows both
- * and passes on what the user picks. All chats of the app share the choice.
+ * Which model answers in this chat. The app has the models and the choice; this
+ * shows both and passes on what the user picks. Each chat has its own choice, or
+ * follows the model of the app. An app before that had one choice for all chats,
+ * and then says nothing about `own` and `app`.
  */
 const EFFORTS = { low: "effortLow", medium: "effortMedium", high: "effortHigh", xhigh: "effortExtra", max: "effortMost" };
+
+/** The value of the line that stands there while no model is chosen. */
+const NONE = "none";
 
 function option(value, label) {
   const made = document.createElement("option");
@@ -31,7 +36,10 @@ export function mountChoice(text, tell) {
   effort.setAttribute("aria-label", text("effort"));
   let drawn = "";
 
-  model.addEventListener("change", () => void tell("model", { choice: model.value }));
+  // Whether the page leaves this computer is what the user has to know.
+  const place = (where) => (where === "local" ? text("onThisComputer") : text("inTheCloud"));
+
+  model.addEventListener("change", () => void tell("model", { choice: model.value || null }));
   effort.addEventListener("change", () => void tell("effort", { choice: effort.value || null }));
 
   return (choice) => {
@@ -43,14 +51,18 @@ export function mountChoice(text, tell) {
     drawn = next;
     model.replaceChildren(...grouped(choice.models).map(({ where, group, models }) => {
       const made = document.createElement("optgroup");
-      // Whether the page leaves this computer is what the user has to know.
-      const place = where === "local" ? text("onThisComputer") : text("inTheCloud");
-      made.label = [group, place].filter(Boolean).join(" · ");
+      made.label = [group, place(where)].filter(Boolean).join(" · ");
       made.append(...models.map(({ key, name }) => option(key, name)));
       return made;
     }));
-    if (!choice.model) model.prepend(option("", choice.models.length ? text("chooseModel") : text("noModel")));
-    model.value = choice.model ?? "";
+    if (choice.app) model.prepend(option("", `${text("sameAsApp", choice.app.name)} · ${place(choice.app.where)}`));
+    const follows = choice.own === false && choice.app;
+    if (!choice.model && !follows) {
+      const none = option(NONE, choice.models.length ? text("chooseModel") : text("noModel"));
+      none.disabled = true;
+      model.prepend(none);
+    }
+    model.value = follows ? "" : choice.model ?? NONE;
     model.disabled = choice.models.length === 0;
     model.toggleAttribute("aria-busy", choice.loading);
     effort.hidden = choice.efforts.length === 0;
