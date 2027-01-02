@@ -759,6 +759,9 @@ pub struct ResourceController {
     /// workload may run, which is what makes this the right place for it.
     #[cfg(windows)]
     spawn_job: Option<crate::sandbox_windows::JobConfinement>,
+    /// See [`Self::with_inner_sandbox`].
+    #[cfg(windows)]
+    inner_sandbox: bool,
 }
 
 enum Backend {
@@ -813,7 +816,31 @@ impl ResourceController {
             found_breach: None,
             #[cfg(windows)]
             spawn_job: None,
+            #[cfg(windows)]
+            inner_sandbox: false,
         }
+    }
+
+    /// For a workload that starts programs with a sandbox of their own, as Cypress
+    /// does with its browser.
+    ///
+    /// On Windows that sandbox is a job too, and no job can be made inside one with
+    /// limits on the desktop: the browser ends before it shows anything. So this
+    /// workload is spawned without those limits. Every bound on its memory, its
+    /// processes and its time stays, and so does the end of its whole tree.
+    ///
+    /// Only for what the user starts. The limits keep a program away from the
+    /// windows and the clipboard of the user, which an agent's must not reach.
+    #[must_use]
+    pub fn with_inner_sandbox(self) -> Self {
+        #[cfg(windows)]
+        let this = ResourceController {
+            inner_sandbox: true,
+            ..self
+        };
+        #[cfg(not(windows))]
+        let this = self;
+        this
     }
 
     /// Make this workload's ownership durable from here on, starting with what is
@@ -1005,14 +1032,18 @@ impl ResourceController {
     /// parent around the creation.
     #[cfg(windows)]
     pub fn windows_job_for_spawn(&self) -> io::Result<crate::sandbox_windows::JobConfinement> {
-        match &self.backend {
+        let job = match &self.backend {
             Backend::Job(job) => job.duplicate_for_spawn(),
             // The job could not be created, so this workload gets the fixed
             // containment ceiling and the supervisor's own bounds on top. It is
             // weaker than the caller asked for, which is exactly what
             // `capabilities()` will report.
             Backend::Supervisor => crate::sandbox_windows::create_job(),
+        }?;
+        if self.inner_sandbox {
+            job.without_ui_limits()?;
         }
+        Ok(job)
     }
 
     /// Spawn `command` so that nothing it does happens outside its bound.
@@ -2736,13 +2767,36 @@ mod tests {
         );
     }
 
-    /// A contained idle child, spawned the way an owner with its own `Command`
-    /// spawns one: prepare, spawn, attach, and no explicit `adopt`.
+    /// What the sandbox of a browser does. Cypress ended at once on Windows, since its
+    /// browser was not let to put its own parts into a job.
     #[cfg(windows)]
-    fn windows_idle_child_under(
-        controller: &mut ResourceController,
-        idle_ms: &str,
-    ) -> tokio::process::Child {
+    #[tokio::test]
+    async fn a_job_fits_inside_only_where_an_inner_sandbox_is_expected() {
+        for expected in [true, false] {
+            let effective = EffectiveLimits::resolve(&[LimitLayer::new(
+                LimitSource::UserOverride,
+                ProcessLimits {
+                    max_child_processes: Some(8),
+                    ..ProcessLimits::default()
+                },
+            )]);
+            let mut controller = ResourceController::new(effective);
+            if expected {
+                controller = controller.with_inner_sandbox();
+            }
+            let mut command = windows_idle_command("20000");
+            let mut child = controller
+                .spawn_contained_tokio(&mut command)
+                .expect("the workload spawns");
+            let inner = crate::sandbox_windows::create_tree_job().expect("a job");
+            let inside = inner.assign_pid(child.id().expect("it runs"));
+            let _ = child.kill().await;
+            assert_eq!(inside.is_ok(), expected, "{inside:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    fn windows_idle_command(idle_ms: &str) -> tokio::process::Command {
         let executable = std::env::current_exe().expect("the test binary knows its own path");
         let mut command = tokio::process::Command::new(executable);
         command
@@ -2756,6 +2810,17 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
+        command
+    }
+
+    /// A contained idle child, spawned the way an owner with its own `Command`
+    /// spawns one: prepare, spawn, attach, and no explicit `adopt`.
+    #[cfg(windows)]
+    fn windows_idle_child_under(
+        controller: &mut ResourceController,
+        idle_ms: &str,
+    ) -> tokio::process::Child {
+        let mut command = windows_idle_command(idle_ms);
         controller
             .prepare_tokio(&mut command)
             .expect("a Windows job needs nothing before the spawn");

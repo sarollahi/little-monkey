@@ -1,13 +1,13 @@
 //! What Swift packages and Xcode say about their tests.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Deserialize;
 
 use super::{junit_cases, message, without_colors, Parsed, Places, Reported};
-use crate::test_list::{Failure, Outcome, Place, TestGroup, Written};
+use crate::test_list::{Failure, Outcome, Place, Selection, TestCase, TestGroup, Written};
 
 /// Of the compiler. A failed test of XCTest has the same form, without a column.
 static ERROR: LazyLock<Regex> = LazyLock::new(|| {
@@ -46,6 +46,42 @@ fn names(text: &str, separator: char) -> Vec<String> {
     parts.map(plain).collect()
 }
 
+/// The output of each program with tests of XCTest. A package has one for each target.
+fn programs(output: &str) -> Vec<&str> {
+    static START: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?m)^Test Suite '(?:All|Selected) tests' started").expect("valid pattern")
+    });
+    let mut programs = Vec::new();
+    let mut from = 0;
+    for start in START.find_iter(output).map(|found| found.start()) {
+        programs.push(&output[from..start]);
+        from = start;
+    }
+    programs.push(&output[from..]);
+    programs
+}
+
+/// The target that has the most of these tests, where nothing says which one it is. Of
+/// those that are the same in this, one that was not `used` yet.
+fn target_of(
+    group: &TestGroup,
+    selection: &Selection,
+    names: &[Vec<String>],
+    used: &BTreeSet<String>,
+) -> Option<String> {
+    let mut known: BTreeMap<&str, usize> = BTreeMap::new();
+    for file in &group.files {
+        let Some(unit) = file.unit() else { continue };
+        let ran = |id: &str| selection.has(&file.path, id);
+        let tests = file.tests.iter().filter(|test| ran(&test.id));
+        *known.entry(&unit.name).or_default() +=
+            tests.filter(|test| names.contains(&test.name)).count();
+    }
+    let most = known.into_iter().filter(|(_, count)| *count > 0);
+    most.max_by_key(|(name, count)| (*count, !used.contains(*name)))
+        .map(|(name, _)| name.to_string())
+}
+
 impl Places<'_> {
     /// The file with these types and this test, in a target if that is known.
     fn swift_home(&self, group: &TestGroup, target: &str, name: &[String]) -> Option<String> {
@@ -76,17 +112,23 @@ impl Places<'_> {
         stdout: &str,
         stderr: &str,
         group: &TestGroup,
+        selection: &Selection,
     ) -> Parsed {
         static END: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?m)^Test Case '(?:-\[)?([\w.]+)[. ](\w+)\]?' (passed|failed|skipped) \(([0-9.]+) seconds\)")
                 .expect("valid pattern")
         });
         static REASON: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?m)^(.+?\.swift):(\d+): error: (?:-\[)?([\w.]+)[. ](\w+)\]? : ([^\n]*)")
+            // Without a file for an error that a test threw: `<EXPR>:0`.
+            Regex::new(r"(?m)^(.+?):(\d+): error: (?:-\[)?([\w.]+)[. ](\w+)\]? : ([^\n]*)")
                 .expect("valid pattern")
         });
         static ISSUE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"(?m)\bTest (.+?) recorded an issue(?: with .*?)? at ([^\s:]+\.swift):(\d+):\d+: ([^\n]*)")
+                .expect("valid pattern")
+        });
+        static DONE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"(?m)\bTest "(.+)" (?:with \d+ test cases? )?(passed|failed) after ([0-9.]+) seconds"#)
                 .expect("valid pattern")
         });
         let output = without_colors(&format!("{stdout}\n{stderr}"));
@@ -99,63 +141,73 @@ impl Places<'_> {
                 vec![class.to_string(), test.to_string()],
             )
         };
-        let home = |target: &str, name: &[String]| {
-            if target.is_empty() {
-                let found = group
-                    .files
-                    .iter()
-                    .find(|file| file.tests.iter().any(|test| test.name == name));
-                return found.map(|file| file.path.clone());
-            }
-            self.swift_home(group, target, name)
+        let anywhere = |name: &[String]| {
+            let mut files = group.files.iter();
+            let found = files.find(|file| file.tests.iter().any(|test| test.name == name));
+            found.map(|file| file.path.clone())
         };
-        let mut reasons: BTreeMap<(String, Vec<String>), (String, Option<Place>)> = BTreeMap::new();
-        for found in REASON.captures_iter(&output) {
-            let place = self.file(&found[1], self.dir).and_then(|path| {
-                Some(Place {
-                    path,
-                    line: found[2].parse().ok()?,
-                })
-            });
-            let entry = reasons.entry(method(&found[3], &found[4])).or_default();
-            if !entry.0.is_empty() {
-                entry.0.push('\n');
+        let mut used = BTreeSet::new();
+        for output in programs(&output) {
+            let mut reasons: BTreeMap<(String, Vec<String>), (String, Option<Place>)> =
+                BTreeMap::new();
+            for found in REASON.captures_iter(output) {
+                let place = self.file(&found[1], self.dir).and_then(|path| {
+                    Some(Place {
+                        path,
+                        line: found[2].parse().ok()?,
+                    })
+                });
+                let entry = reasons.entry(method(&found[3], &found[4])).or_default();
+                if !entry.0.is_empty() {
+                    entry.0.push('\n');
+                }
+                entry.0.push_str(&found[5]);
+                entry.1 = entry.1.take().or(place);
             }
-            entry.0.push_str(&found[5]);
-            entry.1 = entry.1.take().or(place);
-        }
-        for found in END.captures_iter(&output) {
-            let (target, name) = method(&found[1], &found[2]);
-            let outcome = match &found[3] {
-                "passed" => Outcome::Passed,
-                "failed" => Outcome::Failed,
-                _ => Outcome::Skipped,
-            };
-            let Some(path) = home(&target, &name) else {
-                continue;
-            };
-            let (text, place) = reasons
-                .remove(&(target, name.clone()))
-                .filter(|_| outcome == Outcome::Failed)
-                .unwrap_or_default();
-            parsed.tests.push(Reported {
-                file: Some(path),
-                target: None,
-                name,
-                outcome,
-                duration_ms: found[4].parse::<f64>().ok().map(|seconds| seconds * 1000.0),
-                line: None,
-                message: (outcome == Outcome::Failed).then(|| message(&text)),
-                place,
-                compared: None,
-            });
+            let without_target: Vec<Vec<String>> = END
+                .captures_iter(output)
+                .map(|found| method(&found[1], &found[2]))
+                .filter_map(|(target, name)| target.is_empty().then_some(name))
+                .collect();
+            let program = target_of(group, selection, &without_target, &used).unwrap_or_default();
+            used.insert(program.clone());
+            for found in END.captures_iter(output) {
+                let (target, name) = method(&found[1], &found[2]);
+                let outcome = match &found[3] {
+                    "passed" => Outcome::Passed,
+                    "failed" => Outcome::Failed,
+                    _ => Outcome::Skipped,
+                };
+                let path = match target.as_str() {
+                    "" => self
+                        .swift_home(group, &program, &name)
+                        .or_else(|| anywhere(&name)),
+                    target => self.swift_home(group, target, &name),
+                };
+                let Some(path) = path else { continue };
+                let (text, place) = reasons
+                    .remove(&(target, name.clone()))
+                    .filter(|_| outcome == Outcome::Failed)
+                    .unwrap_or_default();
+                parsed.tests.push(Reported {
+                    file: Some(path),
+                    target: None,
+                    name,
+                    outcome,
+                    duration_ms: found[4].parse::<f64>().ok().map(|seconds| seconds * 1000.0),
+                    line: None,
+                    message: (outcome == Outcome::Failed).then(|| message(&text)),
+                    place,
+                    compared: None,
+                });
+            }
         }
         // By what is the same in both: the name and what went wrong.
         let issues: Vec<(String, String, u32, String)> = ISSUE
             .captures_iter(&output)
             .filter_map(|found| {
                 Some((
-                    plain(&found[1]),
+                    found[1].to_string(),
                     found[2].to_string(),
                     found[3].parse().ok()?,
                     found[4].to_string(),
@@ -178,7 +230,7 @@ impl Places<'_> {
             let own = path.rsplit('/').next().unwrap_or(&path);
             let place = text.as_ref().and_then(|text| {
                 let (_, _, line, _) = issues.iter().find(|(name, file, _, said)| {
-                    file == own && (*name == test || text.contains(said.as_str()))
+                    file == own && (plain(name) == test || text.contains(said.as_str()))
                 })?;
                 Some(Place {
                     path: path.clone(),
@@ -194,6 +246,42 @@ impl Places<'_> {
                 line: None,
                 message: text,
                 place,
+                compared: None,
+            });
+        }
+        // A name with quotes in it breaks that file, so what was printed has to do.
+        for found in DONE
+            .captures_iter(&output)
+            .filter(|found| found[1].contains('"'))
+        {
+            let files = group.files.iter();
+            let mut tests = files.flat_map(|file| file.tests.iter().map(move |test| (file, test)));
+            let of_it = |test: &TestCase| test.name.last().is_some_and(|name| name == &found[1]);
+            let Some((file, test)) = tests.find(|(_, test)| of_it(test)) else {
+                continue;
+            };
+            let title = format!("\"{}\"", &found[1]);
+            let said: Vec<_> = issues.iter().filter(|(name, ..)| *name == title).collect();
+            let failed = &found[2] == "failed";
+            let text = said.iter().map(|(.., said)| said.as_str());
+            parsed.tests.push(Reported {
+                target: None,
+                name: test.name.clone(),
+                outcome: match failed {
+                    true => Outcome::Failed,
+                    false => Outcome::Passed,
+                },
+                duration_ms: found[3].parse::<f64>().ok().map(|seconds| seconds * 1000.0),
+                line: None,
+                message: failed.then(|| message(&text.collect::<Vec<_>>().join("\n"))),
+                place: said
+                    .first()
+                    .filter(|_| failed)
+                    .map(|(_, _, line, _)| Place {
+                        path: file.path.clone(),
+                        line: *line,
+                    }),
+                file: Some(file.path.clone()),
                 compared: None,
             });
         }

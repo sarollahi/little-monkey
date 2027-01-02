@@ -241,6 +241,7 @@ pub async fn run_command_impl(
             output_cap: VERIFY_OUTPUT_CAP,
             cancel_key: turn_id.unwrap_or_default(),
             turn_id,
+            inner_sandbox: false,
         },
         &running,
         projector,
@@ -277,6 +278,9 @@ pub(crate) struct PreparedCommand<'a> {
     pub cancel_key: &'a str,
     /// The chat turn this belongs to, for the process table.
     pub turn_id: Option<&'a str>,
+    /// It starts programs with a sandbox of their own. See
+    /// [`ResourceController::with_inner_sandbox`].
+    pub inner_sandbox: bool,
 }
 
 pub(crate) struct PreparedRun {
@@ -306,6 +310,7 @@ pub(crate) async fn run_prepared(
         output_cap,
         cancel_key,
         turn_id,
+        inner_sandbox,
     } = command;
 
     let mut command_builder = tokio::process::Command::new(program);
@@ -359,6 +364,9 @@ pub(crate) async fn run_prepared(
             },
         ),
     ]));
+    if inner_sandbox {
+        controller = controller.with_inner_sandbox();
+    }
     let failed_to_start = |message: String| PreparedRun {
         outcome: Err(message),
         timed_out: false,

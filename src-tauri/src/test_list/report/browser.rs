@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Deserialize;
 
-use super::{script_message, without_colors, Parsed, Places, Reported, SCRIPT_PLACE};
+use super::{line_in, script_message, without_colors, Parsed, Places, Reported, SCRIPT_PLACE};
 use crate::test_list::{Failure, Outcome, Place};
 
 impl Places<'_> {
@@ -118,6 +118,11 @@ impl Places<'_> {
                 None => parsed.problems.push(text),
             }
         }
+        // It says this as well when the files that were to run could not be loaded.
+        if !parsed.files.is_empty() {
+            let is_other = |text: &String| !text.starts_with("Error: No tests found");
+            parsed.problems.retain(is_other);
+        }
         // The outermost ones are files.
         let mut waiting: Vec<(Vec<String>, Suite)> = report
             .suites
@@ -150,6 +155,13 @@ impl Places<'_> {
                         .find_map(|error| place_of(error.location.as_ref()));
                     let texts: Vec<String> = errors.into_iter().map(Problem::text).collect();
                     let mut text = script_message(&texts.join("\n\n"));
+                    // Playwright itself cannot read a stack with odd names in it.
+                    let place = place.or_else(|| {
+                        Some(Place {
+                            line: line_in(&text, &path)?,
+                            path: path.clone(),
+                        })
+                    });
                     if outcome == Outcome::Failed && NO_BROWSER.is_match(&text) {
                         outcome = Outcome::NotRun;
                         parsed.install = Some("npx playwright install");
