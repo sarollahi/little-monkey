@@ -4333,6 +4333,8 @@ export const koSettings: Record<string, string> = {
   "TestsPanel.ended.timedOut": "한 시간 후에 중지했습니다. 이번 실행의 결과는 없습니다.",
   "TestsPanel.ended.notInstalled": "{{tool}}이(가) 이 프로젝트에 설치되어 있지 않습니다. 프로젝트의 패키지를 설치한 다음 다시 시도하세요.",
   "TestsPanel.ended.noProgram": "이 컴퓨터에서 {{program}}을(를) 찾지 못했습니다. 설치한 다음 다시 시도하세요.",
+  "TestsPanel.ended.noBrowser": "{{tool}}은(는) 있지만 테스트를 실행할 브라우저나 앱이 없습니다. 프로젝트 폴더에서 이 명령으로 설치한 다음 다시 시도하세요: {{command}}",
+  "TestsPanel.ended.onlyOnMac": "{{tool}} 테스트는 Xcode가 있는 Mac에서만 실행됩니다. 여기서는 목록에만 표시됩니다.",
   "TestsPanel.ended.failed": "{{tool}}이(가) 오류로 끝났습니다:",
   "TestsPanel.search": "테스트 검색",
   "TestsPanel.stop": "중지",

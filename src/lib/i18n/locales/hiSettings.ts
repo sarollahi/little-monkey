@@ -4333,6 +4333,8 @@ export const hiSettings: Record<string, string> = {
   "TestsPanel.ended.timedOut": "एक घंटे बाद रोका गया। इस बार के कोई नतीजे नहीं हैं।",
   "TestsPanel.ended.notInstalled": "{{tool}} इस प्रोजेक्ट में इंस्टॉल नहीं है। प्रोजेक्ट के पैकेज इंस्टॉल करें, फिर दोबारा कोशिश करें।",
   "TestsPanel.ended.noProgram": "{{program}} इस कंप्यूटर पर नहीं मिला। इसे इंस्टॉल करें, फिर दोबारा कोशिश करें।",
+  "TestsPanel.ended.noBrowser": "{{tool}} मौजूद है, लेकिन वह ब्राउज़र या ऐप नहीं है जिसमें टेस्ट चलते हैं। प्रोजेक्ट के फ़ोल्डर में इस कमांड से उसे इंस्टॉल करें, फिर दोबारा कोशिश करें: {{command}}",
+  "TestsPanel.ended.onlyOnMac": "{{tool}} के टेस्ट सिर्फ़ Xcode वाले Mac पर चलते हैं। यहाँ वे सिर्फ़ सूची में दिखते हैं।",
   "TestsPanel.ended.failed": "{{tool}} एक त्रुटि के साथ बंद हुआ:",
   "TestsPanel.search": "टेस्ट खोजें",
   "TestsPanel.stop": "रोकें",

@@ -4333,6 +4333,8 @@ export const ptSettings: Record<string, string> = {
   "TestsPanel.ended.timedOut": "Interrompido depois de uma hora. Esta execução não tem resultados.",
   "TestsPanel.ended.notInstalled": "{{tool}} não está instalado neste projeto. Instale os pacotes do projeto e tente novamente.",
   "TestsPanel.ended.noProgram": "{{program}} não foi encontrado neste computador. Instale-o e tente novamente.",
+  "TestsPanel.ended.noBrowser": "{{tool}} está instalado, mas falta o navegador ou aplicativo em que ele executa os testes. Instale-o com este comando na pasta do projeto e tente novamente: {{command}}",
+  "TestsPanel.ended.onlyOnMac": "Os testes do {{tool}} só funcionam em um Mac com Xcode. Aqui eles são apenas listados.",
   "TestsPanel.ended.failed": "{{tool}} terminou com um erro:",
   "TestsPanel.search": "Buscar testes",
   "TestsPanel.stop": "Parar",

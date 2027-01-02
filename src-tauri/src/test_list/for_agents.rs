@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
     find, plan, Chosen, Ended, Printed, RunReport, Selection, TestCase, TestFile, TestGroup,
-    TestList, ENVIRONMENT, OUTPUT_CAP,
+    TestList, Tool, Written, ENVIRONMENT, OUTPUT_CAP,
 };
 use crate::agent_worktrees::strip_verbatim;
 use crate::process_table::ProcessLimits;
@@ -36,6 +36,16 @@ const ROOM: usize = if cfg!(windows) {
 } else {
     plan::MAX_ARGUMENT_CHARS
 };
+
+/// Whether a tool works within the limits of an agent's commands. The others need what
+/// those keep away: browsers and devices, a build service to talk to, or a sandbox of
+/// their own.
+pub fn can_run(tool: Tool) -> bool {
+    match tool {
+        Tool::Node | Tool::Vitest | Tool::Jest | Tool::Cargo | Tool::Pytest | Tool::Go => true,
+        Tool::Playwright | Tool::Cypress | Tool::Gradle | Tool::Swift | Tool::Xcode => false,
+    }
+}
 
 /// The same for the same names, whatever else the project has by then.
 fn short_id(kind: &str, names: &[&str]) -> String {
@@ -252,9 +262,14 @@ pub async fn run(root: &Path, order: Order, timeout: Duration) -> Result<Ran, St
         folder => root.join(folder),
     };
     let started = Instant::now();
-    if timeout.is_zero() {
+    let refused = match group.tool {
+        tool if !can_run(tool) => Some(Ended::NoProgram),
+        _ if timeout.is_zero() => Some(Ended::TimedOut),
+        _ => None,
+    };
+    if let Some(ended) = refused {
         return Ok(Ran {
-            report: RunReport::without_results(group, Ended::TimedOut, None, 0),
+            report: RunReport::without_results(group, ended, None, 0),
             process: None,
         });
     }
@@ -319,10 +334,16 @@ pub async fn run(root: &Path, order: Order, timeout: Duration) -> Result<Ran, St
     let duration_ms = duration();
     let root = root.to_path_buf();
     let report = tokio::task::spawn_blocking(move || {
-        let written = plan
+        let written: Vec<Written> = plan
             .report
-            .and_then(|path| read_plain_file(&path, MAX_REPORT_BYTES));
-        let report = RunReport::read(&root, group, &selection, written, &printed, duration_ms);
+            .and_then(|path| read_plain_file(&path, MAX_REPORT_BYTES))
+            .map(|text| Written {
+                name: String::new(),
+                text,
+            })
+            .into_iter()
+            .collect();
+        let report = RunReport::read(&root, group, &selection, &written, &printed, duration_ms);
         // The report is in its folder, which goes with it.
         drop(program);
         report

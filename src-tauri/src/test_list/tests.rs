@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 use super::report::{merge, parse};
 use super::*;
 
+mod browser;
+mod jvm;
+mod swift;
+
 /// A project in a folder of its own, gone at the end of the test.
 struct Project(PathBuf);
 
@@ -46,8 +50,17 @@ impl Project {
         err: &str,
     ) -> Vec<FileReport> {
         let all = Selection::new(group, None).unwrap();
-        let parsed = parse(&self.0, group, written, out, err);
+        let written: Vec<Written> = written.map(one).into_iter().collect();
+        let parsed = parse(&self.0, group, &written, out, err);
         merge(group, &all, parsed)
+    }
+}
+
+/// The only file of a report.
+fn one(text: &str) -> Written {
+    Written {
+        name: String::new(),
+        text: text.to_string(),
     }
 }
 
@@ -257,7 +270,7 @@ fn a_rust_file_is_found_where_its_mod_line_puts_it() {
         .files
         .iter()
         .map(|file| {
-            let target = file.target.as_ref().unwrap();
+            let target = file.cargo().unwrap();
             (
                 file.path.as_str(),
                 target.kind.clone(),
@@ -325,6 +338,7 @@ fn each_file_goes_to_the_tool_that_runs_it() {
     let expected = [
         ("vitest:", "src/a.test.ts"),
         ("node:", "scripts/b.test.mjs test/c.js"),
+        ("playwright:", "e2e/page.spec.ts"),
         ("jest:app", "app/__tests__/d.js"),
         ("pytest:py", "py/tests/test_a.py"),
         ("go:service", "service/in/a_test.go"),
@@ -688,7 +702,7 @@ fn what_a_name_pattern_leaves_out_is_no_result() {
     let mut group = project.group("jest:");
     let only_a = Some(vec![choose("a.test.js", Some(&[&["a"]]))]);
     let selection = Selection::new(&mut group, only_a).unwrap();
-    let parsed = parse(&project.0, &group, Some(&report), "", "");
+    let parsed = parse(&project.0, &group, &[one(&report)], "", "");
     let files = merge(&mut group, &selection, parsed);
     let ids: Vec<_> = files[0].tests.keys().cloned().collect();
     assert_eq!(ids, ["a"]);

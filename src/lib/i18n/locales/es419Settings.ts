@@ -4333,6 +4333,8 @@ export const es419Settings: Record<string, string> = {
   "TestsPanel.ended.timedOut": "Detenido después de una hora. Esta ejecución no tiene resultados.",
   "TestsPanel.ended.notInstalled": "{{tool}} no está instalado en este proyecto. Instala los paquetes del proyecto y vuelve a intentarlo.",
   "TestsPanel.ended.noProgram": "No se encontró {{program}} en esta computadora. Instálalo y vuelve a intentarlo.",
+  "TestsPanel.ended.noBrowser": "{{tool}} está instalado, pero falta el navegador o la aplicación donde ejecuta las pruebas. Instálalo con este comando en la carpeta del proyecto y vuelve a intentarlo: {{command}}",
+  "TestsPanel.ended.onlyOnMac": "Las pruebas de {{tool}} solo se ejecutan en una Mac con Xcode. Aquí solo aparecen en la lista.",
   "TestsPanel.ended.failed": "{{tool}} terminó con un error:",
   "TestsPanel.search": "Buscar pruebas",
   "TestsPanel.stop": "Detener",

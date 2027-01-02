@@ -1,15 +1,16 @@
 //! The command that runs some tests of a group: a program and its arguments, never
 //! a line for a shell.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::find::swift::XcodeProject;
 use super::find::{escaped, folders_above, read};
-use super::{Selection, TargetKind, TestCase, TestFile, TestGroup, Tool};
+use super::{Selection, TargetKind, TestCase, TestFile, TestGroup, Tool, Unit};
 
 /// Windows takes about 32,000 characters for a whole command. What does not fit is
 /// left out, which runs more than was asked for, and never less.
@@ -32,8 +33,11 @@ pub(super) struct Plan {
     pub program: OsString,
     pub args: Vec<OsString>,
     pub dir: PathBuf,
-    /// The file that the tool writes its report to.
+    pub env: Vec<(&'static str, String)>,
+    /// The file, or the folder, that the tool writes its report to.
     pub report: Option<PathBuf>,
+    /// The program and its arguments that print the report, if only it can read it.
+    pub reader: Option<(OsString, Vec<OsString>)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,6 +45,7 @@ pub(super) enum Problem {
     /// The tool is not among the packages of the project.
     NotInstalled,
     NoProgram(String),
+    OnlyOnMac,
     Other(String),
 }
 
@@ -58,8 +63,16 @@ pub(super) fn plan(
     };
     let chosen = Chosen::new(group, selection, host.room);
     let absolute = |file: &TestFile| root.join(&file.path).into_os_string();
+    let write = |name: &str, text: &str| {
+        let path = report_dir.join(name);
+        std::fs::write(&path, text)
+            .map(|()| path.clone())
+            .map_err(|error| Problem::Other(format!("Could not write {}: {error}", path.display())))
+    };
     let mut args: Vec<OsString> = Vec::new();
+    let mut env = Vec::new();
     let mut report = None;
+    let mut reader = None;
     let program = match group.tool {
         Tool::Vitest | Tool::Jest => {
             let (package, start) = match group.tool {
@@ -96,10 +109,7 @@ pub(super) fn plan(
             program(&["node"])?
         }
         Tool::Node => {
-            let reporter = report_dir.join("reporter.mjs");
-            std::fs::write(&reporter, NODE_REPORTER).map_err(|error| {
-                Problem::Other(format!("Could not write {}: {error}", reporter.display()))
-            })?;
+            let reporter = write("reporter.mjs", NODE_REPORTER)?;
             let address = url::Url::from_file_path(&reporter)
                 .map_err(|()| Problem::Other("The report has no address".to_string()))?;
             let out = report_dir.join("report.jsonl");
@@ -168,13 +178,142 @@ pub(super) fn plan(
             }
             program(&["go"])?
         }
+        Tool::Playwright => {
+            let start =
+                installed(root, &dir, "@playwright/test", "cli.js").ok_or(Problem::NotInstalled)?;
+            let out = report_dir.join("report.json");
+            args.push(start.into());
+            args.extend(["test", "--reporter=json"].map(OsString::from));
+            if !selection.everything {
+                args.extend(chosen.playwright_places(root));
+            }
+            // The first is for versions before there was the second.
+            let path = out.to_string_lossy().into_owned();
+            env.push(("PLAYWRIGHT_JSON_OUTPUT_NAME", path.clone()));
+            env.push(("PLAYWRIGHT_JSON_OUTPUT_FILE", path));
+            report = Some(out);
+            program(&["node"])?
+        }
+        Tool::Cypress => {
+            let start =
+                installed(root, &dir, "cypress", "package.json").ok_or(Problem::NotInstalled)?;
+            let out = report_dir.join("report.json");
+            let runs = chosen.cypress_runs(root, &dir, selection.everything);
+            args.push(write("run.cjs", CYPRESS_RUNNER)?.into());
+            args.push(start.parent().unwrap_or(&start).into());
+            args.push(write("runs.json", &runs.to_string())?.into());
+            args.push(out.clone().into());
+            report = Some(out);
+            program(&["node"])?
+        }
+        Tool::Gradle => {
+            let out = report_dir.join("results");
+            let settings = write("results.gradle", GRADLE_SETTINGS)?;
+            // What the `gradlew` scripts do, without a shell on any system.
+            let wrapper = dir.join("gradle/wrapper/gradle-wrapper.jar");
+            let program = if wrapper.is_file() {
+                args.push("-classpath".into());
+                args.push(wrapper.into());
+                args.push("org.gradle.wrapper.GradleWrapperMain".into());
+                java(&host.search_path)?
+            } else {
+                program(&["gradle"]).or_else(|problem| {
+                    std::env::split_paths(&host.search_path)
+                        .map(|folder| folder.join("gradle.bat"))
+                        .find(|path| cfg!(windows) && path.is_file())
+                        .map(PathBuf::into_os_string)
+                        .ok_or(problem)
+                })?
+            };
+            args.extend(
+                [
+                    "--console=plain",
+                    // One broken module must not keep the others from running.
+                    "--continue",
+                    // Nothing stays behind when the run is over or was stopped.
+                    "--no-daemon",
+                    "--init-script",
+                ]
+                .map(OsString::from),
+            );
+            args.push(settings.into());
+            args.push(with_path("-PlittleMonkeyResults=", &out));
+            args.extend(chosen.gradle_tasks(selection.everything));
+            report = Some(out);
+            program
+        }
+        Tool::Swift => {
+            // Only the results of Swift Testing get there. It adds to the name.
+            let out = report_dir.join("results");
+            std::fs::create_dir(&out).map_err(|error| Problem::Other(error.to_string()))?;
+            args.push("test".into());
+            args.push("--xunit-output".into());
+            args.push(out.join("report.xml").into());
+            if !selection.everything {
+                if let Some(names) = chosen.swift_names() {
+                    args.extend(["--filter".into(), names.into()]);
+                }
+            }
+            report = Some(out);
+            program(&["swift"])?
+        }
+        Tool::Xcode => {
+            if !cfg!(target_os = "macos") {
+                return Err(Problem::OnlyOnMac);
+            }
+            let tools = crate::ios_simulator::tools()
+                .ok_or_else(|| Problem::NoProgram("Xcode".to_string()))?;
+            let project = XcodeProject::read(&dir)
+                .ok_or_else(|| Problem::Other("There is no Xcode project any more".to_string()))?;
+            let place = if project.for_phone {
+                let devices = tools.devices().map_err(Problem::Other)?;
+                // One that runs already, or else the newest.
+                let phone = devices
+                    .iter()
+                    .filter(|device| device.name.starts_with("iPhone"))
+                    .max_by_key(|device| device.running)
+                    .ok_or_else(|| Problem::Other("Xcode has no iPhone simulator".to_string()))?;
+                format!("platform=iOS Simulator,id={}", phone.udid)
+            } else {
+                "platform=macOS".to_string()
+            };
+            let bundle = report_dir.join("result.xcresult");
+            args.extend(xcode_args(&project, &place, &bundle));
+            if !selection.everything {
+                args.extend(chosen.xcode_names());
+            }
+            let read = ["xcresulttool", "get", "test-results", "tests", "--path"];
+            let read = read.map(OsString::from).into_iter();
+            reader = Some((
+                "/usr/bin/xcrun".into(),
+                read.chain([bundle.into(), "--compact".into()]).collect(),
+            ));
+            "/usr/bin/xcodebuild".into()
+        }
     };
     Ok(Plan {
         program,
         args,
         dir,
+        env,
         report,
+        reader,
     })
+}
+
+/// What opens the project, apart from the names of tests.
+pub(super) fn xcode_args(project: &XcodeProject, place: &str, bundle: &Path) -> Vec<OsString> {
+    vec![
+        "test".into(),
+        project.option.into(),
+        project.path.clone().into(),
+        "-scheme".into(),
+        project.scheme.clone().into(),
+        "-destination".into(),
+        place.into(),
+        "-resultBundlePath".into(),
+        bundle.into(),
+    ]
 }
 
 fn with_path(option: &str, path: &Path) -> OsString {
@@ -188,6 +327,19 @@ struct Chosen<'a> {
     tool: Tool,
     room: usize,
     files: Vec<(&'a TestFile, Option<Vec<&'a TestCase>>)>,
+}
+
+fn is_word(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters.all(|character| character.is_alphanumeric() || character == '_')
+}
+
+/// Names of classes and tests as Java, Kotlin and Swift have them, without what has a
+/// meaning in a pattern of Gradle or for a program that is a script on Windows.
+fn is_plain(name: &str) -> bool {
+    static NAME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[\w$][\w$ ,'-]*$").expect("valid pattern"));
+    NAME.is_match(name)
 }
 
 impl<'a> Chosen<'a> {
@@ -258,6 +410,191 @@ impl<'a> Chosen<'a> {
         Some(format!("^(?:{})$", names.join("|")))
     }
 
+    /// Patterns for whole paths, each with the line of a test. Playwright runs what is
+    /// there, for every browser that the project names.
+    fn playwright_places(&self, root: &Path) -> Vec<OsString> {
+        let whole = |file: &TestFile| {
+            // With the separators that the system uses, as they are compared as text.
+            let path: PathBuf = root.join(&file.path).components().collect();
+            format!("^{}$", escaped(&path.to_string_lossy()))
+        };
+        let mut places = BTreeSet::new();
+        for (file, tests) in &self.files {
+            let lines: Option<Vec<u32>> = tests
+                .as_ref()
+                .and_then(|tests| tests.iter().map(|test| test.line).collect());
+            match lines {
+                Some(lines) => {
+                    places.extend(lines.iter().map(|line| format!("{}:{line}", whole(file))));
+                }
+                None => {
+                    places.insert(whole(file));
+                }
+            }
+        }
+        let fits = |places: &BTreeSet<String>| {
+            places.iter().map(|place| place.len() + 3).sum::<usize>() <= self.room
+        };
+        if !fits(&places) {
+            places = self.files.iter().map(|(file, _)| whole(file)).collect();
+        }
+        if !fits(&places) {
+            places.clear();
+        }
+        places.into_iter().map(OsString::from).collect()
+    }
+
+    /// What `cypress.run` is called with, once for each kind of test. It cannot be
+    /// asked for a single test, so a file is the least.
+    fn cypress_runs(&self, root: &Path, dir: &Path, everything: bool) -> serde_json::Value {
+        let settings = ["js", "ts", "mjs", "cjs", "mts", "cts"]
+            .iter()
+            .find_map(|end| read(&dir.join(format!("cypress.config.{end}"))))
+            .unwrap_or_default();
+        static COMPONENT: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\bcomponent\s*[:(]").expect("valid pattern"));
+        let has_components = COMPONENT.is_match(&settings);
+        let is_component = |file: &TestFile| {
+            has_components
+                && !file
+                    .path
+                    .split('/')
+                    .any(|part| matches!(part, "e2e" | "integration"))
+        };
+        let mut runs = Vec::new();
+        for (kind, wanted) in [("e2e", false), ("component", true)] {
+            let specs: Vec<String> = self
+                .files
+                .iter()
+                .filter(|(file, _)| is_component(file) == wanted)
+                .map(|(file, _)| root.join(&file.path).to_string_lossy().into_owned())
+                .collect();
+            if specs.is_empty() {
+                continue;
+            }
+            let mut run = serde_json::json!({
+                "project": dir.to_string_lossy(),
+                "testingType": kind,
+                "quiet": true,
+            });
+            // They are given as one pattern, in which these would be something else.
+            let is_path =
+                |spec: &String| !spec.contains(['*', '?', '[', ']', '{', '}', '(', ')', '!', ',']);
+            if !everything && specs.iter().all(is_path) {
+                run["spec"] = specs.join(",").into();
+            }
+            runs.push(run);
+        }
+        runs.into()
+    }
+
+    /// Each task, and after it what it is to run.
+    fn gradle_tasks(&self, everything: bool) -> Vec<OsString> {
+        let mut tasks: BTreeMap<&str, Option<BTreeSet<String>>> = BTreeMap::new();
+        for (file, tests) in &self.files {
+            let Some(unit) = file.unit() else { continue };
+            let names = tasks
+                .entry(&unit.name)
+                .or_insert_with(|| (unit.by_name && !everything).then(BTreeSet::new));
+            let Some(names) = names else { continue };
+            let full = |class: &str| match unit.package.as_str() {
+                "" => class.to_string(),
+                package => format!("{package}.{class}"),
+            };
+            let chosen = tests.as_ref().and_then(|tests| {
+                let names = tests.iter().map(|test| {
+                    let (method, classes) = test.name.split_last()?;
+                    (!test.added && !classes.is_empty() && is_plain(method))
+                        .then(|| format!("{}.{method}", full(&classes.join("$"))))
+                });
+                names.collect::<Option<Vec<String>>>()
+            });
+            match chosen {
+                Some(chosen) => names.extend(chosen),
+                None => names.extend(unit.classes.iter().flat_map(|class| {
+                    // With the classes inside of it.
+                    [full(class), format!("{}$*", full(class))]
+                })),
+            }
+        }
+        let mut length = 0;
+        let mut args: Vec<OsString> = Vec::new();
+        for (task, names) in &tasks {
+            args.push(task.into());
+            for name in names.iter().flatten() {
+                length += name.len() + 9;
+                args.push(format!("--tests={name}").into());
+            }
+        }
+        if length > self.room {
+            return tasks.keys().map(OsString::from).collect();
+        }
+        args
+    }
+
+    /// A pattern for `Target.Type/test`, and for what Swift Testing adds to it.
+    fn swift_names(&self) -> Option<String> {
+        let mut names = BTreeSet::new();
+        for (file, tests) in &self.files {
+            let target = match file.unit() {
+                Some(Unit { name, .. }) if !name.is_empty() => escaped(name),
+                _ => r"\w+".to_string(),
+            };
+            let tests = tests.clone().unwrap_or_else(|| file.tests.iter().collect());
+            for test in tests {
+                let inner = test.name.iter().map(|part| match is_word(part) {
+                    true => escaped(part),
+                    // A name of any words, which is in backticks there.
+                    false => format!("`?{}`?", escaped(part)),
+                });
+                let inner: Vec<String> = inner.collect();
+                names.insert(format!("{target}\\.{}", inner.join("/")));
+            }
+        }
+        let length: usize = names.iter().map(|name| name.len() + 1).sum();
+        if names.is_empty() || length > self.room {
+            return None;
+        }
+        let names: Vec<String> = names.into_iter().collect();
+        Some(format!("^(?:{})(?:\\(|$)", names.join("|")))
+    }
+
+    /// Nothing if one of them cannot be named, which runs them all.
+    fn xcode_names(&self) -> Vec<OsString> {
+        let mut names = BTreeSet::new();
+        for (file, tests) in &self.files {
+            let Some(unit) = file.unit().filter(|unit| is_plain(&unit.name)) else {
+                return Vec::new();
+            };
+            let tests = tests.clone().unwrap_or_else(|| file.tests.iter().collect());
+            for test in tests {
+                // Xcode wants the parameters of a function too, so its type has to do,
+                // or the target for a type with a name of any words.
+                let parts = match test.name.as_slice() {
+                    [_] => &[],
+                    [outer, ..] if !is_word(outer) => &[],
+                    [outer, ..] if !unit.by_name => std::slice::from_ref(outer),
+                    all => all,
+                };
+                names.insert(
+                    std::iter::once(&unit.name)
+                        .chain(parts)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("/"),
+                );
+            }
+        }
+        let length: usize = names.iter().map(|name| name.len() + 16).sum();
+        if length > self.room {
+            return Vec::new();
+        }
+        names
+            .into_iter()
+            .map(|name| format!("-only-testing:{name}").into())
+            .collect()
+    }
+
     fn pytest_ids(&self, root: &Path) -> Vec<OsString> {
         let mut ids = Vec::new();
         for (file, tests) in &self.files {
@@ -311,7 +648,7 @@ fn cargo_args(chosen: &Chosen, everything: bool) -> Vec<OsString> {
     let mut names = BTreeSet::new();
     let mut whole_target = false;
     for (file, tests) in &chosen.files {
-        let Some(target) = &file.target else { continue };
+        let Some(target) = file.cargo() else { continue };
         targets.insert(target.kind.clone());
         // A file in `tests` is a program of its own, which can hold tests that only
         // it knows.
@@ -369,6 +706,21 @@ fn program(names: &[&str], search_path: &OsStr) -> Result<OsString, Problem> {
         })
         .map(PathBuf::into_os_string)
         .ok_or_else(|| Problem::NoProgram(names[0].to_string()))
+}
+
+/// The Java that `gradlew` would take.
+fn java(search_path: &OsStr) -> Result<OsString, Problem> {
+    std::env::var_os("JAVA_HOME")
+        .map(|home| {
+            Path::new(&home)
+                .join("bin")
+                .join(format!("java{}", std::env::consts::EXE_SUFFIX))
+        })
+        .filter(|path| path.is_file())
+        .map_or_else(
+            || program(&["java"], search_path),
+            |path| Ok(path.into_os_string()),
+        )
 }
 
 /// The Python of the project's own environment, or the one of this computer.
@@ -508,6 +860,72 @@ export default async function* report(source) {
   }
 }
 "#;
+
+/// Calls what Cypress has for this, and passes on what it says of each test.
+const CYPRESS_RUNNER: &str = r#"
+const { readFileSync, writeFileSync } = require("node:fs");
+const [, , place, runs, out] = process.argv;
+
+(async () => {
+  const report = { runs: [], problems: [] };
+  try {
+    const cypress = require(place);
+    for (const options of JSON.parse(readFileSync(runs, "utf8"))) {
+      const result = await cypress.run(options);
+      if (result.status === "failed") report.problems.push(String(result.message));
+      for (const { spec, error, tests } of result.runs ?? []) {
+        report.runs.push({
+          file: spec.absolute ?? spec.relative,
+          error,
+          tests: (tests ?? []).map((test) => ({
+            name: test.title,
+            state: test.state,
+            message: test.displayError,
+            ms: test.duration,
+          })),
+        });
+      }
+    }
+  } catch (error) {
+    report.problems.push(String(error?.message ?? error));
+  }
+  writeFileSync(out, JSON.stringify(report));
+  process.exit(0);
+})();
+"#;
+
+/// Has each task report to a folder of its own, which is new for each run. In the
+/// usual place there could be results of an earlier one. This is done last, after
+/// every plugin has had its say.
+const GRADLE_SETTINGS: &str = r#"
+def results = gradle.startParameter.projectProperties["littleMonkeyResults"]
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.each { task ->
+        if (!(task instanceof org.gradle.api.tasks.testing.AbstractTestTask)) return
+        def folder = new File(results, task.path.replace(":", "."))
+        def report = task.reports.junitXml
+        if (report.hasProperty("outputLocation")) {
+            report.required.set(true)
+            report.outputLocation.set(folder)
+        } else {
+            report.enabled = true
+            report.destination = folder
+        }
+    }
+}
+"#;
+
+/// The plan itself needs Xcode.
+#[cfg(test)]
+pub(super) fn xcode_names_of(group: &TestGroup, selection: &Selection) -> Vec<OsString> {
+    Chosen::new(group, selection, MAX_ARGUMENT_CHARS).xcode_names()
+}
+
+/// The plan itself needs Swift.
+#[cfg(test)]
+pub(super) fn swift_names_of(group: &TestGroup, selection: &Selection) -> Option<String> {
+    Chosen::new(group, selection, MAX_ARGUMENT_CHARS).swift_names()
+}
 
 #[cfg(test)]
 pub(super) fn node_flags_of(dir: &Path) -> Vec<String> {

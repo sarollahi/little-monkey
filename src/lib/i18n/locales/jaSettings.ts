@@ -4333,6 +4333,8 @@ export const jaSettings: Record<string, string> = {
   "TestsPanel.ended.timedOut": "1 時間で停止しました。今回の結果はありません。",
   "TestsPanel.ended.notInstalled": "{{tool}} はこのプロジェクトにインストールされていません。プロジェクトのパッケージをインストールしてから、もう一度お試しください。",
   "TestsPanel.ended.noProgram": "このコンピュータに {{program}} が見つかりませんでした。インストールしてから、もう一度お試しください。",
+  "TestsPanel.ended.noBrowser": "{{tool}} はありますが、テストを実行するブラウザまたはアプリがありません。プロジェクトのフォルダで次のコマンドを使ってインストールしてから、もう一度お試しください: {{command}}",
+  "TestsPanel.ended.onlyOnMac": "{{tool}} のテストは Xcode のある Mac でのみ実行できます。ここでは一覧に表示されるだけです。",
   "TestsPanel.ended.failed": "{{tool}} がエラーで終了しました:",
   "TestsPanel.search": "テストを検索",
   "TestsPanel.stop": "停止",

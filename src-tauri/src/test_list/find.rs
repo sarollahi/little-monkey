@@ -11,7 +11,12 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 
-use super::{below, id_of, Target, TargetKind, TestCase, TestFile, TestGroup, TestList, Tool};
+use super::{
+    below, id_of, CargoTarget, Target, TargetKind, TestCase, TestFile, TestGroup, TestList, Tool,
+};
+
+pub(super) mod jvm;
+pub(super) mod swift;
 
 const MAX_FILES: usize = 5_000;
 /// Files and folders looked at, for a home folder that was opened by mistake.
@@ -37,6 +42,9 @@ pub(super) fn find(root: &Path) -> TestList {
         size: 0,
         until: Instant::now() + MAX_TIME,
         packages: BTreeMap::new(),
+        settings: BTreeMap::new(),
+        modules: BTreeMap::new(),
+        swift: BTreeMap::new(),
     };
     let mut cut = false;
     let entries = walkdir::WalkDir::new(root)
@@ -68,6 +76,10 @@ pub(super) fn find(root: &Path) -> TestList {
         } else if name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py"))
         {
             found.python_file(root, path);
+        } else if name.ends_with(".java") || name.ends_with(".kt") {
+            found.jvm_file(root, path);
+        } else if name.ends_with(".swift") && name != "Package.swift" {
+            found.swift_file(root, path);
         } else if is_script(path) {
             found.script(root, path, &name);
         }
@@ -99,6 +111,11 @@ struct Found {
     until: Instant,
     /// What `package.json` of a folder says, since many files ask for the same one.
     packages: BTreeMap<PathBuf, Option<Package>>,
+    /// The same for the settings of Playwright and Cypress, the modules of Gradle
+    /// builds, and what Swift files belong to.
+    settings: BTreeMap<PathBuf, Settings>,
+    modules: BTreeMap<PathBuf, Option<jvm::Module>>,
+    swift: BTreeMap<PathBuf, Option<swift::SwiftHome>>,
 }
 
 impl Found {
@@ -149,7 +166,9 @@ impl Found {
                 })
         };
         let usual = stem.ends_with(".test") || stem.ends_with(".spec") || in_folder(&["__tests__"]);
+        let for_cypress = stem.ends_with(".cy");
         let for_node = usual
+            || for_cypress
             || ["-test", "_test"].iter().any(|end| stem.ends_with(end))
             || stem.starts_with("test-")
             || stem == "test"
@@ -159,17 +178,35 @@ impl Found {
         }
         let Some(text) = read(path) else { return };
         static OTHERS: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"(?:from|require\(|import)\s*['"](@playwright/test|bun:test|cypress[^'"]*|jsr:@std/testing[^'"]*)['"]"#)
+            Regex::new(r#"(?:from|require\(|import)\s*['"](@playwright/experimental-ct-[^'"]*|bun:test|cypress[^'"]*|jsr:@std/testing[^'"]*)['"]"#)
                 .expect("valid pattern")
         });
         static NODE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r#"(?:from|require\(|import)\s*['"]node:test['"]"#).expect("valid pattern")
         });
+        static CYPRESS: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\bcy\s*\.\s*[a-z]\w*\s*\(").expect("valid pattern"));
+        if for_cypress || (in_folder(&["cypress"]) && CYPRESS.is_match(&text)) {
+            // Without its settings it is still none of the others.
+            if let Some(folder) = self.settings_above(root, path, |found| found.cypress) {
+                self.add(
+                    root,
+                    &folder,
+                    Tool::Cypress,
+                    path,
+                    script_tests(&text),
+                    None,
+                );
+            }
+            return;
+        }
         if OTHERS.is_match(&text) {
             return;
         }
         let (folder, tool) = if NODE.is_match(&text) {
             (self.nearest_package(root, path), Tool::Node)
+        } else if let Some(folder) = usual.then(|| self.playwright(root, path, &text)).flatten() {
+            (folder, Tool::Playwright)
         } else if usual {
             match self.script_tool(root, path) {
                 Some(found) => found,
@@ -179,6 +216,49 @@ impl Found {
             return;
         };
         self.add(root, &folder, tool, path, script_tests(&text), None);
+    }
+
+    /// The folder that Playwright runs this file from, if it is one of its tests.
+    fn playwright(&mut self, root: &Path, file: &Path, text: &str) -> Option<PathBuf> {
+        static ITS: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"(?:from|require\(|import)\s*['"]@playwright/test['"]"#)
+                .expect("valid pattern")
+        });
+        static OTHERS: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"(?:from|require\(|import)\s*['"](?:vitest|@jest/globals)['"]"#)
+                .expect("valid pattern")
+        });
+        // Projects often have a `test` of their own, which extends the one of Playwright.
+        static OWN: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+                r#"(?:import\s*\{[^}]*\b(?:test|it)\b[^}]*\}\s*from\s*|\{[^}]*\b(?:test|it)\b[^}]*\}\s*=\s*require\(\s*)['"]\."#,
+            )
+            .expect("valid pattern")
+        });
+        let settings = self.settings_above(root, file, |found| found.playwright.is_some());
+        if ITS.is_match(text) {
+            return Some(settings.unwrap_or_else(|| self.nearest_package(root, file)));
+        }
+        let folder = settings?;
+        let folders = self.settings.get(&folder)?.playwright.as_ref()?;
+        let is_its = folders.iter().any(|tests| file.starts_with(tests)) || OWN.is_match(text);
+        (is_its && !OTHERS.is_match(text)).then_some(folder)
+    }
+
+    /// The nearest folder with settings that are wanted.
+    fn settings_above(
+        &mut self,
+        root: &Path,
+        file: &Path,
+        wanted: fn(&Settings) -> bool,
+    ) -> Option<PathBuf> {
+        folders_above(root, file).find(|folder| {
+            let found = self
+                .settings
+                .entry(folder.clone())
+                .or_insert_with(|| Settings::read(folder));
+            wanted(found)
+        })
     }
 
     fn package(&mut self, folder: &Path) -> Option<&Package> {
@@ -263,13 +343,47 @@ impl Found {
                 if self.is_full() {
                     return;
                 }
-                let target = Target {
+                let target = Target::Cargo(CargoTarget {
                     kind: kind.clone(),
                     root: start_path.clone(),
                     module,
-                };
+                });
                 self.add(root, folder, Tool::Cargo, &file, tests, Some(target));
             }
+        }
+    }
+}
+
+/// The settings of tools that run tests in a browser.
+struct Settings {
+    /// The folders that Playwright's settings name for tests, as far as that is
+    /// plain to read. Nothing where it has no settings.
+    playwright: Option<Vec<PathBuf>>,
+    cypress: bool,
+}
+
+impl Settings {
+    fn read(folder: &Path) -> Self {
+        static TESTS: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"\btestDir\s*:\s*['"`]([^'"`$]+)['"`]"#).expect("valid pattern")
+        });
+        let file = |name: &str| {
+            SCRIPT_ENDINGS
+                .iter()
+                .map(|end| folder.join(format!("{name}.config.{end}")))
+                .find(|path| path.is_file())
+        };
+        Self {
+            playwright: file("playwright").map(|path| {
+                let text = read(&path).unwrap_or_default();
+                TESTS
+                    .captures_iter(&text)
+                    .map(|found| plain_path(&folder.join(&found[1])))
+                    // Everything of the project is there, and not only these tests.
+                    .filter(|tests| tests != folder && tests.starts_with(folder))
+                    .collect()
+            }),
+            cypress: file("cypress").is_some(),
         }
     }
 }
@@ -524,7 +638,7 @@ fn find_from(text: &[u8], from: usize, wanted: &[u8]) -> Option<usize> {
 
 const SUITES: [&str; 5] = ["describe", "suite", "context", "fdescribe", "xdescribe"];
 const TESTS: [&str; 6] = ["it", "test", "specify", "fit", "xit", "xtest"];
-const PLAIN_MODIFIERS: [&str; 8] = [
+const PLAIN_MODIFIERS: [&str; 12] = [
     "only",
     "skip",
     "todo",
@@ -533,6 +647,11 @@ const PLAIN_MODIFIERS: [&str; 8] = [
     "shuffle",
     "fails",
     "failing",
+    // Playwright's.
+    "fixme",
+    "fail",
+    "parallel",
+    "serial",
 ];
 /// These take something in brackets before the brackets with the name.
 const MODIFIERS_WITH_VALUE: [&str; 4] = ["each", "for", "skipIf", "runIf"];
@@ -665,8 +784,9 @@ struct Part {
 pub(super) fn script_tests(text: &str) -> Vec<TestCase> {
     let code = Code::new(text, blank_script);
     let mut tests = Tests::default();
-    // The groups that are open at this point, with where each ends.
-    let mut open: Vec<(usize, Part)> = Vec::new();
+    // The groups that are open at this point, with where each ends. Playwright has
+    // some without a name.
+    let mut open: Vec<(usize, Option<Part>)> = Vec::new();
     let mut i = 0;
     while i < code.bare.len() {
         if !is_word(code.bare[i]) {
@@ -680,9 +800,15 @@ pub(super) fn script_tests(text: &str) -> Vec<TestCase> {
         if !(is_suite || TESTS.contains(&word)) || code.before(start) == Some(b'.') {
             continue;
         }
-        let Some((bracket, looped)) = call_bracket(&code, i) else {
+        let Some(Call {
+            bracket,
+            looped,
+            has_suite,
+        }) = call_bracket(&code, i)
+        else {
             continue;
         };
+        let is_suite = is_suite || has_suite;
         open.retain(|(end, _)| *end > start);
         if tests.is_full(open.len()) {
             break;
@@ -690,10 +816,13 @@ pub(super) fn script_tests(text: &str) -> Vec<TestCase> {
         let name = name_of_call(&code, bracket + 1, looped);
         if is_suite {
             let end = code.closing(bracket).unwrap_or(code.bare.len());
-            open.push((end, name));
+            let has_name = name.pattern.as_deref() != Some(ANYTHING)
+                || !["…", "async", "function"].contains(&name.text.as_str());
+            open.push((end, has_name.then_some(name)));
             i = bracket + 1;
         } else if name.pattern.as_deref() != Some(ANYTHING) {
-            let parts: Vec<&Part> = open.iter().map(|(_, part)| part).chain([&name]).collect();
+            let groups = open.iter().filter_map(|(_, part)| part.as_ref());
+            let parts: Vec<&Part> = groups.chain([&name]).collect();
             let names: Vec<String> = parts.iter().map(|part| part.text.clone()).collect();
             tests.add(TestCase {
                 id: id_of(&names),
@@ -708,18 +837,37 @@ pub(super) fn script_tests(text: &str) -> Vec<TestCase> {
     tests.list
 }
 
-/// Where the brackets with the name open, after modifiers such as `.skip` or
-/// `.each([…])`, and whether the call stands for several tests.
-fn call_bracket(code: &Code, mut at: usize) -> Option<(usize, bool)> {
+struct Call {
+    /// Where the brackets with the name open.
+    bracket: usize,
+    /// It stands for several tests.
+    looped: bool,
+    /// It is a group, as `test.describe` is.
+    has_suite: bool,
+}
+
+/// Looks past modifiers such as `.skip` or `.each([…])`.
+fn call_bracket(code: &Code, mut at: usize) -> Option<Call> {
     let mut looped = false;
+    let mut has_suite = false;
     loop {
         at = code.skip_space(at);
         match code.bare.get(at)? {
-            b'(' => return Some((at, looped)),
+            b'(' => {
+                return Some(Call {
+                    bracket: at,
+                    looped,
+                    has_suite,
+                })
+            }
             b'.' => {
                 at = code.skip_space(at + 1);
                 let word = code.word(at);
                 at += word.len();
+                if matches!(word, "describe" | "suite") {
+                    has_suite = true;
+                    continue;
+                }
                 if PLAIN_MODIFIERS.contains(&word) {
                     continue;
                 }

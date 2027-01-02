@@ -229,13 +229,17 @@ fn listed(known: &Known, args: &Value) -> Value {
     }
 
     let groups = known.list.groups.iter().map(|group| {
-        json!({
+        let mut entry = json!({
             "id": for_agents::group_id(group),
             "tool": group.tool.name(),
             "folder": group.folder,
             "files": group.files.len(),
             "tests": group.files.iter().map(|file| file.tests.len()).sum::<usize>(),
-        })
+        });
+        if !for_agents::can_run(group.tool) {
+            entry["cannot_run"] = json!(only_for_the_user(group));
+        }
+        entry
     });
     let mut answer = json!({ "found": matching.len(), "files": files });
     if from == 0 {
@@ -253,6 +257,13 @@ fn listed(known: &Known, args: &Value) -> Value {
         answer["note"] = json!("The project has more test files than are looked at.");
     }
     answer
+}
+
+fn only_for_the_user(group: &TestGroup) -> String {
+    format!(
+        "{} does not work within the limits of your commands. Ask the user to run these in the Tests panel.",
+        group.tool.name()
+    )
 }
 
 fn name_of(test: &TestCase) -> String {
@@ -357,12 +368,31 @@ fn orders(known: &Known, ids: &[String]) -> Result<Vec<Order>, String> {
     if orders.is_empty() {
         return Err("This project has no tests that can be run here.".to_string());
     }
+    let cannot = orders
+        .iter()
+        .find(|order| !for_agents::can_run(order.group.tool));
+    if let Some(order) = cannot {
+        // Among all tests, they are reported as not run.
+        let others = orders
+            .iter()
+            .any(|order| for_agents::can_run(order.group.tool));
+        if !others || !ids.iter().any(|id| id == ALL) {
+            return Err(format!(
+                "{} Nothing was run.",
+                only_for_the_user(&order.group)
+            ));
+        }
+    }
     Ok(orders)
 }
 
 /// What the user says yes to. Names come from the project, so they are in quotes that
 /// nothing in them can end.
 fn question(orders: &[Order]) -> String {
+    let orders: Vec<&Order> = orders
+        .iter()
+        .filter(|order| for_agents::can_run(order.group.tool))
+        .collect();
     let mut parts: Vec<String> = orders
         .iter()
         .take(6)
@@ -571,6 +601,9 @@ fn described<'a>(entries: impl Iterator<Item = &'a Entry<'a>>, most: usize) -> (
 
 fn why_incomplete(report: &RunReport) -> Option<String> {
     let tool = report.group.tool.name();
+    if !for_agents::can_run(report.group.tool) {
+        return Some(format!("not run: {}", only_for_the_user(&report.group)));
+    }
     Some(match report.ended {
         Ended::Finished => return None,
         Ended::Stopped => "stopped".to_string(),
@@ -581,7 +614,7 @@ fn why_incomplete(report: &RunReport) -> Option<String> {
         Ended::NotInstalled => format!(
             "{tool} is not among the installed packages of this project. Ask the user to install them: your commands have no network."
         ),
-        Ended::NoProgram => format!(
+        Ended::NoProgram | Ended::NoBrowser | Ended::OnlyOnMac => format!(
             "{} was not found among the programs that your commands can use. If the user has it elsewhere, ask them to run these in the Tests panel.",
             report.detail.as_deref().unwrap_or(tool)
         ),

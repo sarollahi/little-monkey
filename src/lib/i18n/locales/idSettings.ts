@@ -4333,6 +4333,8 @@ export const idSettings: Record<string, string> = {
   "TestsPanel.ended.timedOut": "Dihentikan setelah satu jam. Tidak ada hasil dari kali ini.",
   "TestsPanel.ended.notInstalled": "{{tool}} tidak terpasang di proyek ini. Pasang paket proyek, lalu coba lagi.",
   "TestsPanel.ended.noProgram": "{{program}} tidak ditemukan di komputer ini. Pasang dulu, lalu coba lagi.",
+  "TestsPanel.ended.noBrowser": "{{tool}} sudah ada, tetapi browser atau aplikasi tempat tes dijalankan belum ada. Pasang dengan perintah ini di folder proyek, lalu coba lagi: {{command}}",
+  "TestsPanel.ended.onlyOnMac": "Tes {{tool}} hanya berjalan di Mac dengan Xcode. Di sini tes hanya ditampilkan dalam daftar.",
   "TestsPanel.ended.failed": "{{tool}} berakhir dengan kesalahan:",
   "TestsPanel.search": "Cari tes",
   "TestsPanel.stop": "Hentikan",

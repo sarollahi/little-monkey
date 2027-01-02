@@ -373,6 +373,50 @@ fn a_yes_is_about_what_is_going_to_run() {
     assert!(one.contains(r#"Vitest: 2 from "a.test.js""#), "{one}");
 }
 
+/// The user can run them, and the model is told so before anybody is asked.
+#[tokio::test]
+async fn tests_that_need_a_browser_are_left_to_the_user() {
+    if sandbox_enforcement() != SandboxEnforcement::OsEnforced {
+        return;
+    }
+    let project = Project::new(&[
+        ("package.json", r#"{"devDependencies":{"vitest":"4"}}"#),
+        ("a.test.js", "it('a', () => {});"),
+        (
+            "e2e/shop.spec.ts",
+            "import { test } from '@playwright/test';\ntest('pays', async () => {});",
+        ),
+    ]);
+    let listed = project.list(json!({})).await;
+    assert_eq!(listed["found"], 2);
+    assert!(listed["groups"][0].get("cannot_run").is_none(), "{listed}");
+    let browser = &listed["groups"][1];
+    assert_eq!(browser["tool"], "Playwright");
+    assert!(browser["cannot_run"]
+        .as_str()
+        .unwrap()
+        .contains("Tests panel"));
+
+    let args = json!({ "ids": [browser["id"], listed["groups"][0]["id"]] });
+    let manual = project
+        .call(PermissionMode::Manual, "run_tests", args)
+        .await;
+    let refused = manual.unwrap_err();
+    assert!(refused.contains("Ask the user") && refused.contains("Nothing was run"));
+
+    let known = for_agents::look(&project.path);
+    let asked = question(&orders(&known, &["all".to_string()]).unwrap());
+    assert!(
+        asked.contains("Vitest") && !asked.contains("Playwright"),
+        "{asked}"
+    );
+    let answer = project.run(json!(["all"])).await.unwrap();
+    assert_eq!(answer["result"], "incomplete", "{answer}");
+    assert_eq!(answer["did_not_run"], 2);
+    let why = answer["groups"][1]["ended"].as_str().unwrap();
+    assert!(why.starts_with("not run: Playwright"), "{why}");
+}
+
 #[cfg(unix)]
 const STOPPED_TURN: &str = "LITTLE_MONKEY_STOPPED_TURN_PROBE";
 

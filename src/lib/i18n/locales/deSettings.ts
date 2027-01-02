@@ -4333,6 +4333,8 @@ export const deSettings: Record<string, string> = {
   "TestsPanel.ended.timedOut": "Nach einer Stunde gestoppt. Dieser Lauf hat keine Ergebnisse.",
   "TestsPanel.ended.notInstalled": "{{tool}} ist in diesem Projekt nicht installiert. Installieren Sie die Pakete des Projekts und versuchen Sie es dann noch einmal.",
   "TestsPanel.ended.noProgram": "{{program}} wurde auf diesem Computer nicht gefunden. Installieren Sie es und versuchen Sie es dann noch einmal.",
+  "TestsPanel.ended.noBrowser": "{{tool}} ist vorhanden, aber der Browser oder die App, in der die Tests laufen, fehlt. Installieren Sie das mit diesem Befehl im Projektordner und versuchen Sie es dann noch einmal: {{command}}",
+  "TestsPanel.ended.onlyOnMac": "Tests von {{tool}} laufen nur auf einem Mac mit Xcode. Hier werden sie nur aufgelistet.",
   "TestsPanel.ended.failed": "{{tool}} wurde mit einem Fehler beendet:",
   "TestsPanel.search": "Tests suchen",
   "TestsPanel.stop": "Stoppen",

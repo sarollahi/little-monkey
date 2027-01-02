@@ -366,6 +366,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "an ignored test for Apple Silicon: the MLX service of this repository, `curl` to it \
          on this computer, and `ps` to see that a cancelled trainer is gone",
     ),
+    (
+        "test_list/tests/jvm.rs",
+        Class::HostUtility,
+        "a test: `javac` and `jar` with fixed arguments, to make a stand-in for Gradle's \
+         wrapper in a temporary folder. The run itself goes through `verify.rs`",
+    ),
     // --- Bounded host utilities ---------------------------------------------
     (
         "git.rs",
