@@ -5421,6 +5421,7 @@ async fn run_inner(
     if let Some(snapshot) = &recipe.desktop_turn {
         apply_desktop_execution_roots(&state, snapshot)?;
     }
+    little_monkey_lib::workflow_shell::end_steps_on_signals(state.running_commands.clone())?;
 
     let mut options = if let Some(snapshot) = &recipe.desktop_turn {
         // The recipe file is already the daemon's immutable private copy.

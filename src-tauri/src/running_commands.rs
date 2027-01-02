@@ -6,8 +6,8 @@
 //! on without it would have neither until the next start of the app finds it.
 //!
 //! Commands that are meant to go on belong to the resident runner. It is a program of its
-//! own with its own [`crate::AppState`], so nothing here reaches them. Nor the steps of
-//! `monkey workflow`, which has a list of its own and ends them when a signal ends it.
+//! own with its own [`crate::AppState`], so nothing here reaches them. Nor the commands of
+//! `monkey` itself, which has a list of its own and ends them when a signal ends it.
 
 use std::future::Future;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -21,7 +21,7 @@ const QUIT_LIMIT: Duration = Duration::from_secs(5);
 /// Why a command ended, for its row in the process table.
 pub const APP_CLOSED: &str = "The app was closed while this was running";
 
-/// The same for a command of `monkey workflow`.
+/// The same for a command of `monkey`.
 const MONKEY_ENDED: &str = "monkey was ended while this was running";
 
 pub struct RunningCommands {

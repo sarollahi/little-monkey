@@ -366,6 +366,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "an ignored test for Apple Silicon: the MLX service of this repository, `curl` to it \
          on this computer, and `ps` to see that a cancelled trainer is gone",
     ),
+    (
+        "test_list/tests/jvm.rs",
+        Class::HostUtility,
+        "a test: `javac` and `jar` with fixed arguments, to make a stand-in for Gradle's \
+         wrapper in a temporary folder. The run itself goes through `verify.rs`",
+    ),
     // --- Bounded host utilities ---------------------------------------------
     (
         "git.rs",
@@ -628,6 +634,12 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         Class::ResourceInfrastructure,
         "the desktop chats' end-to-end acceptance test; spawns only under `cfg(test)`, to run \
          the CLI binary's own commands and to end the process of a turn",
+    ),
+    (
+        "test_tool_tests.rs",
+        Class::ResourceInfrastructure,
+        "a unit test; spawns only under `cfg(test)`, to re-exec itself as a turn that a \
+         signal ends",
     ),
 ];
 

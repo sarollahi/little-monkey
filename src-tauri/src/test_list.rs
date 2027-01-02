@@ -7,11 +7,16 @@
 //! without a shell. A model cannot reach these commands, for the same reason as
 //! those of [`crate::verify`]: their names do not start with `tool_`.
 //!
+//! What a model can reach is [`for_agents`]: the same list, and runs in the
+//! confinement of the agent's own commands. The runner's tools for it ask for
+//! permission first.
+//!
 //! What a tool reports ([`report`]) is matched with what was found. The tool is
 //! right where the two differ: a test that only it knows, such as one made in a
 //! loop, is added, and one that it says nothing about counts as not run.
 
 mod find;
+pub mod for_agents;
 mod plan;
 mod report;
 #[cfg(test)]
@@ -33,6 +38,8 @@ const TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const OUTPUT_CAP: usize = 16 * 1024 * 1024;
 /// How much of its output is shown when a tool ended without a report.
 const SHOWN_OUTPUT: usize = 8_000;
+/// No colors, which would only be in the way.
+const ENVIRONMENT: [(&str, &str); 2] = [("NO_COLOR", "1"), ("CARGO_TERM_COLOR", "never")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -43,6 +50,12 @@ pub enum Tool {
     Cargo,
     Pytest,
     Go,
+    Playwright,
+    Cypress,
+    Gradle,
+    /// A Swift package, on any system that has Swift.
+    Swift,
+    Xcode,
 }
 
 impl Tool {
@@ -54,6 +67,28 @@ impl Tool {
             Tool::Cargo => "cargo",
             Tool::Pytest => "pytest",
             Tool::Go => "go",
+            Tool::Playwright => "playwright",
+            Tool::Cypress => "cypress",
+            Tool::Gradle => "gradle",
+            Tool::Swift => "swift",
+            Tool::Xcode => "xcode",
+        }
+    }
+
+    /// What it calls itself.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::Vitest => "Vitest",
+            Tool::Jest => "Jest",
+            Tool::Node => "Node.js",
+            Tool::Cargo => "Cargo",
+            Tool::Pytest => "pytest",
+            Tool::Go => "Go",
+            Tool::Playwright => "Playwright",
+            Tool::Cypress => "Cypress",
+            Tool::Gradle => "Gradle",
+            Tool::Swift => "Swift",
+            Tool::Xcode => "Xcode",
         }
     }
 }
@@ -86,7 +121,7 @@ pub struct TestFile {
     /// Below the project's folder, as for [`TestGroup::folder`].
     pub path: String,
     pub tests: Vec<TestCase>,
-    /// What Cargo builds this file into.
+    /// What this file is built into, where the tool has to be told.
     #[serde(skip)]
     target: Option<Target>,
 }
@@ -131,10 +166,47 @@ fn id_of(name: &[String]) -> String {
     name.join("\n")
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Target {
+    Cargo(CargoTarget),
+    Unit(Unit),
+}
+
+impl TestFile {
+    fn cargo(&self) -> Option<&CargoTarget> {
+        match &self.target {
+            Some(Target::Cargo(target)) => Some(target),
+            _ => None,
+        }
+    }
+
+    fn unit(&self) -> Option<&Unit> {
+        match &self.target {
+            Some(Target::Unit(unit)) => Some(unit),
+            _ => None,
+        }
+    }
+}
+
+/// Where Gradle and Apple's tools have the tests of a file. Their reports name
+/// classes and no files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Unit {
+    /// Gradle's task, or the test target of a package or an app. Empty if the
+    /// folders do not tell it.
+    name: String,
+    /// What Java and Kotlin put in front of the names of classes.
+    package: String,
+    /// The classes, or other types with tests, that are in no other.
+    classes: Vec<String>,
+    /// A single test can be asked for, and not only its class or everything.
+    by_name: bool,
+}
+
 /// One of the programs that Cargo makes of a package, with the module that a file
 /// is in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Target {
+struct CargoTarget {
     kind: TargetKind,
     /// The file it starts from, below the package's folder.
     root: String,
@@ -175,6 +247,16 @@ pub struct Place {
 pub struct Failure {
     pub message: String,
     pub place: Option<Place>,
+    /// The panel shows the message, which says it too.
+    #[serde(skip)]
+    pub compared: Option<Compared>,
+}
+
+/// Two values that should have been the same, where the tool says which is which.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Compared {
+    pub expected: String,
+    pub actual: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -204,6 +286,11 @@ pub enum Ended {
     NotInstalled,
     /// There is no such program on this computer.
     NoProgram,
+    /// The tool is there, but not the browser or app that it runs tests in. The
+    /// detail is the command that installs it.
+    NoBrowser,
+    /// These tests need a Mac, and this is none.
+    OnlyOnMac,
     /// It ended without saying how the tests went, or with a complaint of its own.
     Failed,
 }
@@ -216,7 +303,7 @@ pub struct RunReport {
     pub files: Vec<FileReport>,
     pub ended: Ended,
     /// What the tool said, when `ended` needs an explanation. The name of the
-    /// program for [`Ended::NoProgram`].
+    /// program for [`Ended::NoProgram`], and a command for [`Ended::NoBrowser`].
     pub detail: Option<String>,
     pub duration_ms: u64,
 }
@@ -276,39 +363,32 @@ async fn run(
     let selection = Selection::new(&mut group, chosen)?;
 
     let report_dir = ReportDir::new()?;
-    let plan = match plan::plan(root, &group, &selection, report_dir.path()) {
-        Ok(plan) => plan,
-        Err(problem) => {
-            let (ended, detail) = match problem {
-                plan::Problem::NotInstalled => (Ended::NotInstalled, None),
-                plan::Problem::NoProgram(name) => (Ended::NoProgram, Some(name)),
-                plan::Problem::Other(message) => (Ended::Failed, Some(message)),
-            };
-            return Ok(RunReport {
-                group,
-                files: Vec::new(),
-                ended,
-                detail,
-                duration_ms: 0,
-            });
-        }
+    let host = plan::Host {
+        report_dir: report_dir.path(),
+        search_path: std::env::var_os("PATH").unwrap_or_default(),
+        room: plan::MAX_ARGUMENT_CHARS,
+        cannot_end_others: false,
     };
-    let result = run_prepared(
-        state,
-        PreparedCommand {
-            program: plan.program,
-            args: plan.args,
-            dir: &plan.dir,
-            env: &[("NO_COLOR", "1"), ("CARGO_TERM_COLOR", "never")],
-            timeout: TIMEOUT,
-            output_cap: OUTPUT_CAP,
-            cancel_key: run_id,
-            turn_id: None,
-        },
-        &running,
-        projector,
-    )
-    .await;
+    let plan = match plan::plan(root, &group, &selection, &host) {
+        Ok(plan) => plan,
+        Err(problem) => return Ok(RunReport::of_problem(group, problem)),
+    };
+    let env: Vec<(&str, &str)> = ENVIRONMENT
+        .into_iter()
+        .chain(plan.env.iter().map(|(key, value)| (*key, value.as_str())))
+        .collect();
+    let command = |program, args| PreparedCommand {
+        program,
+        args,
+        dir: &plan.dir,
+        env: &env,
+        timeout: TIMEOUT,
+        output_cap: OUTPUT_CAP,
+        cancel_key: run_id,
+        turn_id: None,
+    };
+    let first = command(plan.program, plan.args);
+    let result = run_prepared(state, first, &running, projector.clone()).await;
     let duration_ms = result.duration_ms;
     let output = match result.outcome {
         Ok(output) => output,
@@ -318,31 +398,137 @@ async fn run(
                 (_, true) => Ended::TimedOut,
                 _ => Ended::Failed,
             };
-            return Ok(RunReport {
+            let detail = (ended == Ended::Failed).then_some(message);
+            return Ok(RunReport::without_results(
                 group,
-                files: Vec::new(),
                 ended,
-                detail: (ended == Ended::Failed).then_some(message),
+                detail,
                 duration_ms,
-            });
+            ));
         }
     };
 
-    let written = plan
-        .report
-        .as_deref()
-        .and_then(|path| std::fs::read(path).ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    let mut written = Vec::new();
+    // Xcode's report is a folder that only its own program can read.
+    if let Some((program, args)) = plan.reader {
+        match run_prepared(state, command(program, args), &running, projector)
+            .await
+            .outcome
+        {
+            Ok(read) if read.code == Some(0) => written.push(Written {
+                name: String::new(),
+                text: read.stdout,
+            }),
+            // Nothing was built, or this Xcode is older than its `test-results`.
+            Ok(read) => {
+                let printed = format!("{}\n{}", output.stdout, output.stderr);
+                let text = [report::errors_in(&printed), read.stderr].join("\n\n");
+                let detail = Some(shown_output("", &text));
+                return Ok(RunReport::without_results(
+                    group,
+                    Ended::Failed,
+                    detail,
+                    duration_ms,
+                ));
+            }
+            Err(message) => {
+                return Ok(RunReport::without_results(
+                    group,
+                    Ended::Failed,
+                    Some(message),
+                    duration_ms,
+                ))
+            }
+        }
+    }
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        let parsed = report::parse(
-            &root,
-            &group,
-            written.as_deref(),
-            &output.stdout,
-            &output.stderr,
-        );
-        let files = report::merge(&mut group, &selection, parsed);
+        if let Some(path) = &plan.report {
+            written = Written::read(path);
+        }
+        let printed = Printed {
+            code: output.code,
+            stdout: output.stdout,
+            stderr: output.stderr,
+        };
+        RunReport::read(&root, group, &selection, &written, &printed, duration_ms)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// A file that a tool reported in.
+#[derive(Debug)]
+struct Written {
+    /// Below the folder of the reports, if there are several.
+    name: String,
+    text: String,
+}
+
+impl Written {
+    /// A file, or all of a folder.
+    fn read(path: &Path) -> Vec<Self> {
+        walkdir::WalkDir::new(path)
+            .sort_by_file_name()
+            .into_iter()
+            .flatten()
+            .filter(|entry| entry.file_type().is_file())
+            .filter_map(|entry| {
+                let bytes = std::fs::read(entry.path()).ok()?;
+                Some(Self {
+                    name: below(path, entry.path())?,
+                    text: String::from_utf8_lossy(&bytes).into_owned(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// What a tool left behind besides its report.
+struct Printed {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+impl RunReport {
+    fn without_results(
+        group: TestGroup,
+        ended: Ended,
+        detail: Option<String>,
+        duration_ms: u64,
+    ) -> Self {
+        Self {
+            group,
+            files: Vec::new(),
+            ended,
+            detail,
+            duration_ms,
+        }
+    }
+
+    fn of_problem(group: TestGroup, problem: plan::Problem) -> Self {
+        let (ended, detail) = match problem {
+            plan::Problem::NotInstalled => (Ended::NotInstalled, None),
+            plan::Problem::NoProgram(name) => (Ended::NoProgram, Some(name)),
+            plan::Problem::OnlyOnMac => (Ended::OnlyOnMac, None),
+            plan::Problem::Other(message) => (Ended::Failed, Some(message)),
+        };
+        Self::without_results(group, ended, detail, 0)
+    }
+
+    /// Matches what the tool said with the tests that were to run.
+    fn read(
+        root: &Path,
+        mut group: TestGroup,
+        selection: &Selection,
+        written: &[Written],
+        printed: &Printed,
+        duration_ms: u64,
+    ) -> Self {
+        let parsed = report::parse(root, &group, written, &printed.stdout, &printed.stderr);
+        let (problems, install) = (parsed.problems.join("\n\n"), parsed.install);
+        let files = report::merge(&mut group, selection, parsed);
         let explained = files.iter().any(|file| {
             file.failure.is_some()
                 || file
@@ -350,21 +536,24 @@ async fn run(
                     .values()
                     .any(|test| test.outcome == Outcome::Failed)
         });
-        let failed = output.code != Some(0) && !explained;
-        RunReport {
+        let (ended, detail) = if let Some(command) = install {
+            (Ended::NoBrowser, Some(command.to_string()))
+        } else if !problems.is_empty() {
+            (Ended::Failed, Some(shown_output("", &problems)))
+        } else if printed.code != Some(0) && !explained {
+            let output = shown_output(&printed.stdout, &printed.stderr);
+            (Ended::Failed, Some(output))
+        } else {
+            (Ended::Finished, None)
+        };
+        Self {
             group,
             files,
-            ended: if failed {
-                Ended::Failed
-            } else {
-                Ended::Finished
-            },
-            detail: failed.then(|| shown_output(&output.stdout, &output.stderr)),
+            ended,
+            detail,
             duration_ms,
         }
-    })
-    .await
-    .map_err(|error| error.to_string())
+    }
 }
 
 /// The end of what a tool printed, its errors last.

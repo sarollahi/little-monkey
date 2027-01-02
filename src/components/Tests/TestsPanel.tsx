@@ -219,7 +219,7 @@ function Problem({ group, problem }: { group: TestGroup; problem: GroupProblem }
   const ended = missing ? "notInstalled" : problem.ended;
   return (
     <div role="alert" className="mx-2 mb-1 text-xs text-danger">
-      <p>{t(`TestsPanel.ended.${ended}`, { tool, program: problem.detail ?? tool })}</p>
+      <p>{t(`TestsPanel.ended.${ended}`, { tool, program: problem.detail ?? tool, command: problem.detail ?? "" })}</p>
       {ended === "failed" && problem.detail && (
         <pre tabIndex={0} aria-label={t("TestsPanel.messageOf", { test: tool })} className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background p-2 font-mono text-[11px] leading-relaxed text-foreground outline-none focus-visible:ring-1 focus-visible:ring-accent">
           {problem.detail}

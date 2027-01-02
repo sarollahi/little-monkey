@@ -5,8 +5,11 @@
 //! keep the two in step. The notice prefixes in particular are read by the chat
 //! window, which offers "Continue" under a turn that ended with one of them.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use sha2::{Digest, Sha256};
 
 /// Model/tool round trips one interactive turn may take unless the caller says
@@ -79,7 +82,7 @@ const MAX_PERIOD: usize = 3;
 /// Tools for which "same call, same result" means nothing was learned. Any
 /// other tool — a background shell's output, a device, an MCP server — may be
 /// being polled on purpose, so a round containing one never counts.
-const COMPARABLE_TOOLS: [&str; 11] = [
+const COMPARABLE_TOOLS: [&str; 14] = [
     "read_file",
     "list_dir",
     "glob",
@@ -87,6 +90,9 @@ const COMPARABLE_TOOLS: [&str; 11] = [
     "write_file",
     "edit_file",
     "run_shell",
+    "list_tests",
+    "run_tests",
+    "read_test_run",
     "search_docs",
     "search_chats",
     "read_chat",
@@ -140,7 +146,11 @@ impl RepeatGuard {
             } else {
                 arguments.trim()
             };
-            [*name, arguments, *result]
+            [
+                (*name).into(),
+                arguments.into(),
+                without_times(name, result),
+            ]
         }) {
             hasher.update((part.len() as u64).to_le_bytes());
             hasher.update(part.as_bytes());
@@ -178,6 +188,18 @@ impl RepeatGuard {
             .take_while(|(newer, older)| newer == older)
             .count();
         matching / period + 1
+    }
+}
+
+/// A test run never takes the same time twice, and has an id of its own.
+fn without_times<'a>(name: &str, result: &'a str) -> Cow<'a, str> {
+    static CHANGES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#""(?:run_id|seconds|ms)":(?:"[^"]*"|[0-9.]+)"#).expect("valid pattern")
+    });
+    if name == "run_tests" {
+        CHANGES.replace_all(result, "")
+    } else {
+        result.into()
     }
 }
 
@@ -254,6 +276,21 @@ mod tests {
         let round: Vec<(&str, &str, &str)> =
             round.iter().map(|(a, b, c)| (*a, b.as_str(), *c)).collect();
         guard.observe(&round)
+    }
+
+    #[test]
+    fn a_test_run_with_the_same_results_is_the_same_whenever_it_was() {
+        let mut guard = RepeatGuard::default();
+        let mut run = |failed: usize, id: usize| {
+            let result = format!(
+                r#"{{"run_id":"run-{id}","failed":{failed},"groups":[{{"seconds":{id}.25}}],"failures":[{{"ms":{id}.5}}]}}"#
+            );
+            guard.observe(&[("run_tests", r#"{"ids":["all"]}"#, &result)])
+        };
+        let seen: Vec<Repetition> = (0..6).map(|id| run(1, id)).collect();
+        assert_eq!(seen[2], Repetition::Warn);
+        assert_eq!(seen[5], Repetition::Stop);
+        assert_eq!(run(0, 7), Repetition::None);
     }
 
     #[test]

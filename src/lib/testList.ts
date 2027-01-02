@@ -1,7 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** See src-tauri/src/test_list.rs. */
-export type TestTool = "vitest" | "jest" | "node" | "cargo" | "pytest" | "go";
+export type TestTool =
+  | "vitest"
+  | "jest"
+  | "node"
+  | "cargo"
+  | "pytest"
+  | "go"
+  | "playwright"
+  | "cypress"
+  | "gradle"
+  | "swift"
+  | "xcode";
 
 export const TOOL_NAMES: Record<TestTool, string> = {
   vitest: "Vitest",
@@ -10,6 +21,11 @@ export const TOOL_NAMES: Record<TestTool, string> = {
   cargo: "Cargo",
   pytest: "pytest",
   go: "Go",
+  playwright: "Playwright",
+  cypress: "Cypress",
+  gradle: "Gradle",
+  swift: "Swift",
+  xcode: "Xcode",
 };
 
 export interface TestCase {
@@ -61,7 +77,15 @@ export interface FileReport {
   tests: Record<string, TestReport>;
 }
 
-export type Ended = "finished" | "stopped" | "timedOut" | "notInstalled" | "noProgram" | "failed";
+export type Ended =
+  | "finished"
+  | "stopped"
+  | "timedOut"
+  | "notInstalled"
+  | "noProgram"
+  | "noBrowser"
+  | "onlyOnMac"
+  | "failed";
 
 export interface RunReport {
   group: TestGroup;

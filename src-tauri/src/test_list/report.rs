@@ -7,9 +7,15 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Deserialize;
 
+mod browser;
+mod jvm;
+mod swift;
+
+pub(super) use swift::errors_in;
+
 use super::{
-    below, Failure, FileReport, Outcome, Place, Selection, TestCase, TestFile, TestGroup,
-    TestReport, Tool,
+    below, Compared, Failure, FileReport, Outcome, Place, Selection, TestCase, TestFile, TestGroup,
+    TestReport, Tool, Written,
 };
 
 /// How much of one message is kept: its start, which says what was expected, and its
@@ -20,6 +26,8 @@ const MESSAGE_END: usize = 2_000;
 /// all go to the window at once.
 const FULL_MESSAGES: usize = 300;
 const SHORT_MESSAGE: usize = 400;
+/// Characters of a value that was compared.
+const MAX_VALUE: usize = 500;
 
 /// What a tool said about one test.
 #[derive(Debug)]
@@ -34,6 +42,8 @@ pub(super) struct Reported {
     line: Option<u32>,
     message: Option<String>,
     place: Option<Place>,
+    /// Where the tool gives the two values apart from its message.
+    compared: Option<Compared>,
 }
 
 #[derive(Debug, Default)]
@@ -41,12 +51,16 @@ pub(super) struct Parsed {
     tests: Vec<Reported>,
     /// Files that do not work as a whole.
     files: Vec<(String, Failure)>,
+    /// What went wrong in no file and no test.
+    pub problems: Vec<String>,
+    /// The command that gets a browser which tests needed and did not find.
+    pub install: Option<&'static str>,
 }
 
 pub(super) fn parse(
     root: &Path,
     group: &TestGroup,
-    written: Option<&str>,
+    written: &[Written],
     stdout: &str,
     stderr: &str,
 ) -> Parsed {
@@ -55,12 +69,18 @@ pub(super) fn parse(
         folder => root.join(folder),
     };
     let places = Places { root, dir: &dir };
+    let text = written.first().map_or("", |written| &written.text);
     match group.tool {
-        Tool::Vitest | Tool::Jest => places.scripts(written.unwrap_or("")),
-        Tool::Node => places.node(written.unwrap_or("")),
-        Tool::Pytest => places.pytest(written.unwrap_or("")),
+        Tool::Vitest | Tool::Jest => places.scripts(text),
+        Tool::Node => places.node(text),
+        Tool::Pytest => places.pytest(text),
         Tool::Cargo => places.cargo(stdout, stderr),
         Tool::Go => places.go(stdout, group),
+        Tool::Playwright => places.playwright(text),
+        Tool::Cypress => places.cypress(text),
+        Tool::Gradle => places.gradle(written, stdout, stderr, group),
+        Tool::Swift => places.swift(written, stdout, stderr, group),
+        Tool::Xcode => places.xcode(text, group),
     }
 }
 
@@ -87,6 +107,53 @@ fn message(text: &str) -> String {
     format!("{}\n…\n{}", &text[..start], &text[end..])
 }
 
+impl Failure {
+    /// Of a file that does not work, where nothing was compared yet.
+    fn of_file(message: String, place: Option<Place>) -> Self {
+        Self {
+            message,
+            place,
+            compared: None,
+        }
+    }
+}
+
+/// The two values that a message names, if it says which one was expected. Many only
+/// put them side by side, as `assert_eq!` and pytest do.
+fn compared_in(text: &str) -> Option<Compared> {
+    // Jest, and Vitest's `toBe`, `toEqual` and `toStrictEqual`.
+    static PATTERNS: LazyLock<[Regex; 6]> = LazyLock::new(|| {
+        [
+            r"(?m)^\s*Expected(?: [a-z]+)?: +(?<expected>.+)\n\s*Received(?: [a-z]+)?: +(?<actual>.+)$",
+            r"(?m)^(?:AssertionError: )?expected (?<actual>.+) to be (?<expected>.+) // Object\.is equality$",
+            // Cypress has it without the word.
+            r"(?m)^(?:AssertionError: )?(?:Timed out retrying after \d+ms: )?expected (?<actual>.+) to (?:(?:deeply|strictly) )?equal (?<expected>.+)$",
+            // JUnit 4 and 5, `kotlin.test`, and Truth and AssertJ.
+            r"expected: ?<(?<expected>[^\n]*)> but was: ?<(?<actual>[^\n]*)>",
+            r"(?m)Expected <(?<expected>.*)>, actual <(?<actual>.*)>\.?",
+            r"(?m)^\s*expected\s*: (?<expected>.+)\n\s*but was\s*: (?<actual>.+)$",
+        ]
+        .map(|pattern| Regex::new(pattern).expect("valid pattern"))
+    });
+    let found = PATTERNS.iter().find_map(|pattern| pattern.captures(text))?;
+    // Then the two should have been different.
+    if found["actual"].ends_with(" not") || found["expected"].starts_with("not ") {
+        return None;
+    }
+    Some(Compared {
+        expected: value(&found["expected"]),
+        actual: value(&found["actual"]),
+    })
+}
+
+fn value(text: &str) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(MAX_VALUE) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
+}
+
 /// [`message`] without the part of a stack that is not the project's own code.
 fn script_message(text: &str) -> String {
     let text = without_colors(text);
@@ -98,6 +165,118 @@ fn script_message(text: &str) -> String {
                 .any(|elsewhere| line.contains(elsewhere))
     };
     message(&text.lines().filter(own).collect::<Vec<_>>().join("\n"))
+}
+
+/// One `testcase` of the XML that JUnit started and many others write.
+struct Case {
+    attributes: BTreeMap<String, String>,
+    outcome: Outcome,
+    /// Of its failures.
+    text: String,
+}
+
+impl Case {
+    fn attribute(&self, name: &str) -> &str {
+        self.attributes.get(name).map_or("", String::as_str)
+    }
+
+    fn milliseconds(&self) -> Option<f64> {
+        let seconds = self.attribute("time").parse::<f64>().ok()?;
+        Some(seconds * 1000.0)
+    }
+}
+
+/// As many as can be read: the end can be missing.
+fn junit_cases(written: &str) -> Vec<Case> {
+    use quick_xml::events::Event;
+    let mut cases = Vec::new();
+    let mut reader = quick_xml::Reader::from_str(written);
+    let mut case: Option<Case> = None;
+    let mut in_reason = false;
+    loop {
+        let event = match reader.read_event() {
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(event) => event,
+        };
+        let attributes = |element: &quick_xml::events::BytesStart| {
+            element
+                .attributes()
+                .flatten()
+                .map(|attribute| {
+                    let value = String::from_utf8_lossy(&attribute.value).into_owned();
+                    (
+                        String::from_utf8_lossy(attribute.key.as_ref()).into_owned(),
+                        quick_xml::escape::unescape(&value)
+                            .map(|value| value.into_owned())
+                            .unwrap_or(value),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        let is_empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
+                b"testcase" => {
+                    case = Some(Case {
+                        attributes: attributes(&element),
+                        outcome: Outcome::Passed,
+                        text: String::new(),
+                    });
+                    if is_empty {
+                        cases.extend(case.take());
+                    }
+                }
+                name @ (b"failure" | b"error" | b"skipped") => {
+                    if let Some(case) = &mut case {
+                        if name == b"skipped" {
+                            case.outcome = Outcome::Skipped;
+                        } else {
+                            case.outcome = Outcome::Failed;
+                            in_reason = !is_empty;
+                            if is_empty {
+                                let attributes = attributes(&element);
+                                if !case.text.is_empty() {
+                                    case.text.push('\n');
+                                }
+                                case.text
+                                    .push_str(attributes.get("message").map_or("", |text| text));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Event::Text(text) if in_reason => {
+                if let Some(case) = &mut case {
+                    case.text.push_str(&String::from_utf8_lossy(&text));
+                }
+            }
+            Event::CData(text) if in_reason => {
+                if let Some(case) = &mut case {
+                    case.text.push_str(&String::from_utf8_lossy(&text));
+                }
+            }
+            Event::GeneralRef(reference) if in_reason => {
+                if let Some(case) = &mut case {
+                    let raw = format!("&{};", String::from_utf8_lossy(&reference));
+                    case.text
+                        .push_str(&quick_xml::escape::unescape(&raw).unwrap_or_default());
+                }
+            }
+            Event::End(element) => match element.name().as_ref() {
+                b"failure" | b"error" => {
+                    in_reason = false;
+                    if let Some(case) = &mut case {
+                        case.text.push('\n');
+                    }
+                }
+                b"testcase" => cases.extend(case.take()),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    cases
 }
 
 struct Places<'a> {
@@ -208,7 +387,7 @@ impl Places<'_> {
                 let (message, place) = failed(file.message.as_deref().unwrap_or(""));
                 parsed
                     .files
-                    .push((path.clone(), Failure { message, place }));
+                    .push((path.clone(), Failure::of_file(message, place)));
             }
             for test in file.assertion_results {
                 let outcome = match test.status.as_str() {
@@ -232,6 +411,7 @@ impl Places<'_> {
                     line: None,
                     message,
                     place,
+                    compared: None,
                 });
             }
         }
@@ -252,6 +432,8 @@ impl Places<'_> {
             passed: bool,
             skipped: bool,
             message: Option<String>,
+            expected: Option<String>,
+            actual: Option<String>,
             printed: Option<String>,
         }
         let mut parsed = Parsed::default();
@@ -279,13 +461,7 @@ impl Places<'_> {
                 let printed = test.printed.unwrap_or_default();
                 let text = script_message(&format!("{text}\n{printed}"));
                 let place = self.place(&text, &SCRIPT_PLACE, self.dir, Some(&path));
-                parsed.files.push((
-                    path,
-                    Failure {
-                        message: text,
-                        place,
-                    },
-                ));
+                parsed.files.push((path, Failure::of_file(text, place)));
                 continue;
             }
             let outcome = match (test.skipped, test.passed) {
@@ -306,6 +482,12 @@ impl Places<'_> {
                 duration_ms: test.ms,
                 line: test.line,
                 message: failed.then_some(text),
+                compared: test.expected.zip(test.actual).filter(|_| failed).map(
+                    |(expected, actual)| Compared {
+                        expected: value(&without_colors(&expected)),
+                        actual: value(&without_colors(&actual)),
+                    },
+                ),
             });
         }
         parsed
@@ -314,108 +496,26 @@ impl Places<'_> {
     // ---------------------------------------------------------------------- pytest
 
     fn pytest(&self, written: &str) -> Parsed {
-        use quick_xml::events::Event;
         let mut parsed = Parsed::default();
-        let mut reader = quick_xml::Reader::from_str(written);
-        let mut test: Option<(BTreeMap<String, String>, Outcome, String)> = None;
-        let mut in_reason = false;
-        loop {
-            let event = match reader.read_event() {
-                Ok(Event::Eof) | Err(_) => break,
-                Ok(event) => event,
-            };
-            let attributes = |element: &quick_xml::events::BytesStart| {
-                element
-                    .attributes()
-                    .flatten()
-                    .map(|attribute| {
-                        let value = String::from_utf8_lossy(&attribute.value).into_owned();
-                        (
-                            String::from_utf8_lossy(attribute.key.as_ref()).into_owned(),
-                            quick_xml::escape::unescape(&value)
-                                .map(|value| value.into_owned())
-                                .unwrap_or(value),
-                        )
-                    })
-                    .collect::<BTreeMap<_, _>>()
-            };
-            let is_empty = matches!(event, Event::Empty(_));
-            match event {
-                Event::Start(element) | Event::Empty(element) => match element.name().as_ref() {
-                    b"testcase" => {
-                        test = Some((attributes(&element), Outcome::Passed, String::new()));
-                        if is_empty {
-                            self.pytest_test(test.take(), &mut parsed);
-                        }
-                    }
-                    name @ (b"failure" | b"error" | b"skipped") => {
-                        if let Some((_, outcome, text)) = &mut test {
-                            if name == b"skipped" {
-                                *outcome = Outcome::Skipped;
-                            } else {
-                                *outcome = Outcome::Failed;
-                                in_reason = !is_empty;
-                                if is_empty {
-                                    text.push_str(
-                                        attributes(&element).get("message").map_or("", |text| text),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                },
-                Event::Text(text) if in_reason => {
-                    if let Some((_, _, reason)) = &mut test {
-                        reason.push_str(&String::from_utf8_lossy(&text));
-                    }
-                }
-                Event::CData(text) if in_reason => {
-                    if let Some((_, _, reason)) = &mut test {
-                        reason.push_str(&String::from_utf8_lossy(&text));
-                    }
-                }
-                Event::GeneralRef(reference) if in_reason => {
-                    if let Some((_, _, reason)) = &mut test {
-                        let raw = format!("&{};", String::from_utf8_lossy(&reference));
-                        reason.push_str(&quick_xml::escape::unescape(&raw).unwrap_or_default());
-                    }
-                }
-                Event::End(element) => match element.name().as_ref() {
-                    b"failure" | b"error" => {
-                        in_reason = false;
-                        if let Some((_, _, reason)) = &mut test {
-                            reason.push('\n');
-                        }
-                    }
-                    b"testcase" => self.pytest_test(test.take(), &mut parsed),
-                    _ => {}
-                },
-                _ => {}
-            }
+        for case in junit_cases(written) {
+            self.pytest_test(case, &mut parsed);
         }
         parsed
     }
 
-    fn pytest_test(
-        &self,
-        test: Option<(BTreeMap<String, String>, Outcome, String)>,
-        parsed: &mut Parsed,
-    ) {
+    fn pytest_test(&self, case: Case, parsed: &mut Parsed) {
         static PLACE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
                 r"(?m)^(?:E\s+)?(?:File \x22)?([^\s:\x22][^:\n\x22]*\.py)(?::|\x22, line )(\d+)",
             )
             .expect("valid pattern")
         });
-        let Some((attributes, outcome, text)) = test else {
-            return;
-        };
-        let attribute = |name: &str| attributes.get(name).map_or("", String::as_str);
+        let attribute = |name: &str| case.attribute(name);
+        let (outcome, text) = (case.outcome, &case.text);
         let Some(path) = self.file(attribute("file"), self.dir) else {
             return;
         };
-        let text = message(&text);
+        let text = message(text);
         let failed = outcome == Outcome::Failed;
         let place = failed
             .then(|| self.place(&text, &PLACE, self.dir, Some(&path)))
@@ -426,13 +526,7 @@ impl Places<'_> {
         let class = attribute("classname");
         if class.is_empty() {
             // The file could not be read as Python, or what it imports is missing.
-            parsed.files.push((
-                path,
-                Failure {
-                    message: text,
-                    place,
-                },
-            ));
+            parsed.files.push((path, Failure::of_file(text, place)));
             return;
         }
         let classes = class.strip_prefix(&module).unwrap_or("");
@@ -447,14 +541,12 @@ impl Places<'_> {
             target: None,
             name,
             outcome,
-            duration_ms: attribute("time")
-                .parse::<f64>()
-                .ok()
-                .map(|time| time * 1000.0),
+            duration_ms: case.milliseconds(),
             // pytest counts from 0.
             line: attribute("line").parse::<u32>().ok().map(|line| line + 1),
             message: failed.then_some(text),
             place,
+            compared: None,
         });
     }
 
@@ -527,6 +619,7 @@ impl Places<'_> {
                         .as_deref()
                         .and_then(|text| self.place(text, &PLACE, self.dir, None)),
                     message: text,
+                    compared: None,
                 });
             }
         }
@@ -666,6 +759,7 @@ impl Places<'_> {
                 line: None,
                 message: text,
                 place,
+                compared: None,
             });
         }
         for package in failed_packages {
@@ -685,10 +779,7 @@ impl Places<'_> {
                 if self.root.join(&file.path).parent() == Some(&folder) {
                     parsed.files.push((
                         file.path.clone(),
-                        Failure {
-                            message: text.clone(),
-                            place: place.clone(),
-                        },
+                        Failure::of_file(text.clone(), place.clone()),
                     ));
                 }
             }
@@ -868,7 +959,7 @@ fn cargo_home(
     let full = &reported.name;
     let mut nearest: Option<(usize, usize)> = None;
     for (index, file) in group.files.iter().enumerate() {
-        let Some(target) = &file.target else { continue };
+        let Some(target) = file.cargo() else { continue };
         if reported
             .target
             .as_ref()
@@ -948,6 +1039,7 @@ fn add_result(report: &mut FileReport, id: &str, reported: Reported, case: Optio
         return;
     }
     let text = reported.message.unwrap_or_default();
+    let compared = reported.compared.or_else(|| compared_in(&text));
     let text = match case {
         Some(case) => format!("{case}\n{text}"),
         None => text,
@@ -957,6 +1049,7 @@ fn add_result(report: &mut FileReport, id: &str, reported: Reported, case: Optio
             entry.failure = Some(Failure {
                 message: text,
                 place: reported.place,
+                compared,
             });
         }
         Some(failure) if failure.message.len() < MESSAGE_START + MESSAGE_END => {

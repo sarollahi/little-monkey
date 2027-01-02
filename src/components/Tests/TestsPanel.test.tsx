@@ -181,6 +181,17 @@ describe("TestsPanel", () => {
     await screen.findByText(/^cargo was not found on this computer/);
   });
 
+  it("says how to get a missing browser, and where the tests of an app run", async () => {
+    await shown();
+    invoke.mockImplementation(async (_command: string, args?: { group?: string }) =>
+      args?.group === "vitest:"
+        ? { ...VITEST, group: { ...VITEST.group, tool: "playwright" }, files: [], ended: "noBrowser", detail: "npx playwright install" }
+        : { ...CARGO, group: { ...CARGO.group, tool: "xcode" }, files: [], ended: "onlyOnMac" });
+    fireEvent.click(button("Run all tests"));
+    await screen.findByText(/^Playwright is there, but .*: npx playwright install$/);
+    await screen.findByText(/^Xcode tests only run on a Mac/);
+  });
+
   it("looks again after the agent's turn, and keeps tests that only a run made known", async () => {
     await shown();
     const added = { id: "made", name: ["made"], line: null, added: true };

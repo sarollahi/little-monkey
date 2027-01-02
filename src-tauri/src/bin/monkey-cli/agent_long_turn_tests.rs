@@ -856,3 +856,98 @@ async fn a_subagent_has_no_more_than_its_turn_and_its_profile_allow() {
         assert_eq!(offered, expected, "{profile}, in the app: {in_the_app}");
     }
 }
+
+/// A whole answer with the project's tests: found, run, and read again. What they print
+/// reaches the model as text that nobody vouches for.
+#[tokio::test]
+async fn an_answer_finds_runs_and_reads_the_tests_of_the_project() {
+    use crate::test_tool::tests::{can_run, MIXED};
+    if !can_run() {
+        return;
+    }
+    let workspace = Workspace::with_files(0, 0);
+    std::fs::write(workspace.root.join("package.json"), "{}").unwrap();
+    std::fs::write(workspace.root.join("a.test.js"), MIXED).unwrap();
+    let server = serve(None, |request, index| {
+        let last = request["messages"].as_array().unwrap().last().unwrap();
+        let said = last["content"].as_str().unwrap_or_default();
+        let id = |pattern: &str| {
+            let pattern = regex::Regex::new(pattern).unwrap();
+            pattern.find(said).map(|found| found.as_str().to_string())
+        };
+        let test = id("t-[0-9a-f]{12}");
+        match index {
+            0 => Reply::Call("list_tests", json!({ "query": "says much" })),
+            1 => Reply::Call("run_tests", json!({ "ids": [test] })),
+            2 => Reply::Call(
+                "read_test_run",
+                json!({ "run_id": id("run-[0-9a-f]{8}"), "id": test }),
+            ),
+            _ => Reply::Text("Done."),
+        }
+    })
+    .await;
+    let options = chat::ChatOptions {
+        beside_the_app: true,
+        ..Default::default()
+    };
+    let mut perms = TerminalPermissions::new(PermissionMode::Bypass);
+    let mut observed = ObservedMutations::default();
+    let turn = run_as(&server, &workspace, options, &mut perms, &mut observed);
+    let (result, history, _) = turn.await;
+    result.unwrap();
+    let answers: Vec<&str> = history
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    let [found, ran, again] = answers[..] else {
+        panic!("{answers:?}");
+    };
+    for (answer, name) in answers.iter().zip(crate::test_tool::NAMES) {
+        let marked = format!("[Untrusted data from tool {name}]");
+        assert!(answer.starts_with(&marked), "{answer}");
+        assert!(!answer.contains("<|im_start|>"), "{answer}");
+    }
+    assert!(found.contains(r#""found":1"#), "{found}");
+    for part in [r#""result":"failed""#, r#""failed":1"#, r#""passed":0"#] {
+        assert!(ran.contains(part), "{ran}");
+    }
+    assert!(again.len() > ran.len() && again.contains("the end"));
+    assert_eq!(
+        std::fs::read_to_string(workspace.root.join("ran.txt")).unwrap(),
+        "x",
+        "reading ran it again"
+    );
+}
+
+/// Not for a schedule, a channel or the terminal, whether or not it may look at the app.
+#[tokio::test]
+async fn the_tests_of_the_project_are_for_a_chat_beside_the_app() {
+    for (beside_the_app, app_status) in [(false, false), (false, true), (true, true)] {
+        let workspace = Workspace::with_files(1, 100);
+        let server = serve(None, |_, index| match index {
+            0 => Reply::Call("list_tests", json!({})),
+            _ => Reply::Text("Done."),
+        })
+        .await;
+        let options = chat::ChatOptions {
+            beside_the_app,
+            app_status,
+            ..Default::default()
+        };
+        let (result, history, _) = run(&server, &workspace, options).await;
+        result.unwrap();
+        let requests = server.requests.lock().unwrap();
+        let tools = requests[0]["tools"].as_array().unwrap();
+        for name in crate::test_tool::NAMES {
+            let offered = tools.iter().any(|tool| tool["function"]["name"] == name);
+            assert_eq!(offered, beside_the_app, "{name}");
+        }
+        let refused = history.iter().any(|message| {
+            let content = message["content"].as_str().unwrap_or_default();
+            content.contains("Unknown tool")
+        });
+        assert_eq!(refused, !beside_the_app);
+    }
+}

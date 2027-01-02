@@ -107,6 +107,9 @@ All of them run in CI on Linux, macOS and Windows (`pnpm test:rust` and
   settings, and exist only in those turns, in their subagents and in the user's own
   schedules. `wait_for_run`, `read_run_artifact`, `cancel_run` and `change_chat`
   work with them and exist only in the turns themselves.
+* **The test tools are not published.** `list_tests`, `run_tests` and
+  `read_test_run` exist only in turns sent from the desktop window for a folder on
+  this computer, and their answers may still change.
 * **Descriptions are per-surface.** The desktop tells the model about multi-root
   workspaces; the CLI, which has one root, does not. The contract publishes the
   schema, and the drift test compares schemas rather than prose.

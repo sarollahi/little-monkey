@@ -2,7 +2,7 @@
 //! what the runner's own `task run` child did: one whose process dies half way,
 //! one that works in a folder on another computer, one that breaks its page, one
 //! that outgrows the context window while its commands run, two whose subagent
-//! starts commands, and one whose provider is down.
+//! starts commands, one that is stopped, and one whose provider is down.
 //!
 //! The harness is that of [`super::channel_agent_e2e`]: the real command line
 //! program, the real engine and an isolated home. Only the model is a stand-in,
@@ -891,6 +891,72 @@ async fn stopped_subagent(root: PathBuf) {
     assert_eq!(ended.len(), 1);
     let reason = ended[0].reason.as_deref().unwrap_or_default();
     assert!(reason.contains("has ended"), "{ended:?}");
+}
+
+/// A command has a process group of its own, which the signal to the turn's does not reach.
+#[test]
+fn a_stopped_turn_takes_the_command_with_it_that_it_waits_for() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_stopped_turn_takes_the_command_with_it_that_it_waits_for",
+        |root| Box::pin(stopped_command(root)),
+    );
+}
+
+async fn stopped_command(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    std::fs::write(project.join("package.json"), "{}").expect("package");
+    let test = "const { it } = require('node:test');\nit('adds', () => {});\n";
+    std::fs::write(project.join("a.test.js"), test).expect("test");
+
+    let model = HttpFixture::spawn(|head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        match results(body) {
+            0 => calls("list_tests", json!({})),
+            _ if !body.contains(r#"\"found\":1"#) => says("There are no tests."),
+            _ => calls(
+                "run_shell",
+                json!({ "command": "echo $$ > started; sleep 300 & sleep 300" }),
+            ),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit(&root, &recipe(&model.base, Some(&project), None));
+    let started = || -> Option<u32> {
+        let started = std::fs::read_to_string(project.join("started")).ok()?;
+        started.trim().parse().ok()
+    };
+    runner
+        .work("the command", |runner| {
+            started().is_some()
+                || matches!(
+                    runner.state(0),
+                    Some(JobState::Succeeded | JobState::Failed)
+                )
+        })
+        .await;
+    let Some(command) = started() else {
+        panic!("it ran none: {:?}\n{}", questions(&model), runner.logs());
+    };
+    assert!(little_monkey_lib::os_signal::process_is_alive(command));
+    let job = runner.turns()[0].job_id.clone().expect("a job");
+    let now = chrono::Utc::now().timestamp_millis() as u64;
+    runner.store().request_cancel(&job, now).expect("stop");
+    runner
+        .work("the end of the command", |runner| {
+            runner.state(0) == Some(JobState::Cancelled)
+                && !little_monkey_lib::os_signal::process_is_alive(command)
+        })
+        .await;
 }
 
 /// Writes the text of both files into the second and says how many there were.

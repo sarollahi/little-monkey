@@ -45,6 +45,7 @@ use crate::page_check;
 use crate::permission::{self, PermissionMode, TerminalPermissions};
 use crate::program_tool;
 use crate::stacks_cli;
+use crate::test_tool;
 use crate::tool_pictures;
 use crate::tools_cli;
 use crate::tools_def::{self, McpToolRegistry};
@@ -63,7 +64,7 @@ macro_rules! statusln {
     };
 }
 
-const WORKSPACE_TOOL_NAMES: [&str; 12] = [
+const WORKSPACE_TOOL_NAMES: [&str; 15] = [
     "read_file",
     "write_file",
     "edit_file",
@@ -74,6 +75,9 @@ const WORKSPACE_TOOL_NAMES: [&str; 12] = [
     "shell_output",
     "shell_kill",
     "start_dev_server",
+    "list_tests",
+    "run_tests",
+    "read_test_run",
     "task",
     "workflow",
 ];
@@ -129,6 +133,9 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "run_shell"
             | "shell_output"
             | "start_dev_server"
+            | "list_tests"
+            | "run_tests"
+            | "read_test_run"
             | "browser_panel"
             | "chrome_browser"
             | "ios_simulator"
@@ -343,6 +350,7 @@ pub(crate) fn is_mutating_tool(name: &str) -> bool {
         "write_file"
             | "edit_file"
             | "run_shell"
+            | "run_tests"
             | "start_dev_server"
             | "remember"
             | "cancel_run"
@@ -1938,6 +1946,13 @@ async fn execute_tool_call(
         name if options.beside_the_app && app_work_tool::NAMES.contains(&name) => {
             app_work_tool::run(state, perms, options, name, &args).await
         }
+        // Like the panel, they know the tests of a folder on this computer only.
+        name if options.beside_the_app
+            && options.remote_workspace.is_none()
+            && test_tool::NAMES.contains(&name) =>
+        {
+            test_tool::run(state, perms, name, &args, checkpoint_id).await
+        }
         other => Err(format!("Unknown tool \"{other}\"")),
     };
 
@@ -2766,6 +2781,7 @@ async fn run_tool_loop(
         if options.remote_workspace.is_none() {
             background_shell_tool::offer(&mut tools_vec, state, perms);
             tools_vec.extend(dev_server_tool::definition(state, perms));
+            tools_vec.extend(test_tool::definitions(perms));
         }
         tools_vec.extend(browser_panel_tool::definition(options.sees_pictures()));
         browser = begin_browser_turn(&options.chat_id).await?;
@@ -3666,6 +3682,7 @@ mod tests {
                 r#"{"path":"x","old_string":"a","new_string":"b"}"#,
             ),
             ("run_shell", r#"{"command":"echo hi"}"#),
+            ("run_tests", r#"{"ids":["all"]}"#),
             (
                 "task",
                 r#"{"description":"d","prompt":"p","profile":"explore"}"#,
