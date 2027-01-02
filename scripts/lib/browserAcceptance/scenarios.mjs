@@ -453,7 +453,7 @@ export const SCENARIOS = [
     async run({ app }) {
       const first = await app.connected();
       process.kill(first.pid, "SIGKILL");
-      const next = await app.connected({ before: [first], within: 30_000 });
+      const next = await app.connected({ before: [first] });
       done(await app.step({ action: "tabs" }, { connection: next }), "The list of tabs");
       assert.equal(app.connections().length, 1);
     },
@@ -507,7 +507,7 @@ export const SCENARIOS = [
       await until("another try", () => app.connections().length === 0);
       app.install();
       // It tries again after 1, 5 and 20 seconds.
-      await app.connected({ before, within: 30_000 });
+      await app.connected({ before });
       await until("the panel without that word", async () => !(await chat.shown()).missing);
       model.on("banana", { action: "read" });
       const [page] = await chat.ask("banana");
@@ -563,7 +563,7 @@ export const SCENARIOS = [
       await window.open();
       assert.deepEqual((await chat.shown()).messages, []);
       await chat.page.press("#send");
-      await until("the answer in the panel", async () => (await chat.shown()).messages.at(-1) === "Done with apple", { within: 40_000 });
+      await until("the answer in the panel", async () => (await chat.shown()).messages.at(-1) === "Done with apple", { within: 60_000 });
       assert.equal(window.heard("send").length, 1, "The message was sent more than once");
       assert.equal(site.presses(ONE), 1);
       assert.equal(model.requests.filter(({ results }) => results.length === 0).length, 1);

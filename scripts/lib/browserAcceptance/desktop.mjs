@@ -49,7 +49,7 @@ export class Desktop {
   }
 
   /** Presses a button of a question of the browser, and returns its text. */
-  answer(title, button, seconds = 10) {
+  answer(title, button, seconds = 30) {
     return new Promise((done, failed) => {
       execFile("python3", [QUESTION, title, button, String(seconds)], { env: this.env, timeout: (seconds + 20) * 1000 }, (error, stdout, stderr) => {
         if (error) return failed(new Error(`The browser's question could not be read: ${stderr.trim().split("\n").at(-1)}`));

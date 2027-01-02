@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { startModel, startSite, wordOf } from "./lib/browserAcceptance/fixtures.
 import { BROWSERS, EXIT_CODE, OUTCOME, UsageError, markdownReport, outcomeOf, parseArguments, problemsOf, resultOf, shortReason, textReport } from "./lib/browserAcceptance/results.mjs";
 import { Safari, findSafari } from "./lib/browserAcceptance/safari.mjs";
 import { SCENARIOS } from "./lib/browserAcceptance/scenarios.mjs";
+import { programsOf } from "./lib/browserAcceptance/stage.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const text = (path) => readFileSync(join(ROOT, path), "utf8");
@@ -254,6 +255,17 @@ test("ends with the number that the usage promises, and writes the evidence", (t
   assert.equal(broken.status, 2);
   assert.match(broken.stderr, /does not run here: a library is missing$/m);
   assert.match(run("--list").stdout, /^connection +whole-turn /m);
+});
+
+test("knows the programs of a run by their home folder, and no others", { skip: process.platform !== "linux" }, (t) => {
+  const home = mkdtempSync(join(tmpdir(), "browser-acceptance-"));
+  const start = (HOME) => spawn("sleep", ["30"], { env: { PATH: process.env.PATH, HOME }, stdio: "ignore" });
+  const [own, inside, other] = [home, join(home, "window"), `${home}-other`].map(start);
+  t.after(() => {
+    for (const program of [own, inside, other]) program.kill();
+    rmSync(home, { recursive: true, force: true });
+  });
+  assert.deepEqual(programsOf(home).sort(), [own.pid, inside.pid].sort());
 });
 
 test("the program that answers a browser's own question is valid Python", (t) => {

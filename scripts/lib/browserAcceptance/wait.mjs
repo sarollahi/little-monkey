@@ -2,8 +2,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 export { sleep };
 
-/** What `look` finds, once it finds something. `what` is for the message. */
-export async function until(what, look, { within = 15_000, every = 100 } = {}) {
+/** What `look` finds, once it finds something. `what` is for the message. The time
+ * is for a computer that has a lot else to do; nothing here tests how fast it goes. */
+export async function until(what, look, { within = 30_000, every = 100 } = {}) {
   const end = Date.now() + within;
   let last;
   for (;;) {

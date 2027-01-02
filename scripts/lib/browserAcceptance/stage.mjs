@@ -3,7 +3,7 @@
  * app's side, a website, a model and the browser. So nothing that one scenario
  * allowed or opened helps or hinders the next.
  */
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -30,7 +30,7 @@ class Chat {
       const shown = await this.shown();
       if (shown.wrong) throw new Error(`the panel says "${shown.wrong}"`);
       return shown.messages.at(-1) === `Done with ${text}`;
-    }, { within: 40_000 });
+    }, { within: 60_000 });
     return this.stage.model.results(text);
   }
 
@@ -47,6 +47,19 @@ class Chat {
       };
     });
   }
+}
+
+/** The programs that run with `home` as their home folder, or one inside it. The
+ * browser starts some by itself, and those can outlive it by moments. */
+export function programsOf(home) {
+  if (process.platform !== "linux") return [];
+  return readdirSync("/proc").filter((name) => /^\d+$/.test(name)).map(Number).filter((pid) => {
+    try {
+      return readFileSync(`/proc/${pid}/environ`, "latin1").split("\0").some((entry) => entry === `HOME=${home}` || entry.startsWith(`HOME=${home}/`));
+    } catch {
+      return false;
+    }
+  });
 }
 
 export class Stage {
@@ -93,6 +106,15 @@ export class Stage {
     await this.app?.close();
     await this.site?.close();
     await this.model?.close();
+    await until("the end of every program", () => programsOf(this.home).length === 0, { within: 5_000 }).catch(() => {
+      for (const pid of programsOf(this.home)) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // It has ended just now.
+        }
+      }
+    });
     if (!keep) rmSync(this.home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 

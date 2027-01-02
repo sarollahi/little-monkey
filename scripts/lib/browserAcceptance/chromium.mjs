@@ -14,7 +14,7 @@ const BROWSERS = {
   chrome: { name: "Google Chrome", programs: ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"] },
   edge: { name: "Microsoft Edge", programs: ["/usr/bin/microsoft-edge", "/usr/bin/microsoft-edge-stable"] },
 };
-const COMMAND_TIMEOUT = 20_000;
+const COMMAND_TIMEOUT = 60_000;
 const BUTTONS = { allow: "Allow", deny: "Deny" };
 
 /** The browser here, as `{ name, program, version }`, or `{ missing }` with the reason. */

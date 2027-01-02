@@ -12,7 +12,7 @@ import { Tabs, placeOf } from "./tabs.mjs";
 import { sleep, until } from "./wait.mjs";
 
 const PROGRAMS = ["/usr/lib/firefox/firefox", "/opt/firefox/firefox", "/usr/bin/firefox"];
-const COMMAND_TIMEOUT = 20_000;
+const COMMAND_TIMEOUT = 60_000;
 
 const PREFERENCES = {
   "marionette.port": 0,
@@ -173,7 +173,7 @@ export class Firefox extends Tabs {
     const port = await until("the start of the browser", () => {
       if (this.child.exitCode !== null) throw new Error(`The browser ended with ${this.child.exitCode}`);
       return existsSync(file) && Number(readFileSync(file, "utf8"));
-    }, { within: 40_000 });
+    }, { within: 60_000 });
     this.socket = createConnection(port, "127.0.0.1");
     this.next = 0;
     this.waiting = new Map();

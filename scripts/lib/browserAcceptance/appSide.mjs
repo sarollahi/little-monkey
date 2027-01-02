@@ -162,7 +162,7 @@ export class AppSide {
   }
 
   /** Has the extension take a step, as `request` in helper_requests.rs does. */
-  async step(action, { connection = this.connections().at(-1), within = 30_000 } = {}) {
+  async step(action, { connection = this.connections().at(-1), within = 60_000 } = {}) {
     if (!connection) throw new Error("No browser is connected");
     const id = randomUUID().replaceAll("-", "");
     const question = join(connection.folder, `${id}${REQUEST}`);
