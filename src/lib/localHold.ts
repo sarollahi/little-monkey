@@ -12,7 +12,8 @@ import { ownModelOf } from "./sessionModel";
 
 const needed = new Map<string, string>();
 
-function tell(): Promise<void> {
+/** Also called when the window has loaded: what it held before that is over. */
+export function tellLocalHolds(): Promise<void> {
   return invoke<void>("local_models_hold", { paths: [...new Set(needed.values())] }).catch((error) => {
     console.warn("Could not say which local models are in use:", error);
   });
@@ -30,11 +31,11 @@ export function localModelOf(sessionId?: string | null): string | null {
 export async function holdLocalModel(work: string, path: string | null | undefined): Promise<void> {
   if (!path || needed.get(work) === path) return;
   needed.set(work, path);
-  await tell();
+  await tellLocalHolds();
 }
 
 export function releaseLocalModel(work: string): void {
-  if (needed.delete(work)) void tell();
+  if (needed.delete(work)) void tellLocalHolds();
 }
 
 /** Keeps a model loaded until `work` is over, by default the one selected in the

@@ -1093,7 +1093,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     if (command === "pm-plan") {
       if (!commandArguments) throw new Error(t("ChatWindow.usePmPlanProductGoal"));
       onOpenPmCopilot?.();
-      await usePmCopilotStore.getState().startFromGoal(commandArguments);
+      await usePmCopilotStore.getState().startFromGoal(commandArguments, sessionId);
       const drafted = usePmCopilotStore.getState();
       if (drafted.status === "error") throw new Error(drafted.error ?? t("ChatWindow.planGenerationFailed"));
       const plan = drafted.plan;
