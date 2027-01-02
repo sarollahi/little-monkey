@@ -806,3 +806,53 @@ async fn a_program_of_a_subagent_changes_files_only_with_permission() {
     // The turn answers for what its subagent changed.
     assert!(turn.observed.mutated_paths.contains("new.txt"));
 }
+
+#[tokio::test]
+async fn a_subagent_has_no_more_than_its_turn_and_its_profile_allow() {
+    const READS: [&str; 4] = ["read_file", "list_dir", "glob", "grep"];
+    const STATUS: [&str; 3] = ["list_runs", "read_run", "list_mcp_servers"];
+    const COMMANDS: [&str; 2] = ["shell_output", "shell_kill"];
+    for (profile, in_the_app) in [
+        ("explore", false),
+        ("explore", true),
+        ("code", false),
+        ("code", true),
+    ] {
+        let workspace = Workspace::with_files(1, 100);
+        let server = serve(None, move |_, index| match index {
+            0 => Reply::Call(
+                "task",
+                json!({ "description": "look", "prompt": "Look.", "profile": profile }),
+            ),
+            _ => Reply::Text("Done."),
+        })
+        .await;
+        let options = chat::ChatOptions {
+            subagents: true,
+            beside_the_app: in_the_app,
+            app_status: in_the_app,
+            ..Default::default()
+        };
+        run(&server, &workspace, options).await.0.unwrap();
+        let requests = server.requests.lock().unwrap();
+        let tools = requests[1]["tools"].as_array().unwrap();
+        let mut offered: Vec<&str> = tools
+            .iter()
+            .map(|tool| tool["function"]["name"].as_str().unwrap())
+            .collect();
+        offered.sort_unstable();
+        let mut expected = READS.to_vec();
+        expected.push("run_program");
+        if in_the_app {
+            expected.extend(STATUS);
+        }
+        if profile == "code" {
+            expected.extend(["write_file", "edit_file", "run_shell"]);
+            if in_the_app {
+                expected.extend(COMMANDS);
+            }
+        }
+        expected.sort_unstable();
+        assert_eq!(offered, expected, "{profile}, in the app: {in_the_app}");
+    }
+}

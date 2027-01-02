@@ -1234,6 +1234,18 @@ impl DaemonStore {
         Ok(())
     }
 
+    /// The trigger that `job_id` was queued for, if it was one.
+    pub fn trigger_for_job(&self, job_id: &str) -> Result<Option<String>, String> {
+        self.connection
+            .query_row(
+                "SELECT trigger_id FROM daemon_delivery_payloads WHERE job_id=?1",
+                [job_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())
+    }
+
     /// Marks an M4 workflow delivery complete without pretending its run id
     /// belongs to `daemon_jobs`. M4 owns that append-only history, so the
     /// recipe-job foreign key deliberately remains NULL.

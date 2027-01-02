@@ -1187,3 +1187,73 @@ async fn with_another_provider(root: PathBuf) {
     assert_eq!(recovery["from"], format!("down · {MODEL}"));
     assert_eq!(recovery["to"], format!("other · {MODEL}"));
 }
+
+/// The same recipe, once queued by a schedule and once by something else.
+#[test]
+fn a_schedule_can_ask_what_the_app_is_doing() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_schedule_can_ask_what_the_app_is_doing",
+        |root| Box::pin(scheduled(root)),
+    );
+}
+
+async fn scheduled(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let model = HttpFixture::spawn(|head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        if body.contains(r#""name":"list_runs""#) && results(body) == 0 {
+            return calls("list_runs", json!({}));
+        }
+        says("That is all.")
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    let mut recipe = recipe(&model.base, Some(&project), None);
+    recipe
+        .as_object_mut()
+        .expect("a recipe")
+        .remove("desktop_turn");
+    let file = root.join("report.json");
+    std::fs::write(&file, recipe.to_string()).expect("write the recipe");
+    let mut shared = SharedLedger::open(&runner.paths.ledger_db).expect("ledger");
+    for (kind, runs) in [("cron", 2), ("signed_webhook", 1)] {
+        let before = questions(&model).len();
+        let queued = monkey(&["daemon", "run", &file.to_string_lossy(), "--json"]);
+        let queued: Value = serde_json::from_str(&queued).expect("the queued job");
+        let job = queued["job_id"].as_str().expect("a job");
+        // What the service records when a trigger is due.
+        shared
+            .upsert_trigger(kind, kind, b"{}", 1, None)
+            .expect("trigger");
+        let mut store = runner.store();
+        store
+            .reserve_delivery_payload(kind, "1", None, "{}", 1)
+            .expect("delivery");
+        store
+            .activate_delivery_payload(kind, "1")
+            .expect("delivery");
+        store
+            .mark_delivery_submitted(kind, "1", job)
+            .expect("delivery");
+        runner
+            .work("the job", |runner| runner.job(job).0 == JobState::Succeeded)
+            .await;
+        let asked = questions(&model).split_off(before);
+        assert_eq!(asked.len(), runs, "{kind}: {asked:?}");
+        let last = asked.last().expect("a question");
+        assert_eq!(
+            last.contains("runs in the folders open here"),
+            runs == 2,
+            "{last}"
+        );
+    }
+}

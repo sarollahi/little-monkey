@@ -96,6 +96,9 @@ pub struct ChatOptions {
     /// a shell command go on after the turn, because somebody sees it and can stop
     /// it, and only there is a browser panel to use.
     pub beside_the_app: bool,
+    /// Whether this turn may ask what the app is doing and has done: see
+    /// [`crate::app_status_tool`]. A chat of the app may, and so may a schedule.
+    pub app_status: bool,
     /// The hosts that a recipe may use in the user's own browser. A chat beside
     /// the app is not limited to any, because its user is there.
     pub browser_sites: Vec<String>,
