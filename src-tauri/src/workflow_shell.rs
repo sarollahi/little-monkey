@@ -37,7 +37,7 @@ pub(crate) struct ShellStep<'a> {
     pub time_limit: Duration,
 }
 
-/// How a step ended. None of its processes is left then.
+/// How a step ended. Everything that it started has been ended too then.
 #[derive(Debug)]
 pub(crate) enum StepEnd {
     Exited {
@@ -470,8 +470,19 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn check_that_none_is_left(programs: &[ProcessIdentity]) {
-        let left: Vec<_> = programs.iter().filter(|one| one.is_running()).collect();
-        assert!(left.is_empty(), "still running: {left:?} of {programs:?}");
+        let begun = Instant::now();
+        loop {
+            let left: Vec<_> = programs.iter().filter(|one| one.is_running()).collect();
+            if left.is_empty() {
+                return;
+            }
+            // Windows ends the processes of a job without waiting for them.
+            assert!(
+                cfg!(windows) && begun.elapsed() < Duration::from_secs(5),
+                "still running: {left:?} of {programs:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     pub(crate) fn rows(database: &Path) -> Vec<ProcessRecord> {
