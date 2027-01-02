@@ -71,6 +71,7 @@ import { paletteClient } from "./lib/paletteClient";
 import { iosSimulator } from "./lib/iosSimulator";
 import { useQuickEntry } from "./lib/quickEntry";
 import { useBrowserPanels } from "./lib/browserPanel";
+import { useChatRequests } from "./lib/chatRequests";
 import { useTray } from "./lib/tray";
 import { featurePanelReducer, type FeaturePanelId } from "./lib/appShellPanels";
 import { closePanel, isShowing, movePanel, NO_PANELS, openPanel, placePanel, stripTabs, type DropTarget, type PanelLayout } from "./lib/panelLayout";
@@ -934,6 +935,7 @@ function App() {
   }, [resetFeaturePanels]);
   useQuickEntry(showChatArea);
   useBrowserPanels(showChatArea);
+  useChatRequests();
 
   // The OS-level global shortcut (works even when Little Monkey isn't the
   // focused app) is registered in Rust and, on press, shows/focuses this

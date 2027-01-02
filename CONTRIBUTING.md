@@ -118,7 +118,8 @@ state, never a guessed number and never a hard failure of unrelated code.
   code goes behind `#[cfg(target_os = ...)]` and must compile on every target
   in the matrix, not just yours.
 - **User-facing strings** are i18n keys, never literals. `pnpm i18n:lint`
-  enforces this and will fail CI on a missing or orphaned key.
+  enforces this and will fail CI on a missing or orphaned key, and on a
+  `{{placeholder}}` that the code gives no value.
 - **Comments** explain why, not what. The existing code leans on this heavily
   in CI config and platform arms — keep that.
 

@@ -565,3 +565,423 @@ fn component_catalog_entries_reject_blank_compatibility_notes() {
         Err(M3HubError::Invalid { .. })
     ));
 }
+
+// An installed component whose file is missing or damaged.
+
+/// Downloads `bytes` as a version of `component_id`, and returns where its file is.
+async fn install(
+    hub: &M3ComponentHub,
+    download: &MutableDownload,
+    component_id: &str,
+    version: &str,
+    bytes: &[u8],
+) -> PathBuf {
+    download.set_payload(bytes.to_vec(), &format!("etag-{component_id}-{version}"));
+    let view = hub
+        .install_component(
+            &M3InstallComponentRequest {
+                entry: entry(
+                    bytes,
+                    component_id,
+                    version,
+                    M3ComponentChannel::Stable,
+                    1_000,
+                    None,
+                ),
+            },
+            &M3OperationContext::default(),
+        )
+        .await
+        .expect("install");
+    view.versions
+        .into_iter()
+        .find(|version| version.active)
+        .expect("active version")
+        .artifact_path
+}
+
+/// Version and state of the file, for every version of every component.
+fn file_states(hub: &M3ComponentHub) -> Vec<(String, String, M3InstalledFileState)> {
+    hub.list_installed()
+        .expect("list the components")
+        .into_iter()
+        .flat_map(|component| {
+            let id = component.component_id;
+            component
+                .versions
+                .into_iter()
+                .map(move |version| (id.clone(), version.version, version.file_state))
+        })
+        .collect()
+}
+
+fn state_of(
+    id: &str,
+    version: &str,
+    state: M3InstalledFileState,
+) -> (String, String, M3InstalledFileState) {
+    (id.to_string(), version.to_string(), state)
+}
+
+/// Every file of the hub's own record with its content.
+fn record(root: &std::path::Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    fs::read_dir(root.join("state"))
+        .expect("state")
+        .map(|entry| entry.expect("state entry").path())
+        .map(|path| (path.clone(), fs::read(path).expect("state file")))
+        .collect()
+}
+
+fn version_key(hub: &M3ComponentHub, component_id: &str, version: &str) -> String {
+    hub.list_installed()
+        .expect("list the components")
+        .into_iter()
+        .filter(|component| component.component_id == component_id)
+        .flat_map(|component| component.versions)
+        .find(|candidate| candidate.version == version)
+        .expect("installed version")
+        .version_key
+}
+
+async fn remove(hub: &M3ComponentHub, component_id: &str, version: &str) -> M3HubResult<PathBuf> {
+    hub.remove_broken_component_version(
+        &M3RemoveComponentVersionRequest {
+            component_id: component_id.to_string(),
+            version_key: version_key(hub, component_id, version),
+        },
+        &M3OperationContext::default(),
+    )
+    .await
+}
+
+/// One byte of a file changed, as a failing disk does it.
+fn flip_a_byte(path: &std::path::Path) {
+    let mut bytes = fs::read(path).expect("read the file");
+    bytes[10] ^= 0xFF;
+    fs::write(path, bytes).expect("write the file");
+}
+
+/// The app builds this hub while it starts and ends if that fails.
+#[tokio::test]
+async fn the_hub_opens_and_says_which_files_are_missing_or_damaged() {
+    use M3InstalledFileState::{Damaged, Missing, Ready};
+    let directory = TestDirectory::new("broken-files");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    let no_file = install(&hub, &download, "a-no-file", "1", &payload(2_000, 1)).await;
+    let no_folder = install(&hub, &download, "b-no-folder", "1", &payload(2_000, 2)).await;
+    let short = install(&hub, &download, "c-short", "1", &payload(2_000, 3)).await;
+    let a_folder = install(&hub, &download, "d-a-folder", "1", &payload(2_000, 4)).await;
+    let good = install(&hub, &download, "e-good", "1", &payload(2_000, 5)).await;
+    drop(hub);
+    fs::remove_file(&no_file).unwrap();
+    fs::remove_dir_all(no_folder.ancestors().nth(2).unwrap()).unwrap();
+    fs::write(&short, b"cut off").unwrap();
+    fs::remove_file(&a_folder).unwrap();
+    fs::create_dir(&a_folder).unwrap();
+    let before = record(&directory.0);
+
+    let hub = make_hub(&directory.0, download.clone());
+    assert_eq!(
+        file_states(&hub),
+        [
+            state_of("a-no-file", "1", Missing),
+            state_of("b-no-folder", "1", Missing),
+            state_of("c-short", "1", Damaged),
+            state_of("d-a-folder", "1", Damaged),
+            state_of("e-good", "1", Ready),
+        ]
+    );
+    assert_eq!(record(&directory.0), before, "opening changes no record");
+    assert_eq!(
+        hub.check_component_file("a-no-file", &no_file).unwrap(),
+        Missing
+    );
+    assert_eq!(
+        hub.check_component_file("c-short", &short).unwrap(),
+        Damaged
+    );
+    assert_eq!(hub.check_component_file("e-good", &good).unwrap(), Ready);
+    assert!(hub
+        .check_updates(&M3OperationContext::default())
+        .await
+        .is_ok());
+
+    // Only what is broken says how to get it back.
+    for component in hub.list_installed().unwrap() {
+        let version = &component.versions[0];
+        assert_eq!(version.reinstall.is_none(), version.file_state == Ready);
+    }
+}
+
+#[tokio::test]
+async fn a_broken_version_is_downloaded_and_installed_again() {
+    let directory = TestDirectory::new("install-again");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    let other = install(&hub, &download, "other", "1", &payload(3_000, 9)).await;
+    let bytes = payload(100_000, 1);
+    let file = install(&hub, &download, "tool", "1", &bytes).await;
+    let folder = file.parent().unwrap().to_path_buf();
+    drop(hub);
+
+    let breakages: [&dyn Fn(); 4] = [
+        &|| fs::remove_file(&file).unwrap(),
+        &|| fs::remove_dir_all(folder.parent().unwrap()).unwrap(),
+        &|| fs::write(&file, b"cut off").unwrap(),
+        &|| flip_a_byte(&file),
+    ];
+    for break_it in breakages {
+        break_it();
+        let hub = make_hub(&directory.0, download.clone());
+        let downloads = download.offsets().len();
+        let installed = install(&hub, &download, "tool", "1", &bytes).await;
+        assert!(
+            download.offsets().len() > downloads,
+            "nothing was downloaded"
+        );
+        assert_eq!(
+            installed, file,
+            "what started the old file finds the new one"
+        );
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        assert_eq!(
+            hub.check_component_file("tool", &file).unwrap(),
+            M3InstalledFileState::Ready
+        );
+        assert_eq!(fs::read(&other).unwrap(), payload(3_000, 9));
+        assert_eq!(file_states(&hub).len(), 2);
+    }
+}
+
+/// What a broken version says about itself is enough to install it, also when no
+/// catalog lists it any more.
+#[tokio::test]
+async fn a_broken_version_brings_what_is_needed_to_install_it() {
+    let directory = TestDirectory::new("reinstall-entry");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    let file = install(&hub, &download, "tool", "1", &payload(5_000, 1)).await;
+    fs::remove_file(&file).unwrap();
+    let broken = hub.list_installed().unwrap().remove(0).versions.remove(0);
+    let repaired = hub
+        .install_component(
+            &M3InstallComponentRequest {
+                entry: broken.reinstall.expect("the entry of the broken version"),
+            },
+            &M3OperationContext::default(),
+        )
+        .await
+        .expect("install again");
+    assert_eq!(repaired.versions.len(), 1);
+    assert_eq!(repaired.versions[0].version_key, broken.version_key);
+    assert_eq!(repaired.versions[0].file_state, M3InstalledFileState::Ready);
+}
+
+/// The size is right, so only reading the file tells.
+#[tokio::test]
+async fn a_file_with_another_digest_is_not_started_and_shown_as_damaged_from_then_on() {
+    use M3InstalledFileState::{Damaged, Ready};
+    let directory = TestDirectory::new("digest");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    let old = install(&hub, &download, "tool", "1", &payload(4_000, 1)).await;
+    let new = install(&hub, &download, "tool", "2", &payload(4_000, 2)).await;
+    flip_a_byte(&old);
+    flip_a_byte(&new);
+
+    assert_eq!(hub.check_component_file("tool", &new).unwrap(), Damaged);
+    assert!(file_states(&hub).contains(&state_of("tool", "2", Damaged)));
+    assert!(hub
+        .activate_component_version(
+            &M3ActivateComponentVersionRequest {
+                component_id: "tool".to_string(),
+                version_key: version_key(&hub, "tool", "1"),
+            },
+            &M3OperationContext::default(),
+        )
+        .await
+        .is_err());
+
+    install(&hub, &download, "tool", "2", &payload(4_000, 2)).await;
+    assert!(file_states(&hub).contains(&state_of("tool", "2", Ready)));
+    assert_eq!(hub.check_component_file("tool", &new).unwrap(), Ready);
+
+    // A file that no record knows cannot be checked.
+    let stray = directory.0.join("stray");
+    fs::write(&stray, b"program").unwrap();
+    assert_eq!(hub.check_component_file("tool", &stray).unwrap(), Damaged);
+}
+
+#[tokio::test]
+async fn only_a_broken_version_is_removed_and_the_others_stay() {
+    use M3InstalledFileState::Ready;
+    let directory = TestDirectory::new("remove-broken");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    install(&hub, &download, "other", "1", &payload(3_000, 9)).await;
+    let first = install(&hub, &download, "tool", "1", &payload(3_000, 1)).await;
+    let second = install(&hub, &download, "tool", "2", &payload(3_000, 2)).await;
+    let third = install(&hub, &download, "tool", "3", &payload(3_000, 3)).await;
+    fs::remove_file(&second).unwrap();
+    fs::write(&third, b"cut off").unwrap();
+
+    assert!(matches!(
+        remove(&hub, "tool", "1").await,
+        Err(M3HubError::Conflict(_))
+    ));
+    assert!(first.is_file());
+
+    // The active one goes. Version 2 is newer than 1, and broken too.
+    assert_eq!(remove(&hub, "tool", "3").await.unwrap(), third);
+    let active = |hub: &M3ComponentHub| {
+        let installed = hub.list_installed().unwrap();
+        let tool = installed.iter().find(|one| one.component_id == "tool")?;
+        let active = tool.versions.iter().find(|version| version.active)?;
+        Some(active.version.clone())
+    };
+    assert_eq!(active(&hub).as_deref(), Some("1"));
+    assert!(!third.parent().unwrap().exists());
+
+    remove(&hub, "tool", "2").await.unwrap();
+    fs::remove_file(&first).unwrap();
+    remove(&hub, "tool", "1").await.unwrap();
+    assert!(!first.ancestors().nth(2).unwrap().exists());
+
+    let hub = make_hub(&directory.0, download.clone());
+    assert_eq!(file_states(&hub), [state_of("other", "1", Ready)]);
+    install(&hub, &download, "tool", "1", &payload(3_000, 1)).await;
+    assert_eq!(active(&hub).as_deref(), Some("1"));
+}
+
+/// Somebody who moved a large file to another disk and left a link keeps the file.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_in_place_of_the_file_is_replaced_and_not_followed() {
+    let directory = TestDirectory::new("link");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    let bytes = payload(3_000, 1);
+    let file = install(&hub, &download, "tool", "1", &bytes).await;
+    let moved = directory.0.join("moved.bin");
+    fs::rename(&file, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &file).unwrap();
+    assert_eq!(
+        file_states(&hub),
+        [state_of("tool", "1", M3InstalledFileState::Damaged)]
+    );
+    install(&hub, &download, "other", "1", &payload(3_000, 2)).await;
+    install(&hub, &download, "tool", "1", &bytes).await;
+    assert!(fs::symlink_metadata(&file).unwrap().is_file());
+    assert_eq!(fs::read(&moved).unwrap(), bytes);
+}
+
+/// Three versions are kept to go back to. One without its file is none of them.
+#[tokio::test]
+async fn a_broken_version_does_not_push_out_a_good_one() {
+    let directory = TestDirectory::new("retention-broken");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    for version in 1..=2u8 {
+        let bytes = payload(3_000, version);
+        install(&hub, &download, "tool", &version.to_string(), &bytes).await;
+    }
+    let third = install(&hub, &download, "tool", "3", &payload(3_000, 3)).await;
+    fs::remove_dir_all(third.parent().unwrap()).unwrap();
+    install(&hub, &download, "tool", "4", &payload(3_000, 4)).await;
+    let mut kept: Vec<_> = file_states(&hub)
+        .into_iter()
+        .map(|(_, version, state)| (version, state))
+        .collect();
+    kept.sort_by(|left, right| left.0.cmp(&right.0));
+    let ready = |version: &str| (version.to_string(), M3InstalledFileState::Ready);
+    assert_eq!(kept, [ready("1"), ready("2"), ready("4")]);
+}
+
+/// A missing file is not a damaged record. The record is as strict as it was, and
+/// an older one never takes the place of one that cannot be read.
+#[tokio::test]
+async fn a_damaged_record_is_still_an_error() {
+    let directory = TestDirectory::new("damaged-record");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    install(&hub, &download, "first", "1", &payload(3_000, 1)).await;
+    install(&hub, &download, "second", "1", &payload(3_000, 2)).await;
+    drop(hub);
+    let open = || {
+        M3ComponentHub::new(
+            &directory.0,
+            test_config(),
+            M3ComponentHubDependencies {
+                clock: Arc::new(FixedClock::new(10_000)),
+                download: download.clone(),
+                sources: Vec::new(),
+            },
+        )
+        .map(|_| ())
+    };
+    let (latest, bytes) = record(&directory.0).pop_last().expect("latest record");
+    assert!(record(&directory.0).len() > 1, "there is an older record");
+
+    flip_a_byte(&latest);
+    assert!(matches!(open(), Err(M3HubError::State(_))));
+    fs::write(&latest, &bytes[..bytes.len() / 2]).unwrap();
+    assert!(matches!(open(), Err(M3HubError::State(_))));
+    fs::remove_file(&latest).unwrap();
+
+    // A record that is whole, but names a file outside the hub.
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let path = &mut value["components"][0]["versions"][0]["artifactRelativePath"];
+    *path = serde_json::json!("../../../etc/passwd");
+    let forged = serde_json::to_vec(&value).unwrap();
+    let forged_path = latest.with_file_name(format!(
+        "hub-state-{:020}-{}.json",
+        value["generation"].as_u64().unwrap(),
+        &sha256(&forged)[..16]
+    ));
+    fs::write(&forged_path, forged).unwrap();
+    assert!(matches!(open(), Err(M3HubError::State(_))));
+    fs::remove_file(&forged_path).unwrap();
+
+    fs::write(&latest, bytes).unwrap();
+    open().expect("the untouched record");
+}
+
+/// App 1.14.0 refuses a record with a field it does not know, and ends.
+#[tokio::test]
+async fn the_record_has_the_fields_that_older_apps_know() {
+    let directory = TestDirectory::new("record-fields");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(&directory.0, download.clone());
+    let file = install(&hub, &download, "tool", "1", &payload(3_000, 1)).await;
+    install(&hub, &download, "tool", "2", &payload(3_000, 2)).await;
+    fs::remove_file(&file).unwrap();
+    remove(&hub, "tool", "1").await.unwrap();
+    let (_, bytes) = record(&directory.0).pop_last().expect("latest record");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let keys = |value: &serde_json::Value| {
+        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(value["stateVersion"], 1);
+    assert_eq!(
+        keys(&value),
+        ["components", "generation", "stateVersion", "updatedAtMs"]
+    );
+    let component = &value["components"][0];
+    assert_eq!(
+        keys(component),
+        ["activeVersionKey", "assetKey", "componentId", "versions"]
+    );
+    assert_eq!(
+        keys(&component["versions"][0]),
+        [
+            "artifactRelativePath",
+            "entry",
+            "installedAtMs",
+            "versionKey"
+        ]
+    );
+}

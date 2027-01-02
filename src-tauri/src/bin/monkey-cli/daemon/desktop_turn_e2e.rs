@@ -229,9 +229,16 @@ impl Runner {
 
     /// Hands the turn over with the command the app uses.
     fn submit(&self, root: &Path, recipe: &Value) {
-        let file = root.join("turn-e2e.json");
+        self.submit_in(SESSION, root, recipe);
+    }
+
+    /// The same for the chat `session`.
+    fn submit_in(&self, session_id: &str, root: &Path, recipe: &Value) {
+        let mut recipe = recipe.clone();
+        recipe["desktop_turn"]["session_id"] = json!(session_id);
+        let file = root.join(format!("turn-of-{session_id}.json"));
         std::fs::write(&file, recipe.to_string()).expect("write the turn");
-        let session = format!("desktop:{SESSION}");
+        let session = format!("desktop:{session_id}");
         monkey(&[
             "daemon",
             "run",
@@ -239,7 +246,7 @@ impl Runner {
             "--ingress-source",
             "desktop",
             "--ingress-account",
-            SESSION,
+            session_id,
             "--ingress-event",
             "turn-e2e",
             "--ingress-session",
@@ -1097,6 +1104,103 @@ async fn asks_about_the_app(root: PathBuf) {
         "{events}\n{}\n{:?}",
         runner.logs(),
         questions(&model).last()
+    );
+}
+
+/// The turn finds the run of another chat in the same folder, stops it after a yes,
+/// and waits until it has ended. It can do neither to itself.
+#[test]
+fn a_turn_stops_another_run_and_waits_for_its_end() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_turn_stops_another_run_and_waits_for_its_end",
+        |root| Box::pin(stops_another_run(root)),
+    );
+}
+
+async fn stops_another_run(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let busy = HttpFixture::spawn(|head, _, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        std::thread::sleep(PATIENCE);
+        says("Nobody waited for this.")
+    })
+    .expect("the busy model");
+    let run_id = |body: &str, this_answer: bool| -> Option<Value> {
+        let request: Value = serde_json::from_str(body).ok()?;
+        let messages = request["messages"].as_array()?;
+        let text = messages
+            .iter()
+            .filter_map(|message| message["content"].as_str())
+            .find(|text| text.contains("\"runs\":["))?;
+        let list: Value =
+            serde_json::from_str(text.lines().find(|line| line.starts_with('{'))?).ok()?;
+        let runs = list["runs"].as_array()?;
+        let run = runs
+            .iter()
+            .find(|run| (run["this_answer"] == true) == this_answer)?;
+        Some(run["run_id"].clone())
+    };
+    let model = HttpFixture::spawn(move |head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        let (Some(own), Some(other)) = (run_id(body, true), run_id(body, false)) else {
+            return match results(body) {
+                0 => calls("list_runs", json!({ "state": "active" })),
+                _ => says("A run is missing."),
+            };
+        };
+        match results(body) {
+            1 => calls("cancel_run", json!({ "run_id": own })),
+            2 => calls("wait_for_run", json!({ "run_id": own })),
+            3 => calls("cancel_run", json!({ "run_id": other })),
+            4 => calls("wait_for_run", json!({ "run_id": other, "seconds": 60 })),
+            _ => says("It has ended."),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit_in(
+        "chat-busy",
+        &root,
+        &recipe(&busy.base, Some(&project), None),
+    );
+    runner
+        .work("the busy run", |runner| {
+            runner.state(0) == Some(JobState::Running) && busy.count() > 0
+        })
+        .await;
+    runner.submit(&root, &recipe(&model.base, Some(&project), None));
+    runner
+        .work("the turn", |runner| {
+            matches!(
+                runner.state(1),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
+        })
+        .await;
+
+    let asked = questions(&model);
+    let last = asked.last().expect("a question");
+    let seen = || format!("{}\n{}\n{last}", runner.events(1), runner.logs());
+    assert!(last.contains("so it cannot stop it"), "{}", seen());
+    assert!(last.contains("so it would wait for itself"), "{}", seen());
+    assert!(last.contains(r#"\"stop_requested\":true"#), "{}", seen());
+    assert!(last.contains(r#"\"ended\":true"#), "{}", seen());
+    assert_eq!(runner.state(0), Some(JobState::Cancelled), "{}", seen());
+    assert!(
+        runner.events(1).contains("Stop this "),
+        "the user was asked: {}",
+        seen()
     );
 }
 

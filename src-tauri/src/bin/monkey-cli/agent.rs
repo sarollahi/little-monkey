@@ -26,6 +26,7 @@ use little_monkey_lib::workspace;
 use little_monkey_lib::AppState;
 
 use crate::app_status_tool;
+use crate::app_work_tool;
 use crate::background_shell_tool::{self, CommandList, SubagentCommands};
 use crate::browser_panel_tool;
 use crate::chrome_tool;
@@ -139,6 +140,8 @@ fn protect_tool_result(tool_name: &str, content: &str) -> String {
             | "read_chat"
             | "list_runs"
             | "read_run"
+            | "wait_for_run"
+            | "read_run_artifact"
             | "list_mcp_servers"
             | "search_accounts"
             | "read_account_item"
@@ -334,10 +337,16 @@ fn account_for_compaction(
     record_usage(perms, usage)
 }
 
-fn is_mutating_tool(name: &str) -> bool {
+pub(crate) fn is_mutating_tool(name: &str) -> bool {
     matches!(
         name,
-        "write_file" | "edit_file" | "run_shell" | "start_dev_server" | "remember"
+        "write_file"
+            | "edit_file"
+            | "run_shell"
+            | "start_dev_server"
+            | "remember"
+            | "cancel_run"
+            | "change_chat"
     ) || name.starts_with("mcp__")
 }
 
@@ -1917,6 +1926,9 @@ async fn execute_tool_call(
         name if options.beside_the_app && app_status_tool::NAMES.contains(&name) => {
             app_status_tool::run(state, perms, name, &args).await
         }
+        name if options.beside_the_app && app_work_tool::NAMES.contains(&name) => {
+            app_work_tool::run(state, perms, options, name, &args).await
+        }
         other => Err(format!("Unknown tool \"{other}\"")),
     };
 
@@ -2750,6 +2762,7 @@ async fn run_tool_loop(
         browser = begin_browser_turn(&options.chat_id).await?;
         tools_vec.extend(simulator_tool::definition());
         tools_vec.extend(app_status_tool::definitions());
+        tools_vec.extend(app_work_tool::definitions(options));
     }
     if options.beside_the_app || !options.browser_sites.is_empty() {
         tools_vec.extend(chrome_tool::definition(

@@ -1007,6 +1007,8 @@ export const deMore: Record<string, string> = {
   "Studio.tools.select": "Wählen Sie ein Werkzeug, um zu sehen, was es tut.",
   "Studio.tools.starting": "Das Werkzeug wird gestartet…",
   "Studio.tools.noRoom": "{{tool}} ist nicht gestartet, weil in {{folder}} zu wenig Platz ist. Das Werkzeug entpackt sich dort bei jedem Start, und nur {{free}} waren frei. Schaffen Sie auf diesem Datenträger Platz und versuchen Sie es dann noch einmal.",
+  "Studio.tools.fileMissing": "Die Datei dieses Werkzeugs ist nicht mehr da, deshalb kann es nicht starten. Installieren Sie es neu, oder entfernen Sie es.",
+  "Studio.tools.fileDamaged": "Die Datei dieses Werkzeugs ist beschädigt, deshalb kann es nicht starten. Installieren Sie es neu, oder entfernen Sie es.",
   "Studio.tools.settings": "Einstellungen",
   "Studio.tools.run": "Ausführen",
   "Studio.tools.running": "Wird ausgeführt…",
