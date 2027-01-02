@@ -24,22 +24,18 @@ export const MODELS = [
   { key: "provider:openai:third", name: "third", where: "cloud", group: "OpenAI", efforts: ["low", "medium", "high"] },
 ];
 
-/** Whether an app with this chatModels.ts keeps a model for each chat. Before that,
- * all chats had one choice, and the app did not tell the panels about `own`. */
-export const hasOwnModels = (source) => /^ {2}own: boolean;$/m.test(source);
-
 /** What the panels show, and what a step in one of them changes. No files and no
  * programs, so that a test can hold it against the app's own code. */
 export class Panels {
   /**
    * `models` are like {@link MODELS}: with `efforts` where the model can be told how
    * long to think. `bind` connects a chat to a tab or throws, `unbind` ends that,
-   * and `send` has a chat answered. `ownModels` is {@link hasOwnModels}.
+   * and `send` has a chat answered.
    */
-  constructor({ models, bind, unbind, send, ownModels }) {
-    Object.assign(this, { models, bind, unbind, send, ownModels });
+  constructor({ models, bind, unbind, send }) {
+    Object.assign(this, { models, bind, unbind, send });
     this.chooseInApp(models[0].key);
-    /** For each panel, or for all of them where they share the choice. */
+    /** Why the last step in a panel did not work. */
     this.failures = new Map();
     this.chats = new Map();
     this.open = new Map();
@@ -58,8 +54,7 @@ export class Panels {
   }
 
   keep(panel, known, own) {
-    if (!this.ownModels) this.app = own;
-    else if (known) known.own = own;
+    if (known) known.own = own;
     else if (own) this.chosen.set(panel, own);
     else this.chosen.delete(panel);
   }
@@ -75,12 +70,11 @@ export class Panels {
     if (op === "close") {
       this.open.delete(panel);
       this.chosen.delete(panel);
-      if (this.ownModels) this.failures.delete(panel);
+      this.failures.delete(panel);
       return;
     }
     this.open.set(panel, chat);
-    const place = this.ownModels ? panel : "";
-    this.failures.delete(place);
+    this.failures.delete(panel);
     const own = this.ownOf(panel, known?.id);
     if (op === "send" && text?.trim()) {
       const target = known ?? { id: randomUUID(), messages: [], working: false, failed: null, own };
@@ -101,8 +95,8 @@ export class Panels {
       this.unbind(known.id);
     } else if (op === "model") {
       if (this.models.some(({ key }) => key === choice)) this.keep(panel, known, { model: choice, effort: null });
-      else if (choice) this.failures.set(place, "This model is not available any more");
-      else if (this.ownModels) this.keep(panel, known, null);
+      else if (choice) this.failures.set(panel, "This model is not available any more");
+      else this.keep(panel, known, null);
     } else if (op === "effort") {
       const { key, efforts } = this.modelOf(own);
       if (!choice || efforts?.includes(choice)) this.keep(panel, known, { model: key, effort: choice ?? null });
@@ -119,13 +113,14 @@ export class Panels {
       loading: false,
       efforts,
       effort: (own ?? this.app).effort,
-      ...(this.ownModels ? { own: own !== null, app: { name, where } } : {}),
+      own: own !== null,
+      app: { name, where },
     };
   }
 
   views() {
     return Object.fromEntries([...this.open].map(([panel, id]) =>
-      [panel, { ...this.view(id, this.failures.get(this.ownModels ? panel : "") ?? null), choice: this.choice(this.ownOf(panel, id)) }]));
+      [panel, { ...this.view(id, this.failures.get(panel) ?? null), choice: this.choice(this.ownOf(panel, id)) }]));
   }
 
   view(id, failed) {
@@ -146,9 +141,8 @@ export class Panels {
 }
 
 export class AppWindow {
-  /** `app` is the {@link AppSide}, `address` is where the models answer, and
-   * `ownModels` says whether each chat can have its own. */
-  constructor(app, { models, address, ownModels }) {
+  /** `app` is the {@link AppSide}, and `address` is where the models answer. */
+  constructor(app, { models, address }) {
     Object.assign(this, { app, address });
     this.questions = join(app.directory, "questions");
     this.shown = join(app.directory, "panels.json");
@@ -160,7 +154,6 @@ export class AppWindow {
     this.turns = [];
     this.panels = new Panels({
       models,
-      ownModels,
       bind: (chat, scope) => this.bind(chat, scope),
       unbind: (chat) => this.unbind(chat),
       send: (chat) => this.answer(chat),

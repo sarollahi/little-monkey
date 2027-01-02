@@ -10,7 +10,6 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpat
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { hasOwnModels } from "./appWindow.mjs";
 import { ANSWER, REQUEST, read, write } from "./helperFiles.mjs";
 import { sleep, until } from "./wait.mjs";
 
@@ -38,10 +37,6 @@ export function bridgeFacts(source = readFileSync(join(ROOT, "src-tauri/src/chro
     files,
   };
 }
-
-/** Whether the app of this folder keeps a model for each chat. The suite has a
- * stand-in for its window, which does what this app does. */
-export const keepsModels = () => hasOwnModels(readFileSync(join(ROOT, "src/lib/chatModels.ts"), "utf8"));
 
 /** The files that a browser gets, as `write_extension` in chrome_bridge.rs picks them. */
 export function filesFor(browser, files) {

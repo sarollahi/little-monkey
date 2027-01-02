@@ -28,7 +28,7 @@ pnpm test:browser-acceptance --browsers chrome,firefox --require chrome,firefox
 | `PASSED` | It ran, and everything held. |
 | `FAILED` | It ran, or should have, and something did not hold. |
 | `SKIPPED` | The browser is here, and this cannot be tried in it. The reason is beside it. |
-| `NOT AVAILABLE` | The browser is not here, or cannot be driven on this system. Or the app has nothing yet of what a scenario tries. |
+| `NOT AVAILABLE` | The browser is not here, or cannot be driven on this system. |
 
 Only the first one is a pass. The script ends with 0 if something passed and nothing
 failed, with 1 if something failed or a required browser was not tested, with 2 if it
@@ -50,7 +50,7 @@ They are written once, in `scripts/lib/browserAcceptance/scenarios.mjs`.
 | `model-choice` | The panel shows the app's models in their groups, and the one that is picked answers the next message. |
 | `first-message` | A first message that is sent right after a choice goes to the chosen model, and its chat stays in the panel. |
 | `own-model` | Two tabs in two windows have two models that answer at the same time. Neither changes the other or the app's. |
-| `app-model` | A chat without a choice follows the app to another model. One with its own does so only after it is set back. |
+| `app-model` | A chat without a choice follows the app to another model, and the panel names it and says whether it is in the cloud. One with its own, or with an effort of its own, does so only after it is set back. |
 | `two-chats` | Two tabs have two chats. Each acts in its own tab, whichever is in front, also at the same time. |
 | `foreign-tab` | A step that names the other chat's tab is refused, by the app and by the extension. |
 | `chat-ends` | Disconnecting or closing a tab ends the reach of that chat and of no other. |
@@ -65,11 +65,8 @@ extension. The connection has no port: the browser starts the app's program itse
 (native messaging), so the counterpart of "the app came back on another port" is a
 new process, and that is what these scenarios check.
 
-`own-model` and `app-model` need an app that keeps a model for each chat. Whether it
-does is read from `src/lib/chatModels.ts`, where the app tells the panels about `own`.
-Without it both are `NOT AVAILABLE`, and `model-choice` checks that the other tab's
-chat has the same model. A browser window has one panel, so each tab is in a window of
-its own there.
+A browser window has one panel, so the scenarios with two chats at the same time have
+each tab in a window of its own.
 
 ## What is real, and what is not
 

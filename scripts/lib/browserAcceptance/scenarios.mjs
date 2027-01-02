@@ -4,8 +4,6 @@
  *
  * `needs: "hands"` says that somebody has to press something in the browser. A
  * driver that cannot do that leaves those out, and the report says so.
- * `app: "ownModels"` says that the app has to keep a model for each chat. One that
- * does not cannot be tried, and the scenario is not available then.
  */
 import assert from "node:assert/strict";
 
@@ -26,17 +24,22 @@ const done = ({ error, ok }, what) => {
   return ok;
 };
 
-/** Which model a panel offers and shows, and whether it is just the app's. */
+/** Which model a panel offers and shows. */
 const choiceIn = (chat) => chat.page.evaluate(() => {
   const list = document.querySelector("#model");
   const effort = document.querySelector("#effort");
   return {
     groups: [...list.querySelectorAll("optgroup")].map((group) => [group.label, [...group.children].map(({ textContent }) => textContent)]),
     model: list.selectedOptions[0]?.textContent,
-    follows: list.value === "",
     efforts: effort.checkVisibility() ? [...effort.options].map(({ value }) => value) : null,
   };
 });
+
+/** The line of the app's model. Whether that one leaves this computer is a part of it. */
+const asInTheApp = (name, where = "on this computer") => `Same as the app: ${name} · ${where}`;
+
+/** Waits until a panel shows just that as its model. */
+const shows = (chat, line) => until(`"${line}" in a panel`, async () => (await choiceIn(chat)).model === line);
 
 /**
  * Picks in a list of the panel: "model" or "effort". Such a list is drawn by the
@@ -55,17 +58,6 @@ async function pick(chat, id, value) {
   const before = window.heard(id).length;
   await change(chat, id, value);
   await until(`the choice of a ${id} in the app`, () => window.heard(id).length > before);
-}
-
-/** For an app that has one choice for all its chats: the other tab's chat has it
- * too. `own-model` and `app-model` are for one that keeps a model for each. */
-async function otherTabsModel(stage, { first, picked }) {
-  const { browser, site, model } = stage;
-  const other = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
-  await until("the same model beside the other tab", async () => (await choiceIn(other)).model === picked);
-  await other.ask("grape");
-  assert.equal(model.requests.at(-1).model, picked);
-  assert.equal((await choiceIn(first)).model, picked);
 }
 
 export const SCENARIOS = [
@@ -237,7 +229,7 @@ export const SCENARIOS = [
       const tab = await browser.open(site.url(ONE, "/a"));
       const chat = await stage.chatBeside(tab);
       const choice = () => choiceIn(chat);
-      await until("the list of models", async () => /\bfirst\b/.test((await choice()).model));
+      await shows(chat, asInTheApp("first"));
       assert.deepEqual((await choice()).groups, [["Ollama · on this computer", ["first", "second"]], ["OpenAI · in the cloud", ["third"]]]);
 
       await chat.ask("apple");
@@ -250,14 +242,11 @@ export const SCENARIOS = [
 
       await pick(chat, "model", "ollama:second");
       await until("the other model in the app", () => window.choiceOf("apple").model === "ollama:second");
-      await until("the other model in the panel", async () => {
-        const { model: name, efforts } = await choice();
-        return name === "second" && efforts === null;
-      });
+      await shows(chat, "second");
+      assert.equal((await choice()).efforts, null, "This model cannot be told how long to think");
       await chat.ask("banana");
       assert.equal(model.requests.at(-1).model, "second");
       assert.deepEqual(window.heard("model").map(({ choice: key }) => key), ["provider:openai:third", "ollama:second"]);
-      if (!window.panels.ownModels) await otherTabsModel(stage, { first: chat, picked: "second" });
     },
   },
   {
@@ -269,12 +258,14 @@ export const SCENARIOS = [
       const { browser, site, model, window } = stage;
       await window.open();
       const chat = await stage.chatBeside(await browser.open(site.url(ONE, "/a")));
-      await until("the list of models", async () => (await choiceIn(chat)).model !== undefined);
+      await shows(chat, asInTheApp("first"));
       // The app takes two steps that arrive together in any order.
       for (const [word, name] of [["apple", "second"], ["banana", "first"], ["cherry", "second"]]) {
         await change(chat, "model", `ollama:${name}`);
         await chat.ask(word);
-        assert.deepEqual(model.askedFor(word), [name], "The message overtook the choice of its model");
+        const steps = window.steps.filter(({ op }) => op === "model" || op === "send").slice(-2);
+        assert.deepEqual(steps.map(({ op }) => op), ["model", "send"], "The message overtook the choice of its model");
+        assert.deepEqual(model.askedFor(word), [name], "Another model than the chosen one has answered");
         await chat.page.press("#newChat");
         await until("the end of the chat in the panel", async () => (await chat.shown()).messages.length === 0);
       }
@@ -285,36 +276,33 @@ export const SCENARIOS = [
     id: "own-model",
     area: "model",
     needs: "hands",
-    app: "ownModels",
     title: "Two tabs in two windows have two models that answer at the same time, and the app keeps its own",
     async run(stage) {
       const { browser, site, model, window } = stage;
       await window.open();
       const first = await stage.chatBeside(await browser.open(site.url(ONE, "/a")));
       const second = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
-      const shows = (chat, name, follows) => until(`${name} in a panel`, async () => {
-        const now = await choiceIn(chat);
-        return now.follows === follows && new RegExp(`\\b${name}\\b`).test(now.model);
-      });
-      await shows(first, "first", true);
-      await shows(second, "first", true);
+      await shows(first, asInTheApp("first"));
+      await shows(second, asInTheApp("first"));
 
       // Before the first message there is no chat yet that could keep it.
       await pick(first, "model", "ollama:second");
-      await shows(first, "second", false);
+      await shows(first, "second");
       model.on("apple", { action: "read" });
       model.on("banana", { action: "read" });
       model.together("apple", "banana");
       const [[one], [two]] = await Promise.all([first.ask("apple"), second.ask("banana")]);
       assert.deepEqual(model.askedFor("apple"), ["second"], "The chat was not answered by its own model");
       assert.deepEqual(model.askedFor("banana"), ["first"], "The other chat was not answered by the app's model");
+      assert.equal((await choiceIn(second)).model, asInTheApp("first"), "A choice in one panel is shown in another");
       assert.ok(one.text.includes(wordOf(ONE, "/a")) && two.text.includes(wordOf(TWO, "/b")), "A chat has read another tab than its own");
 
       await pick(second, "model", "provider:openai:third");
       await until("the levels of effort", async () => (await choiceIn(second)).efforts?.join() === ",low,medium,high");
       await pick(second, "effort", "high");
       await until("the effort in the app", () => window.choiceOf("banana").effort === "high");
-      await shows(first, "second", false);
+      await shows(second, "third");
+      assert.equal((await choiceIn(first)).model, "second", "A choice in one panel is shown in another");
       assert.equal((await choiceIn(first)).efforts, null, "The effort of one chat is shown in another");
       assert.deepEqual(window.panels.app, { model: "ollama:first", effort: null }, "A choice in a panel has changed the app's own");
       await first.ask("cherry");
@@ -325,34 +313,40 @@ export const SCENARIOS = [
     id: "app-model",
     area: "model",
     needs: "hands",
-    app: "ownModels",
     title: "A chat without a choice follows the app to another model, and one with its own only after it is set back",
     async run(stage) {
       const { browser, site, model, window } = stage;
       await window.open();
       const own = await stage.chatBeside(await browser.open(site.url(ONE, "/a")));
       const follower = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
-      await until("the list of models", async () => (await choiceIn(own)).follows);
+      await shows(own, asInTheApp("first"));
       // The same as the app's, and still a choice.
       await pick(own, "model", "ollama:first");
-      await until("the chat's own model", async () => !(await choiceIn(own)).follows);
+      await shows(own, "first");
       await own.ask("apple");
 
       window.panels.chooseInApp("ollama:second");
-      await until("the app's new model beside the other tab", async () => {
-        const { model: name, follows } = await choiceIn(follower);
-        return follows && /\bsecond\b/.test(name);
-      });
+      await shows(follower, asInTheApp("second"));
       assert.equal((await choiceIn(own)).model, "first");
       await Promise.all([own.ask("banana"), follower.ask("cherry")]);
       assert.deepEqual(model.askedFor("banana"), ["first"], "The chat's own model went away with the app's");
       assert.deepEqual(model.askedFor("cherry"), ["second"], "The chat does not follow the app");
 
       await pick(own, "model", "");
-      await until("the app's model in the panel", async () => (await choiceIn(own)).follows);
+      await shows(own, asInTheApp("second"));
       assert.equal(window.heard("model").at(-1).choice, null);
       await own.ask("damson");
       assert.deepEqual(model.askedFor("damson"), ["second"], "The chat does not follow the app again");
+
+      // An effort is a choice, too, and keeps the model that it was made for.
+      window.panels.chooseInApp("provider:openai:third");
+      for (const chat of [own, follower]) await shows(chat, asInTheApp("third", "in the cloud"));
+      await pick(own, "effort", "low");
+      await shows(own, "third");
+      window.panels.chooseInApp("ollama:first");
+      await shows(follower, asInTheApp("first"));
+      assert.equal((await choiceIn(own)).model, "third", "The chat has lost the model of its effort");
+      assert.deepEqual(window.choiceOf("apple"), { ...window.choiceOf("cherry"), model: "provider:openai:third", efforts: ["low", "medium", "high"], effort: "low", own: true });
     },
   },
   {

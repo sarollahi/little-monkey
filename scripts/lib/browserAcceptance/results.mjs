@@ -77,7 +77,7 @@ export function problemsOf(browsers, required = []) {
   for (const name of required) {
     const found = browsers.find(({ browser }) => browser === name);
     if (!found || found.outcome === OUTCOME.Missing) problems.push(`${NAMES[name]} is required and was not tested: ${found?.reason ?? "it did not run"}`);
-    else if (found.outcome === OUTCOME.Skipped) problems.push(`${NAMES[name]} is required and passed nothing: no scenario could be tried`);
+    else if (found.outcome === OUTCOME.Skipped) problems.push(`${NAMES[name]} is required and passed nothing: every scenario was skipped`);
   }
   return problems;
 }
@@ -102,7 +102,7 @@ const count = (scenarios, outcome) => scenarios.filter((one) => one.outcome === 
 function summary({ outcome, reason, scenarios }) {
   if (outcome === OUTCOME.Missing || reason) return `${outcome}: ${reason}`;
   return `${outcome}: ${[
-    `${count(scenarios, OUTCOME.Passed)} passed`, `${count(scenarios, OUTCOME.Failed)} failed`, `${count(scenarios, OUTCOME.Skipped)} skipped`, `${count(scenarios, OUTCOME.Missing)} not available`,
+    `${count(scenarios, OUTCOME.Passed)} passed`, `${count(scenarios, OUTCOME.Failed)} failed`, `${count(scenarios, OUTCOME.Skipped)} skipped`,
   ].join(", ")}`;
 }
 
