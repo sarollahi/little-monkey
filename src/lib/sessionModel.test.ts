@@ -143,6 +143,13 @@ describe("a model that is gone", () => {
   });
 });
 
+it("asks Ollama at the app's address, whatever address came with the chat", async () => {
+  await chooseModel("a", llama3);
+  const saved = { ...ownModelOf("a")!, baseUrl: "http://127.0.0.1:9999" } as never;
+  useSessionStore.getState().setSessionModelTarget("a", saved);
+  expect(await resolveTarget("a")).toEqual({ kind: "ollama", baseUrl: "http://127.0.0.1:11434", model: "llama3" });
+});
+
 describe("local models of chats", () => {
   const port = (target: unknown) => (target as { baseUrl: string }).baseUrl.split(":").pop();
 

@@ -29,6 +29,7 @@ import {
 } from './visionModels';
 import {
   buildModelTargetInventory,
+  DEFAULT_OLLAMA_BASE_URL,
   localModelTarget,
   type ModelTargetInventory,
   type ModelTargetSnapshot,
@@ -250,7 +251,8 @@ export async function resolveSnapshot(own: ModelTargetSnapshot): Promise<Resolve
   if (own.kind === 'provider') return { kind: 'provider', providerId: own.providerId, model: own.model };
   if (own.kind === 'ollama') {
     await store.loadOllamaContextLimit(own.model);
-    return { kind: 'ollama', baseUrl: own.baseUrl, model: own.model };
+    // Not the address saved with the chat: one from a backup must not say where to send it.
+    return { kind: 'ollama', baseUrl: DEFAULT_OLLAMA_BASE_URL, model: own.model };
   }
   const model = installedModel(own)!;
   try {
