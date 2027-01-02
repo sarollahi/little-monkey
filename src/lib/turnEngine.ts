@@ -170,7 +170,8 @@ function validateToolArguments(value: unknown, schema: object): string | null {
  * (`useOllamaModel` vs `useProviderModel`) to call when it picks a
  * different target — both still stream via the same `streamChat` transport. */
 export type ResolvedTarget =
-  | { kind: 'local'; baseUrl: string; modelLabel?: string }
+  /** `modelPath` says which model answers there. Several can run at once. */
+  | { kind: 'local'; baseUrl: string; modelLabel?: string; modelPath?: string }
   | { kind: 'ollama'; baseUrl: string; model: string }
   | { kind: 'provider'; providerId: string; model: string };
 
@@ -190,9 +191,9 @@ export function costTargetKey(target: ResolvedTarget): string {
     return providerModelTargetKey(target.providerId, target.model);
   }
   if (target.kind === 'ollama') return ollamaModelTargetKey(target.model);
-  return localModelTargetKey(
-    useModelStore.getState().active?.id ?? target.modelLabel ?? 'local',
-  );
+  const { active, installed } = useModelStore.getState();
+  const model = target.modelPath ? installed.find((entry) => entry.path === target.modelPath) : active;
+  return localModelTargetKey(model?.id ?? target.modelLabel ?? 'local');
 }
 
 /**

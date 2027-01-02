@@ -1,7 +1,7 @@
 /**
  * `/btw` — a quick side question that never joins the conversation.
  *
- * Runs a single tool-free model call against the active target: the current
+ * Runs a single tool-free model call against the chat's model: the current
  * transcript is sent as context (see `buildSideQuestionWire`), the answer
  * streams into a `[Btw]` notice in the transcript for display, and every wire
  * builder strips `[Btw]` notices before contacting a model, so neither the
@@ -15,8 +15,9 @@
  */
 import { attemptStream } from './turnEngine';
 import { resolveTarget } from './agentLoop';
-import { effortForTarget } from '../store/modelStore';
 import { sessionMessages, useSessionStore } from '../store/sessionStore';
+import { localModelOf, withLocalModel } from './localHold';
+import { chatEffort } from './sessionModel';
 import { buildSideQuestionWire, formatBtwNotice, type BtwNotice } from './slashCommands';
 
 /** One in-flight side question per session — keyed like `agentLoop.ts`'s
@@ -32,7 +33,11 @@ export function stopSideQuestion(sessionId: string): boolean {
   return true;
 }
 
-export async function runSideQuestion(sessionId: string, question: string): Promise<void> {
+export function runSideQuestion(sessionId: string, question: string): Promise<void> {
+  return withLocalModel(localModelOf(sessionId), () => askSideQuestion(sessionId, question));
+}
+
+async function askSideQuestion(sessionId: string, question: string): Promise<void> {
   if (sideQuestionControllers.has(sessionId)) {
     throw new Error('A side question is already running in this chat. Use /stop to cancel it.');
   }
@@ -44,7 +49,7 @@ export async function runSideQuestion(sessionId: string, question: string): Prom
   // notice, so a resolution failure (no model configured) surfaces as a plain
   // command error instead of a stranded half-notice.
   const history = sessionMessages(sessionId);
-  const target = await resolveTarget();
+  const target = await resolveTarget(sessionId);
 
   const controller = new AbortController();
   sideQuestionControllers.set(sessionId, controller);
@@ -63,7 +68,7 @@ export async function runSideQuestion(sessionId: string, question: string): Prom
       buildSideQuestionWire(history, question),
       [],
       controller.signal,
-      effortForTarget(target),
+      chatEffort(sessionId, target),
       sessionId,
       (content) => patchNotice({ question, answer: content, ok: true, done: false }),
       false,

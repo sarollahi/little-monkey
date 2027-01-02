@@ -40,6 +40,8 @@ import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { RecoverableTarget } from './targetRecovery';
 import type { RoutingDecision } from './modelRouting';
 import { backgroundTarget, snapshotForBackgroundRun } from './targetRouting';
+import { holdLocalModel, localModelOf, releaseLocalModel } from './localHold';
+import { chatEffort, ownModelOf } from './sessionModel';
 import { usePermissionStore } from '../store/permissionStore';
 import {
   attemptStream,
@@ -439,10 +441,13 @@ export async function runSideTask(taskId: string): Promise<void> {
 
   try {
     const taskClass = useSideTaskStore.getState().tasks[taskId]?.profile === 'explore' ? 'subagent_explore' : 'subagent_code';
+    // It starts with the model of the chat it belongs to.
+    const chatId = useSideTaskStore.getState().tasks[taskId]?.sessionId;
     let target: ResolvedTarget;
     let decision: RoutingDecision | null;
     try {
-      ({ target, decision } = backgroundTarget(await resolveTarget(), { taskClasses: [taskClass] }));
+      await holdLocalModel(taskId, localModelOf(chatId));
+      ({ target, decision } = backgroundTarget(await resolveTarget(chatId), { taskClasses: [taskClass] }));
     } catch (err) {
       finishTerminal('error', null, errorMessage(err));
       return;
@@ -461,6 +466,7 @@ export async function runSideTask(taskId: string): Promise<void> {
       });
     };
     showModel(target);
+    const effort = ownModelOf(chatId) ? chatEffort(chatId, target) : undefined;
     useSideTaskStore.getState().markRunning(taskId);
 
     const initialTask = useSideTaskStore.getState().tasks[taskId];
@@ -520,7 +526,7 @@ export async function runSideTask(taskId: string): Promise<void> {
       // One answer of the Privacy Firewall covers both requests.
       const privacy = { cache: new Map() };
       const attempt = await model.request(
-        (to) => attemptStream(to, wireHistory, tools, controller.signal, undefined, initialTask.sessionId, undefined, false, undefined, undefined, true, privacy),
+        (to) => attemptStream(to, wireHistory, tools, controller.signal, to === target ? effort : undefined, initialTask.sessionId, undefined, false, undefined, undefined, true, privacy),
         async (failed) => {
           if (failed.usage) countUsage(failed.usage);
         },
@@ -611,6 +617,8 @@ export async function runSideTask(taskId: string): Promise<void> {
     );
   } catch (err) {
     finishTerminal('error', null, errorMessage(err));
+  } finally {
+    releaseLocalModel(taskId);
   }
 }
 

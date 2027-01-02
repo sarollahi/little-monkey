@@ -51,6 +51,20 @@ export interface MlxChatStatus {
   vision: boolean;
 }
 
+/** What is known of a local model that runs for a chat of its own. */
+export interface ServedLocalModel {
+  status: "starting" | "ready" | "error";
+  contextLimit: number | null;
+  vision: boolean;
+  error: string | null;
+}
+
+export interface ServedEndpoint {
+  baseUrl: string;
+  contextLimit: number | null;
+  vision: boolean;
+}
+
 export type ComponentOwnership = "managed" | "external";
 
 export interface ProjectorComponent {
@@ -331,31 +345,24 @@ const DEFAULT_GPU_LAYERS = 999;
  * etc.) just means the context limit falls back to "unknown" rather than
  * blocking or erroring the caller.
  */
-async function fetchOllamaContextLimit(tag: string): Promise<void> {
+async function fetchOllamaContextLimit(tag: string): Promise<number | null> {
   try {
     const response = await fetch("http://127.0.0.1:11434/api/show", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: tag }),
     });
-    if (!response.ok) {
-      useUsageStore.getState().setContextLimit(null);
-      return;
-    }
+    if (!response.ok) return null;
     const payload = (await response.json()) as { model_info?: Record<string, unknown> };
     const modelInfo = payload.model_info;
-    let contextLimit: number | null = null;
     if (modelInfo && typeof modelInfo === "object") {
       for (const [key, value] of Object.entries(modelInfo)) {
-        if (key.endsWith(".context_length") && typeof value === "number") {
-          contextLimit = value;
-          break;
-        }
+        if (key.endsWith(".context_length") && typeof value === "number") return value;
       }
     }
-    useUsageStore.getState().setContextLimit(contextLimit);
+    return null;
   } catch {
-    useUsageStore.getState().setContextLimit(null);
+    return null;
   }
 }
 
@@ -404,6 +411,13 @@ export interface ModelStore {
   start: (model: ModelInfo) => Promise<void>;
   /** Stop the running llama-server process. */
   stop: () => Promise<void>;
+  /** Local models that are or were started for a chat of their own, by path.
+   * The model selected in the app is described by `active` and `llamaStatus`. */
+  servedLocal: Record<string, ServedLocalModel>;
+  /** Makes sure that exactly this model answers, next to the one selected in the
+   * app, which stays selected. Every turn of a chat with its own local model asks
+   * first, because an idle model is unloaded after a while. */
+  serveLocal: (model: ModelInfo) => Promise<ServedEndpoint>;
   /** Delete (app-downloaded weights) or unregister (external file) an installed model, then refresh. */
   removeModel: (model: ModelInfo) => Promise<void>;
   /** Register an arbitrary on-disk `.gguf` file (outside the app's models dir) as a usable local model. */
@@ -448,6 +462,9 @@ export interface ModelStore {
   createModelfileModel: (shortName: string, modelfileText: string) => Promise<void>;
   /** Select an already-pulled Ollama tag as the active chat target. Instant, no backend call. */
   useOllamaModel: (tag: string) => void;
+  /** Context window by tag, for tags that only a chat uses. */
+  ollamaContextLimits: Record<string, number>;
+  loadOllamaContextLimit: (tag: string) => Promise<void>;
   /** Remove a locally-pulled Ollama tag, then refresh. */
   removeOllamaModel: (tag: string) => Promise<void>;
   /** Kick off `ollama signin`'s browser OAuth flow, capturing its initial output. */
@@ -485,6 +502,8 @@ export interface ModelStore {
   refreshProviderModels: (id: string) => Promise<void>;
   /** Select an already-fetched provider model as the active chat target. Instant, no backend call. */
   useProviderModel: (providerId: string, modelId: string) => void;
+  /** Remember a model that only a chat uses in `lastModelForProvider`. */
+  noteProviderModel: (providerId: string, modelId: string) => void;
 
   /** Per-model effort levels keyed by model-target key (see
    * `modelTargets.ts`'s `providerModelTargetKey`/`ollamaModelTargetKey`),
@@ -556,6 +575,39 @@ async function currentMlxChat(
     console.error("Failed to read MLX chat status", error);
     return fallback;
   }
+}
+
+/** How llama-server is started for `model`. The same for the selected model and
+ * for one of a chat, so that a running server is found again. */
+function llamaStartArgs(model: ModelInfo, embeddings: boolean): Record<string, unknown> {
+  const args: Record<string, unknown> = { modelPath: model.path, gpuLayers: DEFAULT_GPU_LAYERS };
+  const projector = model.components?.projector;
+  if (projector?.missing) {
+    throw new Error("The multimodal projector configured for this model no longer exists.");
+  }
+  if (projector) return { ...args, projectorPath: projector.path, embeddings: false };
+  return { ...args, embeddings };
+}
+
+/** The MLX runtime holds one model, so another one has to go first. Refused
+ * while a running answer needs that one. */
+async function startMlx(model: ModelInfo, fallback: MlxChatStatus | null = null): Promise<MlxChatStatus> {
+  const running = await currentMlxChat(undefined, fallback);
+  // The fallback is only what this store last saw, no proof that it still runs.
+  if (running !== fallback && running?.modelPath === model.path) return running;
+  if (running && running.modelPath !== model.path) await invoke("mlx_chat_stop", { onlyIdle: true });
+  // The MLX service ships as a separately published package, and until it
+  // is installed every turn fails with "the verified MLX runtime is not
+  // installed" — a message whose fix lives in a Settings panel the user
+  // has no reason to have opened. Studio already resolves that for itself
+  // (`runtimeHubStore`'s own `selectStudioModel`), so chat asks the same
+  // way: the call hydrates its own snapshot, returns immediately when the
+  // package is already active, and is guarded against concurrent installs.
+  // Swallowed like Studio's and Runtime Hub's own calls: if the install
+  // cannot run, the start below fails with the runtime's real reason,
+  // which is more use than the installer's.
+  await useRuntimeHubStore.getState().ensureMlxRuntime().catch(() => {});
+  return invoke<MlxChatStatus>("mlx_chat_start", { modelPath: model.path });
 }
 
 export const useModelStore = create<ModelStore>((set, get) => ({
@@ -731,25 +783,11 @@ export const useModelStore = create<ModelStore>((set, get) => ({
         mlxChat: null,
       });
       try {
-        const runningMlx = await currentMlxChat(undefined, previousMlx);
-        if (runningMlx?.running && runningMlx.modelPath !== model.path) {
-          await invoke("mlx_chat_stop");
-        }
-        // The MLX service ships as a separately published package, and until it
-        // is installed every turn fails with "the verified MLX runtime is not
-        // installed" — a message whose fix lives in a Settings panel the user
-        // has no reason to have opened. Studio already resolves that for itself
-        // (`runtimeHubStore`'s own `selectStudioModel`), so chat asks the same
-        // way: the call hydrates its own snapshot, returns immediately when the
-        // package is already active, and is guarded against concurrent installs.
-        // Swallowed like Studio's and Runtime Hub's own calls: if the install
-        // cannot run, the start below fails with the runtime's real reason,
-        // which is more use than the installer's.
-        await useRuntimeHubStore.getState().ensureMlxRuntime().catch(() => {});
-        const status = await invoke<MlxChatStatus>("mlx_chat_start", { modelPath: model.path });
+        const status = await startMlx(model, previousMlx);
         set({ mlxChat: status, localContextLimit: null, llamaStatus: "ready", llamaVisionEnabled: status.vision });
       } catch (err) {
-        set({ llamaStatus: "error", llamaError: errorMessage(err), mlxChat: null });
+        // A model that an answer still needs was left running.
+        set({ llamaStatus: "error", llamaError: errorMessage(err), mlxChat: await currentMlxChat() });
         throw err;
       }
       // The MLX service reports no context window of its own, so leave the
@@ -770,20 +808,7 @@ export const useModelStore = create<ModelStore>((set, get) => ({
       // from the model's own GGUF metadata (`llama.rs::resolve_ctx_size`)
       // instead of one fixed guess for every model — it returns whatever it
       // actually launched with.
-      const startArgs: Record<string, unknown> = {
-        modelPath: model.path,
-        gpuLayers: DEFAULT_GPU_LAYERS,
-      };
-      const projector = model.components?.projector;
-      if (projector?.missing) {
-        throw new Error("The multimodal projector configured for this model no longer exists.");
-      }
-      if (projector) {
-        startArgs.projectorPath = projector.path;
-        startArgs.embeddings = false;
-      } else {
-        startArgs.embeddings = get().embeddingsEnabled;
-      }
+      const startArgs = llamaStartArgs(model, get().embeddingsEnabled);
       resolvedCtxSize = await invoke<number>("llama_start", startArgs);
     } catch (err) {
       // `llama_start` can reject before ever spawning the process (e.g.
@@ -803,14 +828,55 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     if (get().activeProvider === "local") useUsageStore.getState().setContextLimit(resolvedCtxSize);
   },
 
+  servedLocal: {},
+  serveLocal: async (model) => {
+    const { path } = model;
+    if (!path) throw new Error(`Model "${model.name}" has not been downloaded yet`);
+    const note = (entry: ServedLocalModel) =>
+      set((state) => ({ servedLocal: { ...state.servedLocal, [path]: entry } }));
+    const mlx = model.runtime === "mlx";
+    const running = mlx
+      ? (await currentMlxChat())?.modelPath === path
+      : Boolean(await invoke<number | null>("llama_serving", { modelPath: path }));
+    if (!running) note({ status: "starting", contextLimit: null, vision: false, error: null });
+    try {
+      if (mlx) {
+        const status = await startMlx(model);
+        set({ mlxChat: status });
+        note({ status: "ready", contextLimit: null, vision: status.vision, error: null });
+        return { baseUrl: `http://127.0.0.1:${status.port}`, contextLimit: null, vision: status.vision };
+      }
+      const served = await invoke<{ port: number; ctx_size: number; vision_enabled: boolean }>(
+        "llama_serve",
+        llamaStartArgs(model, get().embeddingsEnabled),
+      );
+      note({ status: "ready", contextLimit: served.ctx_size, vision: served.vision_enabled, error: null });
+      return {
+        baseUrl: `http://127.0.0.1:${served.port}`,
+        contextLimit: served.ctx_size,
+        vision: served.vision_enabled,
+      };
+    } catch (err) {
+      note({ status: "error", contextLimit: null, vision: false, error: errorMessage(err) });
+      throw err;
+    }
+  },
+
   stop: async () => {
-    if (((await currentMlxChat(set)) ?? get().mlxChat)?.running) {
+    const mlx = (await currentMlxChat(set)) ?? get().mlxChat;
+    if (mlx?.running) {
       await invoke("mlx_chat_stop");
-      set({ mlxChat: null, llamaStatus: "stopped", llamaError: null, llamaVisionEnabled: false, llamaProjectorPath: null });
-      return;
+      const ofAChat = get().active && get().active?.path !== mlx.modelPath;
+      set({ mlxChat: null, servedLocal: {} });
+      if (!ofAChat) {
+        set({ llamaStatus: "stopped", llamaError: null, llamaVisionEnabled: false, llamaProjectorPath: null });
+        return;
+      }
     }
     await invoke("llama_stop");
-    set({ llamaStatus: "stopped", llamaError: null, llamaVisionEnabled: false, llamaProjectorPath: null });
+    set({
+      llamaStatus: "stopped", llamaError: null, llamaVisionEnabled: false, llamaProjectorPath: null, servedLocal: {},
+    });
   },
 
   removeModel: async (model) => {
@@ -946,7 +1012,14 @@ export const useModelStore = create<ModelStore>((set, get) => ({
     // `ContextUsageIndicator` can show a real percentage instead of falling
     // back to a raw token count — never awaited here, so this action stays
     // instant/synchronous-feeling.
-    void fetchOllamaContextLimit(tag);
+    void fetchOllamaContextLimit(tag).then((limit) => useUsageStore.getState().setContextLimit(limit));
+  },
+
+  ollamaContextLimits: {},
+  loadOllamaContextLimit: async (tag) => {
+    if (tag in get().ollamaContextLimits) return;
+    const limit = await fetchOllamaContextLimit(tag);
+    if (limit !== null) set((state) => ({ ollamaContextLimits: { ...state.ollamaContextLimits, [tag]: limit } }));
   },
 
   removeOllamaModel: async (tag) => {
@@ -1062,6 +1135,9 @@ export const useModelStore = create<ModelStore>((set, get) => ({
       throw err;
     }
   },
+
+  noteProviderModel: (providerId, modelId) =>
+    set((state) => ({ lastModelForProvider: { ...state.lastModelForProvider, [providerId]: modelId } })),
 
   useProviderModel: (providerId, modelId) => {
     set((state) => ({
@@ -1222,4 +1298,20 @@ export function effortForTarget(
     return effortByTarget[ollamaModelTargetKey(target.model)];
   }
   return undefined;
+}
+
+/** The context window of a model that is not the one selected in the app, or
+ * null if nobody says. That one's window is `useUsageStore`'s `contextLimit`. */
+export function contextLimitOf(
+  target:
+    | { kind: "local"; modelPath?: string }
+    | { kind: "ollama"; model: string }
+    | { kind: "provider"; providerId: string; model: string },
+): number | null {
+  const state = useModelStore.getState();
+  if (target.kind === "provider") {
+    return state.providerModels[target.providerId]?.find((model) => model.id === target.model)?.context_length ?? null;
+  }
+  if (target.kind === "ollama") return state.ollamaContextLimits[target.model] ?? null;
+  return (target.modelPath && state.servedLocal[target.modelPath]?.contextLimit) || null;
 }

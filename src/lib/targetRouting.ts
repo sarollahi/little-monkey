@@ -29,6 +29,7 @@ import {
 } from './visionModels';
 import {
   buildModelTargetInventory,
+  localModelTarget,
   type ModelTargetInventory,
   type ModelTargetSnapshot,
 } from './modelTargets';
@@ -41,7 +42,17 @@ import {
   type RoutingPolicy,
   type RoutingTaskClass,
 } from './modelRouting';
-import { getActiveChatTarget, useModelStore, type MlxChatStatus as MlxChatStatusPayload } from '../store/modelStore';
+import {
+  contextLimitOf,
+  getActiveChatTarget,
+  useModelStore,
+  type MlxChatStatus as MlxChatStatusPayload,
+} from '../store/modelStore';
+import { useSessionStore } from '../store/sessionStore';
+import { useUsageStore } from '../store/usageStore';
+import { errorMessage } from './errors';
+import { translate } from './i18n';
+import { installedModel, modelProblem, ownModelOf } from './sessionModel';
 import { useCostControlStore } from '../store/costControlStore';
 import { useRoutingPolicyStore } from '../store/routingPolicyStore';
 import { rankEligibleSwarmTargets,loadSwarmBenchmark,swarmBenchmarkRoutingEnabled } from './swarmVerifiedBenchmarks';
@@ -58,6 +69,8 @@ interface LlamaStatusPayload {
   model_path: string | null;
   projector_path: string | null;
   vision_enabled: boolean;
+  /** It was unloaded to make room for the model of a chat, not stopped by the user. */
+  released?: boolean;
 }
 
 /**
@@ -74,6 +87,10 @@ async function resolveBaseUrl(): Promise<string> {
   // the rest of the chat path needs to know about MLX.
   const mlx = await resolveMlxBaseUrl();
   if (mlx) return mlx;
+  const { active, start } = useModelStore.getState();
+  if (active?.path && (await invoke<LlamaStatusPayload>('llama_status').catch(() => null))?.released) {
+    await start(active);
+  }
   try {
     const status = await invoke<LlamaStatusPayload>('llama_status');
     // `llama_status` is the native source of truth. Keep the model store in
@@ -125,6 +142,9 @@ export async function resolveLoadedLocalEndpoint(
   }
   const status = await invoke<LlamaStatusPayload>('llama_status');
   if (status.status !== 'ready' || status.model_path !== modelPath) {
+    // It may run for a chat, next to the model that is selected in the app.
+    const port = await invoke<number | null>('llama_serving', { modelPath }).catch(() => null);
+    if (typeof port === 'number') return `http://127.0.0.1:${port}`;
     throw new Error(`${displayName} is no longer loaded in a local runtime.`);
   }
   return `http://127.0.0.1:${status.port}`;
@@ -140,7 +160,11 @@ export async function resolveLoadedLocalEndpoint(
  * endpoint, which is the ordinary case on every non-Apple-Silicon machine.
  */
 async function resolveMlxBaseUrl(): Promise<string | null> {
-  if (useModelStore.getState().active?.runtime !== 'mlx') return null;
+  const { active, start } = useModelStore.getState();
+  if (active?.runtime !== 'mlx') return null;
+  const holds = await invoke<MlxChatStatusPayload>('mlx_chat_status').catch(() => null);
+  // The runtime holds one model, and a chat with its own may have taken the place.
+  if (holds?.running && holds.modelPath && holds.modelPath !== active.path) await start(active);
   try {
     const status = await invoke<MlxChatStatusPayload>('mlx_chat_status');
     if (!status?.running || !(status.port > 0)) return null;
@@ -174,8 +198,10 @@ async function resolveMlxBaseUrl(): Promise<string | null> {
  * `issueToPrRunner.ts` can resolve the exact same active-target rules for
  * its own headless, panel-driven agent turn — see that module's doc comment
  * for why it reuses this rather than re-deriving target resolution. */
-export async function resolveTarget(): Promise<ResolvedTarget> {
+export async function resolveTarget(sessionId?: string | null): Promise<ResolvedTarget> {
   const target = getActiveChatTarget();
+  const own = ownModelOf(sessionId);
+  if (own) return resolveSnapshot(own);
 
   if (target.kind === 'provider') {
     if (!target.providerId || !target.model) {
@@ -196,9 +222,59 @@ export async function resolveTarget(): Promise<ResolvedTarget> {
   }
 
   const baseUrl = await resolveBaseUrl();
-  const resolved = { kind: 'local', baseUrl, modelLabel: useModelStore.getState().active?.name ?? 'Local model' } as const;
+  const { active } = useModelStore.getState();
+  const resolved = {
+    kind: 'local', baseUrl, modelLabel: active?.name ?? 'Local model', ...(active?.path ? { modelPath: active.path } : {}),
+  } as const;
   await refreshTargetInventoryIfMissing(resolved);
   return resolved;
+}
+
+/** A model that a chat has chosen for itself, or that was frozen earlier. It
+ * answers or this fails: no other model takes its place unnoticed. A local one is
+ * loaded if it has to be. */
+export async function resolveSnapshot(own: ModelTargetSnapshot): Promise<ResolvedTarget> {
+  const store = useModelStore.getState();
+  let problem = modelProblem(own, store);
+  if (problem) {
+    // The lists may simply not be loaded yet.
+    await (own.kind === 'local' ? store.refresh()
+      : own.kind === 'ollama' ? store.refreshOllama()
+        : store.refreshProviders().then(() => useModelStore.getState().refreshProviderModels(own.providerId))
+    ).catch(() => {});
+    problem = modelProblem(own, useModelStore.getState());
+  }
+  if (problem) {
+    throw new Error(translate(`SessionModel.${problem}`, { model: own.displayName, provider: own.label }));
+  }
+  if (own.kind === 'provider') return { kind: 'provider', providerId: own.providerId, model: own.model };
+  if (own.kind === 'ollama') {
+    await store.loadOllamaContextLimit(own.model);
+    return { kind: 'ollama', baseUrl: own.baseUrl, model: own.model };
+  }
+  const model = installedModel(own)!;
+  try {
+    const { baseUrl } = await store.serveLocal(model);
+    return { kind: 'local', baseUrl, modelLabel: model.name, modelPath: own.modelPath };
+  } catch (error) {
+    throw new Error(translate('SessionModel.notLoaded', { model: model.name, reason: errorMessage(error) }));
+  }
+}
+
+/** Whether `target` is the model that is selected in the app. */
+function isAppModel(target: ResolvedTarget): boolean {
+  const state = useModelStore.getState();
+  if (target.kind !== state.activeProvider) return false;
+  if (target.kind === 'ollama') return target.model === state.activeOllamaModel;
+  if (target.kind === 'provider') {
+    return target.providerId === state.activeProviderId && target.model === state.activeProviderModel;
+  }
+  return !target.modelPath || target.modelPath === state.active?.path;
+}
+
+/** The context window of the model a turn runs on, or null if nobody says. */
+export function contextLimitFor(target: ResolvedTarget): number | null {
+  return isAppModel(target) ? useUsageStore.getState().contextLimit : contextLimitOf(target);
 }
 
 /** Reconcile a stale in-memory model inventory before a resident turn freezes
@@ -249,6 +325,8 @@ function residentLocalModel(
   mlxChat: MlxChatStatusPayload | null,
 ): ReturnType<typeof useModelStore.getState>["active"] {
   if (!mlxChat?.running || !mlxChat.modelPath) return null;
+  // Loaded for a chat that has its own model. Others must not end up with it.
+  if (useModelStore.getState().servedLocal[mlxChat.modelPath]) return null;
   return installed.find((model) => model.path === mlxChat.modelPath) ?? null;
 }
 
@@ -277,7 +355,13 @@ export function currentTargetInventory(localStatus?: 'ready'): ModelTargetInvent
 export function snapshotForResolvedTarget(target: ResolvedTarget): ModelTargetSnapshot | null {
   const inventory = currentTargetInventory();
   if (target.kind === 'local') {
-    return inventory.targets.find((candidate) => candidate.kind === 'local') ?? null;
+    const selected = inventory.targets.find((candidate) => candidate.kind === 'local') ?? null;
+    const path = target.modelPath;
+    if (!path || selected?.modelPath === path) return selected;
+    const { active, installed, servedLocal } = useModelStore.getState();
+    if (active?.path === path && servedLocal[path]?.status !== 'ready') return null;
+    const model = installed.find((candidate) => candidate.path === path);
+    return model ? localModelTarget(model) : null;
   }
   if (target.kind === 'ollama') {
     return inventory.targets.find(
@@ -352,14 +436,23 @@ export function targetLabel(target: ResolvedTarget): string {
   return 'the local model';
 }
 
-/** Applies `target` as the app's active chat target — the same store setters a manual switch in the UI would call, which is exactly what makes the switch "sticky" across subsequent turns (session affinity) with no separate mechanism needed. */
-export function applyTargetSwitch(target: ResolvedTarget): void {
-  if (target.kind === 'provider') {
-    useModelStore.getState().useProviderModel(target.providerId, target.model);
-  } else if (target.kind === 'ollama') {
-    useModelStore.getState().useOllamaModel(target.model);
-  }
-  // 'local' is never produced as a switch target — see buildFailoverChain/findVisionCandidate.
+/**
+ * Lets a chat stay with a model that a turn had to switch to, because of a
+ * picture, a policy, the Privacy Firewall or a provider that failed. Only that
+ * chat: neither the model selected in the app nor another chat moves.
+ *
+ * Once the user has picked another model during the turn, that choice is for the
+ * next message and is left alone.
+ */
+export function chatModelSwitch(sessionId: string): (target: ResolvedTarget) => void {
+  let known = ownModelOf(sessionId)?.key ?? null;
+  return (target) => {
+    if ((ownModelOf(sessionId)?.key ?? null) !== known) return;
+    const snapshot = snapshotForResolvedTarget(target);
+    if (!snapshot) return;
+    useSessionStore.getState().setSessionModelTarget(sessionId, snapshot);
+    known = snapshot.key;
+  };
 }
 
 /** Whether `target` (an already-*resolved* target, unlike `activeTargetSatisfiesVision`
@@ -375,14 +468,14 @@ export function resolvedTargetSupportsVision(target: ResolvedTarget): boolean {
   // Deliberately delegated (rather than a literal `false`) so the day
   // `llama.rs` gains projector-backed vision chat, flipping
   // `isVisionCapableLocalModel` updates every vision decision at once.
-  return isVisionCapableLocalModel();
+  return isVisionCapableLocalModel(target.modelPath);
 }
 
 /** Turns one inventory snapshot into a routing candidate.
  *
  * Vision goes through `resolvedTargetSupportsVision` — the same predicate the
  * turn itself uses — rather than the snapshot's own field, which is `unknown`
- * for every provider model (`modelTargets.ts::providerTarget`) while
+ * for every provider model (`modelTargets.ts::providerModelTarget`) while
  * `visionModels.ts` name patterns plus the user's overrides are what the rest
  * of the loop actually believes. Deciding it any other way could route an
  * image to a model `stripImagesForTextOnlyTarget` then strips it for.
@@ -396,7 +489,7 @@ export function routingCandidate(snapshot: ModelTargetSnapshot): RoutingCandidat
       ? { kind: 'provider', providerId: snapshot.providerId, model: snapshot.model }
       : snapshot.kind === 'ollama'
         ? { kind: 'ollama', baseUrl: snapshot.baseUrl, model: snapshot.model }
-        : { kind: 'local', baseUrl: '', modelLabel: snapshot.displayName },
+        : { kind: 'local', baseUrl: '', modelLabel: snapshot.displayName, modelPath: snapshot.modelPath },
   );
   return {
     key: snapshot.key,
@@ -421,8 +514,7 @@ export function routingCandidate(snapshot: ModelTargetSnapshot): RoutingCandidat
  * (making it the active target is not something an automatic switch has a
  * basis to do unattended), so it is excluded from candidates below and
  * `local_only` policies are served by non-cloud Ollama exactly as the Privacy
- * Firewall's own local fallback is. Upgrade path if it is ever wanted: teach
- * `applyTargetSwitch` the `local` kind and drop the filter.
+ * Firewall's own local fallback is.
  */
 export function resolvedFromSnapshot(snapshot: ModelTargetSnapshot): ResolvedTarget | null {
   if (snapshot.kind === 'provider') {
@@ -458,7 +550,7 @@ export interface RoutedTarget {
  *
  * Synchronous, and deliberately does **not** apply the choice to global model
  * state — the caller does that, because a chat turn's routed target should
- * stick (session affinity, via `applyTargetSwitch`) while a subagent's must
+ * stick (session affinity, via `chatModelSwitch`) while a subagent's must
  * never move the model the user is chatting with.
  *
  * Ordering, which is the part that keeps a policy from widening anything:
@@ -534,10 +626,16 @@ export function backgroundTarget(
 
 export function routeFromActive(active: ResolvedTarget, context: RoutingContext): RoutedTarget {
   const policies = useRoutingPolicyStore.getState().policies;
-  const activeKey = snapshotForResolvedTarget(active)?.key ?? null;
+  const activeSnapshot = snapshotForResolvedTarget(active);
+  const activeKey = activeSnapshot?.key ?? null;
   const snapshots = new Map<string, ModelTargetSnapshot>();
   const candidates: RoutingCandidate[] = [];
-  for (const snapshot of currentTargetInventory().targets) {
+  const configured = currentTargetInventory().targets;
+  // The inventory only has the local model that is selected in the app.
+  const known = activeSnapshot && !configured.some((snapshot) => snapshot.key === activeKey)
+    ? [activeSnapshot, ...configured]
+    : configured;
+  for (const snapshot of known) {
     if (resolvedFromSnapshot(snapshot) === null && snapshot.key !== activeKey) continue;
     snapshots.set(snapshot.key, snapshot);
     candidates.push(routingCandidate(snapshot));
@@ -608,8 +706,8 @@ export function routeFromActive(active: ResolvedTarget, context: RoutingContext)
   return { target, decision, sequence };
 }
 
-/** `routeFromActive` starting from whatever target is currently selected —
- * the entry point for every surface that dispatches the user's active model.  */
-export async function routeTarget(context: RoutingContext): Promise<RoutedTarget> {
-  return routeFromActive(await resolveTarget(), context);
+/** `routeFromActive` starting from the model of the chat, or from the one that is
+ * selected in the app. */
+export async function routeTarget(context: RoutingContext, sessionId?: string | null): Promise<RoutedTarget> {
+  return routeFromActive(await resolveTarget(sessionId), context);
 }

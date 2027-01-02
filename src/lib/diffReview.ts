@@ -1,16 +1,15 @@
 /**
- * Has the selected model look for bugs in the changes shown in the review panel.
+ * Has the chat's model look for bugs in the changes shown in the review panel.
  *
  * Every line goes to the model with a mark it has to cite, and a finding that
  * cites no line of the diff is dropped: the panel can only show it next to one,
  * and a made-up place is a sign of a made-up problem.
  */
 import { computeDiff, type DiffLine } from "../components/Workspace/DiffViewer";
-import { effortForTarget } from "../store/modelStore";
 import { anchorOf, type DiffComment } from "../store/diffCommentStore";
 import { useUsageHistoryStore } from "../store/usageHistoryStore";
-import { useUsageStore } from "../store/usageStore";
-import { resolveTarget } from "./targetRouting";
+import { chatEffort } from "./sessionModel";
+import { contextLimitFor, resolveTarget } from "./targetRouting";
 import { attemptStream, describeUsageTarget } from "./turnEngine";
 import { wrapUntrustedContent } from "./untrustedContent";
 
@@ -122,9 +121,11 @@ export async function reviewDiff(
   files: readonly ReviewedFile[],
   signal: AbortSignal,
   { onPart, onFindings }: ReviewProgress,
+  /** The chat next to the changes, whose model reviews them. */
+  sessionId?: string,
 ): Promise<string[]> {
-  const target = await resolveTarget();
-  const all = batches(files, batchChars(useUsageStore.getState().contextLimit));
+  const target = await resolveTarget(sessionId);
+  const all = batches(files, batchChars(contextLimitFor(target)));
   const parts = all.slice(0, MAX_BATCHES);
   for (const [index, batch] of parts.entries()) {
     if (signal.aborted) return [];
@@ -135,7 +136,7 @@ export async function reviewDiff(
         { role: "system", content: INSTRUCTIONS },
         { role: "user", content: wrapUntrustedContent("the diff to review", writeBatch(batch)) },
       ],
-      [], signal, effortForTarget(target), `diff-review:${crypto.randomUUID()}`, undefined, false,
+      [], signal, chatEffort(sessionId, target), `diff-review:${crypto.randomUUID()}`, undefined, false,
     );
     if (reply.usage) useUsageHistoryStore.getState().recordUsage(describeUsageTarget(target), reply.usage);
     if (signal.aborted) return [];

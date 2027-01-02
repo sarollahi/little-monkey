@@ -243,6 +243,8 @@ export interface ActiveDaemonDesktopTurn {
    * log is keyed by — the run id is not. Absent on a link stored by an older
    * build, and the hold reason is simply not shown for those. */
   jobId?: string;
+  /** The managed local model that the turn runs on, which must stay loaded. */
+  localModelPath?: string;
 }
 
 /** All tokens a run has used so far, and when that was last measured. */

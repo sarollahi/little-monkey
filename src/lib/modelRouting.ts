@@ -191,7 +191,7 @@ function rejectionFor(
 ): string | null {
   if (!candidate.available) return "not available right now";
   // Only an explicit "no" excludes. A provider model inventory reports
-  // `unknown` for both capabilities (see `modelTargets.ts::providerTarget`),
+  // `unknown` for both capabilities (see `modelTargets.ts::providerModelTarget`),
   // and treating unknown as "cannot" would reject every cloud model the
   // moment a policy asked for tools — a criterion that silently matched
   // nothing. Unknown means the request is attempted and the provider gets to

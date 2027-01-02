@@ -730,6 +730,8 @@ export function liveActivityLabel(name: string): string {
       return translate("ActivityTimeline.generatingImage");
     case "run_program":
       return translate("ActivityTimeline.runningBoundedProgram");
+    case "load_model":
+      return translate("ActivityTimeline.loadingModel");
     default:
       return translate("ActivityTimeline.using", { name: humanizeToolName(name) });
   }

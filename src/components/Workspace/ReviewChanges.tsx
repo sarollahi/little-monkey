@@ -5,6 +5,7 @@ import { reviewDiff, type ReviewedFile } from "../../lib/diffReview";
 import { errorMessage } from "../../lib/errors";
 import { useT } from "../../lib/i18n";
 import { useDiffCommentStore } from "../../store/diffCommentStore";
+import { useSessionStore } from "../../store/sessionStore";
 import { Button } from "../ui";
 
 export type ReviewState =
@@ -39,7 +40,7 @@ export function useReview(files: readonly ReviewedFile[], unreadable: readonly s
           found += findings.length;
           for (const finding of findings) comments.add({ root, by: "review", ...finding });
         },
-      });
+      }, useSessionStore.getState().activeSessionId);
       if (!abort.signal.aborted) setState({ kind: "done", found, skipped: [...skipped, ...unreadable] });
     } catch (reason) {
       if (!abort.signal.aborted) setState({ kind: "failed", reason: errorMessage(reason) });
