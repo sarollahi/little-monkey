@@ -1011,6 +1011,26 @@ fn insert_existing_read_root(
     }
 }
 
+/// What a program from Homebrew needs of `prefix`, where Homebrew installs to. Its
+/// PATH entries are mostly symlinks into Cellar/opt. Permit only
+/// executable/library/share roots, never the `etc` or `var` trees.
+///
+/// The one exception is the configuration of OpenSSL, as a file and not with the folder
+/// it is in, where private keys may be too. When it exists but cannot be read, Node ends
+/// before it runs anything. Each version of OpenSSL has a folder of its own.
+fn homebrew_read_roots(prefix: &Path) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = ["bin", "sbin", "Cellar", "opt", "lib", "share"]
+        .map(|child| prefix.join(child))
+        .into();
+    let etc = fs::read_dir(prefix.join("etc"));
+    for entry in etc.into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("openssl") {
+            roots.push(entry.path().join("openssl.cnf"));
+        }
+    }
+    roots
+}
+
 /// The read boundary for one platform, given that platform's system roots
 /// ([`MACOS_SYSTEM_READ_ROOTS`] or [`LINUX_SYSTEM_READ_ROOTS`]).
 ///
@@ -1040,13 +1060,9 @@ fn readable_roots(
         .collect();
     candidates.extend(path_entries.iter().cloned());
 
-    // Homebrew's PATH entries are mostly symlinks into Cellar/opt. Permit
-    // only executable/library/share roots, never its `etc` or `var` trees.
     for prefix in [Path::new("/opt/homebrew"), Path::new("/usr/local")] {
         if path_entries.iter().any(|entry| entry.starts_with(prefix)) {
-            for child in ["bin", "sbin", "Cellar", "opt", "lib", "share"] {
-                candidates.push(prefix.join(child));
-            }
+            candidates.extend(homebrew_read_roots(prefix));
         }
     }
 
@@ -3967,6 +3983,38 @@ mod tests {
         assert!(roots.contains(&canonical_cargo));
         assert!(roots.contains(&canonical_external));
         let _ = fs::remove_dir_all(&fixture);
+    }
+
+    #[test]
+    fn of_homebrews_etc_only_the_configuration_of_openssl_is_readable() {
+        let prefix = temp_dir("homebrew");
+        for file in [
+            "etc/openssl@3/openssl.cnf",
+            "etc/openssl@4/openssl.cnf",
+            "etc/openssl@4/private/server.key",
+            "etc/my.cnf",
+        ] {
+            let file = prefix.join(file);
+            fs::create_dir_all(file.parent().unwrap()).expect("create a folder");
+            fs::write(file, "x").expect("write a file");
+        }
+
+        let etc = prefix.join("etc");
+        let mut opened: Vec<_> = homebrew_read_roots(&prefix)
+            .into_iter()
+            .filter(|root| etc.starts_with(root) || root.starts_with(&etc))
+            .collect();
+        opened.sort();
+        assert_eq!(
+            opened,
+            ["openssl@3", "openssl@4"].map(|version| etc.join(version).join("openssl.cnf"))
+        );
+
+        // No Homebrew, or one without OpenSSL.
+        fs::remove_dir_all(&prefix).expect("remove the fixture");
+        assert!(homebrew_read_roots(&prefix)
+            .iter()
+            .all(|root| !root.starts_with(&etc)));
     }
 
     #[test]
