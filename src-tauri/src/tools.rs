@@ -19,6 +19,7 @@ use walkdir::WalkDir;
 
 use crate::document_writer;
 use crate::output_cap::CappedStream;
+use crate::running_commands::APP_CLOSED;
 use crate::workspace::display_relative_path;
 use crate::{
     artifact_commands, artifact_store::ArtifactStore, checkpoints, file_tools, memory,
@@ -871,6 +872,7 @@ pub(crate) async fn supervised_foreground_shell<R: tauri::Runtime>(
     turn_id: Option<String>,
     limits: crate::process_table::ProcessLimits,
 ) -> Result<ShellCapture, String> {
+    let this_command = state.running_commands.begin().await;
     // No caller override today: the shell tool exposes no limit argument, so the
     // class defaults are what apply. Passing the empty record rather than
     // skipping the parameter keeps one resolution path — a future per-call
@@ -1039,6 +1041,7 @@ pub(crate) async fn supervised_foreground_shell<R: tauri::Runtime>(
         _ = cancel.notified() => {
             Err("Command cancelled by the user".to_string())
         }
+        _ = this_command.app_quits() => Err(APP_CLOSED.to_string()),
         _ = shell_timeout_elapsed(state, &cancel_key) => {
             Err(format!(
                 "Command timed out after {} seconds",
@@ -1047,7 +1050,8 @@ pub(crate) async fn supervised_foreground_shell<R: tauri::Runtime>(
         }
     };
 
-    // A timeout or a Stop must end the whole tree, not the shell we spawned.
+    // A timeout, a Stop or closing the app must end the whole tree, not the shell we
+    // spawned.
     //
     // `kill_on_drop` (set above) SIGKILLs exactly one pid, so `sh -c "cargo
     // build"` reaped the shell and left the compiler running — consuming the
@@ -1121,6 +1125,7 @@ pub(crate) async fn supervised_foreground_shell<R: tauri::Runtime>(
         }
     }
 
+    this_command.finish().await;
     outcome
 }
 
@@ -2550,20 +2555,23 @@ mod foreground_process_row {
         }
 
         fn only_row(&self) -> ProcessRecord {
-            let state = self.handle.state::<AppState>();
-            let mut rows =
-                crate::process_commands::with_process_table(&self.handle, state.inner(), |table| {
-                    table.list(&crate::process_table::ProcessFilter {
-                        kinds: vec![ProcessKind::ForegroundShell],
-                        live_only: false,
-                        parent_process_id: None,
-                        workspace: None,
-                        limit: None,
-                    })
-                })
-                .expect("the process table reads");
+            let mut rows = self.rows();
             assert_eq!(rows.len(), 1, "one command, one row: {rows:?}");
             rows.pop().expect("a row")
+        }
+
+        fn rows(&self) -> Vec<ProcessRecord> {
+            let state = self.handle.state::<AppState>();
+            crate::process_commands::with_process_table(&self.handle, state.inner(), |table| {
+                table.list(&crate::process_table::ProcessFilter {
+                    kinds: vec![ProcessKind::ForegroundShell],
+                    live_only: false,
+                    parent_process_id: None,
+                    workspace: None,
+                    limit: None,
+                })
+            })
+            .expect("the process table reads")
         }
     }
 
@@ -2673,6 +2681,37 @@ mod foreground_process_row {
             "a person stopping a command is not the system enforcing a limit: {exit:?}"
         );
         assert!(exit.breach.is_none(), "{exit:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_app_ends_a_foreground_shell_with_its_children() {
+        if !confinement_available() {
+            return;
+        }
+        let harness = Harness::create();
+        let shell = {
+            let (handle, workspace) = (harness.handle.clone(), harness.workspace.clone());
+            tokio::spawn(async move {
+                let _ = supervised_foreground_shell(
+                    &handle,
+                    handle.state::<AppState>().inner(),
+                    &crate::running_commands::tests::command_with_children(),
+                    &workspace,
+                    &workspace,
+                    Some(crate::output_cap::MODEL_OUTPUT_CAP),
+                    Some("turn-under-test".to_string()),
+                    ProcessLimits::default(),
+                )
+                .await;
+            })
+        };
+        let state = harness.handle.state::<AppState>();
+        crate::running_commands::tests::check_that_closing_the_app_ends(
+            &state.running_commands,
+            shell,
+            || harness.rows().pop(),
+        )
+        .await;
     }
 
     /// A limit kill: the row is `limit_exceeded` and carries the typed breach,
