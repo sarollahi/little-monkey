@@ -52,13 +52,14 @@ export function parseWindowsTreeRss(output,pid){
     if(!item||typeof item!=='object')continue;
     const id=Number(item.ProcessId),parent=Number(item.ParentProcessId),rss=Number(item.WorkingSetSize);
     if(Number.isSafeInteger(id)&&id>0&&Number.isSafeInteger(parent)&&Number.isSafeInteger(rss)&&rss>=0)
-      table.set(id,{parent,rssBytes:rss});
+      table.set(id,{parent,rssBytes:rss,started:item.Started??NaN});
   }
   if(!table.has(pid))return null;
   const members=new Set([pid]);
   for(let pass=0;pass<table.size;pass++){
     let changed=false;
-    for(const [id,row] of table)if(!members.has(id)&&members.has(row.parent)){
+    // Windows reuses the number of a parent that has ended: an older process is no child.
+    for(const [id,row] of table)if(!members.has(id)&&members.has(row.parent)&&!(row.started<table.get(row.parent).started)){
       members.add(id);changed=true;
     }
     if(!changed)break;
@@ -70,7 +71,7 @@ export async function sampleResidentTreeRss(pid) {
   try{
     if(process.platform==='win32'){
       const output=await command('powershell.exe',['-NoProfile','-NonInteractive','-Command',
-        'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize | ConvertTo-Json -Compress'],10000);
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,@{n='Started';e={$_.CreationDate.Ticks}} | ConvertTo-Json -Compress"],10000);
       return parseWindowsTreeRss(output,pid);
     }
     return parsePosixTreeRss(await command('ps',['-e','-o','pid=,ppid=,rss=']),pid);
