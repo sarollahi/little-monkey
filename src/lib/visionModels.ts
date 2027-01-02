@@ -84,7 +84,11 @@ export function isVisionCapableOllamaModel(model: OllamaModelInfo): boolean {
 /** Local vision is true only for the active bundle after llama-server reports
  * ready with the projector actually loaded. A configured component that has
  * not started successfully is not capability evidence. */
-export function isVisionCapableLocalModel(): boolean {
+export function isVisionCapableLocalModel(modelPath?: string): boolean {
   const state = useModelStore.getState();
+  // A model that runs for a chat of its own, next to the selected one.
+  const served = modelPath ? state.servedLocal[modelPath] : undefined;
+  if (served) return served.status === 'ready' && served.vision;
+  if (modelPath && state.active?.path !== modelPath) return false;
   return state.activeProvider === 'local' && state.llamaStatus === 'ready' && state.llamaVisionEnabled;
 }

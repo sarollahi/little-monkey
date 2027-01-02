@@ -996,7 +996,7 @@ const translated: Record<string, string> = {
   "EffortSelector.levelHigh": "उच्च",
   "EffortSelector.levelExtra": "अतिरिक्त",
   "EffortSelector.levelMax": "अधिकतम",
-  "EffortSelector.effortDescription": "केवल इसी मॉडल पर लागू होता है। अधिक प्रयास का मतलब है अधिक गहन प्रतिक्रियाएं, लेकिन इसमें अधिक समय लगता है और आपकी सीमाएं जल्दी उपयोग होती हैं। डिफ़ॉल्ट चुनने पर निर्णय प्रदाता पर छोड़ दिया जाता है।",
+  "EffortSelector.effortDescription": "इस चैट में इस मॉडल पर लागू होता है। अधिक प्रयास का मतलब है अधिक गहन प्रतिक्रियाएं, लेकिन इसमें अधिक समय लगता है और आपकी सीमाएं जल्दी उपयोग होती हैं। डिफ़ॉल्ट चुनने पर निर्णय प्रदाता पर छोड़ दिया जाता है।",
   "EffortSelector.fasterLabel": "तेज़",
   "EffortSelector.smarterLabel": "अधिक स्मार्ट",
   "EffortSelector.effortLevelAriaLabel": "प्रयास स्तर",

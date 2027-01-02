@@ -1037,7 +1037,7 @@ const translated: Record<string, string> = {
   "EffortSelector.levelHigh": "Tinggi",
   "EffortSelector.levelExtra": "Ekstra",
   "EffortSelector.levelMax": "Maksimum",
-  "EffortSelector.effortDescription": "Hanya berlaku untuk model ini. Upaya yang lebih tinggi menghasilkan respons yang lebih menyeluruh, tetapi memerlukan waktu lebih lama dan menghabiskan batas Anda lebih cepat. Bawaan menyerahkan pilihan kepada penyedia.",
+  "EffortSelector.effortDescription": "Berlaku untuk model ini di obrolan ini. Upaya yang lebih tinggi menghasilkan respons yang lebih menyeluruh, tetapi memerlukan waktu lebih lama dan menghabiskan batas Anda lebih cepat. Bawaan menyerahkan pilihan kepada penyedia.",
   "EffortSelector.fasterLabel": "Lebih cepat",
   "EffortSelector.smarterLabel": "Lebih cerdas",
   "EffortSelector.effortLevelAriaLabel": "Tingkat upaya",

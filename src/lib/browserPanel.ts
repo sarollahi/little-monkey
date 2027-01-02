@@ -15,13 +15,15 @@ import { useModelStore } from "../store/modelStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { stopTurn } from "./agentLoop";
 import { saveBrowserWorkflow } from "./browserWorkflow";
-import { chatModelChoice, chooseChatEffort, chooseChatModel, type ChatModelChoice } from "./chatModels";
+import { chatModelChoice, choiceForKey, type ChatModelChoice } from "./chatModels";
 import type { CompanionComposePayload } from "./companionClient";
 import { errorMessage } from "./errors";
-import { shownError } from "./i18n";
+import { shownError, translate } from "./i18n";
 import { textContent, type ChatMessage } from "./llamaClient";
 import { sendNextQueued } from "./messageQueue";
+import type { ModelTargetSnapshot } from "./modelTargets";
 import { pageAttachment, withAddress } from "./quickEntry";
+import { chooseEffort, chooseModel, followApp, ownModelOf, pickModel, shownModelProblem, withEffort } from "./sessionModel";
 import { splitAtSteps } from "./turnSteps";
 
 /** What somebody did in a panel beside a page of their own browser. */
@@ -29,8 +31,8 @@ export interface BrowserPanelStep {
   /** The panel, which has a new id each time it opens. */
   panel: string;
   /** `open` shows a chat, `show` brings it on screen here, `detach` ends its
-   * connection to a tab, `model` and `effort` choose what answers, and
-   * `workflow` keeps recorded steps. */
+   * connection to a tab, `model` and `effort` choose what answers in this chat,
+   * and `workflow` keeps recorded steps. */
   op: "open" | "close" | "send" | "stop" | "show" | "detach" | "model" | "effort" | "workflow";
   /** The tab that the user connected the chat to. */
   scope?: { id: string; tab: number } | null;
@@ -38,7 +40,8 @@ export interface BrowserPanelStep {
   chat?: string | null;
   text?: string | null;
   page?: CompanionComposePayload["page"] | null;
-  /** The key of a model, or a level of effort. */
+  /** The key of a model, or a level of effort. None is the app's model, or an
+   * effort that is left to the model. */
   choice?: string | null;
   workflow?: string | null;
   /** The backend says so: a paired browser signed the workflow. */
@@ -73,12 +76,15 @@ export interface BrowserPanelView {
    * checks all of that again: see chrome_approvals.rs. */
   approval?: { run: string; request: string; operation: string; question: string } | null;
   failed: string | null;
+  /** The models, and which one answers in this chat. */
+  choice?: ChatModelChoice;
 }
 
 /** For a chat that was deleted here. */
 interface Gone {
   chat: string;
   gone: true;
+  choice: ChatModelChoice;
 }
 
 const MOST_MESSAGES = 40;
@@ -90,8 +96,10 @@ const PAUSE = 250;
 
 /** The chat that each open panel shows, or null before there is one. */
 const panels = new Map<string, string | null>();
-/** Why the last choice of a model, or saving a workflow, did not work. */
-let choiceFailed: string | null = null;
+/** What was chosen in a panel that has no chat yet. Its first message makes one. */
+const chosen = new Map<string, ModelTargetSnapshot>();
+/** Why the last choice of a model in a panel, or saving a workflow, did not work. */
+const choiceFailed = new Map<string, string>();
 /** Why the last message of a chat was not sent. A chat that is on screen here
  * takes the reason out of the store at once, and the panel would never see it. */
 const unsent = new Map<string, string>();
@@ -148,13 +156,25 @@ function conversation(messages: readonly ChatMessage[]): BrowserPanelMessage[] {
   return shown;
 }
 
+/** The model that the panel's chat has of its own, or null while it follows the app. */
+const ownOf = (panel: string, chat: string | null) => (chat ? ownModelOf(chat) : chosen.get(panel) ?? null);
+
+/** What keeps the chat's own model from answering, before something is sent. */
+function trouble(own: ModelTargetSnapshot | null): string | null {
+  const problem = own && shownModelProblem(own);
+  return problem ? translate(`SessionModel.${problem}`, { model: own.displayName, provider: own.label }) : null;
+}
+
 const NO_CHAT: Omit<BrowserPanelView, "failed"> = { chat: null, title: "", messages: [], working: false, activity: "", asks: false };
 
-function view(chat: string | null, room: number): BrowserPanelView | Gone {
-  if (chat === null) return { ...NO_CHAT, failed: choiceFailed };
+function view(panel: string, chat: string | null, room: number): BrowserPanelView | Gone {
+  const own = ownOf(panel, chat);
+  const failed = choiceFailed.get(panel) ?? trouble(own);
+  const choice = chatModelChoice(own);
+  if (chat === null) return { ...NO_CHAT, failed, choice };
   const { sessions, runningTurns, turnOutcomes, turnSessions } = useSessionStore.getState();
   const session = sessions.find((candidate) => candidate.id === chat);
-  if (!session) return { chat, gone: true };
+  if (!session) return { chat, gone: true, choice };
   const { queues, dispatching } = useMessageQueueStore.getState();
   const status = sessionStatus(
     session,
@@ -178,7 +198,8 @@ function view(chat: string | null, room: number): BrowserPanelView | Gone {
     approval: answerable
       ? { run: waiting.runId, request: waiting.requestId, operation: waiting.operationSha256, question: waiting.question! }
       : null,
-    failed: unsent.get(chat) ?? choiceFailed,
+    failed: unsent.get(chat) ?? failed,
+    choice,
   };
 }
 
@@ -194,8 +215,10 @@ function newChat(): string {
   return chat;
 }
 
-/** The path of a local model that is still loading: the message waits for it. */
-function loadingModel(): string | undefined {
+/** The path of the app's local model while it loads: the message waits for it. A
+ * chat with a model of its own loads that with its turn. */
+function loadingModel(chat: string): string | undefined {
+  if (ownModelOf(chat)) return undefined;
   const { activeProvider, llamaStatus, active } = useModelStore.getState();
   return activeProvider === "local" && llamaStatus === "starting" ? active?.path ?? undefined : undefined;
 }
@@ -204,13 +227,19 @@ async function carryOut({ panel, op, chat, text, page, scope, choice, workflow, 
   const known = chat && useSessionStore.getState().sessions.some((session) => session.id === chat) ? chat : null;
   if (op === "close") {
     panels.delete(panel);
+    chosen.delete(panel);
+    choiceFailed.delete(panel);
     return;
   }
   // One that is gone is told as such.
   panels.set(panel, chat ?? null);
-  choiceFailed = null;
+  choiceFailed.delete(panel);
+  const own = ownOf(panel, known);
+  const notChosen = (reason: unknown) => { if (panels.has(panel)) choiceFailed.set(panel, String(shownError(errorMessage(reason)))); };
   if (op === "send" && text?.trim()) {
     const target = known ?? newChat();
+    if (!known && own) useSessionStore.getState().setSessionModelTarget(target, own);
+    chosen.delete(panel);
     panels.set(panel, target);
     unsent.delete(target);
     // Before the turn begins: it looks up then which tab it belongs to.
@@ -223,7 +252,7 @@ async function carryOut({ panel, op, chat, text, page, scope, choice, workflow, 
       text: message,
       attachments,
       ultracode: false,
-      localModelPath: loadingModel(),
+      localModelPath: loadingModel(target),
       changesOptional: Boolean(scope),
       draft: { input: message, attachments, pastedPlacements: [] },
     });
@@ -232,13 +261,28 @@ async function carryOut({ panel, op, chat, text, page, scope, choice, workflow, 
     else void sendNextQueued(target);
   } else if (op === "detach" && known) {
     await invoke("chrome_unbind_chat", { chat: known });
-  } else if (op === "model" && choice) {
-    // Not awaited: a local one takes its time, and the panel shows that it loads.
-    void chooseChatModel(choice).catch((reason) => { choiceFailed = String(shownError(errorMessage(reason))); });
+  } else if (op === "model") {
+    // For this chat alone: another panel, and the app, keep their model.
+    if (!choice) {
+      if (known) followApp(known);
+      else chosen.delete(panel);
+      return;
+    }
+    try {
+      const picked = choiceForKey(choice, own);
+      // Not awaited: a local one takes its time, and the panel shows that it loads.
+      void (known ? chooseModel(known, picked) : pickModel(picked, (target) => chosen.set(panel, target))).catch(notChosen);
+    } catch (reason) {
+      notChosen(reason);
+    }
   } else if (op === "workflow" && workflow) {
-    await saveBrowserWorkflow(workflow, trusted === true).catch((reason) => { choiceFailed = String(shownError(errorMessage(reason))); });
+    await saveBrowserWorkflow(workflow, trusted === true, own).catch(notChosen);
   } else if (op === "effort") {
-    chooseChatEffort(choice ?? null);
+    const level = chatModelChoice(own).efforts.find((candidate) => candidate === choice) ?? null;
+    if (choice && !level) return;
+    if (known) return chooseEffort(known, level);
+    const target = withEffort(own, level);
+    if (target) chosen.set(panel, target);
   } else if (op === "stop" && known) {
     stopTurn(known);
   } else if (op === "show" && known) {
@@ -260,8 +304,7 @@ export function useBrowserPanels(showChat: () => void): void {
     const tell = () => {
       timer = undefined;
       const room = MOST_AT_ONCE / Math.max(panels.size, 1);
-      const choice: ChatModelChoice | null = panels.size > 0 ? chatModelChoice() : null;
-      const views = Object.fromEntries([...panels].map(([panel, chat]) => [panel, { ...view(chat, room), choice }]));
+      const views = Object.fromEntries([...panels].map(([panel, chat]) => [panel, view(panel, chat, room)]));
       const next = JSON.stringify(views);
       if (next === told) return;
       told = next;

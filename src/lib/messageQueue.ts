@@ -14,6 +14,8 @@ import { awaitsPlanApproval } from "../components/Chat/sessionStatus";
 import { runAgentTurn, stopTurn } from "./agentLoop";
 import { startInWorktree } from "./chatWorktree";
 import { textContent } from "./llamaClient";
+import { localModelOf } from "./localHold";
+import { ownModelOf } from "./sessionModel";
 import { onTurnEnd } from "./turnEnd";
 import { prepareTurnInstructions } from "./turnInstructions";
 import { awaitsAnswer } from "./questions";
@@ -50,9 +52,9 @@ export async function sendNextQueued(sessionId: string): Promise<void> {
   // start or a provider change leaves the draft available for explicit retry.
   const path = next.localModelPath;
   const localStatus = () => {
-    const model = useModelStore.getState();
-    return model.activeProvider === "local" && model.active?.path === path
-      ? model.llamaStatus : null;
+    if (localModelOf(sessionId) !== path) return null;
+    // The turn of a chat with its own model loads it and waits for it.
+    return ownModelOf(sessionId) ? "ready" : useModelStore.getState().llamaStatus;
   };
   if (path && localStatus() === "starting") {
     const unsubscribe = useModelStore.subscribe(() => {

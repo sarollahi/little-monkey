@@ -142,6 +142,14 @@
   "chooseModel": {
     "message": "모델 선택"
   },
+  "sameAsApp": {
+    "message": "앱과 동일: $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
   "noModel": {
     "message": "아직 모델이 없습니다. Little Monkey에서 추가하세요."
   },

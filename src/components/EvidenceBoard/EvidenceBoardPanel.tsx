@@ -147,6 +147,8 @@ export function EvidenceBoardPanel({ sessionId, onClose }: EvidenceBoardPanelPro
   const [runError, setRunError] = useState<string | null>(null);
 
   const activeBoard = useMemo(() => boards.find((board) => board.id === activeBoardId) ?? null, [boards, activeBoardId]);
+  const boardChat = useSessionStore((state) =>
+    state.sessions.find((session) => session.id === activeBoard?.sourceSessionId)?.id ?? null);
 
   // Default to whichever board is already tracking the currently active
   // chat session, if one exists — a fresh open of the panel should never
@@ -226,11 +228,11 @@ export function EvidenceBoardPanel({ sessionId, onClose }: EvidenceBoardPanelPro
                 <RefreshCw size={13} className={extracting ? "animate-spin" : ""} />
                 {extracting ? t("EvidenceBoard.extracting") : t("EvidenceBoard.reExtract")}
               </Button>
-              {/* Extraction runs against the app's active chat target
-                  (`evidenceBoardStore.runExtraction`), so the picker belongs
+              {/* Extraction runs on the model of the board's chat, or on the
+                  app's (`evidenceBoardStore.runExtraction`), so the picker belongs
                   next to the button — otherwise "Select and connect a chat
                   model" is unactionable without leaving the panel. */}
-              <ModelSwitcher placement="down" />
+              <ModelSwitcher sessionId={boardChat} placement="down" />
               <IconButton
                 size="sm"
                 onClick={() => deleteBoard(activeBoard.id)}

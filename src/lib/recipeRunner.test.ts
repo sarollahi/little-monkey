@@ -17,7 +17,7 @@ vi.mock("./agentLoop", async () => {
 
 import { runRecipeNow } from "./recipeRunner";
 import { isRecipeNotice, parseRecipeNotice } from "./agentLoop";
-import { useModelStore } from "../store/modelStore";
+import { useModelStore, type OllamaModelInfo, type ProviderConfig, type ProviderModelInfo } from "../store/modelStore";
 import { useSessionStore } from "../store/sessionStore";
 import { usePermissionStore } from "../store/permissionStore";
 import type { Recipe } from "../store/recipeStore";
@@ -40,10 +40,26 @@ beforeEach(() => {
   invokeMock.mockImplementation(async () => null);
   runAgentTurnMock.mockReset();
   usePermissionStore.setState({ mode: "manual" });
+  useModelStore.setState({
+    activeProvider: "provider",
+    activeProviderId: "openai",
+    activeProviderModel: "gpt-app",
+    activeOllamaModel: null,
+    ollamaReachable: true,
+    ollamaModels: [{ name: "qwen2.5:14b", is_cloud: false, capabilities: [] } as unknown as OllamaModelInfo],
+    providers: [{ id: "openrouter", label: "OpenRouter", base_url: "https://openrouter.ai/api/v1", has_key: true } as ProviderConfig],
+    providerModels: { openrouter: [{ id: "anthropic/claude-sonnet" } as ProviderModelInfo] },
+  });
 });
 
+/** The app's own selection, which no recipe may move. */
+function expectAppModelUnchanged(): void {
+  const { activeProvider, activeProviderId, activeProviderModel } = useModelStore.getState();
+  expect([activeProvider, activeProviderId, activeProviderModel]).toEqual(["provider", "openai", "gpt-app"]);
+}
+
 describe("runRecipeNow", () => {
-  it("renders the recipe, switches to its ollama target, and starts a tagged session", async () => {
+  it("renders the recipe, and starts a tagged session that has its ollama target", async () => {
     invokeMock.mockResolvedValueOnce({ prompt: "Check package.json for outdated deps.", system: null });
 
     const recipe = makeRecipe();
@@ -51,10 +67,10 @@ describe("runRecipeNow", () => {
     await done;
 
     expect(invokeMock).toHaveBeenCalledWith("recipes_render", { nameOrPath: "nightly-deps-audit", overrides: {} });
-    expect(useModelStore.getState().activeProvider).toBe("ollama");
-    expect(useModelStore.getState().activeOllamaModel).toBe("qwen2.5:14b");
+    expectAppModelUnchanged();
 
     const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId);
+    expect(session?.modelTarget).toMatchObject({ kind: "ollama", model: "qwen2.5:14b" });
     expect(session?.title).toBe("nightly-deps-audit");
     expect(session?.messages.some((m) => isRecipeNotice(m) && parseRecipeNotice(m)?.name === "nightly-deps-audit")).toBe(true);
 
@@ -64,15 +80,29 @@ describe("runRecipeNow", () => {
     expect(runAgentTurnMock).toHaveBeenCalledWith(sessionId, "Check package.json for outdated deps.", [], undefined, turnId);
   });
 
-  it("switches to a provider target when the recipe declares provider+model", async () => {
+  it("gives its session the provider target that the recipe declares", async () => {
     invokeMock.mockResolvedValueOnce({ prompt: "Do the thing.", system: null });
     const recipe = makeRecipe({ target: { provider: "openrouter", model: "anthropic/claude-sonnet" } });
 
-    await runRecipeNow(recipe);
+    const { sessionId } = await runRecipeNow(recipe);
 
-    expect(useModelStore.getState().activeProvider).toBe("provider");
-    expect(useModelStore.getState().activeProviderId).toBe("openrouter");
-    expect(useModelStore.getState().activeProviderModel).toBe("anthropic/claude-sonnet");
+    expectAppModelUnchanged();
+    expect(useSessionStore.getState().sessions.find(({ id }) => id === sessionId)?.modelTarget)
+      .toMatchObject({ kind: "provider", providerId: "openrouter", model: "anthropic/claude-sonnet" });
+  });
+
+  it("does not run on another model when its own is gone", async () => {
+    invokeMock.mockImplementation(async (command: unknown) => ({
+      recipes_render: { prompt: "Do the thing.", system: null },
+      ollama_status: { reachable: true, version: "1", binary_found: true },
+      ollama_list_models: [],
+      ollama_example_cloud_tags: [],
+    })[command as string] ?? null);
+    const before = useSessionStore.getState().sessions.length;
+
+    await expect(runRecipeNow(makeRecipe({ target: { ollama: "deleted:1b" } }))).rejects.toThrow("deleted:1b is not available");
+    expect(runAgentTurnMock).not.toHaveBeenCalled();
+    expect(useSessionStore.getState().sessions).toHaveLength(before);
   });
 
   it("prepends the recipe's rendered system text to the prompt for this one-shot turn", async () => {

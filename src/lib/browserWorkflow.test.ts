@@ -41,6 +41,12 @@ it("keeps them as a recipe that asks, on the recorded sites only", async () => {
   expect(useAutomationsStore.getState().entries).toMatchObject([{ recipeName: name, cron: "30 8 * * 1-5", enabled: true }]);
 });
 
+it("runs on the model of the chat that they were recorded in", async () => {
+  const own = { kind: "provider", key: "provider:openai:gpt", providerId: "openai", model: "gpt", displayName: "gpt", label: "OpenAI" } as never;
+  await saveBrowserWorkflow(JSON.stringify(recorded), true, own);
+  expect(JSON.parse(save.mock.calls[0][1]).target).toEqual({ provider: "openai", model: "gpt" });
+});
+
 it("does not switch a schedule on that no paired browser asked for", async () => {
   await saveBrowserWorkflow(JSON.stringify(recorded), false);
   expect(useAutomationsStore.getState().entries).toMatchObject([{ enabled: false }]);

@@ -6,6 +6,7 @@
 import { flushAutomationsPersistence, useAutomationsStore } from "../store/automationsStore";
 import { useModelStore } from "../store/modelStore";
 import { useRecipeStore, type RecipeTarget } from "../store/recipeStore";
+import type { ModelTargetSnapshot } from "./modelTargets";
 
 interface RecordedStep {
   do: "open" | "click" | "type" | "secret" | "choose" | "enter";
@@ -75,8 +76,11 @@ export function promptFor(steps: readonly RecordedStep[]): string {
   ].join("\n");
 }
 
-/** The model that the user has chosen now. */
-function chosenTarget(): RecipeTarget {
+/** The model of the chat beside which the steps were recorded. */
+function chosenTarget(own: ModelTargetSnapshot | null): RecipeTarget {
+  if (own?.kind === "provider") return { provider: own.providerId, model: own.model };
+  if (own?.kind === "ollama") return { ollama: own.model };
+  if (own) return { managed_model: own.modelId };
   const { activeProvider, active, activeOllamaModel, activeProviderId, activeProviderModel } = useModelStore.getState();
   if (activeProvider === "provider" && activeProviderId && activeProviderModel) return { provider: activeProviderId, model: activeProviderModel };
   if (activeProvider === "ollama" && activeOllamaModel) return { ollama: activeOllamaModel };
@@ -86,8 +90,9 @@ function chosenTarget(): RecipeTarget {
 
 /** Saves what was recorded as a recipe, and its schedule with it. The schedule is
  * on only when `trusted` says that the user's paired browser asked for it:
- * anything else could have the agent begin by itself. */
-export async function saveBrowserWorkflow(json: string, trusted: boolean): Promise<string> {
+ * anything else could have the agent begin by itself. `own` is the model that the
+ * chat has of its own. */
+export async function saveBrowserWorkflow(json: string, trusted: boolean, own: ModelTargetSnapshot | null = null): Promise<string> {
   const { name, steps, sites, schedule } = parse(json);
   const cron = schedule && cronFor(schedule);
   await useRecipeStore.getState().refresh();
@@ -97,7 +102,7 @@ export async function saveBrowserWorkflow(json: string, trusted: boolean): Promi
     version: 1,
     name: recipeName,
     description: name,
-    target: chosenTarget(),
+    target: chosenTarget(own),
     // It asks before it acts, also when it runs on a schedule.
     permission_mode: "manual",
     prompt: promptFor(steps),

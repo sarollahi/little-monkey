@@ -45,6 +45,7 @@
 import type { ChatMessage } from './llamaClient';
 import { invoke } from '@tauri-apps/api/core';
 import { resolveTarget } from './agentLoop';
+import { holdUntil, localModelOf } from './localHold';
 import { attemptStream, type ResolvedTarget } from './turnEngine';
 import { useKnowledgeV2Store, DEFAULT_HYBRID_CONFIG } from '../store/knowledgeV2Store';
 import { useStackStore } from '../store/stackStore';
@@ -556,7 +557,7 @@ export function cancelDeepResearch(runId: string): void {
 export function startDeepResearch(question: string): string {
   const trimmed = question.trim();
   const run = useDeepResearchStore.getState().create(trimmed);
-  void runDeepResearch(run.id);
+  void holdUntil(runDeepResearch(run.id), localModelOf());
   return run.id;
 }
 

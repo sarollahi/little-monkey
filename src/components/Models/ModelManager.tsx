@@ -6,6 +6,9 @@ import { CURATED_MODELS, type ModelInfo } from "../../lib/modelRegistry";
 import { ModelCard } from "./ModelCard";
 import { AddCustomModelForm } from "./AddCustomModelForm";
 import { useModelStore } from "../../store/modelStore";
+import { useModelChoice } from "../../lib/modelScope";
+import { localModelTargetKey } from "../../lib/modelTargets";
+import { localModelState } from "../../lib/sessionModel";
 import { shownError, useT } from "../../lib/i18n";
 import { errorMessage } from "../../lib/errors";
 
@@ -160,6 +163,19 @@ export function ModelManager() {
     }
   }, [setProjector, t]);
 
+  // Opened from a chat, this picks that chat's model.
+  const choice = useModelChoice();
+  useModelStore((s) => s.servedLocal);
+  const choose = (model: ModelInfo) => {
+    void (choice.inChat ? choice.choose({ kind: "local", model }) : start(model)).catch((error: unknown) =>
+      console.error("Failed to start local model", error));
+  };
+  const cardState = (model: ModelInfo) => {
+    if (!choice.inChat) return { isActive: active?.id === model.id, llamaStatus, startError: llamaError };
+    const { status, error } = localModelState(model.path ?? "");
+    return { isActive: choice.current === localModelTargetKey(model.id), llamaStatus: status, startError: error };
+  };
+
   const cardProjectorActions = (model: ModelInfo) =>
     projectorActions(model, handleAddProjector, (path) => {
       void removeProjector(path).catch((error) => window.alert(shownError(String(error))));
@@ -187,16 +203,14 @@ export function ModelManager() {
           <ModelCard
             key={model.id}
             model={model}
-            isActive={active?.id === model.id}
-            llamaStatus={llamaStatus}
+            {...cardState(model)}
             llamaVisionEnabled={llamaVisionEnabled}
-            startError={llamaError}
             downloadError={downloadErrors[model.file]}
             downloadProgress={downloadProgress[model.file]}
             onInstall={() => handleInstall(model)}
             onCancelDownload={() => void cancelDownload(model)}
             onDelete={() => void handleDelete(model)}
-            onStart={() => void start(model)}
+            onStart={() => choose(model)}
             onStop={() => void stop()}
             {...cardProjectorActions(model)}
           />
@@ -212,16 +226,14 @@ export function ModelManager() {
             <ModelCard
               key={model.id}
               model={model}
-              isActive={active?.id === model.id}
-              llamaStatus={llamaStatus}
+              {...cardState(model)}
               llamaVisionEnabled={llamaVisionEnabled}
-              startError={llamaError}
               downloadError={downloadErrors[model.file]}
               downloadProgress={downloadProgress[model.file]}
               onInstall={() => handleInstall(model)}
               onCancelDownload={() => void cancelDownload(model)}
               onDelete={() => void handleDelete(model)}
-              onStart={() => void start(model)}
+              onStart={() => choose(model)}
               onStop={() => void stop()}
               {...cardProjectorActions(model)}
             />

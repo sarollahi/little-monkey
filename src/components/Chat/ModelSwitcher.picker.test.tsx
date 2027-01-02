@@ -8,13 +8,19 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../lib/i18n", () => ({ useT: () => ({ t: (key: string) => key, locale: "en-US" }) }));
+vi.mock("../../lib/i18n", async (original) => ({
+  ...(await original<typeof import("../../lib/i18n")>()),
+  useT: () => ({ t: (key: string) => key, locale: "en-US" }),
+}));
 vi.mock("./AddModelDialog", () => ({
   AddModelDialog: () => <div data-testid="add-model-dialog" />,
 }));
 
 import { useModelStore } from "../../store/modelStore";
 import { useSettingsStore } from "../../store/settingsStore";
+import { useSessionStore } from "../../store/sessionStore";
+import { ownModelOf } from "../../lib/sessionModel";
+import { EffortSelector } from "./EffortSelector";
 import { ModelSwitcher } from "./ModelSwitcher";
 
 const localModel = {
@@ -56,6 +62,11 @@ function seed(overrides: Record<string, unknown> = {}) {
     },
   } as never);
 }
+
+const chat = (id: string) => ({
+  id, title: "", messages: [], createdAt: 0, updatedAt: 0, pinned: false, unread: false, archived: false, groupId: null, modelTarget: null,
+  comparisonBranch: null, workspacePath: null, personaId: null, attachedStackIds: [], docChatMode: false, subagentRuns: {},
+});
 
 const trigger = () => screen.getByRole("button", { expanded: false });
 const searchBox = () => screen.queryByPlaceholderText("ComparePicker.searchPlaceholder");
@@ -146,5 +157,83 @@ describe("ModelSwitcher dropdown", () => {
     fireEvent.click(screen.getByText("OllamaPanel.addModelLabel"));
     expect(await screen.findByTestId("add-model-dialog")).toBeTruthy();
     expect(searchBox()).toBeNull();
+  });
+});
+
+describe("the picker of a chat", () => {
+  const open = (sessionId = "a") => {
+    cleanup();
+    render(<ModelSwitcher sessionId={sessionId} />);
+    fireEvent.click(trigger());
+  };
+  const rowOf = (name: string) => screen.getAllByText(name).map((element) => element.closest("button")!).find((button) => button.className.includes("w-full"))!;
+  const ticked = (name: string) => rowOf(name).querySelector("svg") !== null;
+  beforeEach(() => {
+    seed({ activeProvider: "provider", activeProviderId: "anthropic", activeProviderModel: "claude-sonnet-4-5", effortByTarget: {}, servedLocal: {}, loadOllamaContextLimit: async () => undefined, ollamaReachable: true });
+    useSessionStore.setState({ sessions: [chat("a"), chat("b")], activeSessionId: "a" });
+  });
+  afterEach(cleanup);
+
+  it("gives the chat a model of its own, and takes it back", () => {
+    open();
+    expect(ticked("ModelSwitcher.appModel")).toBe(true);
+    fireEvent.click(rowOf("llama3:8b"));
+    expect(ownModelOf("a")).toMatchObject({ kind: "ollama", model: "llama3:8b" });
+    expect(useModelStore.getState().activeProviderModel).toBe("claude-sonnet-4-5");
+    expect(trigger().textContent).toContain("llama3:8b");
+
+    // Another chat still shows the app's.
+    open("b");
+    expect(ticked("ModelSwitcher.appModel")).toBe(true);
+    expect(ticked("llama3:8b")).toBe(false);
+
+    open();
+    expect(ticked("llama3:8b")).toBe(true);
+    fireEvent.click(rowOf("ModelSwitcher.appModel"));
+    expect(ownModelOf("a")).toBeNull();
+  });
+
+  it("makes the chat's model the app's only through its own line", () => {
+    open();
+    expect(screen.queryByText("ModelSwitcher.useForNewChats")).toBeNull();
+    fireEvent.click(rowOf("llama3:8b"));
+    open();
+    fireEvent.click(screen.getByText("ModelSwitcher.useForNewChats"));
+    expect(useModelStore.getState()).toMatchObject({ activeProvider: "ollama", activeOllamaModel: "llama3:8b" });
+    open();
+    expect(screen.queryByText("ModelSwitcher.useForNewChats")).toBeNull();
+  });
+
+  it("names a model that was removed, and offers the others", () => {
+    open();
+    fireEvent.click(rowOf("llama3:8b"));
+    useModelStore.setState({ ollamaModels: [], ollamaVersion: "1" } as never);
+    open();
+    expect(screen.getByRole("alert").textContent).toBe("SessionModel.ollamaMissing");
+    expect(screen.getByText("llama3:8b").closest("button")!.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(rowOf("ext-model-1"));
+    open();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that the chat's own local model is loading, or why it could not", () => {
+    useModelStore.setState({ serveLocal: async () => { throw new Error("no"); } } as never);
+    open();
+    fireEvent.click(rowOf("Qwen Local"));
+    useModelStore.setState({ servedLocal: { "/models/qwen.gguf": { status: "starting", contextLimit: null, vision: false, error: null } } } as never);
+    open();
+    expect(screen.getByLabelText("ModelCard.statusStarting")).toBeTruthy();
+    useModelStore.setState({ servedLocal: { "/models/qwen.gguf": { status: "error", contextLimit: null, vision: false, error: "not enough memory" } } } as never);
+    open();
+    expect(screen.getByRole("alert").textContent).toBe("SessionModel.notLoaded");
+  });
+
+  it("keeps the effort with the chat", () => {
+    render(<EffortSelector sessionId="a" ultracodeActive={false} onUltracodeChange={() => {}} />);
+    fireEvent.click(screen.getByRole("button"));
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "3" } });
+    expect(ownModelOf("a")).toMatchObject({ model: "claude-sonnet-4-5", effort: "high" });
+    expect(ownModelOf("b")).toBeNull();
+    expect(useModelStore.getState().effortByTarget).toEqual({});
   });
 });

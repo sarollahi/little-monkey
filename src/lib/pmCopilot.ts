@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
-import { resolveLoadedLocalEndpoint } from "./targetRouting";
+import { ownModelOf } from "./sessionModel";
+import { resolveLoadedLocalEndpoint, resolveSnapshot } from "./targetRouting";
 
 import { beginDurableRun, defaultRunBudgets, type DurableRunRecorder } from "./durableRun";
 import {
@@ -107,9 +108,7 @@ function modelInventory() {
   });
 }
 
-/** The model this generation runs against: whichever target is active in
- * Settings/the model picker — there is no chat session to inherit a target
- * from here, unlike `translation.ts`'s per-message override. */
+/** The model selected in the app, for a goal from a chat without one of its own. */
 function activeTarget(): ModelTargetSnapshot {
   const modelState = useModelStore.getState();
   const target = findActiveModelTarget(modelInventory(), modelState);
@@ -363,10 +362,10 @@ export function pmCopilotGenerationKey(draftId: string): string {
 
 /**
  * Generates a structured `PmPlan` from a plain-text product goal via a
- * single, tool-less streaming attempt against the active model target —
+ * single, tool-less streaming attempt against the model of the chat it came from —
  * the same transport `translation.ts` uses for its own one-shot generations.
  */
-export async function generatePmPlan(draftId: string, goal: string): Promise<GeneratePmPlanResult> {
+export async function generatePmPlan(draftId: string, goal: string, sessionId?: string | null): Promise<GeneratePmPlanResult> {
   const trimmedGoal = goal.trim();
   if (!trimmedGoal) throw new Error("Enter a product goal first.");
   if (trimmedGoal.length > MAX_GOAL_CHARS) {
@@ -377,8 +376,9 @@ export async function generatePmPlan(draftId: string, goal: string): Promise<Gen
     throw new Error("A plan is already being generated for this draft.");
   }
 
-  const target = activeTarget();
-  const resolved = await resolveTarget(target);
+  const own = ownModelOf(sessionId);
+  const target = own ?? activeTarget();
+  const resolved = own ? await resolveSnapshot(own) : await resolveTarget(target);
   const controller = new AbortController();
   const runId = `pm-copilot-${crypto.randomUUID()}`;
   activeControllers.set(key, controller);

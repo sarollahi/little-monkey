@@ -4,6 +4,7 @@ import { useT } from "../../lib/i18n";
 import "../../lib/i18n/settingsTexts";
 import type { PmRiskSeverity } from "../../lib/pmCopilot";
 import { usePmCopilotStore } from "../../store/pmCopilotStore";
+import { useSessionStore } from "../../store/sessionStore";
 import { useWorkspaceStore, primaryRoot } from "../../store/workspaceStore";
 import { ModelSwitcher } from "../Chat/ModelSwitcher";
 import { Button, IconButton } from "../ui";
@@ -44,6 +45,7 @@ export function PmCopilotPanel({ onClose }: PmCopilotPanelProps) {
   const { t } = useT();
   const hasWorkspace = useWorkspaceStore((state) => primaryRoot(state.roots) !== null);
   const state = usePmCopilotStore();
+  const planChat = useSessionStore(({ sessions }) => sessions.find(({ id }) => id === state.sessionId)?.id ?? null);
 
   const generating = state.status === "generating";
   const plan = state.plan;
@@ -97,12 +99,11 @@ export function PmCopilotPanel({ onClose }: PmCopilotPanelProps) {
                   {t("PmCopilotPanel.cancelButton")}
                 </Button>
               )}
-              {/* Regeneration runs against the app's active chat target
-                  (`pmCopilot.ts`'s `activeTarget`), so the picker belongs next
-                  to it — otherwise "Select and connect a chat model" is
-                  unactionable without leaving the panel. */}
+              {/* Regeneration runs on the model of the chat that the goal came
+                  from, so its picker belongs next to it — otherwise "Select and
+                  connect a chat model" is unactionable without leaving the panel. */}
               <div className="ml-auto min-w-0">
-                <ModelSwitcher placement="down" />
+                <ModelSwitcher sessionId={planChat} placement="down" />
               </div>
             </div>
             {state.status === "error" && state.error && (

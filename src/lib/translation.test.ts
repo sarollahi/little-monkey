@@ -24,6 +24,7 @@ import {
   translateMessage,
   translateThread,
 } from "./translation";
+import { useModelStore, type ProviderConfig } from "../store/modelStore";
 import { useSessionStore, type ChatSession } from "../store/sessionStore";
 
 const TARGET: ModelTargetSnapshot = {
@@ -91,6 +92,9 @@ beforeEach(() => {
   mocks.attemptStream.mockReset();
   mocks.invoke.mockReset();
   seed();
+  useModelStore.setState({
+    providers: [{ id: "test", label: "Test", base_url: "https://provider.test/v1", has_key: true } as ProviderConfig],
+  });
 });
 
 describe("original-preserving translation", () => {

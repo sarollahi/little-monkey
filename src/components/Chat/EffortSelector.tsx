@@ -3,7 +3,8 @@ import { HelpCircle } from "lucide-react";
 
 import { useModelStore } from "../../store/modelStore";
 import type { EffortLevel } from "../../store/modelStore";
-import { effortForProviderModel, providerModelTargetKey } from "../../lib/modelTargets";
+import { effortForProviderModel } from "../../lib/modelTargets";
+import { appModelKey, chooseEffort, useOwnModel } from "../../lib/sessionModel";
 import { useT } from "../../lib/i18n";
 
 const LEVEL_LABEL_KEYS: Record<EffortLevel, string> = {
@@ -19,8 +20,8 @@ const ALL_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "m
 type SliderValue = EffortLevel | "ultracode" | null;
 
 interface SliderPosition {
-  /** `null` is the leading "Default" position: no per-model entry, no effort field sent at all.
-   * `"ultracode"` is the trailing position: never persisted via `setEffortForTarget`, never sent
+  /** `null` is the leading "Default" position: no effort field sent at all.
+   * `"ultracode"` is the trailing position: never persisted via `chooseEffort`, never sent
    * to the Rust proxy — it's a frontend-only trigger handled entirely by `onUltracodeChange`. */
   value: SliderValue;
   labelKey: string;
@@ -34,10 +35,9 @@ const POSITIONS: SliderPosition[] = [
 
 /** Per-position body copy for the help-icon hover card — each position's
  * wording reflects where it actually applies: Default/Light/Medium/High/
- * Extra/Max persist per model target (`effortByTarget`, every chat using
- * that model), while Ultracode is local `ChatWindow` state (this chat only,
- * cleared on a fresh session) — see the two different persistence paths in
- * `onChange` below. */
+ * Extra/Max are kept with this chat's model, while Ultracode is local
+ * `ChatWindow` state (this chat only, cleared on a fresh session) — see the
+ * two different persistence paths in `onChange` below. */
 const DESCRIPTION_KEYS: Record<string, string> = {
   default: "EffortSelector.effortDescription",
   low: "EffortSelector.descLow",
@@ -53,6 +53,8 @@ function descriptionKeyFor(value: SliderValue): string {
 }
 
 interface EffortSelectorProps {
+  /** The chat whose effort this sets. */
+  sessionId: string;
   /** Whether sends in this chat run as Ultracode turns: same model, but the
    * agent loop layers a standing multi-agent-orchestration section into the
    * system prompt and force-offers the `task` tool (see `agentLoop.ts`'s
@@ -68,7 +70,7 @@ interface EffortSelectorProps {
  * Pill button + dropdown slider for the per-model reasoning-effort level,
  * mirroring ModeSelector's floating-panel idiom. Always shows the same 7
  * fixed stops — Default/Light/Medium/High/Extra/Max/Ultracode — regardless
- * of the active model's provider. Persistence (`setEffortForTarget`) only happens
+ * of the active model's provider. Persistence (`chooseEffort`) only happens
  * for a "provider"-kind active target (the only kind with a wire effort
  * parameter — see `providers.rs::build_chat_request`); picking a level while
  * on local/Ollama/custom models is visually selectable but a no-op, since
@@ -77,14 +79,13 @@ interface EffortSelectorProps {
  * sent as-is — the Rust proxy already clamps it to that provider's own max
  * (`clamped_reasoning_effort`), so no client-side restriction is needed.
  */
-export function EffortSelector({ ultracodeActive, onUltracodeChange, disabled = false }: EffortSelectorProps) {
-  const activeProvider = useModelStore((s) => s.activeProvider);
-  const activeProviderId = useModelStore((s) => s.activeProviderId);
-  const activeProviderModel = useModelStore((s) => s.activeProviderModel);
-  const active = useModelStore((s) => s.active);
-  const activeOllamaModel = useModelStore((s) => s.activeOllamaModel);
-  const effortByTarget = useModelStore((s) => s.effortByTarget);
-  const setEffortForTarget = useModelStore((s) => s.setEffortForTarget);
+export function EffortSelector({ sessionId, ultracodeActive, onUltracodeChange, disabled = false }: EffortSelectorProps) {
+  const own = useOwnModel(sessionId);
+  const appKey = useModelStore(appModelKey);
+  const appEffort = useModelStore((s) =>
+    s.activeProvider === "provider" && s.activeProviderId && s.activeProviderModel
+      ? effortForProviderModel(s.effortByTarget, s.activeProviderId, s.activeProviderModel)
+      : undefined);
 
   const [open, setOpen] = useState(false);
   // Holds the picked level when there's nowhere to persist it (no active
@@ -93,7 +94,7 @@ export function EffortSelector({ ultracodeActive, onUltracodeChange, disabled = 
   // non-provider model, snapping the slider straight back to Default the
   // instant you let go of Light/Medium/High/Extra/Max — only Default and
   // Ultracode ever "stuck". Purely a local-UI nicety: nothing outside this
-  // component ever reads it, since `setEffortForTarget` is skipped exactly
+  // component ever reads it, since `chooseEffort` is skipped exactly
   // when this path is used.
   const [localSelection, setLocalSelection] = useState<EffortLevel | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -105,12 +106,9 @@ export function EffortSelector({ ultracodeActive, onUltracodeChange, disabled = 
   // (e.g. local llama.cpp -> a different Ollama model) would keep showing
   // whatever level was picked for the previous model, since this component
   // stays mounted across model switches (see `ChatWindow.tsx`).
-  const nonProviderTargetKey =
-    activeProvider === "local"
-      ? `local:${active?.id ?? ""}`
-      : activeProvider === "ollama"
-        ? `ollama:${activeOllamaModel ?? ""}`
-        : null;
+  const targetKey = own?.key ?? appKey;
+  const providerActive = targetKey?.startsWith("provider:") ?? false;
+  const nonProviderTargetKey = providerActive ? null : targetKey ?? "";
 
   useEffect(() => {
     setLocalSelection(null);
@@ -127,11 +125,7 @@ export function EffortSelector({ ultracodeActive, onUltracodeChange, disabled = 
     return () => window.removeEventListener("pointerdown", handlePointerDown);
   }, [open]);
 
-  const providerActive = activeProvider === "provider" && activeProviderId !== null && activeProviderModel !== null;
-  const targetKey = providerActive ? providerModelTargetKey(activeProviderId!, activeProviderModel!) : null;
-  const selected = providerActive
-    ? effortForProviderModel(effortByTarget, activeProviderId!, activeProviderModel!)
-    : localSelection;
+  const selected = (providerActive ? (own ? own.effort : appEffort) : localSelection) ?? null;
 
   const index = ultracodeActive
     ? POSITIONS.length - 1
@@ -206,8 +200,8 @@ export function EffortSelector({ ultracodeActive, onUltracodeChange, disabled = 
                 return;
               }
               onUltracodeChange(false);
-              if (targetKey) {
-                setEffortForTarget(targetKey, next.value);
+              if (providerActive) {
+                chooseEffort(sessionId, next.value);
               } else {
                 setLocalSelection(next.value);
               }

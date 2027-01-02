@@ -140,7 +140,7 @@ export async function runIssueToPrAutonomousTask(
   if (params.resumeReviewOnly && issuePolicy.status !== 'checking') {
     throw new Error('Review-only recovery requires an authoritative checking stage.');
   }
-  const { target: resolvedTarget } = backgroundTarget(await resolveTarget(), { taskClasses: AUTONOMOUS_WORK });
+  const { target: resolvedTarget } = backgroundTarget(await resolveTarget(params.sessionId), { taskClasses: AUTONOMOUS_WORK });
   const baseRuntime = defaultAutonomousTaskRuntime(resolvedTarget);
   const deliveryTarget: TaskDeliveryTarget = { worktreeId: params.worktreeId ?? params.runId, repositorySlug: params.repositorySlug, branch: params.branch, remote: 'origin', base: params.baseRef, title: `Issue #${params.issueNumber}: ${params.issueTitle}`, body: `Implements GitHub issue #${params.issueNumber}.` };
   const runtime: AutonomousTaskRuntime = {
