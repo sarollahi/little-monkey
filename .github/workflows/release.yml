@@ -280,8 +280,8 @@ jobs:
             - **Windows** — `-setup.exe` or `_en-US.msi` (`arm64` or `x64`)
             - **Linux** — `.AppImage`, `.deb`, or `.rpm` (`aarch64`/`arm64` or `amd64`/`x86_64`)
 
-            IDE clients are attached to this release as `little-monkey-vscode-1.0.0.vsix`
-            and `little-monkey-jetbrains-1.0.0.zip`.
+            IDE clients are attached to this release as `little-monkey-vscode-1.0.1.vsix`
+            and `little-monkey-jetbrains-1.0.1.zip`.
 
             The browser extension is attached as `little-monkey-chrome-<version>.zip`, for
             Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on
@@ -425,7 +425,7 @@ jobs:
         run: |
           npm test
           npx --yes @vscode/vsce@3.6.0 package --no-dependencies \
-            --out "$GITHUB_WORKSPACE/little-monkey-vscode-1.0.0.vsix"
+            --out "$GITHUB_WORKSPACE/little-monkey-vscode-1.0.1.vsix"
 
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
@@ -438,7 +438,7 @@ jobs:
         working-directory: extensions/little-monkey-jetbrains
         run: |
           gradle test buildPlugin --no-daemon
-          cp build/distributions/*.zip "$GITHUB_WORKSPACE/little-monkey-jetbrains-1.0.0.zip"
+          cp build/distributions/*.zip "$GITHUB_WORKSPACE/little-monkey-jetbrains-1.0.1.zip"
 
       - name: Attach extension packages
         env:
@@ -447,8 +447,8 @@ jobs:
           set -euo pipefail
           VERSION="$(jq -r .version src-tauri/tauri.conf.json)"
           gh release upload "$VERSION" \
-            little-monkey-vscode-1.0.0.vsix \
-            little-monkey-jetbrains-1.0.0.zip \
+            little-monkey-vscode-1.0.1.vsix \
+            little-monkey-jetbrains-1.0.1.zip \
             little-monkey-chrome-*.zip \
             little-monkey-firefox-*.zip \
             --clobber
