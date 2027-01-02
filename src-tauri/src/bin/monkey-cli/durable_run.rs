@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use little_monkey_lib::run_ledger::{RunLedger, StoredRun};
+use little_monkey_lib::run_ledger::{LedgerError, RunLedger, StoredRun};
 use little_monkey_lib::run_protocol::{
     ClientIdentity, OutputChannel, RedactedPayload, RedactionState, RunEvent, RunEventEnvelope,
     RunSpec, RunStatus, UsageSnapshot, RUN_PROTOCOL_SCHEMA_VERSION,
@@ -200,46 +200,54 @@ impl DurableRunRecorder {
         emitter: &ClientIdentity,
         event: RunEvent,
     ) -> Result<(), String> {
-        // A daemon controller may append a permission/pause/cancel event
-        // while the task child is waiting. Refresh before assigning sequence
-        // so the child and controller remain one contiguous stream instead
-        // of racing on a cached sequence number.
-        let stored = state
-            .ledger
-            .load_run(run_id)
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| format!("Unknown durable run '{run_id}'"))?;
-        let authoritative_next = stored
-            .last_sequence
-            .checked_add(1)
-            .ok_or_else(|| "run event sequence overflow".to_string())?;
-        if authoritative_next != state.next_sequence {
-            state.next_sequence = authoritative_next;
-            state.last_occurred_at_ms = state.last_occurred_at_ms.max(stored.updated_at_ms);
-            state.usage = latest_usage(&state.ledger, &stored)?;
-        }
-        let now = unix_time_ms()?;
-        let occurred_at_ms = now.max(state.last_occurred_at_ms.saturating_add(1));
-        let sequence = state.next_sequence;
-        let event_id = format!("evt-{}-{sequence}", &sha256_hex(run_id.as_bytes())[..24]);
-        let envelope = RunEventEnvelope {
+        let mut envelope = RunEventEnvelope {
             schema_version: RUN_PROTOCOL_SCHEMA_VERSION,
-            event_id,
+            event_id: String::new(),
             run_id: run_id.to_string(),
-            sequence,
-            occurred_at_ms,
+            sequence: 0,
+            occurred_at_ms: 0,
             actor_id: Some(actor_id.to_string()),
             emitter: emitter.clone(),
             event,
         };
-        state
-            .ledger
-            .append_event(&envelope)
-            .map_err(|error| error.to_string())?;
-        state.next_sequence = sequence
+        loop {
+            // A daemon controller may append a permission/pause/cancel event
+            // while the task child is waiting. Refresh before assigning sequence
+            // so the child and controller remain one contiguous stream instead
+            // of racing on a cached sequence number.
+            let stored = state
+                .ledger
+                .load_run(run_id)
+                .map_err(|error| error.to_string())?
+                .ok_or_else(|| format!("Unknown durable run '{run_id}'"))?;
+            let authoritative_next = stored
+                .last_sequence
+                .checked_add(1)
+                .ok_or_else(|| "run event sequence overflow".to_string())?;
+            if authoritative_next != state.next_sequence {
+                state.next_sequence = authoritative_next;
+                state.last_occurred_at_ms = state.last_occurred_at_ms.max(stored.updated_at_ms);
+                state.usage = latest_usage(&state.ledger, &stored)?;
+            }
+            let now = unix_time_ms()?;
+            let sequence = state.next_sequence;
+            envelope.sequence = sequence;
+            envelope.event_id = format!("evt-{}-{sequence}", &sha256_hex(run_id.as_bytes())[..24]);
+            envelope.occurred_at_ms = now.max(state.last_occurred_at_ms.saturating_add(1));
+            match state.ledger.append_event(&envelope) {
+                Ok(_) => break,
+                // Another writer took the number since it was read above, and nothing
+                // of this event was saved. Every further try means that the other one
+                // got on, so this ends.
+                Err(LedgerError::SequenceMismatch { .. }) => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        state.next_sequence = envelope
+            .sequence
             .checked_add(1)
             .ok_or_else(|| "run event sequence overflow".to_string())?;
-        state.last_occurred_at_ms = occurred_at_ms;
+        state.last_occurred_at_ms = envelope.occurred_at_ms;
         if let RunEvent::UsageRecorded { usage, .. } | RunEvent::Completed { usage, .. } =
             &envelope.event
         {
@@ -1006,6 +1014,47 @@ pub(crate) mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(stored.status, RunStatus::Failed);
+    }
+
+    /// The task and the background service write to the same run, each from a process
+    /// of its own.
+    #[test]
+    fn two_writers_of_one_run_do_not_take_each_others_number() {
+        const EACH: u64 = 60;
+        let db = TempDb::new("two-writers");
+        let run_spec = spec("cli-run-two-writers", "cli-task/two-writers");
+        let ledger = RunLedger::open(&db.path).unwrap();
+        let (task, _) =
+            DurableRunRecorder::submit(ledger, &run_spec, "recipe:test".to_string()).unwrap();
+        let service = DurableRunRecorder::attach(
+            RunLedger::open(&db.path).unwrap(),
+            &run_spec.run_id,
+            "daemon-controller".to_string(),
+            client(ClientKind::Daemon, "service"),
+        )
+        .unwrap();
+
+        let start = Arc::new(std::sync::Barrier::new(2));
+        let writers = [task, service].map(|recorder| {
+            let start = Arc::clone(&start);
+            std::thread::spawn(move || {
+                start.wait();
+                for _ in 0..EACH {
+                    recorder.emit(RunEvent::Started {
+                        engine_id: "monkey-cli-task".to_string(),
+                    })?;
+                }
+                Ok::<(), String>(())
+            })
+        });
+        for writer in writers {
+            writer.join().unwrap().expect("every event is saved");
+        }
+
+        let ledger = RunLedger::open(&db.path).unwrap();
+        let saved = ledger.load_events(&run_spec.run_id, 0, 1_000).unwrap();
+        let numbers: Vec<u64> = saved.iter().map(|event| event.sequence).collect();
+        assert_eq!(numbers, (1..=1 + 2 * EACH).collect::<Vec<_>>());
     }
 
     #[test]
