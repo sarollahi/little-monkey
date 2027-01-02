@@ -1,5 +1,6 @@
 //! `list_runs`, `read_run` and `list_mcp_servers`: what the app itself is doing
-//! and has done, for a chat turn of the desktop app.
+//! and has done, for a chat turn of the desktop app, its subagents and the
+//! schedules that the user made.
 //!
 //! Read-only, and about facts only: states, times, tool names, errors, counts.
 //! What was asked and answered in a run is another chat's content, which a turn
@@ -20,6 +21,7 @@ use little_monkey_lib::run_protocol::{
 use little_monkey_lib::AppState;
 use serde_json::{json, Value};
 
+use crate::daemon::ledger::SharedLedger;
 use crate::daemon::store::{DaemonJob, DaemonPaths, DaemonStore};
 use crate::permission::TerminalPermissions;
 
@@ -30,7 +32,7 @@ const MAX_RUNS: usize = 30;
 /// How far back the list looks for runs of the open folders. It says so when there
 /// is more.
 const RUNS_LOOKED_AT: usize = 1_000;
-const EVENTS_PER_READ: usize = 500;
+pub const EVENTS_PER_READ: usize = 500;
 const MAX_STEPS: usize = 80;
 const MAX_REASON_CHARS: usize = 400;
 const ACTIVE: [RunStatus; 5] = [
@@ -41,6 +43,25 @@ const ACTIVE: [RunStatus; 5] = [
     RunStatus::Cancelling,
 ];
 const FAILED: [RunStatus; 2] = [RunStatus::Failed, RunStatus::NeedsReconciliation];
+
+/// Whether this process carries out a schedule.
+///
+/// Only the record of what queued the job can say so. A message, a web request or
+/// a GitHub event also starts a run that nobody watches, but there somebody else
+/// wrote what it works on, and must not learn from it what this app does.
+pub fn is_scheduled() -> bool {
+    std::env::var("LITTLE_MONKEY_DAEMON_JOB_ID").is_ok_and(|job| {
+        DaemonPaths::resolve().is_ok_and(|paths| was_scheduled(&paths, &job).unwrap_or(false))
+    })
+}
+
+fn was_scheduled(paths: &DaemonPaths, job: &str) -> Result<bool, String> {
+    let Some(trigger) = DaemonStore::open(paths)?.trigger_for_job(job)? else {
+        return Ok(false);
+    };
+    let trigger = SharedLedger::open(&paths.ledger_db)?.trigger(&trigger)?;
+    Ok(trigger.is_some_and(|trigger| trigger.kind == "cron"))
+}
 
 pub fn definitions() -> Vec<Value> {
     let tool = |name: &str, description: &str, properties: Value, required: Value| {
@@ -105,12 +126,7 @@ pub async fn run(
             &connected,
         ));
     }
-    let runs = Runs {
-        paths: DaemonPaths::resolve()?,
-        folders: open_folders(state)?,
-        this_run: perms.event_sink().map(|sink| sink.run_id()),
-        look_at: RUNS_LOOKED_AT,
-    };
+    let runs = Runs::here(state, perms)?;
     if name == NAMES[0] {
         runs.list(
             args["state"].as_str().unwrap_or("all"),
@@ -171,15 +187,25 @@ fn describe_servers(servers: &[McpServerEntry], connected: &HashMap<String, Vec<
     json!({ "servers": servers })
 }
 
-struct Runs {
-    paths: DaemonPaths,
-    folders: Vec<PathBuf>,
-    this_run: Option<String>,
-    look_at: usize,
+/// The runs that a turn may know of.
+pub struct Runs {
+    pub paths: DaemonPaths,
+    pub folders: Vec<PathBuf>,
+    pub this_run: Option<String>,
+    pub look_at: usize,
 }
 
 impl Runs {
-    fn ledger(&self) -> Result<RunLedger, String> {
+    pub fn here(state: &AppState, perms: &TerminalPermissions) -> Result<Self, String> {
+        Ok(Self {
+            paths: DaemonPaths::resolve()?,
+            folders: open_folders(state)?,
+            this_run: perms.event_sink().map(|sink| sink.run_id()),
+            look_at: RUNS_LOOKED_AT,
+        })
+    }
+
+    pub fn ledger(&self) -> Result<RunLedger, String> {
         RunLedger::open(&self.paths.ledger_db).map_err(|error| error.to_string())
     }
 
@@ -214,7 +240,7 @@ impl Runs {
     }
 
     /// The background runner's side of the runs that have not ended.
-    fn jobs(&self) -> Result<HashMap<String, DaemonJob>, String> {
+    pub fn jobs(&self) -> Result<HashMap<String, DaemonJob>, String> {
         // Opening it would create it.
         if !self.paths.state_db.exists() {
             return Ok(HashMap::new());
@@ -256,7 +282,7 @@ impl Runs {
             "covers": if self.folders.is_empty() {
                 "runs without a folder"
             } else {
-                "runs in the folders open in this chat"
+                "runs in the folders open here"
             },
             "runs": runs,
             "more": more,
@@ -267,7 +293,7 @@ impl Runs {
         Ok(listed)
     }
 
-    fn describe(
+    pub fn describe(
         &self,
         ledger: &RunLedger,
         run: &StoredRun,
@@ -302,8 +328,8 @@ impl Runs {
         Ok(described)
     }
 
-    fn read(&self, run_id: &str) -> Result<Value, String> {
-        let ledger = self.ledger()?;
+    /// The run with this id, if the turn may know of it.
+    pub fn find(&self, ledger: &RunLedger, run_id: &str) -> Result<StoredRun, String> {
         // Does not say which: that a run of another folder exists is not this turn's
         // business.
         let missing = || format!("There is no run \"{run_id}\" here.");
@@ -311,9 +337,15 @@ impl Runs {
             .load_run(run_id)
             .map_err(|error| error.to_string())?
             .ok_or_else(missing)?;
-        if !self.in_scope(&ledger, &run)? {
+        if !self.in_scope(ledger, &run)? {
             return Err(missing());
         }
+        Ok(run)
+    }
+
+    fn read(&self, run_id: &str) -> Result<Value, String> {
+        let ledger = self.ledger()?;
+        let run = self.find(&ledger, run_id)?;
         let mut described = self.describe(&ledger, &run, self.jobs()?.get(run_id))?;
         let mut course = Course::default();
         let mut after = 0;
@@ -478,7 +510,7 @@ fn end_reason(event: &RunEvent) -> Option<String> {
     }
 }
 
-fn model(target: &ModelTargetSnapshot) -> &str {
+pub fn model(target: &ModelTargetSnapshot) -> &str {
     match target {
         ModelTargetSnapshot::ManagedLlama { label, .. }
         | ModelTargetSnapshot::Ollama { label, .. }
@@ -487,7 +519,7 @@ fn model(target: &ModelTargetSnapshot) -> &str {
 }
 
 /// The word the protocol writes for a state.
-fn token(value: &impl serde::Serialize) -> String {
+pub fn token(value: &impl serde::Serialize) -> String {
     match serde_json::to_value(value) {
         Ok(Value::String(word)) => word,
         _ => "unknown".to_string(),
@@ -499,7 +531,7 @@ fn short(text: &str) -> String {
     line.chars().take(MAX_REASON_CHARS).collect()
 }
 
-fn date(at_ms: u64) -> Option<String> {
+pub fn date(at_ms: u64) -> Option<String> {
     let at = chrono::DateTime::from_timestamp_millis(i64::try_from(at_ms).ok()?)?;
     Some(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
 }

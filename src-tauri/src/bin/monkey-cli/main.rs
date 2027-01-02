@@ -16,6 +16,7 @@
 mod acp;
 mod agent;
 mod app_status_tool;
+mod app_work_tool;
 mod background_shell_tool;
 mod browser_panel_tool;
 mod channels_cli;
@@ -348,6 +349,7 @@ impl ChatFlags {
             quiet: false,
             chat_search: None,
             beside_the_app: false,
+            app_status: false,
             browser_sites: Vec::new(),
             chat_id: String::new(),
             checkpoint: None,

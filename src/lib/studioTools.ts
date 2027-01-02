@@ -15,7 +15,11 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 
-import type { M3ComponentCatalogEntry } from "./runtimeHubClient";
+import type {
+  M3ComponentCatalogEntry,
+  M3InstalledComponent,
+  M3InstalledFileState,
+} from "./runtimeHubClient";
 
 /** Rolling catalog published by the face-swap package workflow. */
 export const DEFAULT_STUDIO_TOOL_CATALOG_URL =
@@ -75,11 +79,31 @@ export interface StudioTool {
  *  `src-tauri/src/studio_tools/versions.rs`. */
 export interface StudioToolOffer {
   entry: M3ComponentCatalogEntry;
-  state: "install" | "update" | "installed";
+  state: "install" | "update" | "installed" | "reinstall";
   /** When this version was published, if its publisher said so. */
   publishedAtMs: number | null;
   /** Only set when several publishers offer this tool. */
   publisher: string | null;
+}
+
+/** The state of a tool's file, and what would install the tool again. */
+export interface ToolFile {
+  state: M3InstalledFileState;
+  reinstall: M3ComponentCatalogEntry | null;
+}
+
+/**
+ * The file of a tool, as the Runtime Hub sees it.
+ *
+ * The hub knows nothing about a binary of the user's own. A downloaded tool that
+ * it no longer lists has lost its file with its record.
+ */
+export function toolFile(tool: StudioTool, installed: M3InstalledComponent[]): ToolFile {
+  if (!tool.managed) return { state: "ready", reinstall: null };
+  const version = installed
+    .find((component) => component.componentId === tool.id)
+    ?.versions.find((candidate) => candidate.artifactPath === tool.path);
+  return { state: version?.fileState ?? "missing", reinstall: version?.reinstall ?? null };
 }
 
 /**

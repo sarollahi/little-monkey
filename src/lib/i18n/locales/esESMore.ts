@@ -1005,6 +1005,8 @@ export const esESMore: Record<string, string> = {
   "Studio.tools.select": "Elige una herramienta para ver qué hace.",
   "Studio.tools.starting": "Iniciando la herramienta…",
   "Studio.tools.noRoom": "{{tool}} no se ha iniciado porque no hay suficiente espacio en {{folder}}. La herramienta se descomprime ahí en cada inicio y solo había {{free}} libres. Libera espacio en ese disco y vuelve a intentarlo.",
+  "Studio.tools.fileMissing": "El archivo de esta herramienta ya no existe, así que no puede iniciarse. Instálala de nuevo o quítala.",
+  "Studio.tools.fileDamaged": "El archivo de esta herramienta está dañado, así que no puede iniciarse. Instálala de nuevo o quítala.",
   "Studio.tools.settings": "Ajustes",
   "Studio.tools.run": "Ejecutar",
   "Studio.tools.running": "Ejecutando…",

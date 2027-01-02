@@ -212,6 +212,7 @@ pub mod mlx_runtime;
 // authenticated LAN policy shared by the API server and user-owned runners.
 mod artifact_commands;
 pub mod channels;
+pub mod chat_requests;
 pub mod chat_search;
 pub mod chat_template_lab;
 pub mod checkpoints;
@@ -1396,6 +1397,7 @@ pub fn run() {
             keep_awake::start(app.handle().clone());
             background_shell::follow_runner_shells(app.handle().clone());
             agent_browser::serve(app.handle().clone());
+            chat_requests::serve(app.handle().clone());
             if !full_product_e2e {
                 global_keys::reserve_at_startup(app.handle());
             }
@@ -1495,6 +1497,7 @@ pub fn run() {
             browser_pane::browser_pane_reload,
             browser_pane::browser_pane_favicon,
             agent_browser::browser_pane_answer_site,
+            chat_requests::chat_change_done,
             ios_simulator::ios_simulator_available,
             ios_simulator::ios_simulator_view,
             ios_simulator::ios_simulator_run,
@@ -1946,6 +1949,7 @@ pub fn run() {
             m3_commands::m3_component_check_updates,
             m3_commands::m3_component_install,
             m3_commands::m3_component_activate_version,
+            m3_commands::m3_component_remove_version,
             #[cfg(target_os = "macos")]
             m3_commands::m3_mlx_install,
             #[cfg(target_os = "macos")]

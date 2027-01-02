@@ -4,12 +4,13 @@ use crate::m3_production::{
     replace_component_registry_entries, verify_published_component_signature,
 };
 use crate::m3_runtime_hub::{
-    M3ComponentChannel, M3ComponentHub, M3ComponentHubDependencies, M3HubConfig,
+    M3ComponentChannel, M3ComponentHub, M3ComponentHubDependencies, M3DownloadChunk,
+    M3DownloadProbe, M3DownloadTransport, M3HubConfig, M3HubFuture, M3InstallComponentRequest,
     ReqwestM3DownloadTransport, SystemM3Clock,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
-use StudioToolOfferState::{Install, Installed, Update};
+use StudioToolOfferState::{Install, Installed, Reinstall, Update};
 
 const FACE_SWAP: &str = "face-swap-ghost-3_256";
 
@@ -33,13 +34,17 @@ struct Hub(PathBuf, M3ComponentHub);
 
 impl Hub {
     fn new() -> Self {
+        Self::with_download(Arc::new(ReqwestM3DownloadTransport::new().unwrap()))
+    }
+
+    fn with_download(download: Arc<dyn M3DownloadTransport>) -> Self {
         let root = std::env::temp_dir().join(format!("lm-tool-versions-{}", uuid::Uuid::new_v4()));
         let hub = M3ComponentHub::new(
             &root,
             M3HubConfig::default(),
             M3ComponentHubDependencies {
                 clock: Arc::new(SystemM3Clock),
-                download: Arc::new(ReqwestM3DownloadTransport::new().unwrap()),
+                download,
                 sources: Vec::new(),
             },
         )
@@ -122,6 +127,8 @@ fn installed(entry: &M3ComponentCatalogEntry) -> (Vec<StudioTool>, Vec<M3Install
             size_bytes: entry.size_bytes,
             source_url: entry.download_url.clone(),
             artifact_path: path,
+            file_state: M3InstalledFileState::Ready,
+            reinstall: None,
             installed_at_ms: 1,
             published_at_ms: entry.published_at_ms,
             active: true,
@@ -217,6 +224,109 @@ fn a_tool_is_installed_then_updated_then_up_to_date() {
     // Removed from Studio. The hub still has the files, which Install uses.
     let (_, hub) = installed(&new);
     assert_eq!(rows(offered(), (Vec::new(), hub)), row(Install));
+}
+
+#[test]
+fn a_tool_without_its_file_is_offered_again_unless_there_is_an_update() {
+    let old = on_linux(first_catalog()).remove(0);
+    let new = on_linux(second_catalog()).remove(0);
+    let broken = |entry: &M3ComponentCatalogEntry, state| {
+        let (library, mut hub) = installed(entry);
+        hub[0].versions[0].file_state = state;
+        (library, hub)
+    };
+    let row = |state| vec![(new.version.clone(), state, None)];
+    for state in [M3InstalledFileState::Missing, M3InstalledFileState::Damaged] {
+        assert_eq!(rows(vec![new.clone()], broken(&new, state)), row(Reinstall));
+        assert_eq!(rows(vec![new.clone()], broken(&old, state)), row(Update));
+        // Without a date to go by, it is still the installed version that is shown.
+        let both = || on_linux([first_catalog(), second_catalog()].concat());
+        for entry in both() {
+            assert_eq!(
+                rows(both(), broken(&entry, state)),
+                vec![(entry.version.clone(), Reinstall, None)]
+            );
+        }
+    }
+
+    // Removed in Settings, or pushed out of the hub by three newer versions.
+    let (library, _) = installed(&new);
+    assert_eq!(
+        rows(vec![new.clone()], (library, Vec::new())),
+        row(Reinstall)
+    );
+}
+
+/// Gives what was asked for, without a network.
+struct Bytes(Vec<u8>);
+
+impl M3DownloadTransport for Bytes {
+    fn probe<'a>(
+        &'a self,
+        _url: &'a str,
+        _context: &'a M3OperationContext,
+    ) -> M3HubFuture<'a, M3DownloadProbe> {
+        Box::pin(async {
+            Ok(M3DownloadProbe {
+                total_bytes: self.0.len() as u64,
+                etag: None,
+                accepts_ranges: true,
+            })
+        })
+    }
+
+    fn read_range<'a>(
+        &'a self,
+        _url: &'a str,
+        offset: u64,
+        max_bytes: usize,
+        _etag: Option<&'a str>,
+        _context: &'a M3OperationContext,
+    ) -> M3HubFuture<'a, M3DownloadChunk> {
+        Box::pin(async move {
+            let rest = &self.0[offset as usize..];
+            Ok(M3DownloadChunk {
+                offset,
+                total_bytes: self.0.len() as u64,
+                etag: None,
+                bytes: rest[..rest.len().min(max_bytes)].to_vec(),
+            })
+        })
+    }
+}
+
+/// Removing a tool keeps its download for the next time. Of a broken one there is
+/// nothing to keep.
+#[tokio::test]
+async fn removing_a_tool_takes_its_version_out_of_the_hub_only_if_it_is_broken() {
+    use sha2::{Digest, Sha256};
+    let bytes = b"a program".to_vec();
+    let Hub(root, hub) = &Hub::with_download(Arc::new(Bytes(bytes.clone())));
+    let entry = M3ComponentCatalogEntry {
+        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        size_bytes: bytes.len() as u64,
+        ..tool("1.0.0", "https://tools.example/1.0.0", 0)
+    };
+    let request = M3InstallComponentRequest {
+        entry: entry.clone(),
+    };
+    let context = M3OperationContext::new(10_000);
+    let view = hub.install_component(&request, &context).await.unwrap();
+    let file = view.versions[0].artifact_path.clone();
+    assert!(file.starts_with(root));
+    let studio = StudioTool {
+        path: file.to_string_lossy().into_owned(),
+        ..installed(&entry).0.remove(0)
+    };
+
+    remove_broken_version(hub, &studio).await.unwrap();
+    assert!(file.is_file());
+    assert_eq!(hub.list_installed().unwrap().len(), 1);
+
+    std::fs::remove_file(&file).unwrap();
+    remove_broken_version(hub, &studio).await.unwrap();
+    assert!(hub.list_installed().unwrap().is_empty());
+    remove_broken_version(hub, &studio).await.unwrap();
 }
 
 /// The state is about what Studio starts. Settings can make another version the

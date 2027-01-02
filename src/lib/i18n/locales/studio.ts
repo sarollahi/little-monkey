@@ -101,6 +101,8 @@ export const studioLocale: Record<string, string> = {
   "Studio.tools.select": "Choose a tool to see what it does.",
   "Studio.tools.starting": "Starting the tool…",
   "Studio.tools.noRoom": "{{tool}} did not start, because there is not enough space in {{folder}}. It unpacks itself there at every start, and only {{free}} was free. Free up space on that disk, then try again.",
+  "Studio.tools.fileMissing": "The file of this tool is gone, so it cannot start. Install it again, or remove it.",
+  "Studio.tools.fileDamaged": "The file of this tool is damaged, so it cannot start. Install it again, or remove it.",
   "Studio.tools.settings": "Settings",
   "Studio.tools.run": "Run",
   "Studio.tools.running": "Running…",

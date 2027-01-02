@@ -1006,6 +1006,8 @@ export const frMore: Record<string, string> = {
   "Studio.tools.select": "Choisissez un outil pour voir ce qu'il fait.",
   "Studio.tools.starting": "Démarrage de l'outil…",
   "Studio.tools.noRoom": "{{tool}} n'a pas démarré, car il n'y a pas assez d'espace dans {{folder}}. L'outil s'y décompresse à chaque démarrage, et seulement {{free}} étaient libres. Libérez de l'espace sur ce disque, puis réessayez.",
+  "Studio.tools.fileMissing": "Le fichier de cet outil n'existe plus, il ne peut donc pas démarrer. Réinstallez-le ou supprimez-le.",
+  "Studio.tools.fileDamaged": "Le fichier de cet outil est endommagé, il ne peut donc pas démarrer. Réinstallez-le ou supprimez-le.",
   "Studio.tools.settings": "Paramètres",
   "Studio.tools.run": "Exécuter",
   "Studio.tools.running": "Exécution…",

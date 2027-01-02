@@ -116,6 +116,7 @@ pub async fn start(
             listens: true,
             open_question: Some(&question),
             every_time: cfg!(windows),
+            ends_with_turn: false,
         },
         checkpoint_id,
     )

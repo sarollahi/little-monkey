@@ -2065,11 +2065,14 @@ impl remote::api::PlacementQueue for DaemonPlacementQueue {
 }
 
 pub(crate) fn cancel_client_run(run_id: &str, reason: &str) -> Result<(), String> {
-    let paths = DaemonPaths::resolve()?;
-    let mut store = DaemonStore::open(&paths)?;
+    cancel_run_at(&DaemonPaths::resolve()?, run_id, reason)
+}
+
+pub(crate) fn cancel_run_at(paths: &DaemonPaths, run_id: &str, reason: &str) -> Result<(), String> {
+    let mut store = DaemonStore::open(paths)?;
     let job = store.request_cancel(run_id, now_ms()?)?;
     if let Some(run_id) = job.run_id.as_deref() {
-        append_cancellation(&paths, run_id, reason)?;
+        append_cancellation(paths, run_id, reason)?;
     }
     Ok(())
 }

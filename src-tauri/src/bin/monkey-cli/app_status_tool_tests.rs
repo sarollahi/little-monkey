@@ -425,3 +425,49 @@ fn servers_are_described_without_how_they_are_reached() {
     assert_eq!(servers[2]["state"], "turned off");
     assert!(!described.to_string().contains("SECRET"), "{described}");
 }
+
+#[test]
+fn only_a_schedule_is_told_what_the_app_does() {
+    use crate::daemon::store::NewDaemonJob;
+
+    let home = Home::new();
+    let paths = home.runs(&[]).paths;
+    paths.ensure().unwrap();
+    let mut store = DaemonStore::open(&paths).unwrap();
+    let mut shared = SharedLedger::open(&paths.ledger_db).unwrap();
+    for job in ["cron", "signed_webhook", "message"] {
+        store
+            .insert_preparing(
+                &NewDaemonJob {
+                    job_id: job.to_string(),
+                    recipe_snapshot: paths.root.join("recipe.json"),
+                    priority: 0,
+                    max_attempts: 1,
+                    created_at_ms: 1,
+                    max_runtime_ms: 1_000,
+                    max_memory_bytes: None,
+                    max_log_bytes: 1_024,
+                    repository_policy_json: None,
+                    worktree_json: None,
+                    parent_run_id: None,
+                },
+                10,
+            )
+            .unwrap();
+        if job != "message" {
+            let trigger = format!("of-{job}");
+            shared
+                .upsert_trigger(&trigger, job, b"{}", 1, None)
+                .unwrap();
+            store
+                .reserve_delivery_payload(&trigger, "1", None, "{}", 1)
+                .unwrap();
+            store.activate_delivery_payload(&trigger, "1").unwrap();
+            store.mark_delivery_submitted(&trigger, "1", job).unwrap();
+        }
+    }
+    assert_eq!(was_scheduled(&paths, "cron"), Ok(true));
+    for other in ["signed_webhook", "message", "unknown"] {
+        assert_eq!(was_scheduled(&paths, other), Ok(false), "{other}");
+    }
+}

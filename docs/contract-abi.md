@@ -104,7 +104,9 @@ All of them run in CI on Linux, macOS and Windows (`pnpm test:rust` and
   `search_chats` and `read_chat` read the user's own older chats, exist only in
   turns sent from the desktop window, and only after the user turned them on.
   `list_runs`, `read_run` and `list_mcp_servers` describe this app's own work and
-  settings, and exist only in those turns too.
+  settings, and exist only in those turns, in their subagents and in the user's own
+  schedules. `wait_for_run`, `read_run_artifact`, `cancel_run` and `change_chat`
+  work with them and exist only in the turns themselves.
 * **Descriptions are per-surface.** The desktop tells the model about multi-root
   workspaces; the CLI, which has one root, does not. The contract publishes the
   schema, and the drift test compares schemas rather than prose.

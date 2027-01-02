@@ -159,6 +159,13 @@ kind `studio_tool` is downloaded, checked against its declared SHA-256,
 versioned and made rollback-able before it is ever run. That is the **Verified**
 badge in the tools list.
 
+The app looks at the file again later: at its size when it lists the tool, and at
+its SHA-256 each time it starts the tool's process. A file that is gone, or that is
+not the one that was installed, is never started. Studio → Tools and Settings →
+Runtime Hub → Components then say **File missing** or **File damaged**, and offer
+to install that version again or to remove it. The app and all other tools work as
+before.
+
 There is no catalog server to poll, so a catalog is a JSON file you hand out and
 the user imports with **Import a catalog** in Studio → Tools:
 

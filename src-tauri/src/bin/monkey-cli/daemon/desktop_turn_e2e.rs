@@ -1,8 +1,8 @@
 //! Whole chat turns of the desktop app, from the recipe the window hands over to
 //! what the runner's own `task run` child did: one whose process dies half way,
 //! one that works in a folder on another computer, one that breaks its page, one
-//! that outgrows the context window while its commands run, and one whose
-//! provider is down.
+//! that outgrows the context window while its commands run, two whose subagent
+//! starts commands, and one whose provider is down.
 //!
 //! The harness is that of [`super::channel_agent_e2e`]: the real command line
 //! program, the real engine and an isolated home. Only the model is a stand-in,
@@ -229,9 +229,16 @@ impl Runner {
 
     /// Hands the turn over with the command the app uses.
     fn submit(&self, root: &Path, recipe: &Value) {
-        let file = root.join("turn-e2e.json");
+        self.submit_in(SESSION, root, recipe);
+    }
+
+    /// The same for the chat `session`.
+    fn submit_in(&self, session_id: &str, root: &Path, recipe: &Value) {
+        let mut recipe = recipe.clone();
+        recipe["desktop_turn"]["session_id"] = json!(session_id);
+        let file = root.join(format!("turn-of-{session_id}.json"));
         std::fs::write(&file, recipe.to_string()).expect("write the turn");
-        let session = format!("desktop:{SESSION}");
+        let session = format!("desktop:{session_id}");
         monkey(&[
             "daemon",
             "run",
@@ -239,7 +246,7 @@ impl Runner {
             "--ingress-source",
             "desktop",
             "--ingress-account",
-            SESSION,
+            session_id,
             "--ingress-event",
             "turn-e2e",
             "--ingress-session",
@@ -725,6 +732,167 @@ async fn compacted(root: PathBuf) {
     assert!(left.iter().all(|task| !task.is_running()), "{left:?}");
 }
 
+/// A turn whose subagent may start commands.
+fn with_subagents(model: &str, project: &Path) -> Value {
+    let mut recipe = recipe(model, Some(project), None);
+    recipe["desktop_turn"]["tool_profile"]["subagents_enabled"] = json!(true);
+    recipe["max_iterations"] = json!(12);
+    recipe
+}
+
+fn commands() -> Vec<little_monkey_lib::runner_shell::RunnerShell> {
+    let data = little_monkey_lib::app_paths::data_dir().expect("data");
+    little_monkey_lib::runner_shell::list(&data).expect("commands")
+}
+
+fn delegate() -> String {
+    calls(
+        "task",
+        json!({ "description": "build it", "prompt": "Build it.", "profile": "code" }),
+    )
+}
+
+/// The subagent reports while its build runs. The build fails after that, and the
+/// turn has to hear of it; a server ends with the report, and only what is meant
+/// to go on does.
+#[test]
+fn the_report_of_a_subagent_waits_for_its_commands() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "the_report_of_a_subagent_waits_for_its_commands",
+        |root| Box::pin(subagent_waits(root)),
+    );
+}
+
+async fn subagent_waits(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+
+    let step = Arc::new(Mutex::new(0));
+    let model = HttpFixture::spawn(move |head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        let mut step = step.lock().expect("step");
+        *step += 1;
+        let start = |command: &str, more: &str| {
+            let mut arguments = json!({ "command": command, "run_in_background": true });
+            if !more.is_empty() {
+                arguments[more] = json!(true);
+            }
+            calls("run_shell", arguments)
+        };
+        match *step {
+            1 => delegate(),
+            2 => start("sleep 2; echo the-build-is-broken; exit 3", ""),
+            3 => start("echo watching; sleep 300", "persistent"),
+            4 => start("echo serving; sleep 300", "accept_connections"),
+            5 => says("The build is under way."),
+            6 if body.contains("ended with exit code 3")
+                && body.contains("the-build-is-broken") =>
+            {
+                says("The build failed.")
+            }
+            7 if body.contains("The build failed.") && !body.contains("under way") => {
+                says("The turn knows.")
+            }
+            other => says(&format!("Step {other} is wrong.")),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit(&root, &with_subagents(&model.base, &project));
+    runner
+        .work("the turn", |runner| {
+            matches!(
+                runner.state(0),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
+        })
+        .await;
+
+    let events = runner.events(0);
+    assert!(
+        events.contains("The turn knows."),
+        "{events}\n{}",
+        runner.logs()
+    );
+    let data = little_monkey_lib::app_paths::data_dir().expect("data");
+    let running: Vec<_> = commands()
+        .into_iter()
+        .filter(|command| command.is_running())
+        .collect();
+    for command in &running {
+        little_monkey_lib::runner_shell::stop(&data, &command.id).expect("stop it");
+    }
+    assert_eq!(commands().len(), 3);
+    assert_eq!(running.len(), 1, "{running:?}");
+    assert!(running[0].command.contains("watching"), "{running:?}");
+}
+
+/// Stopping a turn ends its process, and a subagent in it cleans up nothing.
+#[test]
+fn what_a_subagent_started_ends_with_a_stopped_turn() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "what_a_subagent_started_ends_with_a_stopped_turn",
+        |root| Box::pin(stopped_subagent(root)),
+    );
+}
+
+async fn stopped_subagent(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+
+    let step = Arc::new(Mutex::new(0));
+    let model = HttpFixture::spawn(move |head, _, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        let mut step = step.lock().expect("step");
+        *step += 1;
+        match *step {
+            1 => delegate(),
+            2 => calls(
+                "run_shell",
+                json!({ "command": "echo building; sleep 300", "run_in_background": true }),
+            ),
+            _ => says("The build is under way."),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit(&root, &with_subagents(&model.base, &project));
+    runner
+        .work("the command", |_| {
+            commands().iter().any(|command| command.is_running())
+        })
+        .await;
+    let job = runner.turns()[0].job_id.clone().expect("a job");
+    let now = chrono::Utc::now().timestamp_millis() as u64;
+    runner.store().request_cancel(&job, now).expect("stop");
+    runner
+        .work("the end of the command", |runner| {
+            runner.state(0) == Some(JobState::Cancelled)
+                && commands().iter().all(|command| !command.is_running())
+        })
+        .await;
+    let ended = commands();
+    assert_eq!(ended.len(), 1);
+    let reason = ended[0].reason.as_deref().unwrap_or_default();
+    assert!(reason.contains("has ended"), "{ended:?}");
+}
+
 /// Writes the text of both files into the second and says how many there were.
 const ADD_THE_NOTES: &str = r#"
 const texts = [];
@@ -939,6 +1107,103 @@ async fn asks_about_the_app(root: PathBuf) {
     );
 }
 
+/// The turn finds the run of another chat in the same folder, stops it after a yes,
+/// and waits until it has ended. It can do neither to itself.
+#[test]
+fn a_turn_stops_another_run_and_waits_for_its_end() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_turn_stops_another_run_and_waits_for_its_end",
+        |root| Box::pin(stops_another_run(root)),
+    );
+}
+
+async fn stops_another_run(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let busy = HttpFixture::spawn(|head, _, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        std::thread::sleep(PATIENCE);
+        says("Nobody waited for this.")
+    })
+    .expect("the busy model");
+    let run_id = |body: &str, this_answer: bool| -> Option<Value> {
+        let request: Value = serde_json::from_str(body).ok()?;
+        let messages = request["messages"].as_array()?;
+        let text = messages
+            .iter()
+            .filter_map(|message| message["content"].as_str())
+            .find(|text| text.contains("\"runs\":["))?;
+        let list: Value =
+            serde_json::from_str(text.lines().find(|line| line.starts_with('{'))?).ok()?;
+        let runs = list["runs"].as_array()?;
+        let run = runs
+            .iter()
+            .find(|run| (run["this_answer"] == true) == this_answer)?;
+        Some(run["run_id"].clone())
+    };
+    let model = HttpFixture::spawn(move |head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        let (Some(own), Some(other)) = (run_id(body, true), run_id(body, false)) else {
+            return match results(body) {
+                0 => calls("list_runs", json!({ "state": "active" })),
+                _ => says("A run is missing."),
+            };
+        };
+        match results(body) {
+            1 => calls("cancel_run", json!({ "run_id": own })),
+            2 => calls("wait_for_run", json!({ "run_id": own })),
+            3 => calls("cancel_run", json!({ "run_id": other })),
+            4 => calls("wait_for_run", json!({ "run_id": other, "seconds": 60 })),
+            _ => says("It has ended."),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit_in(
+        "chat-busy",
+        &root,
+        &recipe(&busy.base, Some(&project), None),
+    );
+    runner
+        .work("the busy run", |runner| {
+            runner.state(0) == Some(JobState::Running) && busy.count() > 0
+        })
+        .await;
+    runner.submit(&root, &recipe(&model.base, Some(&project), None));
+    runner
+        .work("the turn", |runner| {
+            matches!(
+                runner.state(1),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
+        })
+        .await;
+
+    let asked = questions(&model);
+    let last = asked.last().expect("a question");
+    let seen = || format!("{}\n{}\n{last}", runner.events(1), runner.logs());
+    assert!(last.contains("so it cannot stop it"), "{}", seen());
+    assert!(last.contains("so it would wait for itself"), "{}", seen());
+    assert!(last.contains(r#"\"stop_requested\":true"#), "{}", seen());
+    assert!(last.contains(r#"\"ended\":true"#), "{}", seen());
+    assert_eq!(runner.state(0), Some(JobState::Cancelled), "{}", seen());
+    assert!(
+        runner.events(1).contains("Stop this "),
+        "the user was asked: {}",
+        seen()
+    );
+}
+
 /// The provider that the chat uses is down, and the one that the app named goes
 /// on with the turn.
 #[test]
@@ -1025,4 +1290,78 @@ async fn with_another_provider(root: PathBuf) {
     assert_eq!(recovery["kind"], "alternate_target");
     assert_eq!(recovery["from"], format!("down · {MODEL}"));
     assert_eq!(recovery["to"], format!("other · {MODEL}"));
+}
+
+/// The same recipe, once queued by a schedule and once by something else.
+#[test]
+fn a_schedule_can_ask_what_the_app_is_doing() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "a_schedule_can_ask_what_the_app_is_doing",
+        |root| Box::pin(scheduled(root)),
+    );
+}
+
+async fn scheduled(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+    let model = HttpFixture::spawn(|head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        if body.contains(r#""name":"list_runs""#) && results(body) == 0 {
+            return calls("list_runs", json!({}));
+        }
+        says("That is all.")
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    let mut recipe = recipe(&model.base, Some(&project), None);
+    recipe
+        .as_object_mut()
+        .expect("a recipe")
+        .remove("desktop_turn");
+    let file = root.join("report.json");
+    std::fs::write(&file, recipe.to_string()).expect("write the recipe");
+    let mut shared = SharedLedger::open(&runner.paths.ledger_db).expect("ledger");
+    for (kind, runs) in [("cron", 2), ("signed_webhook", 1)] {
+        let before = questions(&model).len();
+        let queued = monkey(&["daemon", "run", &file.to_string_lossy(), "--json"]);
+        let queued: Value = serde_json::from_str(&queued).expect("the queued job");
+        let job = queued["job_id"].as_str().expect("a job");
+        // What the service records when a trigger is due.
+        shared
+            .upsert_trigger(kind, kind, b"{}", 1, None)
+            .expect("trigger");
+        let mut store = runner.store();
+        store
+            .reserve_delivery_payload(kind, "1", None, "{}", 1)
+            .expect("delivery");
+        store
+            .activate_delivery_payload(kind, "1")
+            .expect("delivery");
+        store
+            .mark_delivery_submitted(kind, "1", job)
+            .expect("delivery");
+        runner
+            .work("the job", |runner| runner.job(job).0 == JobState::Succeeded)
+            .await;
+        let asked = questions(&model).split_off(before);
+        assert_eq!(asked.len(), runs, "{kind}: {asked:?}");
+        let last = asked.last().expect("a question");
+        assert_eq!(
+            last.contains("runs in the folders open here"),
+            runs == 2,
+            "{last}"
+        );
+        // Stopping a run or changing a chat is for somebody who is there.
+        for name in crate::app_work_tool::NAMES {
+            assert!(!last.contains(&format!(r#""name":"{name}""#)), "{last}");
+        }
+    }
 }

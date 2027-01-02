@@ -4819,6 +4819,8 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "read_chat",
     "list_runs",
     "read_run",
+    "wait_for_run",
+    "read_run_artifact",
     "list_mcp_servers",
     "present_plan",
     "read_skill_resource",

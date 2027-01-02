@@ -123,6 +123,7 @@ export FACE_SWAP_MODEL_LICENSE_FILE=/absolute/path/to/model-license.txt
 export FACE_SWAP_PYTHON=/absolute/path/to/python-with-face-swap-dependencies
 export FACE_SWAP_DOWNLOAD_URL=https://downloads.example.com/face-swap-ghost-3-256
 export FACE_SWAP_SIGNING_KEY="$(cat /secure/path/to/ed25519-private-key.pem)"
+export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
 pnpm face-swap:package
 ```
 
@@ -139,6 +140,9 @@ embedded models, signs the catalog with the pinned release key, and writes the
 executable to `packaging/face-swap/dist/`. The production workflow publishes
 platform binaries plus a rolling signed catalog; Studio refreshes that catalog
 automatically after the app release contains the signed-key verifier.
+`SOURCE_DATE_EPOCH` is the publication date in the catalog. The builder needs it
+together with `FACE_SWAP_DOWNLOAD_URL`, because app 1.14.0 refuses a catalog
+without a date.
 
 The published builds run on the processor on every system. The Linux build
 installs the CPU build of PyTorch for that reason: the default one carries CUDA,

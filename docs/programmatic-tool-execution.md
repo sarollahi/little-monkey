@@ -69,6 +69,9 @@ The first program of a turn takes about a second longer, while QuickJS is prepar
   limit is an error, not a shortened text.
 - A result that is a JSON list or object arrives as a value; a failed call throws.
 - `run_program`, `present_plan`, `task` and `workflow` are not available.
+- In a subagent (`task`, `workflow`) a program has the tools of that subagent and no
+  others: an `explore` one can only read. Its calls are made through `run_call` too,
+  which hands them to the subagent's own dispatcher.
 - After a failure, the result lists the calls that were made, because what they
   changed stays changed.
 - Calls that failed are named even if the program ended well, because one that did

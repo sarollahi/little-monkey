@@ -699,3 +699,160 @@ async fn a_program_cannot_use_what_the_turn_does_not_offer() {
     let kinds = r#"["undefined","undefined","undefined","function"]"#;
     assert!(turn.result.contains(kinds), "{}", turn.result);
 }
+
+/// A turn that hands its work to a subagent, which writes one program.
+async fn run_program_in_a_subagent(
+    workspace: &Workspace,
+    mode: PermissionMode,
+    profile: &'static str,
+    source: &'static str,
+) -> ProgramTurn {
+    let server = serve(None, move |_, index| match index {
+        0 => Reply::Call(
+            "task",
+            json!({ "description": "count files", "prompt": "Count them.", "profile": profile }),
+        ),
+        1 => Reply::Call("run_program", json!({ "source": source })),
+        2 => Reply::Text("The report."),
+        _ => Reply::Text("Done."),
+    })
+    .await;
+    let events = Arc::new(Recorded::default());
+    let mut perms = TerminalPermissions::with_event_sink(mode, events.clone(), 60_000, true);
+    let mut observed = ObservedMutations::default();
+    let options = chat::ChatOptions {
+        subagents: true,
+        ..Default::default()
+    };
+    let (result, history, usage) =
+        run_as(&server, workspace, options, &mut perms, &mut observed).await;
+    result.unwrap();
+    let report = history[history.len() - 2]["content"].as_str().unwrap();
+    assert!(report.contains("The report."), "{report}");
+    let result = {
+        let requests = server.requests.lock().unwrap();
+        let messages = requests[2]["messages"].as_array().unwrap();
+        messages.last().unwrap()["content"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    ProgramTurn {
+        result,
+        events,
+        observed,
+        usage,
+        server,
+    }
+}
+
+#[tokio::test]
+async fn a_subagent_writes_programs_with_its_own_tools_only() {
+    let workspace = Workspace::with_files(3, 4_000);
+    let turn = run_program_in_a_subagent(
+        &workspace,
+        PermissionMode::Bypass,
+        "explore",
+        r#"
+        const files = (await tools.glob({ pattern: "*.txt" })).sort();
+        const texts = [];
+        for (const path of files) texts.push(await tools.read_file({ path }));
+        return [
+            texts.map((text) => text.split(" says")[0]),
+            typeof tools.write_file, typeof tools.run_shell, typeof tools.task, typeof tools.web_fetch,
+        ];
+        "#,
+    )
+    .await;
+    let expected = r#"{"value":[["file 0","file 1","file 2"],"undefined","undefined","undefined","undefined"]}"#;
+    assert!(turn.result.contains(expected), "{}", turn.result);
+    assert!(turn.result.contains(UNTRUSTED_BEGIN), "it comes from files");
+    let requests = turn.server.requests.lock().unwrap();
+    for request in requests.iter().skip(2) {
+        assert!(!request.to_string().contains("something worth reading"));
+    }
+
+    // Each call is recorded below the program, and that below the subagent.
+    let calls = turn.events.calls();
+    assert_eq!(calls.len(), 12, "{calls:?}");
+    assert_eq!(calls[0], "tool-1-1 task");
+    let program = calls[1].strip_suffix(" run_program").unwrap();
+    assert_eq!(calls[2], format!("{program}.1 glob"));
+    assert_eq!(calls[9], format!("{program}.4 Succeeded"));
+    assert_eq!(calls[10], format!("{program} Succeeded"));
+    assert_eq!(calls[11], "tool-1-1 Succeeded");
+    assert_eq!(turn.usage.tool_calls, 6);
+}
+
+#[tokio::test]
+async fn a_program_of_a_subagent_changes_files_only_with_permission() {
+    const WRITES: &str = r#"
+        await tools.write_file({ path: "new.txt", content: "new" });
+        return "written";
+        "#;
+    let workspace = Workspace::with_files(1, 100);
+    let turn = run_program_in_a_subagent(&workspace, PermissionMode::Plan, "code", WRITES).await;
+    assert!(!workspace.root.join("new.txt").exists());
+    assert!(
+        turn.result.contains("write_file: not allowed"),
+        "{}",
+        turn.result
+    );
+
+    let turn =
+        run_program_in_a_subagent(&workspace, PermissionMode::AcceptEdits, "code", WRITES).await;
+    assert!(workspace.root.join("new.txt").exists());
+    assert!(turn.result.contains("written"), "{}", turn.result);
+    // The turn answers for what its subagent changed.
+    assert!(turn.observed.mutated_paths.contains("new.txt"));
+}
+
+#[tokio::test]
+async fn a_subagent_has_no_more_than_its_turn_and_its_profile_allow() {
+    const READS: [&str; 4] = ["read_file", "list_dir", "glob", "grep"];
+    const STATUS: [&str; 3] = ["list_runs", "read_run", "list_mcp_servers"];
+    const COMMANDS: [&str; 2] = ["shell_output", "shell_kill"];
+    for (profile, in_the_app) in [
+        ("explore", false),
+        ("explore", true),
+        ("code", false),
+        ("code", true),
+    ] {
+        let workspace = Workspace::with_files(1, 100);
+        let server = serve(None, move |_, index| match index {
+            0 => Reply::Call(
+                "task",
+                json!({ "description": "look", "prompt": "Look.", "profile": profile }),
+            ),
+            _ => Reply::Text("Done."),
+        })
+        .await;
+        let options = chat::ChatOptions {
+            subagents: true,
+            beside_the_app: in_the_app,
+            app_status: in_the_app,
+            ..Default::default()
+        };
+        run(&server, &workspace, options).await.0.unwrap();
+        let requests = server.requests.lock().unwrap();
+        let tools = requests[1]["tools"].as_array().unwrap();
+        let mut offered: Vec<&str> = tools
+            .iter()
+            .map(|tool| tool["function"]["name"].as_str().unwrap())
+            .collect();
+        offered.sort_unstable();
+        let mut expected = READS.to_vec();
+        expected.push("run_program");
+        if in_the_app {
+            expected.extend(STATUS);
+        }
+        if profile == "code" {
+            expected.extend(["write_file", "edit_file", "run_shell"]);
+            if in_the_app {
+                expected.extend(COMMANDS);
+            }
+        }
+        expected.sort_unstable();
+        assert_eq!(offered, expected, "{profile}, in the app: {in_the_app}");
+    }
+}
