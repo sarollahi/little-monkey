@@ -7,6 +7,7 @@ use super::*;
 mod browser;
 mod jvm;
 mod swift;
+pub(in crate::test_list) mod trial;
 
 /// A project in a folder of its own, gone at the end of the test.
 struct Project(PathBuf);

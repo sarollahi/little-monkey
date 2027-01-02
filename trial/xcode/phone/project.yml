@@ -1,0 +1,11 @@
+name: App
+options: { bundleIdPrefix: trial }
+settings: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "6.0", IPHONEOS_DEPLOYMENT_TARGET: "18.0", CODE_SIGN_IDENTITY: "-" }
+targets:
+  App:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings: { INFOPLIST_KEY_UILaunchScreen_Generation: YES }
+  AppTests: { type: bundle.unit-test, platform: iOS, sources: [AppTests], dependencies: [{ target: App }] }
+  AppUITests: { type: bundle.ui-testing, platform: iOS, sources: [AppUITests], dependencies: [{ target: App }] }

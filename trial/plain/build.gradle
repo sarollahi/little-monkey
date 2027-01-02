@@ -1,0 +1,10 @@
+plugins { id 'java' }
+
+repositories { mavenCentral() }
+
+dependencies { testImplementation 'junit:junit:4.13.2' }
+
+test {
+    testLogging { events 'passed', 'failed' }
+    reports { junitXml.required = false }
+}

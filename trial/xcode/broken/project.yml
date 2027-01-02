@@ -1,0 +1,8 @@
+name: Shop
+options: { bundleIdPrefix: trial }
+settings: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "6.0", CODE_SIGN_IDENTITY: "-", MACOSX_DEPLOYMENT_TARGET: "15.0" }
+targets:
+  Shop: { type: framework, platform: macOS, sources: [Shop] }
+  ShopTests: { type: bundle.unit-test, platform: macOS, sources: [ShopTests], dependencies: [{ target: Shop }] }
+schemes:
+  Shop: { build: { targets: { Shop: all } }, test: { targets: [ShopTests] } }

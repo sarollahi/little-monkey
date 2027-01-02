@@ -388,6 +388,12 @@ async fn run(
         turn_id: None,
     };
     let first = command(plan.program, plan.args);
+    let note = |name: &str, text: &str| {
+        let _ = std::fs::write(report_dir.path().join(name), text);
+    };
+    let words = std::iter::once(&first.program).chain(&first.args);
+    let words: Vec<_> = words.map(|word| word.to_string_lossy()).collect();
+    note("_command.txt", &format!("in {}\n{}\n", first.dir.display(), words.join("\n")));
     let result = run_prepared(state, first, &running, projector.clone()).await;
     let duration_ms = result.duration_ms;
     let output = match result.outcome {
@@ -408,6 +414,10 @@ async fn run(
         }
     };
 
+    note("_code.txt", &format!("{:?}", output.code));
+    note("_stdout.txt", &output.stdout);
+    note("_stderr.txt", &output.stderr);
+
     let mut written = Vec::new();
     // Xcode's report is a folder that only its own program can read.
     if let Some((program, args)) = plan.reader {
@@ -415,10 +425,13 @@ async fn run(
             .await
             .outcome
         {
-            Ok(read) if read.code == Some(0) => written.push(Written {
-                name: String::new(),
-                text: read.stdout,
-            }),
+            Ok(read) if read.code == Some(0) => {
+                note("_read.json", &read.stdout);
+                written.push(Written {
+                    name: String::new(),
+                    text: read.stdout,
+                })
+            }
             // Nothing was built, or this Xcode is older than its `test-results`.
             Ok(read) => {
                 let printed = format!("{}\n{}", output.stdout, output.stderr);
@@ -641,6 +654,8 @@ impl ReportDir {
 
 impl Drop for ReportDir {
     fn drop(&mut self) {
+        #[cfg(test)]
+        tests::trial::keep(&self.0);
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
