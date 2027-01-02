@@ -41,6 +41,7 @@ use tokio::sync::Notify;
 use crate::process_table::{ProcessKind, ProcessLimitKind, ProcessLimits};
 use crate::profiles::ProfileScopedPaths;
 use crate::resource_control::{EffectiveLimits, LimitLayer, LimitSource, ResourceController};
+use crate::running_commands::{RunningCommand, APP_CLOSED};
 use crate::{workspace, AppState};
 
 const VERIFY_CONFIGS_FILE: &str = "verify_configs.json";
@@ -219,6 +220,7 @@ pub async fn run_command_impl(
     turn_id: Option<&str>,
     projector: std::sync::Arc<dyn crate::process_table::ProcessProjector>,
 ) -> VerifyResult {
+    let running = state.running_commands.begin().await;
     #[cfg(target_os = "windows")]
     let (shell, shell_flag) = ("cmd", "/C");
     #[cfg(not(target_os = "windows"))]
@@ -240,9 +242,11 @@ pub async fn run_command_impl(
             cancel_key: turn_id.unwrap_or_default(),
             turn_id,
         },
+        &running,
         projector,
     )
     .await;
+    running.finish().await;
     let (code, stdout, stderr) = match run.outcome {
         Ok(output) => (output.code, output.stdout, output.stderr),
         Err(message) => (None, String::new(), message),
@@ -280,6 +284,7 @@ pub(crate) struct PreparedRun {
     /// over a limit.
     pub outcome: Result<CapturedVerifyOutput, String>,
     pub timed_out: bool,
+    /// By the user, or because the app was closed.
     pub cancelled: bool,
     pub duration_ms: u64,
 }
@@ -288,6 +293,7 @@ pub(crate) struct PreparedRun {
 pub(crate) async fn run_prepared(
     state: &AppState,
     command: PreparedCommand<'_>,
+    running: &RunningCommand<'_>,
     projector: std::sync::Arc<dyn crate::process_table::ProcessProjector>,
 ) -> PreparedRun {
     let started = Instant::now();
@@ -556,6 +562,10 @@ pub(crate) async fn run_prepared(
                     cancelled = true;
                     (Err("Command cancelled by the user".to_string()), false, None, None)
                 }
+                _ = running.app_quits() => {
+                    cancelled = true;
+                    (Err(APP_CLOSED.to_string()), false, None, None)
+                }
             },
             // Lock poisoned — extremely unlikely, and cancellation simply isn't
             // available for this run; every limit still applies.
@@ -566,7 +576,7 @@ pub(crate) async fn run_prepared(
         (outcome, timed_out)
     };
 
-    // A cancel is the one exit that leaves the tree standing: the limits all
+    // A cancel, or the app being closed, leaves the tree standing: the limits all
     // reclaim it themselves. A verify command is typically a build or a test
     // runner, so the process that matters is almost always a grandchild of the
     // `sh -c` this spawned — exactly the process `kill_on_drop` does not touch.
@@ -957,6 +967,28 @@ pub(crate) mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&cwd);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_app_ends_a_verify_command_with_its_children() {
+        let state = Arc::new(AppState::default());
+        let projector = crate::test_support::RecordingProjector::shared();
+        let run = {
+            let (state, projector) = (state.clone(), projector.clone());
+            tokio::spawn(async move {
+                let cmd = command(
+                    "c1",
+                    &crate::running_commands::tests::command_with_children(),
+                );
+                run_command_impl(&state, &std::env::temp_dir(), &cmd, None, projector).await;
+            })
+        };
+        crate::running_commands::tests::check_that_closing_the_app_ends(
+            &state.running_commands,
+            run,
+            || projector.rows(ProcessKind::VerifyCommand).pop(),
+        )
+        .await;
     }
 
     /// A command that stays alive long enough to be attached and then reclaimed.

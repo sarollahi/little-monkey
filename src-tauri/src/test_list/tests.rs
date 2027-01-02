@@ -1014,8 +1014,8 @@ async fn no_run_goes_on_after_the_app_was_closed() {
     }
     assert!(alive() > 0, "the test never started");
 
-    stop_all_for_quit(&state);
-    wait_for_all_to_end(&state);
+    state.running_commands.end_all_for_quit();
+    state.running_commands.wait_for_all_to_end();
     let before = alive();
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(alive(), before);
@@ -1038,7 +1038,7 @@ async fn a_run_that_is_still_looking_for_its_tests_ends_with_the_app_too() {
     let state = AppState::default();
     let projector = crate::test_support::RecordingProjector::shared();
     let running = run(&state, &project.0, "mine", "node:", None, projector);
-    let report = tokio::join!(running, async { stop_all_for_quit(&state) }).0;
+    let report = tokio::join!(running, async { state.running_commands.end_all_for_quit() }).0;
     assert_eq!(report.unwrap().ended, Ended::Stopped);
 }
 

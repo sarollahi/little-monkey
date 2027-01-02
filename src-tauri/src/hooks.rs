@@ -26,6 +26,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use crate::app_paths;
 use crate::process_table::{ProcessExit, ProcessKind, ProcessLimitKind, ProcessLimits};
 use crate::resource_control::{EffectiveLimits, LimitLayer, LimitSource, ResourceController};
+use crate::running_commands::{RunningCommand, APP_CLOSED};
 use crate::AppState;
 
 /// Hard wall-clock ceiling for one hook execution — a hook is glue, not a
@@ -124,13 +125,17 @@ pub async fn hook_exec(
         .or_else(app_paths::data_dir)
         .unwrap_or_else(|| PathBuf::from("."));
 
-    hook_exec_impl(
+    let running = state.running_commands.begin().await;
+    let outcome = hook_exec_impl(
         &cwd,
         &command,
         &payload,
+        &running,
         crate::bounded_execution::AppProcessProjector::shared(app),
     )
-    .await
+    .await;
+    running.finish().await;
+    outcome
 }
 
 /// Everything the command does once the working directory is settled.
@@ -150,6 +155,7 @@ pub(crate) async fn hook_exec_impl(
     cwd: &Path,
     command: &str,
     payload: &str,
+    running: &RunningCommand<'_>,
     projector: std::sync::Arc<dyn crate::process_table::ProcessProjector>,
 ) -> Result<HookExecOutcome, String> {
     #[cfg(target_os = "windows")]
@@ -301,17 +307,25 @@ pub(crate) async fn hook_exec_impl(
     // so it is reclaimed by the same code that reclaims a hook that runs out of
     // memory — and the tree, not just the shell, whichever bound fired.
     let observer = execution.as_ref();
-    let supervised = crate::resource_control::run_under_observed(
-        &mut controller,
-        capture,
-        // Every tick, so a hook that is still running shows what it is holding.
-        |sample| {
-            if let Some(execution) = observer {
-                execution.sampled(sample);
-            }
-        },
-    )
-    .await;
+    let supervised = running
+        .until_app_quits(crate::resource_control::run_under_observed(
+            &mut controller,
+            capture,
+            // Every tick, so a hook that is still running shows what it is holding.
+            |sample| {
+                if let Some(execution) = observer {
+                    execution.sampled(sample);
+                }
+            },
+        ))
+        .await;
+    let Some(supervised) = supervised else {
+        let _ = controller.terminate_tree();
+        if let Some(execution) = execution.take() {
+            execution.exited(ProcessExit::cancelled(APP_CLOSED), None);
+        }
+        return Err(APP_CLOSED.to_string());
+    };
     match supervised {
         Ok(crate::resource_control::Supervised::Completed(result, sample)) => {
             let (status, stdout, stderr) = match result {
@@ -374,7 +388,28 @@ pub(crate) async fn hook_exec_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::running_commands::{tests::*, RunningCommands};
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_app_ends_a_hook_with_its_children() {
+        let projector = crate::test_support::RecordingProjector::shared();
+        let commands = std::sync::Arc::new(RunningCommands::default());
+        let hook = {
+            let (commands, projector) = (commands.clone(), projector.clone());
+            tokio::spawn(async move {
+                let running = commands.begin().await;
+                let command = command_with_children();
+                let _ =
+                    hook_exec_impl(&std::env::temp_dir(), &command, "", &running, projector).await;
+                running.finish().await;
+            })
+        };
+        check_that_closing_the_app_ends(&commands, hook, || {
+            projector.rows(ProcessKind::HookCommand).pop()
+        })
+        .await;
+    }
 
     /// A hook's whole process-table lifecycle, against a real child.
     ///
@@ -389,9 +424,15 @@ mod tests {
         let (command, expected_stdout) = ("echo hello", "hello");
         #[cfg(not(target_os = "windows"))]
         let (command, expected_stdout) = ("cat", "hello");
-        let outcome = hook_exec_impl(&cwd, command, "hello", projector.clone())
-            .await
-            .expect("the hook runs");
+        let outcome = hook_exec_impl(
+            &cwd,
+            command,
+            "hello",
+            &RunningCommands::default().begin().await,
+            projector.clone(),
+        )
+        .await
+        .expect("the hook runs");
         assert_eq!(outcome.exit_code, Some(0));
         assert_eq!(outcome.stdout.trim(), expected_stdout);
 
@@ -441,6 +482,7 @@ mod tests {
             &cwd,
             &crate::verify::tests::marker_command(&marker),
             "",
+            &RunningCommands::default().begin().await,
             crate::test_support::FailingProjector::shared(),
         )
         .await
@@ -464,9 +506,15 @@ mod tests {
         let cwd = std::env::temp_dir();
         let projector = crate::test_support::RecordingProjector::shared();
 
-        let outcome = hook_exec_impl(&cwd, "exit 7", "", projector.clone())
-            .await
-            .expect("the hook runs");
+        let outcome = hook_exec_impl(
+            &cwd,
+            "exit 7",
+            "",
+            &RunningCommands::default().begin().await,
+            projector.clone(),
+        )
+        .await
+        .expect("the hook runs");
         assert_eq!(outcome.exit_code, Some(7));
 
         let row = projector.only(ProcessKind::HookCommand);
