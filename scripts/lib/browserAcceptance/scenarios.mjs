@@ -102,6 +102,31 @@ export const SCENARIOS = [
     },
   },
   {
+    id: "popup-stays",
+    area: "connection",
+    needs: "hands",
+    title: "The popup offers everything while the page still loads, and nothing in it moves once the page is there",
+    async run(stage) {
+      const { app, browser, site } = stage;
+      await app.connected();
+      await stage.change(await browser.open(site.url(ONE, "/a")), "#allowed", true, ONE);
+      const tab = await browser.open(site.url(ONE, "/late"), { status: "loading" });
+      await until("the page that still loads", () => site.visits(ONE, "/late.js") === 1);
+      const popup = await browser.popup(tab);
+      const shown = () => popup.evaluate(() => ({
+        places: [...document.querySelectorAll("header, body > button, label, textarea, form > button")]
+          .filter((one) => one.checkVisibility()).map((one) => [one.id || one.textContent.trim(), Math.round(one.getBoundingClientRect().top)]),
+        asks: document.querySelector("#ask").checkVisibility() && !document.querySelector("#ask button").disabled,
+      }));
+      await until("the chat beside the page in the popup", async () => (await shown()).places.some(([id]) => id === "beside"));
+      const before = await shown();
+      assert.equal(before.asks, false, "A question can be asked about a page that is not read yet");
+      site.finish();
+      await until("the page in the popup", async () => (await shown()).asks);
+      assert.deepEqual((await shown()).places, before.places, "The popup has moved under the pointer");
+    },
+  },
+  {
     id: "hidden",
     area: "permissions",
     title: "An open page of a site that nobody allowed is neither shown, nor read, nor pressed",

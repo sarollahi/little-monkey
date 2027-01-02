@@ -17,17 +17,16 @@ export function placeOf(page, selector) {
  * extension, and needs none of its permissions.
  */
 export class Tabs {
-  /** In a window of its own, unless `windowId` names one. */
-  async open(url, windowId = null) {
-    const tab = await this.desk.evaluate(async (address, id) => {
-      const made = id === null
-        ? (await chrome.windows.create({ url: address, focused: true })).tabs[0]
-        : await chrome.tabs.create({ url: address, windowId: id, active: true });
-      for (let tries = 0; tries < 100 && (await chrome.tabs.get(made.id)).status !== "complete"; tries += 1) {
+  /** In a window of its own, because a window has one panel. `status` is "loading"
+   * for a page that does not finish. */
+  async open(url, { status = "complete" } = {}) {
+    const tab = await this.desk.evaluate(async (address, wanted) => {
+      const [made] = (await chrome.windows.create({ url: address, focused: true })).tabs;
+      for (let tries = 0; tries < 100 && (await chrome.tabs.get(made.id)).status !== wanted; tries += 1) {
         await new Promise((done) => setTimeout(done, 100));
       }
       return { id: made.id, windowId: made.windowId };
-    }, url, windowId);
+    }, url, status);
     await this.opened?.(tab, url);
     return tab;
   }

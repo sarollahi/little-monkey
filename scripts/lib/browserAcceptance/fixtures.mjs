@@ -39,6 +39,8 @@ const html = (text) => text.replace(/[&<>"]/g, (letter) => `&#${letter.charCodeA
 export async function startSite() {
   const visits = [];
   const presses = [];
+  let finish;
+  const finished = new Promise((done) => { finish = done; });
   const { server, port } = await listen(async (request, response) => {
     const address = new URL(request.url, `http://${request.headers.host}`);
     const entry = { host: address.hostname, page: address.searchParams.get("page") ?? address.pathname };
@@ -48,6 +50,10 @@ export async function startSite() {
       return response.writeHead(204).end();
     }
     visits.push(entry);
+    if (address.pathname === "/late.js") {
+      await finished;
+      return response.writeHead(200, { "content-type": "text/javascript" }).end();
+    }
     const title = `Page ${address.pathname.slice(1)} of ${address.hostname}`;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     response.end(`<!doctype html><html lang="en"><meta charset="utf-8"><title>${html(title)}</title>
@@ -60,7 +66,7 @@ export async function startSite() {
     document.getElementById("count").textContent = "pressed " + count + " times";
     fetch("/pressed?page=" + encodeURIComponent(location.pathname), { method: "POST", keepalive: true });
   });
-</script>`);
+</script>${address.pathname === "/late" ? '<script src="/late.js"></script>' : ""}`);
   });
   const matching = (list, host, page) => list.filter((entry) => entry.host === host && (page === undefined || entry.page === page)).length;
   return {
@@ -68,6 +74,8 @@ export async function startSite() {
     url: (host, page = "/") => `http://${host}:${port}${page}`,
     visits: (host, page) => matching(visits, host, page),
     presses: (host, page) => matching(presses, host, page),
+    /** The page `/late` is there at once, and goes on loading until this is called. */
+    finish,
     close: () => close(server),
   };
 }

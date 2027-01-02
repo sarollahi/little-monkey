@@ -42,6 +42,7 @@ They are written once, in `scripts/lib/browserAcceptance/scenarios.mjs`.
 | --- | --- |
 | `connects` | The extension starts the app's program by itself, and a step reaches this browser. |
 | `whole-turn` | A message in the panel reaches the model, a step of the model reaches the page after a yes and not after a no, and the answer comes back. |
+| `popup-stays` | The popup offers everything while the page still loads, and nothing in it moves once the page is there. |
 | `hidden` | A page of a site that nobody allowed is not listed, read or pressed. |
 | `asked` | A site is opened only after a yes to the extension's question and to the browser's own. A no to either is a no. |
 | `one-site` | Allowing one site allows no other. |
@@ -65,8 +66,7 @@ extension. The connection has no port: the browser starts the app's program itse
 (native messaging), so the counterpart of "the app came back on another port" is a
 new process, and that is what these scenarios check.
 
-A browser window has one panel, so the scenarios with two chats at the same time have
-each tab in a window of its own.
+A browser window has one panel, so each tab of a scenario is in a window of its own.
 
 ## What is real, and what is not
 

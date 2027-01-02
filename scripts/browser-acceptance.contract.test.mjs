@@ -182,6 +182,16 @@ test("the website counts each press, and the model goes on after the steps that 
   assert.equal((await ask(question, result, result)).content, "Done with apple");
   assert.deepEqual(model.results("apple"), [{ tab: 7 }, { tab: 7 }]);
 
+  // The page is there, and something in it is not before somebody says so.
+  assert.match(await (await fetch(site.url("127.0.0.1", "/late"))).text(), /<script src="\/late\.js">/);
+  let loaded = false;
+  const late = fetch(site.url("127.0.0.1", "/late.js")).then(({ ok }) => { loaded = ok; });
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(loaded, false);
+  site.finish();
+  await late;
+  assert.equal(loaded, true);
+
   // Neither has an answer before both were asked.
   model.together("cherry", "damson");
   let answered = false;
