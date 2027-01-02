@@ -61,7 +61,9 @@ beforeEach(async () => {
   renderHook(() => useBrowserPanels(showChat));
   await act(async () => {});
 });
-afterEach(() => {
+afterEach(async () => {
+  // The list of panels outlives a test.
+  await step({ op: "close" });
   cleanup();
   vi.useRealTimers();
 });
@@ -83,6 +85,22 @@ it("starts a chat of its own and leaves the one on screen", async () => {
 
   await step({ op: "send", chat, text: "And two?" });
   expect(useMessageQueueStore.getState().queues[chat]).toHaveLength(2);
+});
+
+it("keeps the chat of a panel that has not heard of it yet", async () => {
+  await step({ op: "send", text: "Hi", chat: null });
+  const chat = shown()!.chat as string;
+  // It asks again every few seconds until it has heard, and a model can be chosen.
+  for (const next of [{ op: "open" }, { op: "effort", choice: null }] as const) {
+    await step({ ...next, chat: null });
+    expect(shown()!.chat).toBe(chat);
+  }
+  await step({ op: "send", text: "And two?", chat: null });
+  expect(useMessageQueueStore.getState().queues[chat]).toHaveLength(2);
+  // A new chat is begun by closing the panel first.
+  await step({ op: "close", chat });
+  await step({ op: "open", chat: null });
+  expect(shown()!.chat).toBe(null);
 });
 
 it("shows how the chat goes on, but not the agent's inner messages", async () => {
