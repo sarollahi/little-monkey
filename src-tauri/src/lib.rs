@@ -135,6 +135,7 @@ pub mod diagnostics;
 // use the exact same identity, capability, transfer, and result validation.
 pub mod execution_target;
 pub mod workflow_core;
+pub mod workflow_shell;
 // Runtime/model hub service plus its thin desktop command layer. The hub
 // composes Ollama, managed llama.cpp, MLX, catalog/download, and API policy
 // through the shared adapter contracts.

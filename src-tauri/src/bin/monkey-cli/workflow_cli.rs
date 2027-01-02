@@ -174,6 +174,9 @@ fn execute(service: &WorkflowService, command: &WorkflowCmd) -> Result<Value, St
 
 pub(crate) fn run(command: &WorkflowCmd, app_data_dir: &Path) -> Result<(), String> {
     let service = little_monkey_lib::m4_runtime::production_workflow_service(app_data_dir)?;
+    if matches!(command, WorkflowCmd::Run { .. } | WorkflowCmd::Replay { .. }) {
+        little_monkey_lib::workflow_shell::end_steps_on_signals()?;
+    }
     let value = execute(&service, command)?;
     println!(
         "{}",

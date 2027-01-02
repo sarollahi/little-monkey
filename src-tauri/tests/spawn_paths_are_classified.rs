@@ -97,6 +97,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
          space and the controller bounds it in memory, process count and time. Windows \
          reaches its own job object through `sandbox_windows::run_confined`",
     ),
+    (
+        "workflow_shell.rs",
+        Class::AgentShell,
+        "the shell step of a workflow: the user's command, with the same controller and class \
+         defaults as the agent's shell, and the step's own timeout as the wall limit",
+    ),
     // --- The machinery itself ------------------------------------------------
     (
         "os_limits.rs",
@@ -197,11 +203,6 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
          runtime under a temporary root; spawns only in its own ignored end-to-end test. \
          The MLX service process itself is not started here — `m3_production.rs` above \
          owns that, and this file only speaks HTTP to the hub in front of it",
-    ),
-    (
-        "m4_runtime.rs",
-        Class::ManagedService,
-        "workflow node execution, bounded by the definition's own per-node budgets",
     ),
     (
         "browser_worker.rs",
@@ -849,6 +850,10 @@ const TREE_OWNERS: &[(&str, &str)] = &[
     (
         "browser_worker.rs",
         "Chromium's renderer, GPU, network and utility children",
+    ),
+    (
+        "workflow_shell.rs",
+        "the shell step of a workflow and what its command starts",
     ),
 ];
 

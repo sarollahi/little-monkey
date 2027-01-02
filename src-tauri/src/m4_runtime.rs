@@ -4,9 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -40,7 +39,10 @@ use crate::package_ecosystem::{
     RingEd25519SignatureVerifier, SemanticVersion, AGENT_CONTRACT_VERSION,
     FIRST_PARTY_REGISTRY_GENERATED_UNIX_MS,
 };
-use crate::process_table::{LedgerProcessProjector, LedgerSignalSource};
+use crate::process_table::{
+    LedgerProcessProjector, LedgerSignalSource, ProcessLimitKind, ProcessProjector,
+};
+use crate::run_commands::DATABASE_FILE;
 use crate::run_scope::{RunScope, Unattributed};
 use crate::workflow_core::{
     ArtifactReference, DaemonCapability, EffectClass, FailureClass, LegacyRecipeV1,
@@ -48,6 +50,7 @@ use crate::workflow_core::{
     WorkflowCapabilityCatalog, WorkflowClock, WorkflowNodeExecutor, WorkflowNodeKind,
     WorkflowRunHistory, WorkflowRunRequest, WorkflowTrigger, WorkflowValue, WorkflowValueType,
 };
+use crate::workflow_shell::{self, ShellStep, StepEnd};
 
 const OAUTH_VAULT_ID: &str = "os-keychain";
 /// Profile-scoped (K23). The default profile keeps this exact service name, so
@@ -111,7 +114,7 @@ fn ensure_private_directory(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn protect_file(path: &Path) -> Result<(), String> {
+pub(crate) fn protect_file(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -991,6 +994,7 @@ pub struct ProductionWorkflowNodeExecutor {
     mcp_state: Arc<crate::AppState>,
     mcp_config_path: PathBuf,
     mcp_gate: Arc<Mutex<()>>,
+    projector: Arc<dyn ProcessProjector>,
 }
 
 impl ProductionWorkflowNodeExecutor {
@@ -1033,6 +1037,9 @@ impl ProductionWorkflowNodeExecutor {
             mcp_state: Arc::new(crate::AppState::default()),
             mcp_config_path: app_data_dir.join("mcp_servers.json"),
             mcp_gate: Arc::new(Mutex::new(())),
+            projector: Arc::new(LedgerProcessProjector::new(
+                app_data_dir.join(DATABASE_FILE),
+            )),
         })
     }
 
@@ -1724,103 +1731,45 @@ impl ProductionWorkflowNodeExecutor {
         request: &NodeExecutionRequest,
         cancel: &CancellationToken,
     ) -> Result<NodeAdapterResult, String> {
-        let stdout_path = self
-            .workspace_root
-            .join(format!(".stdout-{}", Uuid::new_v4().simple()));
-        let stderr_path = self
-            .workspace_root
-            .join(format!(".stderr-{}", Uuid::new_v4().simple()));
-        let stdout = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&stdout_path)
-            .map_err(|e| e.to_string())?;
-        let stderr = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&stderr_path)
-            .map_err(|e| e.to_string())?;
-        protect_file(&stdout_path)?;
-        protect_file(&stderr_path)?;
-        #[cfg(unix)]
-        let mut child = {
-            if profile != "posix-sh" {
-                return Err(format!(
-                    "unsupported shell profile on this platform: {profile}"
-                ));
-            }
-            Command::new("/bin/sh")
-                .args(["-c", command])
-                .current_dir(&self.workspace_root)
-                .stdin(Stdio::null())
-                .stdout(Stdio::from(stdout))
-                .stderr(Stdio::from(stderr))
-                .spawn()
-                .map_err(|e| format!("start workflow shell: {e}"))?
+        let step = ShellStep {
+            run_id: &request.run_id,
+            profile,
+            command,
+            directory: &self.workspace_root,
+            time_limit: Duration::from_millis(
+                request
+                    .deadline_unix_ms
+                    .saturating_sub(system_now_unix_ms())
+                    .max(1),
+            ),
         };
-        #[cfg(windows)]
-        let mut child = {
-            if profile != "powershell" {
-                return Err(format!(
-                    "unsupported shell profile on this platform: {profile}"
-                ));
-            }
-            Command::new("powershell.exe")
-                .args([
-                    "-NoLogo",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    command,
-                ])
-                .current_dir(&self.workspace_root)
-                .stdin(Stdio::null())
-                .stdout(Stdio::from(stdout))
-                .stderr(Stdio::from(stderr))
-                .spawn()
-                .map_err(|e| format!("start workflow shell: {e}"))?
-        };
-        loop {
-            if cancel.is_cancelled() || system_now_unix_ms() > request.deadline_unix_ms {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = fs::remove_file(&stdout_path);
-                let _ = fs::remove_file(&stderr_path);
-                return Ok(Self::failure(
-                    FailureClass::Timeout,
-                    "workflow shell was cancelled or timed out",
-                    false,
-                ));
-            }
-            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-                let read_bounded = |path: &Path| -> Result<String, String> {
-                    let file = File::open(path).map_err(|e| e.to_string())?;
-                    let mut bytes = Vec::new();
-                    file.take(512 * 1024)
-                        .read_to_end(&mut bytes)
-                        .map_err(|e| e.to_string())?;
-                    Ok(String::from_utf8_lossy(&bytes).to_string())
-                };
-                let stdout = read_bounded(&stdout_path)?;
-                let stderr = read_bounded(&stderr_path)?;
-                let _ = fs::remove_file(&stdout_path);
-                let _ = fs::remove_file(&stderr_path);
-                if !status.success() {
-                    return Ok(Self::failure(
-                        FailureClass::Permanent,
-                        format!("shell exited with {status}: {stderr}"),
-                        false,
-                    ));
-                }
-                return Ok(Self::success(
+        Ok(
+            match workflow_shell::run(&step, self.projector.clone(), cancel)? {
+                StepEnd::Exited {
+                    status,
+                    stdout,
+                    stderr,
+                } if status.success() => Self::success(
                     WorkflowValue::Json(
                         json!({"status": status.code(), "stdout": stdout, "stderr": stderr}),
                     ),
                     ResourceUsage::default(),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+                ),
+                StepEnd::Exited { status, stderr, .. } => Self::failure(
+                    FailureClass::Permanent,
+                    format!("shell exited with {status}: {stderr}"),
+                    false,
+                ),
+                StepEnd::Limit(breach) if breach.limit != ProcessLimitKind::Wall.as_str() => {
+                    Self::failure(FailureClass::Permanent, breach.describe(), false)
+                }
+                StepEnd::Cancelled | StepEnd::Limit(_) => Self::failure(
+                    FailureClass::Timeout,
+                    "workflow shell was cancelled or timed out",
+                    false,
+                ),
+            },
+        )
     }
 }
 
@@ -2453,7 +2402,9 @@ pub fn run_daemon_workflow_delivery(
 mod tests {
     use super::*;
     use crate::mcp_app_core::{HostActionKind, OAuthSecurityProvider};
+    use crate::process_table::{ExitStatus, ProcessExit};
     use crate::workflow_core::{workflow_core_fixtures, WorkflowRunStatus, WorkflowTrigger};
+    use std::time::Instant;
 
     struct TempDirectory(PathBuf);
 
@@ -2789,6 +2740,83 @@ mod tests {
         assert!(registrar.replace_batch(&rollback).is_err());
         registrar.remove_workflow("workflow-1").expect("disable");
         assert!(!registrar.read("workflow-1").unwrap().unwrap().enabled);
+    }
+
+    /// Runs a shell step that starts two long programs, one of them in the background.
+    /// Calls `once_started` when both run, and then expects an answer and nothing left.
+    fn end_of_a_shell_step(
+        limit: Duration,
+        once_started: impl FnOnce(&CancellationToken),
+    ) -> (NodeAdapterResult, ProcessExit) {
+        use crate::workflow_shell::tests as shell;
+
+        let directory = TempDirectory::new("shell-step");
+        let executor = ProductionWorkflowNodeExecutor::new(
+            &directory.0,
+            Arc::new(InMemoryWorkflowApprovalBroker::default()),
+        )
+        .expect("executor");
+        let mut node = workflow_core_fixtures().remove(0).workflow.nodes.remove(0);
+        node.kind = WorkflowNodeKind::Shell {
+            shell_profile: shell::PROFILE.to_string(),
+        };
+        let request = NodeExecutionRequest {
+            run_id: "run-1".to_string(),
+            workflow_id: "workflow-1".to_string(),
+            node,
+            inputs: BTreeMap::from([(
+                "command".to_string(),
+                WorkflowValue::String(shell::TWO_PROGRAMS.to_string()),
+            )]),
+            secrets: BTreeMap::new(),
+            attempt: 1,
+            deadline_unix_ms: system_now_unix_ms() + limit.as_millis() as u64,
+            idempotency_key: None,
+        };
+        let cancel = CancellationToken::new();
+        let begun = Instant::now();
+        let answer = std::thread::scope(|scope| {
+            let step = scope.spawn(|| executor.execute(request, &cancel));
+            let programs = shell::wait_for_programs(&executor.workspace_root, 3);
+            once_started(&cancel);
+            let answer = step.join().unwrap().expect("an answer");
+            shell::check_that_none_is_left(&programs);
+            answer
+        });
+        assert!(begun.elapsed() < Duration::from_secs(28), "it waited");
+        let row = shell::rows(&directory.0.join(DATABASE_FILE)).remove(0);
+        (answer, row.exit.expect("the row is closed"))
+    }
+
+    #[test]
+    fn cancelling_a_shell_step_ends_everything_it_started() {
+        let (answer, exit) =
+            end_of_a_shell_step(Duration::from_secs(60), CancellationToken::cancel);
+        assert!(
+            matches!(&answer, NodeAdapterResult::Failed { .. }),
+            "{answer:?}"
+        );
+        assert_eq!(exit.status, ExitStatus::Cancelled);
+    }
+
+    #[test]
+    fn a_shell_step_over_its_time_limit_ends_everything_it_started() {
+        // PowerShell takes its time to start.
+        let limit = Duration::from_secs(if cfg!(windows) { 15 } else { 5 });
+        let (answer, exit) = end_of_a_shell_step(limit, |_| {});
+        assert!(
+            matches!(
+                &answer,
+                NodeAdapterResult::Failed {
+                    class: FailureClass::Timeout,
+                    ..
+                }
+            ),
+            "{answer:?}"
+        );
+        assert_eq!(exit.status, ExitStatus::LimitExceeded);
+        let breach = exit.breach.expect("which limit it was");
+        assert_eq!(breach.limit, ProcessLimitKind::Wall.as_str());
     }
 
     #[test]
