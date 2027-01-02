@@ -7,7 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AppSide } from "./appSide.mjs";
+import { AppSide, keepsModels } from "./appSide.mjs";
 import { AppWindow, MODELS } from "./appWindow.mjs";
 import { startModel, startSite } from "./fixtures.mjs";
 import { until } from "./wait.mjs";
@@ -67,7 +67,7 @@ export class Stage {
       stage.app = new AppSide({ program, home: stage.home, data: driver.data });
       stage.site = await startSite();
       stage.model = await startModel();
-      stage.window = new AppWindow(stage.app, { models: MODELS, address: stage.model.url });
+      stage.window = new AppWindow(stage.app, { models: MODELS, address: stage.model.url, ownModels: keepsModels() });
       // Somebody may have ended the run meanwhile.
       if (Stage.over) throw new Error("The run was ended");
       stage.browser = new driver(found, stage.app);

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { bridgeFacts, desktopRecipe, filesFor } from "./lib/browserAcceptance/appSide.mjs";
+import { bridgeFacts, desktopRecipe, filesFor, keepsModels } from "./lib/browserAcceptance/appSide.mjs";
+import { hasOwnModels } from "./lib/browserAcceptance/appWindow.mjs";
 import { findChromium } from "./lib/browserAcceptance/chromium.mjs";
 import { findFirefox } from "./lib/browserAcceptance/firefox.mjs";
 import { startModel, startSite, wordOf } from "./lib/browserAcceptance/fixtures.mjs";
@@ -21,6 +22,7 @@ const parse = (...argv) => parseArguments(argv, IDS);
 
 const passed = (id) => ({ id, outcome: OUTCOME.Passed, seconds: 1 });
 const failed = (id) => ({ id, outcome: OUTCOME.Failed, reason: "it broke", seconds: 1 });
+const without = (id) => ({ id, outcome: OUTCOME.Missing, reason: "the app has no such thing", seconds: 0 });
 const skipped = (id) => ({ id, outcome: OUTCOME.Skipped, reason: "needs hands", seconds: 0 });
 const tried = (browser, ...scenarios) => ({ browser, version: "1.0", outcome: outcomeOf(scenarios), scenarios });
 const missing = (browser) => ({ browser, version: null, outcome: OUTCOME.Missing, reason: "it is not installed here", scenarios: [] });
@@ -63,6 +65,28 @@ test("a skipped scenario is neither a pass nor a failure", () => {
   assert.equal(verdict(safari, ["safari"]).result, OUTCOME.Failed);
 });
 
+test("a scenario that the app has nothing for is not available, and no pass either", () => {
+  assert.equal(outcomeOf([without("a")]), OUTCOME.Skipped);
+  assert.equal(outcomeOf([without("a"), passed("b")]), OUTCOME.Passed);
+  const only = [tried("chrome", without("a"))];
+  assert.equal(EXIT_CODE[verdict(only).result], 3);
+  assert.deepEqual(verdict(only, ["chrome"]).problems, ["Chrome is required and passed nothing: no scenario could be tried"]);
+  const report = { browsers: [tried("chrome", without("a"), passed("b"))], scenarios: [{ id: "a", area: "model" }, { id: "b", area: "model" }], problems: [], result: OUTCOME.Passed };
+  const shown = textReport(report).split("\n");
+  assert.ok(shown.includes("model  a         NOT AVAILABLE"));
+  assert.ok(shown.includes("Chrome 1.0: PASSED: 1 passed, 0 failed, 0 skipped, 1 not available"));
+  assert.ok(shown.includes("NOT AVAILABLE Chrome a: the app has no such thing"));
+});
+
+test("finds out whether the app keeps a model for each chat as its extension does", () => {
+  assert.equal(hasOwnModels("export interface ChatModelChoice {\n  effort: EffortLevel | null;\n}"), false);
+  assert.equal(hasOwnModels("export interface ChatModelChoice {\n  own: boolean;\n}"), true);
+  // The extension asks for it since the app tells it. If only one of them is found
+  // here, the scenarios would be left out without a reason.
+  assert.equal(keepsModels(), /\bchoice\.own\b/.test(text("extensions/little-monkey-chrome/model-choice.js")));
+  assert.ok(SCENARIOS.filter(({ app }) => app === "ownModels").length >= 2);
+});
+
 test("one failure fails the run, whatever else passed", () => {
   const { result, problems } = verdict([tried("chrome", passed("a"), passed("b")), tried("firefox", failed("a"), passed("b"))]);
   assert.equal(EXIT_CODE[result], 1);
@@ -77,7 +101,7 @@ test("the report names every outcome with its reason", () => {
   const shown = textReport(report);
   assert.match(shown, /^Area +Scenario +Chrome +Edge +Safari$/m);
   assert.match(shown, /^tabs +b +FAILED +NOT AVAILABLE +SKIPPED$/m);
-  for (const line of ["Chrome 1.0: FAILED: 1 passed, 1 failed, 0 skipped", "Edge: NOT AVAILABLE: it is not installed here", "FAILED Chrome b: it broke", "SKIPPED Safari b: needs hands", "Result: FAILED"]) {
+  for (const line of ["Chrome 1.0: FAILED: 1 passed, 1 failed, 0 skipped, 0 not available", "Edge: NOT AVAILABLE: it is not installed here", "FAILED Chrome b: it broke", "SKIPPED Safari b: needs hands", "Result: FAILED"]) {
     assert.ok(shown.split("\n").includes(line), line);
   }
   const page = markdownReport(report);
@@ -129,9 +153,10 @@ test("there are scenarios for each of the five areas, and the docs describe them
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual([...new Set(SCENARIOS.map(({ area }) => area))], ["connection", "permissions", "model", "tabs", "reconnection"]);
   const docs = text("docs/browser-acceptance.md");
-  for (const { id, needs } of SCENARIOS) {
+  for (const { id, needs, app } of SCENARIOS) {
     assert.ok(docs.includes(`\`${id}\``), `docs/browser-acceptance.md does not describe ${id}`);
     assert.ok(needs === undefined || needs === "hands", `${id} needs ${needs}, which no driver knows`);
+    assert.ok(app === undefined || app === "ownModels", `${id} needs ${app} of the app, which nobody looks up`);
   }
 });
 
@@ -180,6 +205,16 @@ test("the website counts each press, and the model goes on after the steps that 
   assert.equal((await ask(question, result)).tool_calls[0].function.arguments.action, "click");
   assert.equal((await ask(question, result, result)).content, "Done with apple");
   assert.deepEqual(model.results("apple"), [{ tab: 7 }, { tab: 7 }]);
+
+  // Neither has an answer before both were asked.
+  model.together("cherry", "damson");
+  let answered = false;
+  const early = ask({ role: "user", content: "cherry" }).then((said) => { answered = true; return said; });
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(answered, false);
+  assert.equal((await ask({ role: "user", content: "damson" })).content, "Done with damson");
+  assert.equal((await early).content, "Done with cherry");
+  assert.deepEqual(model.askedFor("cherry"), ["first"]);
 });
 
 test("the check in CI requires the three browsers that its runner has", () => {

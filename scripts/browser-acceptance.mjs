@@ -11,6 +11,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { keepsModels } from "./lib/browserAcceptance/appSide.mjs";
 import { Chromium, findChromium } from "./lib/browserAcceptance/chromium.mjs";
 import { Firefox, findFirefox } from "./lib/browserAcceptance/firefox.mjs";
 import { EXIT_CODE, OUTCOME, USAGE, UsageError, markdownReport, outcomeOf, parseArguments, problemsOf, resultOf, shortReason, textReport } from "./lib/browserAcceptance/results.mjs";
@@ -19,6 +20,10 @@ import { SCENARIOS } from "./lib/browserAcceptance/scenarios.mjs";
 import { Stage } from "./lib/browserAcceptance/stage.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+/** What a scenario can need of the app, and why it is not available without it. */
+const APP = {
+  ownModels: { has: keepsModels, without: "this app has one choice of model for all chats" },
+};
 /** What a report does not tell. */
 const FOLDERS = [ROOT, tmpdir(), homedir()];
 const DRIVERS = {
@@ -59,6 +64,8 @@ class Slots {
 async function tryScenario(scenario, { driver, found, program, keep }) {
   const started = Date.now();
   const result = (outcome, reason) => ({ id: scenario.id, outcome, ...(reason ? { reason } : {}), seconds: Math.round((Date.now() - started) / 100) / 10 });
+  const part = APP[scenario.app];
+  if (part && !part.has()) return result(OUTCOME.Missing, part.without);
   if (scenario.needs === "hands" && driver.withoutHands) return result(OUTCOME.Skipped, driver.withoutHands);
   let stage, error;
   try {

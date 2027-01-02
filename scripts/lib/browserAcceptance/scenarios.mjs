@@ -4,6 +4,8 @@
  *
  * `needs: "hands"` says that somebody has to press something in the browser. A
  * driver that cannot do that leaves those out, and the report says so.
+ * `app: "ownModels"` says that the app has to keep a model for each chat. One that
+ * does not cannot be tried, and the scenario is not available then.
  */
 import assert from "node:assert/strict";
 
@@ -24,23 +26,31 @@ const done = ({ error, ok }, what) => {
   return ok;
 };
 
-/** Which model a panel offers and shows. */
+/** Which model a panel offers and shows, and whether it is just the app's. */
 const choiceIn = (chat) => chat.page.evaluate(() => {
   const list = document.querySelector("#model");
   const effort = document.querySelector("#effort");
   return {
     groups: [...list.querySelectorAll("optgroup")].map((group) => [group.label, [...group.children].map(({ textContent }) => textContent)]),
     model: list.selectedOptions[0]?.textContent,
+    follows: list.value === "",
     efforts: effort.checkVisibility() ? [...effort.options].map(({ value }) => value) : null,
   };
 });
 
 /**
- * What the choice in one tab's chat means for another tab's, which is only
- * checked here. The app has one choice for all its chats, so the other one has it
- * too. Once each chat keeps its own, this is the place that has to say so, with
- * `Panels.choice` in appWindow.mjs.
+ * Picks in a list of the panel: "model" or "effort". Such a list is drawn by the
+ * system, not by the page, so nobody can press a line of it from here. The event
+ * is the one that a choice causes.
  */
+const pick = (chat, id, value) => chat.page.evaluate((name, wanted) => {
+  const list = document.getElementById(name);
+  list.value = wanted;
+  list.dispatchEvent(new Event("change", { bubbles: true }));
+}, id, value);
+
+/** For an app that has one choice for all its chats: the other tab's chat has it
+ * too. `own-model` and `app-model` are for one that keeps a model for each. */
 async function otherTabsModel(stage, { first, picked }) {
   const { browser, site, model } = stage;
   const other = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
@@ -219,26 +229,19 @@ export const SCENARIOS = [
       const tab = await browser.open(site.url(ONE, "/a"));
       const chat = await stage.chatBeside(tab);
       const choice = () => choiceIn(chat);
-      // A list of choices is drawn by the system, not by the page, so nobody can
-      // press one of them from here. The event is the one that a choice causes.
-      const pick = (id, value) => chat.page.evaluate((name, wanted) => {
-        const list = document.getElementById(name);
-        list.value = wanted;
-        list.dispatchEvent(new Event("change", { bubbles: true }));
-      }, id, value);
-      await until("the list of models", async () => (await choice()).model === "first");
+      await until("the list of models", async () => /\bfirst\b/.test((await choice()).model));
       assert.deepEqual((await choice()).groups, [["Ollama · on this computer", ["first", "second"]], ["OpenAI · in the cloud", ["third"]]]);
 
       await chat.ask("apple");
       assert.equal(model.requests.at(-1).model, "first");
 
-      await pick("model", "provider:openai:third");
+      await pick(chat, "model", "provider:openai:third");
       await until("the levels of effort", async () => (await choice()).efforts?.join() === ",low,medium,high");
-      await pick("effort", "high");
-      await until("the effort in the app", () => window.panels.effort === "high");
+      await pick(chat, "effort", "high");
+      await until("the effort in the app", () => window.choiceOf("apple").effort === "high");
 
-      await pick("model", "ollama:second");
-      await until("the other model in the app", () => window.panels.model === "ollama:second");
+      await pick(chat, "model", "ollama:second");
+      await until("the other model in the app", () => window.choiceOf("apple").model === "ollama:second");
       await until("the other model in the panel", async () => {
         const { model: name, efforts } = await choice();
         return name === "second" && efforts === null;
@@ -246,7 +249,81 @@ export const SCENARIOS = [
       await chat.ask("banana");
       assert.equal(model.requests.at(-1).model, "second");
       assert.deepEqual(window.heard("model").map(({ choice: key }) => key), ["provider:openai:third", "ollama:second"]);
-      await otherTabsModel(stage, { first: chat, picked: "second" });
+      if (!window.panels.ownModels) await otherTabsModel(stage, { first: chat, picked: "second" });
+    },
+  },
+  {
+    id: "own-model",
+    area: "model",
+    needs: "hands",
+    app: "ownModels",
+    title: "Two tabs in two windows have two models that answer at the same time, and the app keeps its own",
+    async run(stage) {
+      const { browser, site, model, window } = stage;
+      await window.open();
+      const first = await stage.chatBeside(await browser.open(site.url(ONE, "/a")));
+      const second = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
+      const shows = (chat, name, follows) => until(`${name} in a panel`, async () => {
+        const now = await choiceIn(chat);
+        return now.follows === follows && new RegExp(`\\b${name}\\b`).test(now.model);
+      });
+      await shows(first, "first", true);
+      await shows(second, "first", true);
+
+      // Before the first message there is no chat yet that could keep it.
+      await pick(first, "model", "ollama:second");
+      await shows(first, "second", false);
+      model.on("apple", { action: "read" });
+      model.on("banana", { action: "read" });
+      model.together("apple", "banana");
+      const [[one], [two]] = await Promise.all([first.ask("apple"), second.ask("banana")]);
+      assert.deepEqual(model.askedFor("apple"), ["second"], "The chat was not answered by its own model");
+      assert.deepEqual(model.askedFor("banana"), ["first"], "The other chat was not answered by the app's model");
+      assert.ok(one.text.includes(wordOf(ONE, "/a")) && two.text.includes(wordOf(TWO, "/b")), "A chat has read another tab than its own");
+
+      await pick(second, "model", "provider:openai:third");
+      await until("the levels of effort", async () => (await choiceIn(second)).efforts?.join() === ",low,medium,high");
+      await pick(second, "effort", "high");
+      await until("the effort in the app", () => window.choiceOf("banana").effort === "high");
+      await shows(first, "second", false);
+      assert.equal((await choiceIn(first)).efforts, null, "The effort of one chat is shown in another");
+      assert.deepEqual(window.panels.app, { model: "ollama:first", effort: null }, "A choice in a panel has changed the app's own");
+      await first.ask("cherry");
+      assert.deepEqual(model.askedFor("cherry"), ["second"], "The chat has lost its model");
+    },
+  },
+  {
+    id: "app-model",
+    area: "model",
+    needs: "hands",
+    app: "ownModels",
+    title: "A chat without a choice follows the app to another model, and one with its own only after it is set back",
+    async run(stage) {
+      const { browser, site, model, window } = stage;
+      await window.open();
+      const own = await stage.chatBeside(await browser.open(site.url(ONE, "/a")));
+      const follower = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
+      await until("the list of models", async () => (await choiceIn(own)).follows);
+      // The same as the app's, and still a choice.
+      await pick(own, "model", "ollama:first");
+      await until("the chat's own model", async () => !(await choiceIn(own)).follows);
+      await own.ask("apple");
+
+      window.panels.chooseInApp("ollama:second");
+      await until("the app's new model beside the other tab", async () => {
+        const { model: name, follows } = await choiceIn(follower);
+        return follows && /\bsecond\b/.test(name);
+      });
+      assert.equal((await choiceIn(own)).model, "first");
+      await Promise.all([own.ask("banana"), follower.ask("cherry")]);
+      assert.deepEqual(model.askedFor("banana"), ["first"], "The chat's own model went away with the app's");
+      assert.deepEqual(model.askedFor("cherry"), ["second"], "The chat does not follow the app");
+
+      await pick(own, "model", "");
+      await until("the app's model in the panel", async () => (await choiceIn(own)).follows);
+      assert.equal(window.heard("model").at(-1).choice, null);
+      await own.ask("damson");
+      assert.deepEqual(model.askedFor("damson"), ["second"], "The chat does not follow the app again");
     },
   },
   {

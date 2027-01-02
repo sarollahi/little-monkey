@@ -107,6 +107,7 @@ function readRequest({ messages }) {
 export async function startModel() {
   const requests = [];
   const plans = new Map();
+  const meetings = new Map();
   const { server, port } = await listen(async (request, response) => {
     const json = (value) => {
       response.writeHead(200, { "content-type": "application/json" });
@@ -120,6 +121,7 @@ export async function startModel() {
     const asked = JSON.parse(await body(request));
     const { text, added, results } = readRequest(asked);
     requests.push({ model: asked.model, text, added, results });
+    await [...meetings].find(([word]) => text.includes(word))?.[1]();
     const steps = [...plans].find(([word]) => text.includes(word))?.[1] ?? [];
     const step = steps[results.length];
     const message = step
@@ -138,6 +140,22 @@ export async function startModel() {
     on(word, ...steps) {
       plans.set(word, steps);
     },
+    /** Answers a question with one of these words only when all of them were asked,
+     * so that the turns run at the same time for certain. */
+    together(...words) {
+      const missing = new Set(words);
+      let go;
+      const all = new Promise((done) => { go = done; });
+      for (const word of words) {
+        meetings.set(word, () => {
+          missing.delete(word);
+          if (!missing.size) go();
+          return all;
+        });
+      }
+    },
+    /** The models that were asked the question with `word`. */
+    askedFor: (word) => [...new Set(requests.filter(({ text }) => text.includes(word)).map(({ model }) => model))],
     /** What came of the steps for the question that contains `word`. */
     results: (word) => requests.findLast(({ text }) => text.includes(word))?.results ?? [],
     close: () => close(server),

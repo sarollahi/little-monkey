@@ -5,6 +5,8 @@
  * does the same steps, so that the suite never agrees with a window that is not
  * there any more.
  */
+import { readFileSync } from "node:fs";
+
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -33,9 +35,12 @@ import { useBrowserPanels } from "../../src/lib/browserPanel";
 import { useMessageQueueStore } from "../../src/store/messageQueueStore";
 import { useModelStore } from "../../src/store/modelStore";
 import { useSessionStore } from "../../src/store/sessionStore";
-import { MODELS, Panels } from "../../scripts/lib/browserAcceptance/appWindow.mjs";
+import { MODELS, Panels, hasOwnModels } from "../../scripts/lib/browserAcceptance/appWindow.mjs";
 
 const SCOPE = { id: "6f1c1a5e-3d0e-4a53-9f0c-0f5f3a1b2c3d", tab: 7 };
+
+/** Whether the app keeps a model for each chat, as the suite finds it out. */
+const OWN = hasOwnModels(readFileSync("src/lib/chatModels.ts", "utf8"));
 
 /** The stand-in, with the same answers to `bind`. */
 let standIn;
@@ -60,6 +65,7 @@ beforeEach(async () => {
   await act(async () => {});
   standIn = new Panels({
     models: MODELS,
+    ownModels: OWN,
     bind: (_, scope) => {
       if (tauri.refuse) throw new Error(tauri.refuse);
       bound.push(scope);
@@ -99,6 +105,8 @@ function same() {
 it("offers the same models, and takes a choice in the same way", async () => {
   await both({ op: "open" });
   expect(tauri.views.p.choice.models).toHaveLength(3);
+  // Without that, the suite would leave scenarios out that it can try.
+  expect("own" in tauri.views.p.choice).toBe(OWN);
   await both({ op: "model", choice: "ollama:second" });
   await both({ op: "model", choice: "provider:openai:third" });
   await both({ op: "effort", choice: "high" });
@@ -110,13 +118,51 @@ it("offers the same models, and takes a choice in the same way", async () => {
   expect(tauri.views.p.failed).toBeTruthy();
 });
 
-it("has one choice for the chats of all panels", async () => {
+it.skipIf(OWN)("has one choice for the chats of all panels", async () => {
   await both({ op: "open" });
   await both({ op: "send", text: "apple" });
   await both({ op: "open", panel: "q" });
   await both({ op: "model", panel: "q", chat: null, choice: "ollama:second" });
   expect(tauri.views.p.choice.model).toBe("ollama:second");
   expect(tauri.views.q.choice.model).toBe("ollama:second");
+});
+
+it.runIf(OWN)("keeps a choice for each chat, also before the chat has begun", async () => {
+  await both({ op: "open" });
+  await both({ op: "open", panel: "q" });
+  await both({ op: "model", choice: "ollama:second" });
+  await both({ op: "send", text: "apple" });
+  expect(tauri.views.p.choice).toMatchObject({ model: "ollama:second", own: true });
+  expect(tauri.views.q.choice).toMatchObject({ model: "ollama:first", own: false });
+  await both({ op: "model", panel: "q", chat: null, choice: "provider:openai:third" });
+  await both({ op: "effort", panel: "q", chat: null, choice: "high" });
+  expect(tauri.views.p.choice).toMatchObject({ model: "ollama:second", effort: null });
+  // Why a choice did not work is told where it was made.
+  await both({ op: "model", choice: "ollama:gone" });
+  expect(tauri.views.p.failed).toBeTruthy();
+  expect(tauri.views.q.failed).toBe(null);
+  await both({ op: "close", panel: "q" });
+  await both({ op: "open", panel: "q" });
+  expect(tauri.views.q.choice.own).toBe(false);
+});
+
+it.runIf(OWN)("follows the app until a chat has its own choice, and again once that is taken back", async () => {
+  await both({ op: "send", text: "apple" });
+  const app = async (key, name) => {
+    await act(async () => {
+      useModelStore.setState({ activeOllamaModel: name });
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    standIn.chooseInApp(key);
+    same();
+  };
+  await app("ollama:second", "second");
+  expect(tauri.views.p.choice).toMatchObject({ model: "ollama:second", own: false });
+  await both({ op: "model", choice: "ollama:second" });
+  await app("ollama:first", "first");
+  expect(tauri.views.p.choice).toMatchObject({ model: "ollama:second", own: true, app: { name: "first", where: "local" } });
+  await both({ op: "model", choice: null });
+  expect(tauri.views.p.choice).toMatchObject({ model: "ollama:first", own: false });
 });
 
 it("begins a chat with a message, and connects it to the tab first", async () => {

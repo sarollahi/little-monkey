@@ -21,37 +21,66 @@ export const MODELS = [
   { key: "provider:openai:third", name: "third", where: "cloud", group: "OpenAI", efforts: ["low", "medium", "high"] },
 ];
 
+/** Whether an app with this chatModels.ts keeps a model for each chat. Before that,
+ * all chats had one choice, and the app did not tell the panels about `own`. */
+export const hasOwnModels = (source) => /^ {2}own: boolean;$/m.test(source);
+
 /** What the panels show, and what a step in one of them changes. No files and no
  * programs, so that a test can hold it against the app's own code. */
 export class Panels {
   /**
    * `models` are like {@link MODELS}: with `efforts` where the model can be told how
-   * long to think. `bind` connects a chat to a
-   * tab or throws, `unbind` ends that, and `send` has a chat answered.
+   * long to think. `bind` connects a chat to a tab or throws, `unbind` ends that,
+   * and `send` has a chat answered. `ownModels` is {@link hasOwnModels}.
    */
-  constructor({ models, bind, unbind, send }) {
-    Object.assign(this, { models, bind, unbind, send });
-    this.model = models[0].key;
-    this.effort = null;
-    this.failed = null;
+  constructor({ models, bind, unbind, send, ownModels }) {
+    Object.assign(this, { models, bind, unbind, send, ownModels });
+    this.chooseInApp(models[0].key);
+    /** For each panel, or for all of them where they share the choice. */
+    this.failures = new Map();
     this.chats = new Map();
     this.open = new Map();
+    /** What was chosen in a panel that has no chat yet. */
+    this.chosen = new Map();
   }
 
-  chosen() {
-    return this.models.find(({ key }) => key === this.model);
+  /** As the user does it in the app's window. */
+  chooseInApp(model, effort = null) {
+    this.app = { model, effort };
+  }
+
+  /** The chat's own choice, or null while it follows the app. */
+  ownOf(panel, id) {
+    return (id ? this.chats.get(id)?.own : this.chosen.get(panel)) ?? null;
+  }
+
+  keep(panel, known, own) {
+    if (!this.ownModels) this.app = own;
+    else if (known) known.own = own;
+    else if (own) this.chosen.set(panel, own);
+    else this.chosen.delete(panel);
+  }
+
+  /** The model that answers with that choice. */
+  modelOf(own) {
+    return this.models.find(({ key }) => key === (own ?? this.app).model);
   }
 
   carryOut({ panel, op, chat, text, scope, choice }) {
     const known = (chat && this.chats.get(chat)) || null;
     if (op === "close") {
       this.open.delete(panel);
+      this.chosen.delete(panel);
+      if (this.ownModels) this.failures.delete(panel);
       return;
     }
     this.open.set(panel, chat ?? null);
-    this.failed = null;
+    const place = this.ownModels ? panel : "";
+    this.failures.delete(place);
+    const own = this.ownOf(panel, known?.id);
     if (op === "send" && text?.trim()) {
-      const target = known ?? { id: randomUUID(), messages: [], working: false, failed: null };
+      const target = known ?? { id: randomUUID(), messages: [], working: false, failed: null, own };
+      this.chosen.delete(panel);
       this.chats.set(target.id, target);
       this.open.set(panel, target.id);
       target.failed = null;
@@ -66,32 +95,37 @@ export class Panels {
       this.send(target);
     } else if (op === "detach" && known) {
       this.unbind(known.id);
-    } else if (op === "model" && choice) {
-      if (this.models.some(({ key }) => key === choice)) this.model = choice;
-      else this.failed = "This model is not available any more";
-      this.effort = null;
+    } else if (op === "model") {
+      if (this.models.some(({ key }) => key === choice)) this.keep(panel, known, { model: choice, effort: null });
+      else if (choice) this.failures.set(place, "This model is not available any more");
+      else if (this.ownModels) this.keep(panel, known, null);
     } else if (op === "effort") {
-      if (!choice || this.chosen().efforts?.includes(choice)) this.effort = choice ?? null;
+      const { key, efforts } = this.modelOf(own);
+      if (!choice || efforts?.includes(choice)) this.keep(panel, known, { model: key, effort: choice ?? null });
     }
   }
 
-  /** All chats share it, so it is the same in each panel. */
-  choice() {
+  /** What a panel shows about the model that answers there. */
+  choice(own) {
+    const { key, efforts = [] } = this.modelOf(own);
+    const { name, where } = this.modelOf(null);
     return {
-      models: this.models.map(({ key, name, where, group }) => ({ key, name, where, group })),
-      model: this.model,
+      models: this.models.map((model) => ({ key: model.key, name: model.name, where: model.where, group: model.group })),
+      model: key,
       loading: false,
-      efforts: this.chosen().efforts ?? [],
-      effort: this.effort,
+      efforts,
+      effort: (own ?? this.app).effort,
+      ...(this.ownModels ? { own: own !== null, app: { name, where } } : {}),
     };
   }
 
   views() {
-    return Object.fromEntries([...this.open].map(([panel, id]) => [panel, { ...this.view(id), choice: this.choice() }]));
+    return Object.fromEntries([...this.open].map(([panel, id]) =>
+      [panel, { ...this.view(id, this.failures.get(this.ownModels ? panel : "") ?? null), choice: this.choice(this.ownOf(panel, id)) }]));
   }
 
-  view(id) {
-    if (id === null) return { chat: null, title: "", messages: [], working: false, activity: "", asks: false, failed: this.failed };
+  view(id, failed) {
+    if (id === null) return { chat: null, title: "", messages: [], working: false, activity: "", asks: false, failed };
     const chat = this.chats.get(id);
     if (!chat) return { chat: id, gone: true };
     return {
@@ -102,14 +136,15 @@ export class Panels {
       activity: "",
       asks: false,
       approval: null,
-      failed: chat.failed ?? this.failed,
+      failed: chat.failed ?? failed,
     };
   }
 }
 
 export class AppWindow {
-  /** `app` is the {@link AppSide}, and `address` where the models answer. */
-  constructor(app, { models, address }) {
+  /** `app` is the {@link AppSide}, `address` is where the models answer, and
+   * `ownModels` says whether each chat can have its own. */
+  constructor(app, { models, address, ownModels }) {
     Object.assign(this, { app, address });
     this.questions = join(app.directory, "questions");
     this.shown = join(app.directory, "panels.json");
@@ -121,6 +156,7 @@ export class AppWindow {
     this.turns = [];
     this.panels = new Panels({
       models,
+      ownModels,
       bind: (chat, scope) => this.bind(chat, scope),
       unbind: (chat) => this.unbind(chat),
       send: (chat) => this.answer(chat),
@@ -150,7 +186,7 @@ export class AppWindow {
       const history = chat.messages.slice(0, chat.messages.findLastIndex(({ role }) => role === "user"))
         .map(({ role, text: content }) => ({ role, content }));
       try {
-        const { name } = this.panels.chosen();
+        const { name } = this.panels.modelOf(chat.own);
         const { status, final_message: said } = await this.app.turn({
           chat: chat.id, text, history, model: { name, url: this.address },
           decide: (question) => {
@@ -224,6 +260,11 @@ export class AppWindow {
   bindingOf(text) {
     const { id, tab } = read(this.note(this.chatOf(text)));
     return { id, tab };
+  }
+
+  /** What the app says about the model of that chat. */
+  choiceOf(text) {
+    return this.panels.choice(this.panels.chats.get(this.chatOf(text)).own);
   }
 
   /** What the panels have asked for with `op`, oldest first. */
