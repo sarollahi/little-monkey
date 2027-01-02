@@ -470,6 +470,8 @@ fn subagent_tool_definitions(profile: CliSubagentProfile) -> Vec<serde_json::Val
 /// What a subagent (`task`, `workflow`) may do, which is less than its turn.
 pub(crate) struct Subagent {
     profile: CliSubagentProfile,
+    /// Whether it may ask what the app is doing, as its turn may.
+    app_status: bool,
     /// The background commands it started, if it may start any.
     commands: Option<Arc<SubagentCommands>>,
 }
@@ -551,6 +553,9 @@ async fn execute_subagent_tool_call(
             checkpoint_id,
         )
         .await,
+        name if subagent.app_status && app_status_tool::NAMES.contains(&name) => {
+            app_status_tool::run(state, perms, name, &args).await
+        }
         other => Err(format!(
             "Tool \"{other}\" is unavailable to this {:?} subagent; subagents cannot use memory, network, MCP, plans, or further delegation.",
             profile
@@ -596,6 +601,9 @@ async fn run_subagent_turn(
     parent_mutated_files: &mut std::collections::HashSet<String>,
 ) -> String {
     let mut tools_vec = subagent_tool_definitions(profile);
+    if options.app_status {
+        tools_vec.extend(app_status_tool::definitions());
+    }
     tools_vec.retain(|tool| {
         tool["function"]["name"]
             .as_str()
@@ -607,6 +615,7 @@ async fn run_subagent_turn(
         && background_shell_tool::offer_to_subagent(&mut tools_vec, perms);
     let subagent = Subagent {
         profile,
+        app_status: options.app_status,
         commands: has_commands.then(Arc::default),
     };
     let report = run_subagent_rounds(
@@ -1923,7 +1932,7 @@ async fn execute_tool_call(
             )
             .and_then(|chat| serde_json::to_value(chat).map_err(|e| e.to_string())),
         },
-        name if options.beside_the_app && app_status_tool::NAMES.contains(&name) => {
+        name if options.app_status && app_status_tool::NAMES.contains(&name) => {
             app_status_tool::run(state, perms, name, &args).await
         }
         name if options.beside_the_app && app_work_tool::NAMES.contains(&name) => {
@@ -2761,8 +2770,10 @@ async fn run_tool_loop(
         tools_vec.extend(browser_panel_tool::definition(options.sees_pictures()));
         browser = begin_browser_turn(&options.chat_id).await?;
         tools_vec.extend(simulator_tool::definition());
-        tools_vec.extend(app_status_tool::definitions());
         tools_vec.extend(app_work_tool::definitions(options));
+    }
+    if options.app_status {
+        tools_vec.extend(app_status_tool::definitions());
     }
     if options.beside_the_app || !options.browser_sites.is_empty() {
         tools_vec.extend(chrome_tool::definition(
@@ -3660,12 +3671,15 @@ mod tests {
                 r#"{"description":"d","prompt":"p","profile":"explore"}"#,
             ),
             ("remember", r#"{"text":"x"}"#),
+            ("list_runs", "{}"),
+            ("shell_kill", r#"{"id":"x"}"#),
         ] {
             let content = execute_subagent_tool_call(
                 &state,
                 &mut perms,
                 &Subagent {
                     profile: CliSubagentProfile::Explore,
+                    app_status: false,
                     commands: None,
                 },
                 name,
@@ -3701,6 +3715,7 @@ mod tests {
             &mut perms,
             &Subagent {
                 profile: CliSubagentProfile::Code,
+                app_status: false,
                 commands: None,
             },
             "write_file",

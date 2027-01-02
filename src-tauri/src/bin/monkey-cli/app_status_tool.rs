@@ -1,5 +1,6 @@
 //! `list_runs`, `read_run` and `list_mcp_servers`: what the app itself is doing
-//! and has done, for a chat turn of the desktop app.
+//! and has done, for a chat turn of the desktop app, its subagents and the
+//! schedules that the user made.
 //!
 //! Read-only, and about facts only: states, times, tool names, errors, counts.
 //! What was asked and answered in a run is another chat's content, which a turn
@@ -20,6 +21,7 @@ use little_monkey_lib::run_protocol::{
 use little_monkey_lib::AppState;
 use serde_json::{json, Value};
 
+use crate::daemon::ledger::SharedLedger;
 use crate::daemon::store::{DaemonJob, DaemonPaths, DaemonStore};
 use crate::permission::TerminalPermissions;
 
@@ -41,6 +43,25 @@ const ACTIVE: [RunStatus; 5] = [
     RunStatus::Cancelling,
 ];
 const FAILED: [RunStatus; 2] = [RunStatus::Failed, RunStatus::NeedsReconciliation];
+
+/// Whether this process carries out a schedule.
+///
+/// Only the record of what queued the job can say so. A message, a web request or
+/// a GitHub event also starts a run that nobody watches, but there somebody else
+/// wrote what it works on, and must not learn from it what this app does.
+pub fn is_scheduled() -> bool {
+    std::env::var("LITTLE_MONKEY_DAEMON_JOB_ID").is_ok_and(|job| {
+        DaemonPaths::resolve().is_ok_and(|paths| was_scheduled(&paths, &job).unwrap_or(false))
+    })
+}
+
+fn was_scheduled(paths: &DaemonPaths, job: &str) -> Result<bool, String> {
+    let Some(trigger) = DaemonStore::open(paths)?.trigger_for_job(job)? else {
+        return Ok(false);
+    };
+    let trigger = SharedLedger::open(&paths.ledger_db)?.trigger(&trigger)?;
+    Ok(trigger.is_some_and(|trigger| trigger.kind == "cron"))
+}
 
 pub fn definitions() -> Vec<Value> {
     let tool = |name: &str, description: &str, properties: Value, required: Value| {
@@ -261,7 +282,7 @@ impl Runs {
             "covers": if self.folders.is_empty() {
                 "runs without a folder"
             } else {
-                "runs in the folders open in this chat"
+                "runs in the folders open here"
             },
             "runs": runs,
             "more": more,
