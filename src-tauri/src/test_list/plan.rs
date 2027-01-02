@@ -2,7 +2,7 @@
 //! a line for a shell.
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -13,7 +13,19 @@ use super::{Selection, TargetKind, TestCase, TestFile, TestGroup, Tool};
 
 /// Windows takes about 32,000 characters for a whole command. What does not fit is
 /// left out, which runs more than was asked for, and never less.
-const MAX_ARGUMENT_CHARS: usize = 20_000;
+pub(super) const MAX_ARGUMENT_CHARS: usize = 20_000;
+
+/// Where the command is going to run.
+pub(super) struct Host<'a> {
+    /// For what the tool writes.
+    pub report_dir: &'a Path,
+    /// Where programs are looked for, as in `PATH`.
+    pub search_path: OsString,
+    /// How many characters the names of files and tests may take.
+    pub room: usize,
+    /// No program can end another one there, not even one that it started.
+    pub cannot_end_others: bool,
+}
 
 #[derive(Debug)]
 pub(super) struct Plan {
@@ -36,13 +48,15 @@ pub(super) fn plan(
     root: &Path,
     group: &TestGroup,
     selection: &Selection,
-    report_dir: &Path,
+    host: &Host,
 ) -> Result<Plan, Problem> {
+    let report_dir = host.report_dir;
+    let program = |names: &[&str]| program(names, &host.search_path);
     let dir = match group.folder.as_str() {
         "" => root.to_path_buf(),
         folder => root.join(folder),
     };
-    let chosen = Chosen::new(group, selection);
+    let chosen = Chosen::new(group, selection, host.room);
     let absolute = |file: &TestFile| root.join(&file.path).into_os_string();
     let mut args: Vec<OsString> = Vec::new();
     let mut report = None;
@@ -57,8 +71,16 @@ pub(super) fn plan(
             args.push(start.into());
             if group.tool == Tool::Vitest {
                 args.extend(["run", "--reporter=json"].map(OsString::from));
+                if host.cannot_end_others {
+                    // Or it waits ten seconds for each of its processes to end.
+                    args.push("--pool=threads".into());
+                }
             } else {
                 args.push("--json".into());
+                if host.cannot_end_others {
+                    // Or it crashes when it ends its workers.
+                    args.push("--runInBand".into());
+                }
             }
             args.push(with_path("--outputFile=", &out));
             if let Some(names) = chosen.pattern() {
@@ -91,7 +113,7 @@ pub(super) fn plan(
             // Always by name: what Node finds by itself is not what is shown.
             args.extend(chosen.files.iter().map(|(file, _)| {
                 let below = file.path.strip_prefix(&group.folder).unwrap_or(&file.path);
-                node_file(below.trim_start_matches('/')).into()
+                node_file(&dir, below.trim_start_matches('/')).into()
             }));
             report = Some(out);
             program(&["node"])?
@@ -120,7 +142,7 @@ pub(super) fn plan(
             args.push(with_path("--rootdir=", &dir));
             args.extend(chosen.pytest_ids(root));
             report = Some(out);
-            python(root, &dir)?
+            python(root, &dir, &host.search_path)?
         }
         Tool::Go => {
             args.extend(["test", "-json"].map(OsString::from));
@@ -164,11 +186,12 @@ fn with_path(option: &str, path: &Path) -> OsString {
 /// The files to run, each with its chosen tests where those are not all of them.
 struct Chosen<'a> {
     tool: Tool,
+    room: usize,
     files: Vec<(&'a TestFile, Option<Vec<&'a TestCase>>)>,
 }
 
 impl<'a> Chosen<'a> {
-    fn new(group: &'a TestGroup, selection: &Selection) -> Self {
+    fn new(group: &'a TestGroup, selection: &Selection, room: usize) -> Self {
         let files = group
             .files
             .iter()
@@ -185,6 +208,7 @@ impl<'a> Chosen<'a> {
             .collect();
         Self {
             tool: group.tool,
+            room,
             files,
         }
     }
@@ -196,7 +220,7 @@ impl<'a> Chosen<'a> {
             .iter()
             .map(|(file, _)| file.path.len() + 80)
             .sum();
-        length <= MAX_ARGUMENT_CHARS
+        length <= self.room
     }
 
     /// One pattern for the names of the chosen tests, or nothing when whole files
@@ -227,7 +251,7 @@ impl<'a> Chosen<'a> {
             }
         }
         let length: usize = names.iter().map(|name| name.len() + 1).sum();
-        if names.is_empty() || length > MAX_ARGUMENT_CHARS {
+        if names.is_empty() || length > self.room {
             return None;
         }
         let names: Vec<String> = names.into_iter().collect();
@@ -251,7 +275,7 @@ impl<'a> Chosen<'a> {
             }
         }
         let length: usize = ids.iter().map(|id| id.len() + 3).sum();
-        if length <= MAX_ARGUMENT_CHARS {
+        if length <= self.room {
             return ids;
         }
         let paths: Vec<OsString> = self
@@ -313,12 +337,13 @@ fn cargo_args(chosen: &Chosen, everything: bool) -> Vec<OsString> {
         match target {
             TargetKind::Lib => args.push("--lib".into()),
             TargetKind::Bin(name) if name.is_empty() => args.push("--bins".into()),
-            TargetKind::Bin(name) => args.extend(["--bin".into(), name.into()]),
-            TargetKind::Test(name) => args.extend(["--test".into(), name.into()]),
+            // In one piece: a file can have a name like an option.
+            TargetKind::Bin(name) => args.push(format!("--bin={name}").into()),
+            TargetKind::Test(name) => args.push(format!("--test={name}").into()),
         }
     }
     let length: usize = names.iter().map(|name| name.len() + 1).sum();
-    if !whole_target && !names.is_empty() && length <= MAX_ARGUMENT_CHARS {
+    if !whole_target && !names.is_empty() && length <= chosen.room {
         args.extend(["--".into(), "--exact".into()]);
         args.extend(names.into_iter().map(OsString::from));
     }
@@ -334,12 +359,11 @@ fn installed(root: &Path, dir: &Path, package: &str, start: &str) -> Option<Path
 }
 
 /// A program by the first of its names that is on the path.
-fn program(names: &[&str]) -> Result<OsString, Problem> {
-    let paths = std::env::var_os("PATH").unwrap_or_default();
+fn program(names: &[&str], search_path: &OsStr) -> Result<OsString, Problem> {
     names
         .iter()
         .find_map(|name| {
-            std::env::split_paths(&paths)
+            std::env::split_paths(search_path)
                 .map(|folder| folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
                 .find(|path| path.is_file())
         })
@@ -348,7 +372,7 @@ fn program(names: &[&str]) -> Result<OsString, Problem> {
 }
 
 /// The Python of the project's own environment, or the one of this computer.
-fn python(root: &Path, dir: &Path) -> Result<OsString, Problem> {
+fn python(root: &Path, dir: &Path, search_path: &OsStr) -> Result<OsString, Problem> {
     // On Windows `python3` can be a stand-in that only opens the store.
     let (inside, names) = if cfg!(windows) {
         ("Scripts/python.exe", ["python", "python3"])
@@ -358,7 +382,10 @@ fn python(root: &Path, dir: &Path) -> Result<OsString, Problem> {
     folders_above(root, &dir.join("pytest.ini"))
         .flat_map(|folder| [".venv", "venv"].map(|name| folder.join(name).join(inside)))
         .find(|path| path.is_file())
-        .map_or_else(|| program(&names), |path| Ok(path.into_os_string()))
+        .map_or_else(
+            || program(&names, search_path),
+            |path| Ok(path.into_os_string()),
+        )
 }
 
 /// What the project's own scripts give Node besides `--test`, such as the loader that
@@ -418,10 +445,15 @@ fn node_flags(dir: &Path) -> Vec<String> {
     Vec::new()
 }
 
-/// Node takes the names of files for patterns, where `[id].test.js` is not itself, and
-/// one that starts with `-` for an option.
-fn node_file(path: &str) -> String {
-    let mut name = "./".to_string();
+/// Node takes the names of files for patterns, where `[id].test.js` is not itself. It
+/// runs each file by its path from `dir`, and takes one that starts with `-` for an
+/// option, whatever is put in front here, unless it gets the full path.
+fn node_file(dir: &Path, path: &str) -> String {
+    let (start, path) = match path.starts_with('-') {
+        true => ("", dir.join(path).to_string_lossy().into_owned()),
+        false => ("./", path.to_string()),
+    };
+    let mut name = start.to_string();
     for character in path.chars() {
         match character {
             '[' | '(' | '*' => name.extend(['[', character, ']']),
@@ -437,12 +469,17 @@ fn node_file(path: &str) -> String {
 /// each test.
 const NODE_REPORTER: &str = r#"
 import { resolve } from "node:path";
+import { inspect } from "node:util";
 
 export default async function* report(source) {
   const names = [];
   const printed = new Map();
   // What a file printed comes with its path as it was given, a result with the full one.
   const fileOf = (data) => data.file && resolve(data.file);
+  const compared = (cause, key) =>
+    cause?.code === "ERR_ASSERTION" && ["==", "strictEqual", "deepEqual", "deepStrictEqual"].includes(cause.operator)
+      ? inspect(cause[key]).slice(0, 2000)
+      : undefined;
   for await (const { type, data } of source) {
     if (type === "test:start") {
       names.length = data.nesting;
@@ -463,6 +500,8 @@ export default async function* report(source) {
         passed: type === "test:pass",
         skipped: data.skip !== undefined || data.todo !== undefined,
         message: error && String(cause?.stack ?? cause?.message ?? cause),
+        expected: compared(cause, "expected"),
+        actual: compared(cause, "actual"),
         printed: type === "test:fail" ? printed.get(fileOf(data)) : undefined,
       }) + "\n";
     }

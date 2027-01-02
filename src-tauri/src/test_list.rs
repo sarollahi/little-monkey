@@ -7,11 +7,16 @@
 //! without a shell. A model cannot reach these commands, for the same reason as
 //! those of [`crate::verify`]: their names do not start with `tool_`.
 //!
+//! What a model can reach is [`for_agents`]: the same list, and runs in the
+//! confinement of the agent's own commands. The runner's tools for it ask for
+//! permission first.
+//!
 //! What a tool reports ([`report`]) is matched with what was found. The tool is
 //! right where the two differ: a test that only it knows, such as one made in a
 //! loop, is added, and one that it says nothing about counts as not run.
 
 mod find;
+pub mod for_agents;
 mod plan;
 mod report;
 #[cfg(test)]
@@ -33,6 +38,8 @@ const TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const OUTPUT_CAP: usize = 16 * 1024 * 1024;
 /// How much of its output is shown when a tool ended without a report.
 const SHOWN_OUTPUT: usize = 8_000;
+/// No colors, which would only be in the way.
+const ENVIRONMENT: [(&str, &str); 2] = [("NO_COLOR", "1"), ("CARGO_TERM_COLOR", "never")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -54,6 +61,18 @@ impl Tool {
             Tool::Cargo => "cargo",
             Tool::Pytest => "pytest",
             Tool::Go => "go",
+        }
+    }
+
+    /// What it calls itself.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::Vitest => "Vitest",
+            Tool::Jest => "Jest",
+            Tool::Node => "Node.js",
+            Tool::Cargo => "Cargo",
+            Tool::Pytest => "pytest",
+            Tool::Go => "Go",
         }
     }
 }
@@ -175,6 +194,16 @@ pub struct Place {
 pub struct Failure {
     pub message: String,
     pub place: Option<Place>,
+    /// The panel shows the message, which says it too.
+    #[serde(skip)]
+    pub compared: Option<Compared>,
+}
+
+/// Two values that should have been the same, where the tool says which is which.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Compared {
+    pub expected: String,
+    pub actual: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -276,22 +305,15 @@ async fn run(
     let selection = Selection::new(&mut group, chosen)?;
 
     let report_dir = ReportDir::new()?;
-    let plan = match plan::plan(root, &group, &selection, report_dir.path()) {
+    let host = plan::Host {
+        report_dir: report_dir.path(),
+        search_path: std::env::var_os("PATH").unwrap_or_default(),
+        room: plan::MAX_ARGUMENT_CHARS,
+        cannot_end_others: false,
+    };
+    let plan = match plan::plan(root, &group, &selection, &host) {
         Ok(plan) => plan,
-        Err(problem) => {
-            let (ended, detail) = match problem {
-                plan::Problem::NotInstalled => (Ended::NotInstalled, None),
-                plan::Problem::NoProgram(name) => (Ended::NoProgram, Some(name)),
-                plan::Problem::Other(message) => (Ended::Failed, Some(message)),
-            };
-            return Ok(RunReport {
-                group,
-                files: Vec::new(),
-                ended,
-                detail,
-                duration_ms: 0,
-            });
-        }
+        Err(problem) => return Ok(RunReport::of_problem(group, problem)),
     };
     let result = run_prepared(
         state,
@@ -299,7 +321,7 @@ async fn run(
             program: plan.program,
             args: plan.args,
             dir: &plan.dir,
-            env: &[("NO_COLOR", "1"), ("CARGO_TERM_COLOR", "never")],
+            env: &ENVIRONMENT,
             timeout: TIMEOUT,
             output_cap: OUTPUT_CAP,
             cancel_key: run_id,
@@ -318,13 +340,13 @@ async fn run(
                 (_, true) => Ended::TimedOut,
                 _ => Ended::Failed,
             };
-            return Ok(RunReport {
+            let detail = (ended == Ended::Failed).then_some(message);
+            return Ok(RunReport::without_results(
                 group,
-                files: Vec::new(),
                 ended,
-                detail: (ended == Ended::Failed).then_some(message),
+                detail,
                 duration_ms,
-            });
+            ));
         }
     };
 
@@ -335,14 +357,66 @@ async fn run(
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || {
+        let printed = Printed {
+            code: output.code,
+            stdout: output.stdout,
+            stderr: output.stderr,
+        };
+        RunReport::read(&root, group, &selection, written, &printed, duration_ms)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// What a tool left behind besides its report.
+struct Printed {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+impl RunReport {
+    fn without_results(
+        group: TestGroup,
+        ended: Ended,
+        detail: Option<String>,
+        duration_ms: u64,
+    ) -> Self {
+        Self {
+            group,
+            files: Vec::new(),
+            ended,
+            detail,
+            duration_ms,
+        }
+    }
+
+    fn of_problem(group: TestGroup, problem: plan::Problem) -> Self {
+        let (ended, detail) = match problem {
+            plan::Problem::NotInstalled => (Ended::NotInstalled, None),
+            plan::Problem::NoProgram(name) => (Ended::NoProgram, Some(name)),
+            plan::Problem::Other(message) => (Ended::Failed, Some(message)),
+        };
+        Self::without_results(group, ended, detail, 0)
+    }
+
+    /// Matches what the tool said with the tests that were to run.
+    fn read(
+        root: &Path,
+        mut group: TestGroup,
+        selection: &Selection,
+        written: Option<String>,
+        printed: &Printed,
+        duration_ms: u64,
+    ) -> Self {
         let parsed = report::parse(
-            &root,
+            root,
             &group,
             written.as_deref(),
-            &output.stdout,
-            &output.stderr,
+            &printed.stdout,
+            &printed.stderr,
         );
-        let files = report::merge(&mut group, &selection, parsed);
+        let files = report::merge(&mut group, selection, parsed);
         let explained = files.iter().any(|file| {
             file.failure.is_some()
                 || file
@@ -350,8 +424,8 @@ async fn run(
                     .values()
                     .any(|test| test.outcome == Outcome::Failed)
         });
-        let failed = output.code != Some(0) && !explained;
-        RunReport {
+        let failed = printed.code != Some(0) && !explained;
+        Self {
             group,
             files,
             ended: if failed {
@@ -359,12 +433,10 @@ async fn run(
             } else {
                 Ended::Finished
             },
-            detail: failed.then(|| shown_output(&output.stdout, &output.stderr)),
+            detail: failed.then(|| shown_output(&printed.stdout, &printed.stderr)),
             duration_ms,
         }
-    })
-    .await
-    .map_err(|error| error.to_string())
+    }
 }
 
 /// The end of what a tool printed, its errors last.

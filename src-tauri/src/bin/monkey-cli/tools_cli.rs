@@ -6,6 +6,8 @@
 //! `permission.rs` — since there's no window here to emit a
 //! `permission://request` event to.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::time::{Duration, SystemTime};
 
 use globset::GlobBuilder;
@@ -392,7 +394,7 @@ pub async fn run_shell(
         }
     };
 
-    let output = little_monkey_lib::workspace_shell::run_to_output(
+    let command = Box::pin(little_monkey_lib::workspace_shell::run_to_output(
         &workspace_root,
         &cwd_path,
         command,
@@ -404,9 +406,8 @@ pub async fn run_shell(
         // are what apply — the same bounds the desktop tool runs under, which is
         // the point of both clients sharing this entry point.
         little_monkey_lib::process_table::ProcessLimits::default(),
-    )
-    .await
-    .map_err(|error| {
+    ));
+    let output = until_we_end(state, command).await.map_err(|error| {
         if error.kind() == std::io::ErrorKind::TimedOut {
             format!(
                 "Command timed out after {} seconds",
@@ -428,6 +429,23 @@ pub async fn run_shell(
     }))
 }
 
+/// What a confined command gives. It has a process group of its own, so a signal that ends
+/// this process, as when a turn is stopped, does not reach it. Where somebody listens for
+/// those (`end_steps_on_signals`), the command ends first and its caller gets no answer.
+/// It comes on the heap, because each step that hands it on would take its size of the stack.
+pub(crate) async fn until_we_end<T>(
+    state: &AppState,
+    command: Pin<Box<impl Future<Output = T>>>,
+) -> T {
+    let running = state.running_commands.begin().await;
+    let output = running.until_app_quits(command).await;
+    running.finish().await;
+    match output {
+        Some(output) => output,
+        None => std::future::pending().await,
+    }
+}
+
 /// Records this CLI shell on the same process table the desktop writes to.
 ///
 /// Both clients already share the enforcement — `run_to_output` is one entry
@@ -443,7 +461,7 @@ pub async fn run_shell(
 /// Fail-soft throughout, and deliberately without creating a ledger that does not
 /// exist: a shell must not fail because bookkeeping could not be written, and a
 /// read-only tool invocation must not leave a database behind as a side effect.
-fn record_foreground_shell(
+pub(crate) fn record_foreground_shell(
     cwd: &std::path::Path,
     output: &little_monkey_lib::workspace_shell::ShellOutput,
 ) {

@@ -57,7 +57,7 @@ function Request({ approval }: { approval: RunApproval }) {
         <p className="mr-auto text-[11px] text-faint">{t("RunApprovalBar.until", { time: formatTimestamp(approval.expiresAtMs) })}</p>
         <Button size="sm" disabled={sent} onClick={() => void answer("deny")}>{t("PermissionModal.denyButton")}</Button>
         {/* The runner asks about each command anyway. */}
-        {approval.tool !== "run_shell" && !approval.sensitive && (
+        {approval.tool !== "run_shell" && approval.tool !== "run_tests" && !approval.sensitive && (
           <Button size="sm" disabled={sent} onClick={() => void answer("allow_for_run")}>{t("RunApprovalBar.allowForAnswer")}</Button>
         )}
         <Button size="sm" variant="primary" disabled={sent} onClick={() => void answer("allow_once")}>{t("PermissionModal.allowOnceButton")}</Button>

@@ -8,7 +8,7 @@ use regex::Regex;
 use serde::Deserialize;
 
 use super::{
-    below, Failure, FileReport, Outcome, Place, Selection, TestCase, TestFile, TestGroup,
+    below, Compared, Failure, FileReport, Outcome, Place, Selection, TestCase, TestFile, TestGroup,
     TestReport, Tool,
 };
 
@@ -20,6 +20,8 @@ const MESSAGE_END: usize = 2_000;
 /// all go to the window at once.
 const FULL_MESSAGES: usize = 300;
 const SHORT_MESSAGE: usize = 400;
+/// Characters of a value that was compared.
+const MAX_VALUE: usize = 500;
 
 /// What a tool said about one test.
 #[derive(Debug)]
@@ -34,6 +36,8 @@ pub(super) struct Reported {
     line: Option<u32>,
     message: Option<String>,
     place: Option<Place>,
+    /// Where the tool gives the two values apart from its message.
+    compared: Option<Compared>,
 }
 
 #[derive(Debug, Default)]
@@ -85,6 +89,48 @@ fn message(text: &str) -> String {
         end += 1;
     }
     format!("{}\n…\n{}", &text[..start], &text[end..])
+}
+
+impl Failure {
+    /// Of a file that does not work, where nothing was compared yet.
+    fn of_file(message: String, place: Option<Place>) -> Self {
+        Self {
+            message,
+            place,
+            compared: None,
+        }
+    }
+}
+
+/// The two values that a message names, if it says which one was expected. Many only
+/// put them side by side, as `assert_eq!` and pytest do.
+fn compared_in(text: &str) -> Option<Compared> {
+    // Jest, and Vitest's `toBe`, `toEqual` and `toStrictEqual`.
+    static PATTERNS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+        [
+            r"(?m)^\s*Expected(?: [a-z]+)?: +(?<expected>.+)\n\s*Received(?: [a-z]+)?: +(?<actual>.+)$",
+            r"(?m)^(?:AssertionError: )?expected (?<actual>.+) to be (?<expected>.+) // Object\.is equality$",
+            r"(?m)^(?:AssertionError: )?expected (?<actual>.+) to (?:deeply|strictly) equal (?<expected>.+)$",
+        ]
+        .map(|pattern| Regex::new(pattern).expect("valid pattern"))
+    });
+    let found = PATTERNS.iter().find_map(|pattern| pattern.captures(text))?;
+    // Then the two should have been different.
+    if found["actual"].ends_with(" not") || found["expected"].starts_with("not ") {
+        return None;
+    }
+    Some(Compared {
+        expected: value(&found["expected"]),
+        actual: value(&found["actual"]),
+    })
+}
+
+fn value(text: &str) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(MAX_VALUE) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    }
 }
 
 /// [`message`] without the part of a stack that is not the project's own code.
@@ -208,7 +254,7 @@ impl Places<'_> {
                 let (message, place) = failed(file.message.as_deref().unwrap_or(""));
                 parsed
                     .files
-                    .push((path.clone(), Failure { message, place }));
+                    .push((path.clone(), Failure::of_file(message, place)));
             }
             for test in file.assertion_results {
                 let outcome = match test.status.as_str() {
@@ -232,6 +278,7 @@ impl Places<'_> {
                     line: None,
                     message,
                     place,
+                    compared: None,
                 });
             }
         }
@@ -252,6 +299,8 @@ impl Places<'_> {
             passed: bool,
             skipped: bool,
             message: Option<String>,
+            expected: Option<String>,
+            actual: Option<String>,
             printed: Option<String>,
         }
         let mut parsed = Parsed::default();
@@ -279,13 +328,7 @@ impl Places<'_> {
                 let printed = test.printed.unwrap_or_default();
                 let text = script_message(&format!("{text}\n{printed}"));
                 let place = self.place(&text, &SCRIPT_PLACE, self.dir, Some(&path));
-                parsed.files.push((
-                    path,
-                    Failure {
-                        message: text,
-                        place,
-                    },
-                ));
+                parsed.files.push((path, Failure::of_file(text, place)));
                 continue;
             }
             let outcome = match (test.skipped, test.passed) {
@@ -306,6 +349,12 @@ impl Places<'_> {
                 duration_ms: test.ms,
                 line: test.line,
                 message: failed.then_some(text),
+                compared: test.expected.zip(test.actual).filter(|_| failed).map(
+                    |(expected, actual)| Compared {
+                        expected: value(&without_colors(&expected)),
+                        actual: value(&without_colors(&actual)),
+                    },
+                ),
             });
         }
         parsed
@@ -426,13 +475,7 @@ impl Places<'_> {
         let class = attribute("classname");
         if class.is_empty() {
             // The file could not be read as Python, or what it imports is missing.
-            parsed.files.push((
-                path,
-                Failure {
-                    message: text,
-                    place,
-                },
-            ));
+            parsed.files.push((path, Failure::of_file(text, place)));
             return;
         }
         let classes = class.strip_prefix(&module).unwrap_or("");
@@ -455,6 +498,7 @@ impl Places<'_> {
             line: attribute("line").parse::<u32>().ok().map(|line| line + 1),
             message: failed.then_some(text),
             place,
+            compared: None,
         });
     }
 
@@ -527,6 +571,7 @@ impl Places<'_> {
                         .as_deref()
                         .and_then(|text| self.place(text, &PLACE, self.dir, None)),
                     message: text,
+                    compared: None,
                 });
             }
         }
@@ -666,6 +711,7 @@ impl Places<'_> {
                 line: None,
                 message: text,
                 place,
+                compared: None,
             });
         }
         for package in failed_packages {
@@ -685,10 +731,7 @@ impl Places<'_> {
                 if self.root.join(&file.path).parent() == Some(&folder) {
                     parsed.files.push((
                         file.path.clone(),
-                        Failure {
-                            message: text.clone(),
-                            place: place.clone(),
-                        },
+                        Failure::of_file(text.clone(), place.clone()),
                     ));
                 }
             }
@@ -948,6 +991,7 @@ fn add_result(report: &mut FileReport, id: &str, reported: Reported, case: Optio
         return;
     }
     let text = reported.message.unwrap_or_default();
+    let compared = reported.compared.or_else(|| compared_in(&text));
     let text = match case {
         Some(case) => format!("{case}\n{text}"),
         None => text,
@@ -957,6 +1001,7 @@ fn add_result(report: &mut FileReport, id: &str, reported: Reported, case: Optio
             entry.failure = Some(Failure {
                 message: text,
                 place: reported.place,
+                compared,
             });
         }
         Some(failure) if failure.message.len() < MESSAGE_START + MESSAGE_END => {

@@ -629,6 +629,12 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         "the desktop chats' end-to-end acceptance test; spawns only under `cfg(test)`, to run \
          the CLI binary's own commands and to end the process of a turn",
     ),
+    (
+        "test_tool_tests.rs",
+        Class::ResourceInfrastructure,
+        "a unit test; spawns only under `cfg(test)`, to re-exec itself as a turn that a \
+         signal ends",
+    ),
 ];
 
 fn source_root() -> PathBuf {

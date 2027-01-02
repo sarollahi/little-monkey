@@ -401,7 +401,7 @@ pub mod dev_servers;
 // directly, the same AppHandle-free-core reasoning as `web`/`rules`/`memory`
 // above.
 pub mod verify;
-mod test_list;
+pub mod test_list;
 // `pub` so `monkey-cli`'s `task.rs` (design doc slice 1) can call
 // `parse_recipe`/`render_recipe`/`discover_recipes`/`resolve_recipe`
 // directly, the same AppHandle-free-core reasoning as every other module

@@ -100,6 +100,8 @@ type SummaryKind =
   | "check-app"
   | "cancel-run"
   | "change-chat"
+  | "look-at-tests"
+  | "run-tests"
   | "search-accounts"
   | "read-account"
   | "read-calendar"
@@ -148,6 +150,11 @@ function summaryKind(call: ActivityCall): SummaryKind {
       return call.result?.includes('"stop_requested":true') ? "cancel-run" : `tool:${name}`;
     case "change_chat":
       return call.result?.includes('"done":') ? "change-chat" : `tool:${name}`;
+    case "list_tests":
+    case "read_test_run":
+      return "look-at-tests";
+    case "run_tests":
+      return "run-tests";
     case "search_accounts":
       return "search-accounts";
     case "read_account_item":
@@ -210,6 +217,10 @@ function formatSummaryRun(kind: SummaryKind, count: number): string {
       return translate("ActivityTimeline.askedRunStop");
     case "change-chat":
       return translate("ActivityTimeline.changedChat");
+    case "look-at-tests":
+      return translate("ActivityTimeline.lookedAtTests");
+    case "run-tests":
+      return translate("ActivityTimeline.ranTests");
     case "search-accounts":
       return translate("ActivityTimeline.searchedConnectedAccounts");
     case "read-calendar":
@@ -488,6 +499,16 @@ export function activityCallSubject(call: ActivityCall): string {
       );
     case "run_program":
       return translate("ActivityTimeline.boundedToolProgram");
+    case "list_tests":
+      return compactSubject(stringArg(args, "query") || path || translate("ActivityTimeline.allTests"));
+    case "run_tests": {
+      const ids = Array.isArray(args.ids) ? args.ids : [];
+      return ids.includes("all")
+        ? translate("ActivityTimeline.allTests")
+        : translate("ActivityTimeline.chosenTests", { count: ids.length });
+    }
+    case "read_test_run":
+      return compactSubject(stringArg(args, "run_id"));
     default: {
       for (const key of ["command", "path", "file", "filename", "url", "query", "model", "repo", "title"]) {
         const value = stringArg(args, key);
@@ -544,6 +565,11 @@ export function activityCallLabel(name: string): string {
       return translate("ActivityTimeline.stopRun");
     case "change_chat":
       return translate("ActivityTimeline.changeChat");
+    case "list_tests":
+    case "read_test_run":
+      return translate("ActivityTimeline.lookAtTests");
+    case "run_tests":
+      return translate("ActivityTimeline.runTests");
     case "search_accounts":
       return translate("ActivityTimeline.searchConnectedAccounts");
     case "read_account_item":
@@ -718,6 +744,11 @@ export function liveActivityLabel(name: string): string {
       return translate("ActivityTimeline.stoppingRun");
     case "change_chat":
       return translate("ActivityTimeline.changingChat");
+    case "list_tests":
+    case "read_test_run":
+      return translate("ActivityTimeline.lookingAtTests");
+    case "run_tests":
+      return translate("ActivityTimeline.runningTests");
     case "search_accounts":
       return translate("ActivityTimeline.searchingConnectedAccounts");
     case "read_account_item":

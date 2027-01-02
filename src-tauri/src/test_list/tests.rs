@@ -345,10 +345,25 @@ fn choose(path: &str, tests: Option<&[&[&str]]>) -> Chosen {
 }
 
 fn args(project: &Project, group: &str, chosen: Option<Vec<Chosen>>) -> Vec<String> {
+    args_where(project, group, chosen, false)
+}
+
+fn args_where(
+    project: &Project,
+    group: &str,
+    chosen: Option<Vec<Chosen>>,
+    cannot_end_others: bool,
+) -> Vec<String> {
     let mut group = project.group(group);
     let selection = Selection::new(&mut group, chosen).unwrap();
     let reports = ReportDir::new().unwrap();
-    let plan = plan::plan(&project.0, &group, &selection, reports.path()).unwrap();
+    let host = plan::Host {
+        report_dir: reports.path(),
+        search_path: std::env::var_os("PATH").unwrap_or_default(),
+        room: plan::MAX_ARGUMENT_CHARS,
+        cannot_end_others,
+    };
+    let plan = plan::plan(&project.0, &group, &selection, &host).unwrap();
     let place = |text: String| {
         text.replace(&*reports.path().to_string_lossy(), "REPORT")
             .replace(&*project.0.to_string_lossy(), "ROOT")
@@ -453,7 +468,7 @@ fn cargo_gets_the_targets_and_names_of_what_was_chosen() {
     );
     assert_eq!(
         args(&project, "cargo:", Some(vec![choose("tests/it.rs", None)])),
-        ["test", "--no-fail-fast", "--test", "it"]
+        ["test", "--no-fail-fast", "--test=it"]
     );
     // A name from elsewhere is no option for Cargo or the test program.
     assert_eq!(
@@ -464,6 +479,84 @@ fn cargo_gets_the_targets_and_names_of_what_was_chosen() {
         ),
         ["test", "--no-fail-fast", "--lib"]
     );
+}
+
+/// A cloned project can name its files as it likes.
+#[test]
+fn a_file_that_is_named_like_an_option_is_none() {
+    let project = Project::new(&[
+        ("vi/package.json", r#"{"scripts":{"test":"vitest"}}"#),
+        ("vi/node_modules/vitest/vitest.mjs", ""),
+        ("vi/--config=x.test.js", "it('a', f);"),
+        ("je/package.json", r#"{"scripts":{"test":"jest"}}"#),
+        ("je/node_modules/jest/bin/jest.js", ""),
+        ("je/--config=x.test.js", "it('a', f);"),
+        ("no/package.json", "{}"),
+        (
+            "no/--config=x.test.js",
+            "import { it } from 'node:test';\nit('a', f);",
+        ),
+        ("ca/Cargo.toml", "[package]\n"),
+        ("ca/tests/--config=x.rs", "#[test]\nfn a() {}"),
+        ("py/pytest.ini", ""),
+        ("py/--config=x_test.py", "def test_a(): pass"),
+        ("go/go.mod", "module m\n"),
+        ("go/--config=x/a_test.go", "func TestA(t *testing.T) {}"),
+    ]);
+    for (group, file, needs, expected) in [
+        (
+            "vitest:vi",
+            ".test.js",
+            "node",
+            "ROOT/vi/--config=x.test.js",
+        ),
+        ("jest:je", ".test.js", "node", "ROOT/je/--config=x.test.js"),
+        ("node:no", ".test.js", "node", "ROOT/no/--config=x.test.js"),
+        ("cargo:ca", ".rs", "cargo", "--test=--config=x"),
+        (
+            "pytest:py",
+            "_test.py",
+            "python3",
+            "ROOT/py/--config=x_test.py",
+        ),
+        ("go:go", "/a_test.go", "go", "./--config=x"),
+    ] {
+        if plan_needs(needs) {
+            continue;
+        }
+        let folder = group.split_once(':').unwrap().1;
+        let inside = if folder == "ca" { "tests/" } else { "" };
+        let path = format!("{folder}/{inside}--config=x{file}");
+        let given = args(&project, group, Some(vec![choose(&path, None)]));
+        let given: Vec<_> = given
+            .iter()
+            .filter(|arg| arg.contains("--config=x"))
+            .collect();
+        assert_eq!(given, [expected], "{group}");
+    }
+}
+
+/// An agent's run on macOS and Linux.
+#[test]
+fn where_processes_cannot_be_ended_none_are_started() {
+    if plan_needs("node") {
+        return;
+    }
+    let project = Project::new(&[
+        ("vi/package.json", r#"{"scripts":{"test":"vitest"}}"#),
+        ("vi/node_modules/vitest/vitest.mjs", ""),
+        ("vi/a.test.js", "it('a', () => {});"),
+        ("je/package.json", r#"{"scripts":{"test":"jest"}}"#),
+        ("je/node_modules/jest/bin/jest.js", ""),
+        ("je/a.test.js", "it('a', () => {});"),
+    ]);
+    for (group, option) in [("vitest:vi", "--pool=threads"), ("jest:je", "--runInBand")] {
+        let has = |cannot: bool| {
+            let args = args_where(&project, group, None, cannot);
+            args.iter().any(|arg| arg == option)
+        };
+        assert!(has(true) && !has(false), "{group}");
+    }
 }
 
 /// True, with a note, where this computer lacks the program.
@@ -875,6 +968,8 @@ async fn node_runs_a_file_and_then_one_of_its_tests() {
     let bad = result(files, "test/a.test.js", &["group", "bad"]);
     let failure = bad.failure.as_ref().unwrap();
     assert_eq!(failure.place, place("test/a.test.js", 6), "{failure:?}");
+    let compared = failure.compared.as_ref().unwrap();
+    assert_eq!((&*compared.expected, &*compared.actual), ("2", "1"));
     let later = result(files, "test/a.test.js", &["group", "later"]);
     assert_eq!(later.outcome, Outcome::Skipped);
     let broken = files
@@ -1040,6 +1135,262 @@ async fn a_run_that_is_still_looking_for_its_tests_ends_with_the_app_too() {
     let running = run(&state, &project.0, "mine", "node:", None, projector);
     let report = tokio::join!(running, async { state.running_commands.end_all_for_quit() }).0;
     assert_eq!(report.unwrap().ended, Ended::Stopped);
+}
+
+// -------------------------------------------------------------------- for agents
+
+fn ids_in(known: &for_agents::Known) -> Vec<String> {
+    let mut ids = Vec::new();
+    for group in &known.list.groups {
+        ids.push(for_agents::group_id(group));
+        for file in &group.files {
+            ids.push(for_agents::file_id(group, file));
+            ids.extend(
+                file.tests
+                    .iter()
+                    .map(|test| for_agents::test_id(group, file, test)),
+            );
+        }
+    }
+    ids
+}
+
+#[test]
+fn an_id_leads_to_the_same_test_as_long_as_its_name_stays() {
+    let project = Project::new(&[
+        ("package.json", r#"{"scripts":{"test":"vitest"}}"#),
+        ("a.test.js", "it('one', () => {});\nit('two', () => {});"),
+        ("b.test.js", "it('one', () => {});"),
+    ]);
+    let known = for_agents::look(&project.0);
+    let before = ids_in(&known);
+    assert_eq!(before.iter().collect::<BTreeSet<_>>().len(), 6);
+
+    project.write(
+        "a.test.js",
+        "\n\nit('two', () => {});\nit('new', () => {});",
+    );
+    project.write("0.test.js", "it('one', () => {});");
+    let known = for_agents::look(&project.0);
+    let after = ids_in(&known);
+    let gone: Vec<_> = before.iter().filter(|id| !after.contains(id)).collect();
+    assert_eq!(gone, [&before[2]], "only the one that was renamed");
+    assert_eq!(
+        known.orders(&[before[3].clone(), before[2].clone()]).err(),
+        Some(vec![before[2].clone()])
+    );
+}
+
+/// Nothing that a model could make up is taken for a path, a name or an option.
+#[test]
+fn only_an_id_of_the_list_can_be_ordered() {
+    let project = Project::new(&[
+        ("package.json", r#"{"scripts":{"test":"vitest"}}"#),
+        ("--config=x.test.js", "it('one', () => {});"),
+        ("b.test.js", "it('one', () => {});"),
+    ]);
+    let known = for_agents::look(&project.0);
+    for made_up in [
+        "",
+        "ALL",
+        "vitest:",
+        "b.test.js",
+        "../b.test.js",
+        "/etc/passwd",
+        "--config=x.test.js",
+        "--reporter=/tmp/evil.mjs",
+        "one",
+        "t-000000000000",
+        "g-",
+        "b.test.js\none",
+    ] {
+        let wanted = [for_agents::ALL.to_string(), made_up.to_string()];
+        let refused = known.orders(&wanted).err();
+        assert_eq!(refused, Some(vec![made_up.to_string()]));
+    }
+
+    let ids = ids_in(&known);
+    let size = |ids: &[String]| {
+        let orders = known.orders(ids).unwrap();
+        assert_eq!(orders.len(), 1);
+        (orders[0].is_whole_group(), orders[0].size())
+    };
+    assert_eq!(size(&["all".to_string()]), (true, (2, 2)));
+    assert_eq!(size(&ids[..1]), (true, (2, 2)));
+    assert_eq!(size(&ids[1..2]), (false, (1, 1)));
+    // A file goes before one of its tests, whichever comes first.
+    assert_eq!(size(&ids[1..3]), (false, (1, 1)));
+    assert_eq!(
+        size(&[ids[2].clone(), ids[1].clone(), ids[0].clone()]),
+        (true, (2, 2))
+    );
+}
+
+fn confined(needs: &str) -> bool {
+    // On Windows, Node needs the folders above the project, which only an
+    // administrator can open. `tests/windows_commands.rs` has such a place.
+    let can = crate::sandbox::sandbox_enforcement()
+        == crate::sandbox::SandboxEnforcement::OsEnforced
+        && !cfg!(windows);
+    // Not each folder of `PATH` is open there.
+    let place = std::env::temp_dir().canonicalize().unwrap();
+    let paths = crate::workspace_shell::ConfinedProgram::new(&place, &place)
+        .map_or_else(|_| Default::default(), |program| program.search_path());
+    let name = format!("{needs}{}", std::env::consts::EXE_SUFFIX);
+    can && std::env::split_paths(&paths).any(|dir| dir.join(&name).is_file())
+}
+
+const A_MINUTE: Duration = Duration::from_secs(60);
+
+async fn run_for_agent(project: &Project, ids: &[String], limit: Duration) -> RunReport {
+    let known = for_agents::look(&project.0);
+    let mut orders = known.orders(ids).unwrap();
+    assert_eq!(orders.len(), 1);
+    let ran = for_agents::run(&project.0, orders.remove(0), limit).await;
+    ran.unwrap().report
+}
+
+#[tokio::test]
+async fn an_agents_run_has_results_but_reaches_nothing_outside_of_the_project() {
+    if !confined("node") {
+        return;
+    }
+    let outside = Project::new(&[("secret.txt", "the secret")]);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let test = r#"import { it } from "node:test";
+import assert from "node:assert";
+import { readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+it("works", () => writeFileSync("made.txt", "x"));
+it("reads", () => readFileSync("OUTSIDE/secret.txt"));
+it("writes", () => writeFileSync("OUTSIDE/made.txt", "x"));
+it("connects", (t, done) => { connect(PORT, "127.0.0.1", () => done()).on("error", done); });
+it("has no key", () => assert.equal(process.env.LM_TEST_KEY, undefined));
+"#;
+    let test = test
+        .replace("OUTSIDE", &outside.0.to_string_lossy())
+        .replace("PORT", &listener.local_addr().unwrap().port().to_string());
+    let project = Project::new(&[
+        ("package.json", r#"{"type":"module"}"#),
+        ("--test-reporter=x.test.js", &test),
+    ]);
+    std::env::set_var("LM_TEST_KEY", "a key");
+    let report = run_for_agent(&project, &["all".to_string()], A_MINUTE).await;
+    assert_eq!(report.ended, Ended::Finished, "{report:?}");
+    let of = |name: &str| result(&report.files, "--test-reporter=x.test.js", &[name]);
+    assert_eq!(of("works").outcome, Outcome::Passed, "{report:?}");
+    assert_eq!(of("has no key").outcome, Outcome::Passed, "{report:?}");
+    for closed in ["reads", "writes", "connects"] {
+        let test = of(closed);
+        assert_eq!(test.outcome, Outcome::Failed, "{closed}");
+        let message = &test.failure.as_ref().unwrap().message;
+        assert!(
+            message.contains("EACCES") || message.contains("EPERM"),
+            "{closed}: {message}"
+        );
+    }
+    assert!(project.0.join("made.txt").exists());
+    assert!(!outside.0.join("made.txt").exists());
+}
+
+/// The project's code can write its own report, but not have us read for it what it
+/// cannot read itself.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_report_that_leads_elsewhere_is_not_read() {
+    if !confined("node") {
+        return;
+    }
+    let line = r#"{"name":["stolen"],"suite":false,"inner":false,"file":"a.test.js","line":1,"ms":1,"passed":false,"skipped":false,"message":"the secret"}"#;
+    let outside = Project::new(&[("report.jsonl", line)]);
+    for swap in [
+        // The report itself, or the folder that it is in.
+        "fs.rmSync(report, { force: true }); fs.symlinkSync(OUTSIDE + '/report.jsonl', report);",
+        "const folder = path.dirname(report); fs.renameSync(folder, folder + '-old'); fs.symlinkSync(OUTSIDE, folder);",
+    ] {
+        let test = format!(
+            "const {{ it }} = require('node:test');\nconst fs = require('node:fs');\nconst path = require('node:path');\nconst OUTSIDE = {:?};\nconst report = path.join(process.env.TMPDIR, 'report.jsonl');\nprocess.on('exit', () => {{ {swap} }});\nit('a', () => {{}});\n",
+            outside.0.to_string_lossy()
+        );
+        let project = Project::new(&[("package.json", "{}"), ("a.test.js", &test)]);
+        let report = run_for_agent(&project, &["all".to_string()], A_MINUTE).await;
+        assert!(!format!("{report:?}").contains("the secret"), "{report:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_agents_run_ends_at_its_limit_with_everything_it_started() {
+    if !confined("node") {
+        return;
+    }
+    let project = Project::new(&[
+        ("package.json", "{}"),
+        (
+            "a.test.js",
+            "const { it } = require('node:test');\nconst { appendFileSync } = require('node:fs');\nit('goes on', () => new Promise(() => setInterval(() => appendFileSync('alive', 'x'), 50)));\n",
+        ),
+    ]);
+    let limit = Duration::from_secs(3);
+    let report = run_for_agent(&project, &["all".to_string()], limit).await;
+    assert_eq!(report.ended, Ended::TimedOut, "{report:?}");
+    let alive = || fs::metadata(project.0.join("alive")).map_or(0, |file| file.len());
+    let before = alive();
+    assert!(before > 0, "the test never started");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(alive(), before);
+
+    // A turn that is given up does not wait for the limit.
+    let known = for_agents::look(&project.0);
+    let order = known.orders(&["all".to_string()]).unwrap().remove(0);
+    let running = for_agents::run(&project.0, order, TIMEOUT);
+    let given_up = tokio::time::timeout(Duration::from_secs(3), running).await;
+    assert!(given_up.is_err());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let before = alive();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(alive(), before);
+}
+
+#[test]
+fn values_are_told_apart_only_where_the_tool_does() {
+    let compared = |message: &str| {
+        let project = Project::new(&[
+            ("package.json", r#"{"scripts":{"test":"jest"}}"#),
+            ("a.test.js", "it('a', () => {});"),
+        ]);
+        let mut group = project.group("jest:");
+        let written = serde_json::json!({ "testResults": [{
+            "name": project.0.join("a.test.js"),
+            "status": "failed",
+            "assertionResults": [{ "title": "a", "status": "failed", "failureMessages": [message] }],
+        }] });
+        let files = project.report(&mut group, Some(&written.to_string()), "", "");
+        let failure = result(&files, "a.test.js", &["a"]).failure.clone().unwrap();
+        failure
+            .compared
+            .map(|values| (values.expected, values.actual))
+    };
+    let both = |expected: &str, actual: &str| Some((expected.to_string(), actual.to_string()));
+    let jest = "Error: \u{1b}[2mexpect(\u{1b}[22mreceived).toBe(expected)\n\nExpected: \u{1b}[32m3\u{1b}[39m\nReceived: \u{1b}[31m2\u{1b}[39m\n    at x";
+    assert_eq!(compared(jest), both("3", "2"));
+    assert_eq!(
+        compared("AssertionError: expected 2 to be 3 // Object.is equality\n at a"),
+        both("3", "2")
+    );
+    assert_eq!(
+        compared("AssertionError: expected { a: 1 } to deeply equal { a: 2 }"),
+        both("{ a: 2 }", "{ a: 1 }")
+    );
+    for neither in [
+        "AssertionError: expected 2 not to be 2 // Object.is equality",
+        "Expected: not 3\nReceived: 3",
+        "AssertionError: expected 5 to be less than 3",
+        "Error: assertion `left == right` failed\n  left: 2\n right: 3",
+    ] {
+        assert_eq!(compared(neither), None, "{neither}");
+    }
+    let long = compared(&format!("Expected: {}\nReceived: 1", "ä".repeat(600))).unwrap();
+    assert_eq!(long.0.chars().count(), 501);
 }
 
 #[test]
