@@ -297,11 +297,9 @@ export function SideTaskComposer({ sessionId, task }: SideTaskComposerProps) {
         </div>
         <div className="flex min-w-0 items-center gap-2">
           {newTask ? (
-            // The app-wide model picker — a side task resolves its model at
-            // start from the same store the main chat reads, so this is the
-            // model the NEXT task starts with (and, like everywhere else in
-            // the app, switching here switches the chat's model too).
-            <ModelSwitcher />
+            // A side task starts with the model of the chat it belongs to, so
+            // this is the chat's own picker.
+            <ModelSwitcher sessionId={seedSessionId ?? sessionId} />
           ) : (
             // A running task's model was frozen at start; showing the picker
             // here would imply it can still be changed.

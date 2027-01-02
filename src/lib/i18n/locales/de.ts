@@ -992,7 +992,7 @@ const translated: Record<string, string> = {
   "EffortSelector.levelHigh": "Hoch",
   "EffortSelector.levelExtra": "Extra",
   "EffortSelector.levelMax": "Maximal",
-  "EffortSelector.effortDescription": "Gilt nur für dieses Modell. Ein höherer Aufwand führt zu gründlicheren Antworten, dauert aber länger und schöpft Ihr Limit schneller aus. Standard überlässt die Wahl dem Anbieter.",
+  "EffortSelector.effortDescription": "Gilt für dieses Modell in diesem Chat. Ein höherer Aufwand führt zu gründlicheren Antworten, dauert aber länger und schöpft Ihr Limit schneller aus. Standard überlässt die Wahl dem Anbieter.",
   "EffortSelector.fasterLabel": "Schneller",
   "EffortSelector.smarterLabel": "Intelligenter",
   "EffortSelector.effortLevelAriaLabel": "Aufwandsstufe",

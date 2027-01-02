@@ -996,7 +996,7 @@ const translated: Record<string, string> = {
   "EffortSelector.levelHigh": "높음",
   "EffortSelector.levelExtra": "매우 높음",
   "EffortSelector.levelMax": "최대",
-  "EffortSelector.effortDescription": "이 모델에만 적용됩니다. 노력 수준이 높을수록 더 철저한 응답을 제공하지만, 시간이 더 오래 걸리고 한도가 더 빨리 소진됩니다. 기본값을 선택하면 제공업체가 결정합니다.",
+  "EffortSelector.effortDescription": "이 채팅에서 이 모델에 적용됩니다. 노력 수준이 높을수록 더 철저한 응답을 제공하지만, 시간이 더 오래 걸리고 한도가 더 빨리 소진됩니다. 기본값을 선택하면 제공업체가 결정합니다.",
   "EffortSelector.fasterLabel": "빠르게",
   "EffortSelector.smarterLabel": "정교하게",
   "EffortSelector.effortLevelAriaLabel": "노력 수준",

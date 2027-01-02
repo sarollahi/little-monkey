@@ -995,7 +995,7 @@ const translated: Record<string, string> = {
   "EffortSelector.levelHigh": "Alto",
   "EffortSelector.levelExtra": "Extra",
   "EffortSelector.levelMax": "Máximo",
-  "EffortSelector.effortDescription": "Se aplica solo a este modelo. Un esfuerzo mayor implica respuestas más exhaustivas, pero tarda más y consume tus límites más rápido. Predeterminado deja la elección al proveedor.",
+  "EffortSelector.effortDescription": "Se aplica a este modelo en este chat. Un esfuerzo mayor implica respuestas más exhaustivas, pero tarda más y consume tus límites más rápido. Predeterminado deja la elección al proveedor.",
   "EffortSelector.fasterLabel": "Más rápido",
   "EffortSelector.smarterLabel": "Más inteligente",
   "EffortSelector.effortLevelAriaLabel": "Nivel de esfuerzo",

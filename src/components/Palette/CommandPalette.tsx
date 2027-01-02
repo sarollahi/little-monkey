@@ -60,6 +60,7 @@ import type { KnowledgeInspectorResponse } from "../../store/knowledgeV2Store";
 import { Button, IconButton, StatusPill } from "../ui";
 import type { SettingsTab } from "../Settings";
 import { visibleProviderModelsForProvider } from "../../lib/providerModelSelection";
+import { appModelName, chooseModel, useOwnModel, type ModelChoice } from "../../lib/sessionModel";
 import { errorMessage } from "../../lib/errors";
 
 interface CommandPaletteProps {
@@ -112,15 +113,6 @@ function truncate(value: string, max: number): string {
   return trimmed.length > max ? `${trimmed.slice(0, max)}…` : trimmed;
 }
 
-/** Mirrors `ModelSwitcher.tsx`'s own label logic exactly, so the palette's
- * scope indicator never drifts from what the model pill in chat shows. */
-function activeModelLabel(model: ReturnType<typeof useModelStore.getState>): string | null {
-  if (model.activeProvider === "local" && model.active) return model.active.name;
-  if (model.activeProvider === "ollama" && model.activeOllamaModel) return model.activeOllamaModel;
-  if (model.activeProvider === "provider" && model.activeProviderModel) return model.activeProviderModel;
-  return null;
-}
-
 /**
  * Raycast-style global command surface (ROADMAP.md, Phase 1). Renders
  * inside the main window (see `App.tsx`) so it can reuse the companion
@@ -138,6 +130,7 @@ export function CommandPalette({ onClose, onOpenSettingsTab }: CommandPalettePro
   const switchSession = useSessionStore((s) => s.switchSession);
 
   const modelState = useModelStore();
+  const ownModel = useOwnModel(activeSessionId);
   const providerModelFilters = useSettingsStore((s) => s.providerModelFilters);
   const installedChatModels = useMemo(
     () => modelState.installed.filter((model) => model.kind === "chat"),
@@ -208,7 +201,7 @@ export function CommandPalette({ onClose, onOpenSettingsTab }: CommandPalettePro
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [onClose]);
 
-  const modelLabel = activeModelLabel(modelState);
+  const modelLabel = ownModel?.displayName ?? appModelName(modelState);
   const connectedToolCount = mcpServers
     .filter((server) => server.enabled && server.status === "connected")
     .reduce((total, server) => total + server.tools.length, 0);
@@ -429,6 +422,11 @@ export function CommandPalette({ onClose, onOpenSettingsTab }: CommandPalettePro
       });
     }
 
+    // Like the picker in the chat, this is the model of the chat that is open.
+    const choose = (choice: ModelChoice) => {
+      chooseModel(activeSessionId, choice).catch((caught: unknown) => console.error(caught));
+      onClose();
+    };
     for (const model of installedChatModels) {
       list.push({
         id: `model:local:${model.id}`,
@@ -439,8 +437,7 @@ export function CommandPalette({ onClose, onOpenSettingsTab }: CommandPalettePro
         sensitive: false,
         icon: KIND_ICONS.model,
         onSelect: () => {
-          modelState.start(model).catch((caught: unknown) => console.error(caught));
-          onClose();
+          choose({ kind: "local", model });
         },
       });
     }
@@ -453,8 +450,7 @@ export function CommandPalette({ onClose, onOpenSettingsTab }: CommandPalettePro
         sensitive: false,
         icon: KIND_ICONS.model,
         onSelect: () => {
-          modelState.useOllamaModel(ollamaModel.name);
-          onClose();
+          choose({ kind: "ollama", model: ollamaModel.name });
         },
       });
     }
@@ -475,8 +471,7 @@ export function CommandPalette({ onClose, onOpenSettingsTab }: CommandPalettePro
           sensitive: false,
           icon: KIND_ICONS.model,
           onSelect: () => {
-            modelState.useProviderModel(provider.id, providerModel.id);
-            onClose();
+            choose({ kind: "provider", providerId: provider.id, model: providerModel.id });
           },
         });
       }

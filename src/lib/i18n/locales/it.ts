@@ -989,7 +989,7 @@ const translated: Record<string, string> = {
   "EffortSelector.levelHigh": "Alto",
   "EffortSelector.levelExtra": "Extra",
   "EffortSelector.levelMax": "Massimo",
-  "EffortSelector.effortDescription": "Si applica solo a questo modello. Un impegno maggiore garantisce risposte più approfondite, ma richiede più tempo e consuma i limiti più rapidamente. Predefinito lascia la scelta al provider.",
+  "EffortSelector.effortDescription": "Si applica a questo modello in questa chat. Un impegno maggiore garantisce risposte più approfondite, ma richiede più tempo e consuma i limiti più rapidamente. Predefinito lascia la scelta al provider.",
   "EffortSelector.fasterLabel": "Più veloce",
   "EffortSelector.smarterLabel": "Più intelligente",
   "EffortSelector.effortLevelAriaLabel": "Livello di impegno",

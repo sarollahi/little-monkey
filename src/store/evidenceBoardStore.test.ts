@@ -17,7 +17,7 @@ vi.mock("../lib/turnEngine", () => ({
 
 import type { ModelTargetSnapshot } from "../lib/modelTargets";
 import { useEvidenceBoardStore } from "./evidenceBoardStore";
-import { useModelStore } from "./modelStore";
+import { useModelStore, type ProviderConfig } from "./modelStore";
 import { useSessionStore, type ChatSession } from "./sessionStore";
 
 const TARGET: ModelTargetSnapshot = {
@@ -115,7 +115,7 @@ function resetModelStore(overrides: Partial<{ active: typeof LOCAL_MODEL | null 
     activeOllamaModel: null,
     ollamaModels: [],
     ollamaReachable: false,
-    providers: [],
+    providers: [{ id: "test", label: "Test", base_url: "https://provider.test/v1", has_key: true } as ProviderConfig],
     providerModels: {},
     activeProviderId: null,
     activeProviderModel: null,
@@ -128,7 +128,10 @@ beforeEach(() => {
   mocks.attemptStream.mockReset();
   mocks.invoke.mockReset();
   mocks.invoke.mockImplementation(async (cmd: string) =>
-    cmd === "llama_status" ? { status: "ready", port: 8080, model_path: LOCAL_MODEL.path } : undefined
+    cmd === "llama_status" ? { status: "ready", port: 8080, model_path: LOCAL_MODEL.path }
+      : cmd === "llama_serving" ? 8080
+        : cmd === "llama_serve" ? { port: 8080, ctx_size: 4096, vision_enabled: false }
+          : undefined
   );
   useEvidenceBoardStore.setState({ boards: [], activeBoardId: null, extracting: false });
   resetModelStore();

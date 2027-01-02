@@ -10,15 +10,19 @@
  * up again, and the snapshot still has its name when the model is gone.
  */
 import {
+  contextLimitOf,
   effortForTarget,
   providerIsConnected,
   useModelStore,
   type EffortLevel,
+  type LlamaStatus,
   type ModelInfo,
 } from "../store/modelStore";
 import { useSessionStore } from "../store/sessionStore";
+import { useUsageStore } from "../store/usageStore";
 import {
   buildModelTargetInventory,
+  effortForProviderModel,
   effortLevelsForProvider,
   findActiveModelTarget,
   localModelTarget,
@@ -62,6 +66,18 @@ export function appModelKey(state = useModelStore.getState()): string | null {
   return state.activeProviderId && state.activeProviderModel
     ? providerModelTargetKey(state.activeProviderId, state.activeProviderModel)
     : null;
+}
+
+export function appModelName(state = useModelStore.getState()): string | null {
+  if (state.activeProvider === "local") return state.active?.name ?? null;
+  return state.activeProvider === "ollama" ? state.activeOllamaModel : state.activeProviderModel;
+}
+
+/** Whether new chats start with exactly this model and effort. */
+export function isAppChoice(target: ModelTargetSnapshot, state = useModelStore.getState()): boolean {
+  return target.key === appModelKey(state)
+    && (target.kind !== "provider" || !effortLevelsForProvider(target.providerId)
+      || target.effort === effortForProviderModel(state.effortByTarget, target.providerId, target.model));
 }
 
 /** The model that the next message of this chat goes to, as a key. */
@@ -146,9 +162,20 @@ function choiceOf(target: ModelTargetSnapshot): ModelChoice | null {
   return model ? { kind: "local", model } : null;
 }
 
+/** The context window of the model that the chat's next message goes to, or null
+ * if it is not known, for a local model before it is loaded. */
+export function chatContextWindow(
+  sessionId: string | null | undefined,
+  state = useModelStore.getState(),
+  ofApp = useUsageStore.getState().contextLimit,
+): number | null {
+  const own = ownModelOf(sessionId);
+  return !own || own.key === appModelKey(state) ? ofApp : contextLimitOf(own);
+}
+
 /** Makes the chat's model and effort the app's, for new chats and for every chat
  * that follows the app. */
-export async function useForNewChats(sessionId: string): Promise<void> {
+export async function makeAppModel(sessionId: string): Promise<void> {
   const own = ownModelOf(sessionId);
   const choice = own && choiceOf(own);
   if (!choice) return;
@@ -165,6 +192,19 @@ export function chooseEffort(sessionId: string, effort: EffortLevel | null): voi
   if (!target) return;
   const { effort: _before, ...rest } = target;
   useSessionStore.getState().setSessionModelTarget(sessionId, effort ? { ...rest, effort } : rest);
+}
+
+/** How far the local model at `path` is, be it the one selected in the app or one
+ * that runs for a chat, and why it could not be loaded. */
+export function localModelState(
+  path: string,
+  state = useModelStore.getState(),
+): { status: LlamaStatus; error: string | null } {
+  const served = state.servedLocal[path];
+  if (state.active?.path === path && state.activeProvider === "local" && served?.status !== "starting") {
+    return { status: state.llamaStatus, error: state.llamaError };
+  }
+  return { status: served?.status ?? "stopped", error: served?.error ?? null };
 }
 
 /** The installed local model that `target` names. The file is what counts: an id
@@ -192,5 +232,15 @@ export function modelProblem(
   const provider = state.providers.find((candidate) => candidate.id === target.providerId);
   if (!provider) return "removed";
   if (!providerIsConnected(provider)) return "noKey";
-  return state.providerModels[target.providerId]?.some((model) => model.id === target.model) ? null : "notOffered";
+  // Without a list nobody knows, and the request will tell.
+  const offered = state.providerModels[target.providerId];
+  return !offered?.length || offered.some((model) => model.id === target.model) ? null : "notOffered";
+}
+
+/** `modelProblem` for a picker, which is also there before the lists are. */
+export function shownModelProblem(target: ModelTargetSnapshot, state = useModelStore.getState()): ModelProblem | null {
+  const loaded = target.kind === "local" ? state.curated.length > 0 || state.installed.length > 0
+    : target.kind === "ollama" ? state.ollamaReachable || state.ollamaVersion !== null || state.ollamaBinaryFound
+      : state.providers.length > 0;
+  return loaded ? modelProblem(target, state) : null;
 }

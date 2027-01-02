@@ -7,6 +7,7 @@ vi.mock("./targetRouting", async (original) => ({
   resolveTarget: async () => ({ kind: "ollama", baseUrl: "http://localhost", model: "m" }),
 }));
 
+import { useModelStore } from "../store/modelStore";
 import { useUsageStore } from "../store/usageStore";
 import { batches, readFindings, reviewDiff, type Finding } from "./diffReview";
 
@@ -31,6 +32,7 @@ async function run(files = [file("src/a.ts")], signal = new AbortController().si
 beforeEach(() => {
   model.attemptStream.mockReset().mockResolvedValue(reply([]));
   useUsageStore.setState({ contextLimit: null });
+  useModelStore.setState({ activeProvider: "ollama", activeOllamaModel: "m" });
 });
 
 describe("reviewing changes", () => {

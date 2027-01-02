@@ -108,6 +108,15 @@ import {
 } from "../../store/settingsStore";
 import { usePermissionStore } from "../../store/permissionStore";
 import { useModelStore } from "../../store/modelStore";
+import {
+  chatContextWindow,
+  chooseModel,
+  followApp,
+  localModelState,
+  ownModelOf,
+  useOwnModel,
+  type ModelChoice,
+} from "../../lib/sessionModel";
 import { useUsageStore } from "../../store/usageStore";
 import { useStackStore } from "../../store/stackStore";
 import { useSkillProposalStore } from "../../store/skillProposalStore";
@@ -242,8 +251,12 @@ function filterSlashEntries(all: SlashCatalogEntry[], query: string): SlashCatal
   return ranked.map((r) => r.entry);
 }
 
-function activeModelDescription(): string {
+function activeModelDescription(sessionId: string): string {
   const state = useModelStore.getState();
+  const own = ownModelOf(sessionId);
+  if (own?.kind === "provider") return `${own.providerId}:${own.model}`;
+  if (own?.kind === "ollama") return `ollama:${own.model}`;
+  if (own?.kind === "local") return `local:${own.displayName} (${localModelState(own.modelPath, state).status})`;
   if (state.activeProvider === "provider") {
     return state.activeProviderId && state.activeProviderModel
       ? `${state.activeProviderId}:${state.activeProviderModel}`
@@ -270,24 +283,27 @@ function messageCount(sessionId: string): number {
   return useSessionStore.getState().sessions.find((entry) => entry.id === sessionId)?.messages.length ?? 0;
 }
 
-export async function switchModelFromSlash(selector: string): Promise<string> {
+/** `/model`: names the chat's model or gives the chat another one. `default`
+ * lets it follow the app again. */
+export async function switchModelFromSlash(sessionId: string, selector: string): Promise<string> {
   const state = useModelStore.getState();
   const providerModelFilters = useSettingsStore.getState().providerModelFilters;
   const requested = selector.trim().toLowerCase();
-  if (!requested) return activeModelDescription();
-  const candidates: Array<{ canonical: string; aliases: string[]; activate: () => Promise<void> }> = [];
+  if (!requested) return activeModelDescription(sessionId);
+  const own = ownModelOf(sessionId);
+  const candidates: Array<{ canonical: string; aliases: string[]; choice: ModelChoice }> = [];
   for (const model of state.installed.filter((entry) => entry.kind === "chat")) {
     candidates.push({
       canonical: `local:${model.id}`,
       aliases: [model.id, model.name].map((value) => value.toLowerCase()),
-      activate: async () => state.selectLocal(model),
+      choice: { kind: "local", model },
     });
   }
   for (const model of state.ollamaModels) {
     candidates.push({
       canonical: `ollama:${model.name}`,
       aliases: [model.name.toLowerCase()],
-      activate: async () => useModelStore.getState().useOllamaModel(model.name),
+      choice: { kind: "ollama", model: model.name },
     });
   }
   for (const provider of state.providers) {
@@ -296,19 +312,25 @@ export async function switchModelFromSlash(selector: string): Promise<string> {
       provider.id,
       state.providerModels[provider.id] ?? [],
       providerModelFilters[provider.id] ?? DEFAULT_PROVIDER_MODEL_FILTER,
-      state,
+      own?.kind === "provider"
+        ? { activeProvider: "provider", activeProviderId: own.providerId, activeProviderModel: own.model }
+        : state,
     );
     for (const model of providerModels) {
       candidates.push({
         canonical: `${provider.id}:${model.id}`,
         aliases: [model.id.toLowerCase()],
-        activate: async () => useModelStore.getState().useProviderModel(provider.id, model.id),
+        choice: { kind: "provider", providerId: provider.id, model: model.id },
       });
     }
   }
   const matches = candidates.filter((candidate) =>
     candidate.canonical.toLowerCase() === requested || candidate.aliases.includes(requested),
   );
+  if (matches.length === 0 && requested === "default") {
+    followApp(sessionId);
+    return activeModelDescription(sessionId);
+  }
   if (matches.length === 0) {
     const available = candidates.slice(0, 30).map((candidate) => candidate.canonical).join("\n");
     throw new Error((available ? translate("ChatWindow.noConfiguredModelMatchesAvailable", { selector, available }) : translate("ChatWindow.noConfiguredModelMatches", { selector })));
@@ -316,7 +338,7 @@ export async function switchModelFromSlash(selector: string): Promise<string> {
   if (matches.length > 1) {
     throw new Error(translate("ChatWindow.availableMoreThanOneRuntime", { selector, matches: matches.map((entry) => entry.canonical).join("\n") }));
   }
-  await matches[0].activate();
+  await chooseModel(sessionId, matches[0].choice);
   return matches[0].canonical;
 }
 
@@ -429,9 +451,10 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     return ()=>{active=false;clearInterval(timer);};
   },[sessionId,sessionCollaborationEnabled,sending]);
 
-  const activeProvider = useModelStore((state) => state.activeProvider);
-  const llamaStatus = useModelStore((state) => state.llamaStatus);
-  const localModelStarting = activeProvider === "local" && llamaStatus === "starting";
+  const ownModel = useOwnModel(sessionId);
+  // A chat with its own local model loads it as part of the turn.
+  const localModelStarting = useModelStore((state) =>
+    !ownModel && state.activeProvider === "local" && state.llamaStatus === "starting");
   const [preparingTurn, setPreparingTurn] = useState(false);
   const preparingTurnRef = useRef(false);
   const [startingComparison, setStartingComparison] = useState(false);
@@ -1108,7 +1131,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       return;
     }
     if (command === "model") {
-      const selected = await switchModelFromSlash(commandArguments);
+      const selected = await switchModelFromSlash(sessionId, commandArguments);
       appendCommandNotice(command, commandArguments ? t("ChatWindow.activeModelSwitched", { selected }) : t("ChatWindow.activeModel", { selected }));
       return;
     }
@@ -1123,7 +1146,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
               usage.context
                 ? t("ChatWindow.contextWindowTokens", { totalTokens: usage.totalTokens.toLocaleString() })
                 : t("ChatWindow.lastCompletedTurnPromptCompletion", { promptTokens: usage.promptTokens.toLocaleString(), completionTokens: usage.completionTokens.toLocaleString(), totalTokens: usage.totalTokens.toLocaleString() }),
-              t("ChatWindow.contextLimit", { limit: (usage.context?.limit ?? usageState.contextLimit)?.toLocaleString() ?? t("ChatWindow.notReportedActiveRuntime") }),
+              t("ChatWindow.contextLimit", { limit: (usage.context?.limit ?? chatContextWindow(sessionId))?.toLocaleString() ?? t("ChatWindow.notReportedActiveRuntime") }),
             ].join("\n")
           : t("ChatWindow.activeRuntimeHasNotReported"),
       );
@@ -1184,7 +1207,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
       const mcp = useMcpStore.getState().servers;
       const pluginCount = useEcosystemStore.getState().installed.filter((entry) => entry.enabled && !entry.revoked && !entry.tombstoned).length;
       appendCommandNotice(command, [
-        t("ChatWindow.model", { activeModelDescription: activeModelDescription() }),
+        t("ChatWindow.model", { activeModelDescription: activeModelDescription(sessionId) }),
         t(useSessionStore.getState().runningTurns[sessionId] ? "ChatWindow.turnRunning" : "ChatWindow.turnIdle"),
         t("ChatWindow.permissionMode", { mode: usePermissionStore.getState().mode }),
         (roots.length > 0 ? t("ChatWindow.workspace", { roots: roots.map((root) => root.path).join(", ") }) : t("ChatWindow.workspaceNoneAttached")),
@@ -1259,7 +1282,7 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
     // Read now rather than from this render: a turn that ended in between
     // would never pick the message up.
     const model = useModelStore.getState();
-    const starting = model.activeProvider === "local" && model.llamaStatus === "starting";
+    const starting = !ownModelOf(sessionId) && model.activeProvider === "local" && model.llamaStatus === "starting";
     const busy = turnBusy(sessionId);
     if (busy || starting) {
       if (starting && !model.active?.path) return;
@@ -2259,9 +2282,10 @@ export default function ChatWindow({ sessionId, onManagePrompts, onOpenSettingsT
             {!headerActionsSlot && comparisonPickers}
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <ModelSwitcher />
+            <ModelSwitcher sessionId={sessionId} />
             {!headerActionsSlot && stackPicker}
             <EffortSelector
+              sessionId={sessionId}
               ultracodeActive={ultracodeMode}
               onUltracodeChange={(active) => {
                 setUltracodeMode(active);

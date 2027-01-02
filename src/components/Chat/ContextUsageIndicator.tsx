@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useT } from "../../lib/i18n";
+import { chatContextWindow, useOwnModel } from "../../lib/sessionModel";
+import { useModelStore } from "../../store/modelStore";
 import { CONTEXT_PARTS, useUsageStore, type UsageInfo } from "../../store/usageStore";
 
 function formatNumber(value: number): string {
@@ -122,7 +124,9 @@ function ContextParts({ context, limit }: { context: NonNullable<UsageInfo["cont
  */
 export function ContextUsageIndicator({ sessionId }: { sessionId: string }) {
   const lastUsage = useUsageStore((s) => s.usageBySession[sessionId] ?? null);
-  const activeLimit = useUsageStore((s) => s.contextLimit);
+  const appLimit = useUsageStore((s) => s.contextLimit);
+  useOwnModel(sessionId);
+  const activeLimit = useModelStore((s) => chatContextWindow(sessionId, s, appLimit));
   // The window the turn really ran in, before that of the model picked now.
   const contextLimit = lastUsage?.context?.limit ?? activeLimit;
   const { t } = useT();

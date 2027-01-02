@@ -351,6 +351,8 @@ async function fetchOllamaContextLimit(tag: string): Promise<number | null> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model: tag }),
+      // A turn waits for this.
+      signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) return null;
     const payload = (await response.json()) as { model_info?: Record<string, unknown> };

@@ -37,13 +37,13 @@ describe("/model provider curation", () => {
 
   it("rejects an unselected provider model", async () => {
     await expect(
-      switchModelFromSlash("openrouter:model-b"),
+      switchModelFromSlash("chat", "openrouter:model-b"),
     ).rejects.toThrow(/No configured model matches/);
   });
 
   it("switches to a selected provider model", async () => {
     await expect(
-      switchModelFromSlash("openrouter:model-a"),
+      switchModelFromSlash("chat", "openrouter:model-a"),
     ).resolves.toBe("openrouter:model-a");
 
     expect(useModelStore.getState()).toMatchObject({
@@ -61,7 +61,7 @@ describe("/model provider curation", () => {
     });
 
     await expect(
-      switchModelFromSlash("openrouter:model-b"),
+      switchModelFromSlash("chat", "openrouter:model-b"),
     ).resolves.toBe("openrouter:model-b");
   });
 });

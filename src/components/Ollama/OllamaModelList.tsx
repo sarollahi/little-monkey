@@ -1,5 +1,7 @@
 import { confirmAction } from "../../lib/confirmAction";
 import { formatBytes } from "../../lib/modelRegistry";
+import { useModelChoice } from "../../lib/modelScope";
+import { ollamaModelTargetKey } from "../../lib/modelTargets";
 import { ModelListRow, StatusPill } from "../ui";
 import { useModelStore } from "../../store/modelStore";
 import { useT } from "../../lib/i18n";
@@ -7,13 +9,11 @@ import { useT } from "../../lib/i18n";
 /**
  * Lists locally-pulled Ollama models (including cloud tags, which are
  * ordinary tags once pulled), styled to match `ModelCard`'s visual language.
- * Selecting one is instant/local (`useOllamaModel`) — no backend round trip.
+ * Selecting one is instant/local — no backend round trip.
  */
 export function OllamaModelList() {
   const ollamaModels = useModelStore((s) => s.ollamaModels);
-  const activeProvider = useModelStore((s) => s.activeProvider);
-  const activeOllamaModel = useModelStore((s) => s.activeOllamaModel);
-  const useOllamaModel = useModelStore((s) => s.useOllamaModel);
+  const { current, choose } = useModelChoice();
   const removeOllamaModel = useModelStore((s) => s.removeOllamaModel);
   const { t } = useT();
 
@@ -36,8 +36,8 @@ export function OllamaModelList() {
           title={model.name}
           subtitle={formatBytes(model.size_bytes)}
           badge={model.is_cloud && <StatusPill tone="neutral">{t("OllamaModelList.cloudBadge")}</StatusPill>}
-          isActive={activeProvider === "ollama" && activeOllamaModel === model.name}
-          onUse={() => useOllamaModel(model.name)}
+          isActive={current === ollamaModelTargetKey(model.name)}
+          onUse={() => choose({ kind: "ollama", model: model.name }).catch((error: unknown) => console.error("Failed to choose the model", error))}
           onRemove={() => handleRemove(model.name)}
         />
       ))}

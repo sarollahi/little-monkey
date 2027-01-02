@@ -2211,6 +2211,7 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
       workspacePath: target.workspacePath,
       remoteWorkspace: target.remoteWorkspace ?? null,
       personaId: target.personaId,
+      modelTarget: cloneModelTarget(target.modelTarget),
       attachedStackIds: [...target.attachedStackIds],
       docChatMode: target.docChatMode,
     };
