@@ -52,9 +52,14 @@ impl Project {
     ) -> Vec<FileReport> {
         let all = Selection::new(group, None).unwrap();
         let written: Vec<Written> = written.map(one).into_iter().collect();
-        let parsed = parse(&self.0, group, &written, out, err);
+        let parsed = parse(&self.0, group, &all, &written, out, err);
         merge(group, &all, parsed)
     }
+}
+
+/// All of its tests are to run.
+fn all(group: &TestGroup) -> Selection {
+    Selection::new(&mut group.clone(), None).unwrap()
 }
 
 /// The only file of a report.
@@ -703,7 +708,7 @@ fn what_a_name_pattern_leaves_out_is_no_result() {
     let mut group = project.group("jest:");
     let only_a = Some(vec![choose("a.test.js", Some(&[&["a"]]))]);
     let selection = Selection::new(&mut group, only_a).unwrap();
-    let parsed = parse(&project.0, &group, &[one(&report)], "", "");
+    let parsed = parse(&project.0, &group, &selection, &[one(&report)], "", "");
     let files = merge(&mut group, &selection, parsed);
     let ids: Vec<_> = files[0].tests.keys().cloned().collect();
     assert_eq!(ids, ["a"]);

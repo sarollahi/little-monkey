@@ -183,7 +183,7 @@ fn a_package_that_does_not_build_says_where() {
         "cannot find 'x' in scope"
     );
     let in_code = format!("{root}/Sources/Shop/Shop.swift:2:1: error: no such thing\n");
-    let parsed = parse(&project.0, &group, &[], &in_code, "");
+    let parsed = parse(&project.0, &group, &all(&group), &[], &in_code, "");
     assert_eq!(
         parsed.problems,
         ["Sources/Shop/Shop.swift:2: no such thing"]
@@ -319,7 +319,7 @@ fn a_result_bundle_is_read_by_target_and_type() {
         "{\"testNodes\":[{\"children\":3}]}",
         &written[..written.len() / 2],
     ] {
-        let parsed = parse(&project.0, &group, &[one(written)], "", "");
+        let parsed = parse(&project.0, &group, &all(&group), &[one(written)], "", "");
         assert!(!parsed.problems.is_empty(), "{written}");
     }
 }

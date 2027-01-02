@@ -60,6 +60,7 @@ pub(super) struct Parsed {
 pub(super) fn parse(
     root: &Path,
     group: &TestGroup,
+    selection: &Selection,
     written: &[Written],
     stdout: &str,
     stderr: &str,
@@ -79,7 +80,7 @@ pub(super) fn parse(
         Tool::Playwright => places.playwright(text),
         Tool::Cypress => places.cypress(text),
         Tool::Gradle => places.gradle(written, stdout, stderr, group),
-        Tool::Swift => places.swift(written, stdout, stderr, group),
+        Tool::Swift => places.swift(written, stdout, stderr, group, selection),
         Tool::Xcode => places.xcode(text, group),
     }
 }
@@ -160,9 +161,14 @@ fn script_message(text: &str) -> String {
     let own = |line: &&str| {
         let line = line.trim_start();
         !line.starts_with("at ")
-            || !["node_modules", "node:", "<anonymous>)"]
-                .iter()
-                .any(|elsewhere| line.contains(elsewhere))
+            || ![
+                "node_modules",
+                "node:",
+                "<anonymous>)",
+                "/__cypress/runner/",
+            ]
+            .iter()
+            .any(|elsewhere| line.contains(elsewhere))
     };
     message(&text.lines().filter(own).collect::<Vec<_>>().join("\n"))
 }
@@ -289,6 +295,11 @@ impl Places<'_> {
     /// A path from a report, if it is a file of the project itself.
     fn file(&self, given: &str, from: &Path) -> Option<String> {
         let given = given.trim();
+        // Cypress builds its files first: `webpack://name/./cypress/e2e/shop.cy.ts`.
+        let given = match given.strip_prefix("webpack://") {
+            Some(built) => built.split_once("/./")?.1,
+            None => given,
+        };
         let path = match given.strip_prefix("file://") {
             Some(_) => url::Url::parse(given).ok()?.to_file_path().ok()?,
             None => PathBuf::from(given),
@@ -788,10 +799,22 @@ impl Places<'_> {
     }
 }
 
+/// The line of a file, by its name, in a stack that no pattern for paths can read, as
+/// its folders and its name can have any characters.
+fn line_in(text: &str, path: &str) -> Option<u32> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    text.match_indices(name).find_map(|(at, _)| {
+        let digits = text[at + name.len()..].strip_prefix(':')?;
+        let end = digits.find(|character: char| !character.is_ascii_digit());
+        let is_whole = text[..at].ends_with(['/', '\\']);
+        is_whole.then(|| digits[..end.unwrap_or(digits.len())].parse().ok())?
+    })
+}
+
 /// Node and Vitest write `at name (path:1:2)` or `at path:1:2`, and Jest the same.
 static SCRIPT_PLACE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?m)((?:file://|[A-Za-z]:[\\/]|/|\.{0,2}/)?[^\s():'\x22`]*\.[cm]?[jt]sx?):(\d+)(?::\d+)?",
+        r"(?m)((?:file://|webpack://|[A-Za-z]:[\\/]|/|\.{0,2}/)?[^\s():'\x22`]*\.[cm]?[jt]sx?):(\d+)(?::\d+)?",
     )
     .expect("valid pattern")
 });

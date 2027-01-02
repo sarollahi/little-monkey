@@ -228,7 +228,7 @@ pub struct Chosen {
     pub tests: Option<Vec<String>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Outcome {
     Passed,
@@ -386,6 +386,8 @@ async fn run(
         output_cap: OUTPUT_CAP,
         cancel_key: run_id,
         turn_id: None,
+        // The user runs these tests, and their browsers have a sandbox of their own.
+        inner_sandbox: matches!(group.tool, Tool::Playwright | Tool::Cypress),
     };
     let first = command(plan.program, plan.args);
     let note = |name: &str, text: &str| {
@@ -539,7 +541,8 @@ impl RunReport {
         printed: &Printed,
         duration_ms: u64,
     ) -> Self {
-        let parsed = report::parse(root, &group, written, &printed.stdout, &printed.stderr);
+        let (stdout, stderr) = (&printed.stdout, &printed.stderr);
+        let parsed = report::parse(root, &group, selection, written, stdout, stderr);
         let (problems, install) = (parsed.problems.join("\n\n"), parsed.install);
         let files = report::merge(&mut group, selection, parsed);
         let explained = files.iter().any(|file| {

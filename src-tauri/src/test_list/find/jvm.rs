@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{
-    below, blank, escaped, find_from, folders_above, is_word, line_end, read, Code, Found, NoEnd,
-    Tests, ANYTHING, MAX_NAME,
+    below, blank, escaped, find_from, folders_above, is_word, line_end, read, unescaped, Code,
+    Found, NoEnd, Tests, ANYTHING, MAX_NAME,
 };
 use crate::test_list::{id_of, Target, TestCase, Tool, Unit};
 
@@ -240,6 +240,9 @@ pub(in crate::test_list) fn jvm_source(text: &str, kotlin: bool) -> JvmSource {
     let mut waiting: Option<Waiting> = None;
     let mut title: Option<String> = None;
     let mut is_abstract = false;
+    let mut is_internal = false;
+    // JUnit 4 runs every test of such a class with each of its values.
+    let has_values = bare.contains("Parameterized.class") || bare.contains("Parameterized::class");
     let mut i = 0;
     while i < code.bare.len() {
         match code.bare[i] {
@@ -250,9 +253,13 @@ pub(in crate::test_list) fn jvm_source(text: &str, kotlin: bool) -> JvmSource {
             })),
             b'}' => {
                 scopes.pop();
-                (waiting, title, is_abstract) = (None, None, false);
+                (waiting, title) = (None, None);
+                (is_abstract, is_internal) = (false, false);
             }
-            b';' => (waiting, title, is_abstract) = (None, None, false),
+            b';' => {
+                (waiting, title) = (None, None);
+                (is_abstract, is_internal) = (false, false);
+            }
             b'@' => {
                 let mut at = i + 1;
                 // The last part of `org.junit.Test`.
@@ -276,7 +283,7 @@ pub(in crate::test_list) fn jvm_source(text: &str, kotlin: bool) -> JvmSource {
                     title = code.text[open + 1..end]
                         .split_once('"')
                         .and_then(|(_, rest)| rest.rsplit_once('"'))
-                        .map(|(title, _)| title.to_string())
+                        .map(|(title, _)| unescaped(title))
                         .filter(|title| title.len() <= MAX_NAME);
                 }
                 i = end.map_or(at, |end| end + 1).max(i + 1);
@@ -309,6 +316,10 @@ pub(in crate::test_list) fn jvm_source(text: &str, kotlin: bool) -> JvmSource {
             is_abstract = true;
             continue;
         }
+        if kotlin && byte != b'`' && word == "internal" {
+            is_internal = true;
+            continue;
+        }
         if byte != b'`'
             && matches!(word, "class" | "interface" | "object" | "record" | "enum")
             && !matches!(code.before(start), Some(b'.' | b':'))
@@ -325,6 +336,7 @@ pub(in crate::test_list) fn jvm_source(text: &str, kotlin: bool) -> JvmSource {
                 .position(|byte| matches!(byte, b'{' | b';' | b'}'))
                 .map_or("", |length| bare.get(i..i + length).unwrap_or(""));
             let is_abstract = std::mem::take(&mut is_abstract) || word == "interface";
+            is_internal = false;
             if scopes.is_empty() && !is_abstract {
                 classes.push(name.to_string());
             }
@@ -365,6 +377,7 @@ pub(in crate::test_list) fn jvm_source(text: &str, kotlin: bool) -> JvmSource {
             })
         };
         is_abstract = false;
+        let is_internal = std::mem::take(&mut is_internal);
         let Some(found) = found.or_else(by_name) else {
             continue;
         };
@@ -378,15 +391,23 @@ pub(in crate::test_list) fn jvm_source(text: &str, kotlin: bool) -> JvmSource {
         let mut patterns = vec![None; names.len()];
         names.push(word.to_string());
         // The report has the title, if there is one, and a repeated test with its values.
+        // An internal one has the name of its module at the end.
         let mut pattern = escaped(word);
         if let Some(title) = &found.title {
             pattern = format!("(?:{pattern}|{})", escaped(title));
         }
+        if is_internal {
+            pattern.push_str(r"(?:\$\w+)?");
+        }
         if found.repeats {
             repeating.push(tests.list.len());
-            pattern.push_str(r"(?:\(.*\))?(?:\[.*\])?");
+            pattern.push_str(r"(?:\(.*\))?");
         }
-        patterns.push((found.repeats || found.title.is_some()).then_some(pattern));
+        if found.repeats || has_values {
+            pattern.push_str(r"(?:\[.*\])?");
+        }
+        let is_more = found.repeats || has_values || is_internal || found.title.is_some();
+        patterns.push(is_more.then_some(pattern));
         tests.add(TestCase {
             id: id_of(&names),
             name: names,

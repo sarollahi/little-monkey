@@ -422,7 +422,7 @@ impl JobConfinement {
     /// own, and lets no process into a second one that has these limits. A server
     /// in there has a desktop and a window station apart from the user's, which
     /// covers what they are for.
-    fn without_ui_limits(&self) -> io::Result<()> {
+    pub(crate) fn without_ui_limits(&self) -> io::Result<()> {
         let none = JOBOBJECT_BASIC_UI_RESTRICTIONS {
             UIRestrictionsClass: 0,
         };

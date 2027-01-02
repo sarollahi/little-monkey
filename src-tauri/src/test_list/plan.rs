@@ -504,10 +504,17 @@ impl<'a> Chosen<'a> {
             let chosen = tests.as_ref().and_then(|tests| {
                 let names = tests.iter().map(|test| {
                     let (method, classes) = test.name.split_last()?;
-                    (!test.added && !classes.is_empty() && is_plain(method))
-                        .then(|| format!("{}.{method}", full(&classes.join("$"))))
+                    (!test.added && !classes.is_empty() && is_plain(method)).then(|| {
+                        let name = format!("{}.{method}", full(&classes.join("$")));
+                        // What can be at its end for Gradle: see `jvm_source`.
+                        let more = test.patterns.last().is_some_and(Option::is_some);
+                        let more = ["$*", "[*"].into_iter().filter(move |_| more);
+                        let more: Vec<_> = more.map(|end| format!("{name}{end}")).collect();
+                        std::iter::once(name).chain(more)
+                    })
                 });
-                names.collect::<Option<Vec<String>>>()
+                let names = names.collect::<Option<Vec<_>>>()?;
+                Some(names.into_iter().flatten().collect::<Vec<String>>())
             });
             match chosen {
                 Some(chosen) => names.extend(chosen),
@@ -897,7 +904,31 @@ const [, , place, runs, out] = process.argv;
 /// Has each task report to a folder of its own, which is new for each run. In the
 /// usual place there could be results of an earlier one. This is done last, after
 /// every plugin has had its say.
+///
+/// A report has the title of a test, or only the values that it ran with, so the name
+/// that it has in the code is written down beside it.
 const GRADLE_SETTINGS: &str = r#"
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestListener
+import org.gradle.api.tasks.testing.TestResult
+
+class LittleMonkeyNames implements TestListener {
+    File file
+
+    void beforeSuite(TestDescriptor suite) {}
+    void afterSuite(TestDescriptor suite, TestResult result) {}
+    void beforeTest(TestDescriptor test) {}
+    synchronized void afterTest(TestDescriptor test, TestResult result) {
+        try {
+            def line = [test.className, test.name, test.displayName, result.resultType.name()]
+            file.parentFile.mkdirs()
+            file.append(groovy.json.JsonOutput.toJson(line) + "\n", "UTF-8")
+        } catch (Exception ignored) {
+            // The report alone has to do.
+        }
+    }
+}
+
 def results = gradle.startParameter.projectProperties["littleMonkeyResults"]
 gradle.taskGraph.whenReady { graph ->
     graph.allTasks.each { task ->
@@ -911,6 +942,8 @@ gradle.taskGraph.whenReady { graph ->
             report.enabled = true
             report.destination = folder
         }
+        def names = new File(new File(results, "names"), folder.name)
+        task.addTestListener(new LittleMonkeyNames(file: names))
     }
 }
 "#;
