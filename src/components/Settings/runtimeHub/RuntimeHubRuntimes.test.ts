@@ -178,6 +178,7 @@ function installedModel(overrides: Partial<M3InstalledModel> = {}): M3InstalledM
         sha256: "b".repeat(64),
         sizeBytes: 4 * GIB,
         artifactPath: "/models/target",
+        fileState: "ready",
         installedAtMs: 1,
         active: true,
         license: {

@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import { AlertCircle, CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
-import { Button } from "../../ui";
-import type { M3HardwareCompatibilityReport, M3LocalModelStalenessWarning } from "../../../lib/runtimeHubClient";
+import { Button, StatusPill } from "../../ui";
+import type {
+  M3HardwareCompatibilityReport,
+  M3InstalledFileState,
+  M3LocalModelStalenessWarning,
+} from "../../../lib/runtimeHubClient";
 import { DEFAULT_LOCALE, translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 import { wordFor } from "../../../lib/i18n/words";
@@ -114,6 +118,16 @@ export function ErrorNotice({ message }: { message?: string | null }) {
       <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
       <span className="break-words">{message}</span>
     </div>
+  );
+}
+
+/** What is wrong with the file of an installed version. */
+export function FileStatePill({ state }: { state: Exclude<M3InstalledFileState, "ready"> }) {
+  const { t } = useT();
+  return (
+    <StatusPill tone="danger">
+      {state === "missing" ? t("RuntimeHubShared.fileMissing") : t("RuntimeHubShared.fileDamaged")}
+    </StatusPill>
   );
 }
 

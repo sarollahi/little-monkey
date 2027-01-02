@@ -638,11 +638,16 @@ struct MockRuntimeState {
 
 struct MockRuntimeDriver {
     state: Arc<MockRuntimeState>,
+    /// Stands for an Ollama that is not running.
+    is_offline_ollama: bool,
 }
 
 impl MockRuntimeDriver {
     fn new(state: Arc<MockRuntimeState>) -> Self {
-        Self { state }
+        Self {
+            state,
+            is_offline_ollama: false,
+        }
     }
 
     fn descriptor_value() -> M3RuntimeDescriptor {
@@ -803,7 +808,13 @@ impl MockRuntimeDriver {
 
 impl M3RuntimeDriver for MockRuntimeDriver {
     fn descriptor(&self) -> M3RuntimeDescriptor {
-        Self::descriptor_value()
+        let mut descriptor = Self::descriptor_value();
+        if self.is_offline_ollama {
+            descriptor.runtime_id = "ollama".to_string();
+            descriptor.kind = M3RuntimeKind::Ollama;
+            descriptor.api_backend = ApiBackend::Ollama;
+        }
+        descriptor
     }
 
     fn capabilities(&self) -> M3RuntimeCapabilityView {
@@ -833,7 +844,12 @@ impl M3RuntimeDriver for MockRuntimeDriver {
         &'a self,
         _context: &'a M3OperationContext,
     ) -> M3HubFuture<'a, M3RuntimeStatusView> {
-        Box::pin(async move { self.status_value() })
+        Box::pin(async move {
+            if self.is_offline_ollama {
+                return Err(M3HubError::Runtime("connection refused".to_string()));
+            }
+            self.status_value()
+        })
     }
 
     fn inventory<'a>(
@@ -3017,4 +3033,327 @@ async fn model_staleness_check_rejects_an_unknown_asset_id() {
         hub.model_staleness_check("does-not-exist", &context).await,
         Err(M3HubError::NotFound(_))
     ));
+}
+
+// An installed model whose file is missing or damaged.
+
+/// A hub below `<root>/m3`, where the app and its runner look for it, with a
+/// runtime that loads what the hub gives it.
+fn hub_with_runtime(root: &Path, download: Arc<MutableDownload>) -> M3RuntimeHub {
+    let state = Arc::new(MockRuntimeState::default());
+    make_hub(
+        &root.join(M3_HUB_DIRECTORY),
+        download,
+        Vec::new(),
+        vec![Arc::new(MockRuntimeDriver::new(state.clone()))],
+        Some(Arc::new(MockReconciler { state })),
+        None,
+    )
+}
+
+/// `catalog_model` under another name, so that several can be installed.
+fn named_model(name: &str, revision: &str, bytes: &[u8]) -> M3CatalogModel {
+    M3CatalogModel {
+        model_id: name.to_string(),
+        display_name: format!("Model {name}"),
+        ..catalog_model(bytes, revision)
+    }
+}
+
+/// Downloads a model, and returns where its active version is.
+async fn download_to(
+    hub: &M3RuntimeHub,
+    download: &MutableDownload,
+    model: &M3CatalogModel,
+    bytes: &[u8],
+) -> PathBuf {
+    download.set_payload(bytes.to_vec(), &format!("etag-{}", model.sha256));
+    let view = hub
+        .download_model(
+            &M3DownloadRequest {
+                accepted_license_sha256: model.license.declaration_sha256(),
+                model: model.clone(),
+            },
+            &M3OperationContext::default(),
+        )
+        .await
+        .expect("download");
+    view.versions
+        .into_iter()
+        .find(|version| version.active)
+        .expect("active version")
+        .artifact_path
+}
+
+async fn load(hub: &M3RuntimeHub, model: &M3CatalogModel) -> Result<(), String> {
+    hub.refresh_runtimes(&M3OperationContext::default())
+        .await
+        .map_err(|error| error.to_string())?;
+    hub.load_model(
+        &M3LoadModelRequest {
+            runtime_id: "managed-llama".to_string(),
+            asset_id: model.asset_id(),
+            keep_alive: None,
+            replace_existing: false,
+        },
+        &M3OperationContext::default(),
+    )
+    .await
+    .map(|_| ())
+    .map_err(|error| error.to_string())
+}
+
+async fn delete(hub: &M3RuntimeHub, model: &M3CatalogModel) -> M3HubResult<bool> {
+    hub.delete_model(
+        &M3DeleteModelRequest {
+            asset_id: model.asset_id(),
+            confirmation: format!("DELETE {}", model.asset_id()),
+        },
+        &M3OperationContext::default(),
+    )
+    .await
+}
+
+async fn prune(hub: &M3RuntimeHub, model: &M3CatalogModel) -> M3HubResult<M3InstalledModelView> {
+    hub.prune_model_versions(
+        &M3PruneModelVersionsRequest {
+            asset_id: model.asset_id(),
+            confirmation: format!("PRUNE {}", model.asset_id()),
+        },
+        &M3OperationContext::default(),
+    )
+    .await
+}
+
+fn model_file_states(hub: &M3RuntimeHub) -> Vec<(String, M3InstalledFileState)> {
+    hub.list_installed_models()
+        .expect("list the models")
+        .into_iter()
+        .flat_map(|model| {
+            let id = model.model_id;
+            model
+                .versions
+                .into_iter()
+                .map(move |version| (id.clone(), version.file_state))
+        })
+        .collect()
+}
+
+/// One byte of a file changed, as a failing disk does it.
+fn flip_a_byte(path: &Path) {
+    let mut bytes = fs::read(path).expect("read the file");
+    bytes[10] ^= 0xFF;
+    fs::write(path, bytes).expect("write the file");
+}
+
+/// The app builds this hub while it starts and ends if that fails.
+#[tokio::test]
+async fn the_hub_opens_without_the_files_of_some_models_and_loads_the_others() {
+    use M3InstalledFileState::{Damaged, Missing, Ready};
+    let directory = TestDirectory::new("broken-files");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = hub_with_runtime(&directory.0, download.clone());
+    let all: Vec<_> = ["a-gone", "b-good", "c-short"]
+        .into_iter()
+        .enumerate()
+        .map(|(seed, name)| {
+            let bytes = payload(3_000, seed as u8);
+            (named_model(name, "1", &bytes), bytes)
+        })
+        .collect();
+    let mut files = Vec::new();
+    for (model, bytes) in &all {
+        files.push(download_to(&hub, &download, model, bytes).await);
+    }
+    drop(hub);
+    fs::remove_dir_all(files[0].ancestors().nth(2).unwrap()).unwrap();
+    fs::write(&files[2], b"cut off").unwrap();
+
+    let hub = hub_with_runtime(&directory.0, download.clone());
+    let state_of = |name: &str, state| (name.to_string(), state);
+    assert_eq!(
+        model_file_states(&hub),
+        [
+            state_of("a-gone", Missing),
+            state_of("b-good", Ready),
+            state_of("c-short", Damaged),
+        ]
+    );
+    load(&hub, &all[1].0).await.expect("load the good model");
+    for (index, problem) in [(0, "missing"), (2, "damaged")] {
+        let (model, _) = &all[index];
+        let error = load(&hub, model).await.expect_err("there is no file");
+        let expected = format!("The file of {} is {problem}.", model.display_name);
+        assert!(error.contains(&expected), "{error}");
+    }
+
+    // The runner asks without a hub of its own.
+    assert_eq!(installed_model_artifact(&directory.0, "a-gone"), None);
+    assert_eq!(installed_model_artifact(&directory.0, "c-short"), None);
+    assert_eq!(
+        installed_model_artifact(&directory.0, "b-good"),
+        Some(files[1].clone())
+    );
+    let inventory = installed_model_inventory(&directory.0);
+    assert_eq!(inventory.len(), 1);
+    assert_eq!(inventory[0].model_id, "b-good");
+    for (model, known) in [("a-gone", false), ("b-good", true)] {
+        let footprint = installed_model_footprint(&directory.0, model);
+        assert_eq!(footprint != M3ModelFootprint::Unknown, known);
+    }
+
+    hub.cleanup_orphans("CLEAN ORPHANS", &M3OperationContext::default())
+        .await
+        .expect("clean up although a folder is gone");
+}
+
+#[tokio::test]
+async fn a_broken_model_is_downloaded_again_or_deleted() {
+    let directory = TestDirectory::new("repair-model");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = hub_with_runtime(&directory.0, download.clone());
+    let bytes = payload(100_000, 1);
+    let model = named_model("broken", "1", &bytes);
+    let other = named_model("other", "1", &payload(3_000, 9));
+    download_to(&hub, &download, &other, &payload(3_000, 9)).await;
+    let file = download_to(&hub, &download, &model, &bytes).await;
+    let folder = file.parent().unwrap().to_path_buf();
+    drop(hub);
+
+    let breakages: [&dyn Fn(); 4] = [
+        &|| fs::remove_file(&file).unwrap(),
+        &|| fs::remove_dir_all(folder.parent().unwrap()).unwrap(),
+        &|| fs::write(&file, b"cut off").unwrap(),
+        &|| flip_a_byte(&file),
+    ];
+    for break_it in breakages {
+        break_it();
+        let hub = hub_with_runtime(&directory.0, download.clone());
+        load(&hub, &model).await.expect_err("the file is broken");
+        let downloads = download.offsets().len();
+        assert_eq!(download_to(&hub, &download, &model, &bytes).await, file);
+        assert!(
+            download.offsets().len() > downloads,
+            "nothing was downloaded"
+        );
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        load(&hub, &model).await.expect("load the repaired model");
+    }
+    for break_it in breakages {
+        break_it();
+        let hub = hub_with_runtime(&directory.0, download.clone());
+        assert!(delete(&hub, &model).await.expect("delete"));
+        assert!(!folder.exists());
+        assert_eq!(hub.list_installed_models().unwrap().len(), 1);
+        download_to(&hub, &download, &model, &bytes).await;
+    }
+    let hub = hub_with_runtime(&directory.0, download.clone());
+    load(&hub, &other)
+        .await
+        .expect("the other model is untouched");
+}
+
+#[tokio::test]
+async fn a_model_is_deleted_also_while_ollama_is_not_running() {
+    let directory = TestDirectory::new("delete-without-ollama");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = make_hub(
+        &directory.0,
+        download.clone(),
+        Vec::new(),
+        vec![Arc::new(MockRuntimeDriver {
+            state: Arc::new(MockRuntimeState::default()),
+            is_offline_ollama: true,
+        })],
+        None,
+        None,
+    );
+    for (name, file_is_gone) in [("good", false), ("gone", true)] {
+        let bytes = payload(2_000, name.len() as u8);
+        let model = named_model(name, "1", &bytes);
+        let artifact = download_to(&hub, &download, &model, &bytes).await;
+        if file_is_gone {
+            fs::remove_file(artifact).expect("remove the file");
+        }
+        assert!(delete(&hub, &model).await.expect(name));
+    }
+    assert!(model_file_states(&hub).is_empty());
+}
+
+#[tokio::test]
+async fn a_broken_old_version_stops_nothing_and_a_good_one_is_kept_while_it_is_needed() {
+    let directory = TestDirectory::new("model-versions");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = hub_with_runtime(&directory.0, download.clone());
+    let (old_bytes, new_bytes) = (payload(3_000, 1), payload(3_000, 2));
+    let old = named_model("model", "1", &old_bytes);
+    let new = named_model("model", "2", &new_bytes);
+    let old_file = download_to(&hub, &download, &old, &old_bytes).await;
+    let new_file = download_to(&hub, &download, &new, &new_bytes).await;
+
+    // The active version is broken. Cleaning up would leave nothing that works.
+    flip_a_byte(&new_file);
+    assert!(prune(&hub, &new).await.is_err());
+    assert!(old_file.is_file());
+    let installed = hub.list_installed_models().unwrap().remove(0);
+    let old_key = installed
+        .versions
+        .iter()
+        .find(|version| !version.active)
+        .expect("the old version")
+        .version_key
+        .clone();
+    hub.activate_model_version(
+        &M3ActivateModelVersionRequest {
+            asset_id: old.asset_id(),
+            version_key: old_key,
+        },
+        &M3OperationContext::default(),
+    )
+    .await
+    .expect("go back to the version that works");
+    load(&hub, &old).await.expect("load it");
+
+    // Now the broken one is the other one.
+    fs::remove_dir_all(new_file.parent().unwrap()).unwrap();
+    load(&hub, &old).await.expect("load it still");
+    let pruned = prune(&hub, &old).await.expect("clean up");
+    assert_eq!(pruned.versions.len(), 1);
+    assert_eq!(pruned.versions[0].artifact_path, old_file);
+}
+
+/// A missing file is not a damaged record. The record is as strict as it was, and
+/// an older one never takes the place of one that cannot be read.
+#[tokio::test]
+async fn a_damaged_record_of_the_models_is_still_an_error() {
+    let directory = TestDirectory::new("damaged-record");
+    let download = Arc::new(MutableDownload::new(Vec::new(), "none"));
+    let hub = hub_with_runtime(&directory.0, download.clone());
+    for seed in 1..=2u8 {
+        let bytes = payload(3_000, seed);
+        let model = named_model(&format!("model-{seed}"), "1", &bytes);
+        download_to(&hub, &download, &model, &bytes).await;
+    }
+    drop(hub);
+    let mut records: Vec<_> = fs::read_dir(directory.0.join(M3_HUB_DIRECTORY).join("state"))
+        .expect("state")
+        .map(|entry| entry.expect("state entry").path())
+        .collect();
+    records.sort();
+    assert!(records.len() > 1, "there is an older record");
+    flip_a_byte(records.last().unwrap());
+    let opened = M3RuntimeHub::new(
+        directory.0.join(M3_HUB_DIRECTORY),
+        test_config(),
+        M3RuntimeHubDependencies {
+            clock: Arc::new(FixedClock::new(10_000)),
+            hardware: Arc::new(FixedHardware(hardware())),
+            download,
+            catalogs: Vec::new(),
+            runtimes: Vec::new(),
+            runtime_reconciler: None,
+            lan_factory: None,
+        },
+    );
+    assert!(matches!(opened.map(|_| ()), Err(M3HubError::State(_))));
 }

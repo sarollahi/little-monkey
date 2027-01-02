@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { ArchiveRestore, CloudDownload, Download, Info, PackagePlus, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArchiveRestore, CloudDownload, Download, Info, PackagePlus, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { Button, StatusPill, type PillTone } from "../../ui";
-import type {
-  M3ComponentCatalogEntry,
-  M3ComponentChannel,
-  M3ComponentUpdateCheck,
-  M3InstalledComponent,
+import {
+  activeFileState,
+  type M3ComponentCatalogEntry,
+  type M3ComponentChannel,
+  type M3ComponentUpdateCheck,
+  type M3InstalledComponent,
+  type M3InstalledComponentVersion,
 } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore } from "../../../store/runtimeHubStore";
-import { BusyButton, ErrorNotice, formatBytes, formatDate, labelize, SectionHeading } from "./RuntimeHubShared";
+import { BusyButton, ErrorNotice, FileStatePill, formatBytes, formatDate, labelize, SectionHeading } from "./RuntimeHubShared";
 import { translate, useT } from "../../../lib/i18n";
 import "../../../lib/i18n/settingsTexts";
 
 /** What a registry entry's "Install"/"Update" button should say and do,
  * given what (if anything) is already installed for that component id. */
-export type ComponentRegistryAction = "install" | "update" | "current";
+export type ComponentRegistryAction = "install" | "update" | "reinstall" | "current";
 
 export function describeRegistryAction(
   entry: M3ComponentCatalogEntry,
@@ -24,7 +26,7 @@ export function describeRegistryAction(
   if (!installed) return "install";
   const active = installed.versions.find((version) => version.active);
   if (active && active.version === entry.version && active.sha256 === entry.sha256) {
-    return "current";
+    return active.fileState === "ready" ? "current" : "reinstall";
   }
   return "update";
 }
@@ -49,6 +51,53 @@ function CompatibilityNote({ note }: { note: string | null }) {
   );
 }
 
+/** What is left to do with a version whose file is missing or damaged. */
+function BrokenComponentVersion({
+  componentId,
+  version,
+}: {
+  componentId: string;
+  version: M3InstalledComponentVersion;
+}) {
+  const { t } = useT();
+  const installComponent = useRuntimeHubStore((state) => state.installComponent);
+  const removeVersion = useRuntimeHubStore((state) => state.removeComponentVersion);
+  const installing = useRuntimeHubStore((state) => state.busy[`component-install:${componentId}`]);
+  const removing = useRuntimeHubStore((state) => state.busy[`component-remove:${componentId}`]);
+  const { reinstall } = version;
+
+  return (
+    <div className="flex w-full flex-wrap items-center justify-between gap-3">
+      <p className="min-w-0 text-xs leading-5 text-danger">
+        {version.fileState === "missing"
+          ? t("RuntimeHubComponents.fileMissing")
+          : t("RuntimeHubComponents.fileDamaged")}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {reinstall && (
+          <BusyButton
+            type="button"
+            variant="primary"
+            busy={installing}
+            disabled={removing}
+            onClick={() => void installComponent(reinstall).catch(() => {})}
+          >
+            <Download size={15} aria-hidden="true" /> {t("RuntimeHubComponents.installAgain")}
+          </BusyButton>
+        )}
+        <BusyButton
+          type="button"
+          busy={removing}
+          disabled={installing}
+          onClick={() => void removeVersion(componentId, version.versionKey).catch(() => {})}
+        >
+          <Trash2 size={15} aria-hidden="true" /> {t("RuntimeHubComponents.remove")}
+        </BusyButton>
+      </div>
+    </div>
+  );
+}
+
 function InstalledComponentCard({
   component,
   updateCheck,
@@ -62,6 +111,7 @@ function InstalledComponentCard({
   const busy = useRuntimeHubStore((state) => state.busy);
   const errors = useRuntimeHubStore((state) => state.errors);
   const active = component.versions.find((version) => version.active);
+  const fileState = activeFileState(component);
   const activateKey = `component-activate:${component.componentId}`;
   const installKey = `component-install:${component.componentId}`;
 
@@ -82,7 +132,11 @@ function InstalledComponentCard({
             {component.componentId} · {labelize(component.kind)}
           </p>
         </div>
-        <StatusPill tone="success">{t("RuntimeHubComponents.verified")}</StatusPill>
+        {fileState === "ready" ? (
+          <StatusPill tone="success">{t("RuntimeHubComponents.verified")}</StatusPill>
+        ) : (
+          <FileStatePill state={fileState} />
+        )}
       </div>
 
       <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-2">
@@ -125,12 +179,15 @@ function InstalledComponentCard({
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs font-medium text-foreground">{t("RuntimeHubComponents.version", { version: version.version })}</p>
                   {version.active && <StatusPill tone="success">{t("RuntimeHubComponents.active")}</StatusPill>}
+                  {version.fileState !== "ready" && <FileStatePill state={version.fileState} />}
                 </div>
                 <p className="mt-1 break-all font-mono text-[11px] text-muted">
                   {version.versionKey.slice(0, 16)}… · {formatBytes(version.sizeBytes)} · {formatDate(version.installedAtMs)}
                 </p>
               </div>
-              {!version.active && (
+              {version.fileState !== "ready" ? (
+                <BrokenComponentVersion componentId={component.componentId} version={version} />
+              ) : !version.active && (
                 <BusyButton
                   type="button"
                   busy={busy[activateKey]}
@@ -144,6 +201,7 @@ function InstalledComponentCard({
       </div>
       <ErrorNotice message={errors[activateKey]} />
       <ErrorNotice message={errors[installKey]} />
+      <ErrorNotice message={errors[`component-remove:${component.componentId}`]} />
     </article>
   );
 }
@@ -251,7 +309,11 @@ function RegistryComponentCard({ entries }: { entries: M3ComponentCatalogEntry[]
             ) : (
               <>
                 <PackagePlus size={15} aria-hidden="true" />{" "}
-                {action === "update" ? t("RuntimeHubComponents.installVersion") : t("RuntimeHubComponents.install")}
+                {action === "update"
+                  ? t("RuntimeHubComponents.installVersion")
+                  : action === "reinstall"
+                    ? t("RuntimeHubComponents.installAgain")
+                    : t("RuntimeHubComponents.install")}
               </>
             )}
           </BusyButton>

@@ -12,8 +12,9 @@
 
 use super::StudioTool;
 use crate::m3_runtime_hub::{
-    M3ComponentCatalogEntry, M3ComponentKind, M3InstalledComponentVersionView,
-    M3InstalledComponentView,
+    M3ComponentCatalogEntry, M3ComponentHub, M3ComponentKind, M3HubResult,
+    M3InstalledComponentVersionView, M3InstalledComponentView, M3InstalledFileState,
+    M3OperationContext, M3RemoveComponentVersionRequest,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -82,6 +83,8 @@ pub enum StudioToolOfferState {
     Install,
     Update,
     Installed,
+    /// This version is installed, but its file is missing or damaged.
+    Reinstall,
 }
 
 /// One row of Studio's list of available tools.
@@ -130,7 +133,10 @@ pub(crate) fn offers(
             let newest = versions.into_iter().max_by_key(|offer| {
                 (
                     offer.published_at_ms,
-                    offer.state == StudioToolOfferState::Installed,
+                    matches!(
+                        offer.state,
+                        StudioToolOfferState::Installed | StudioToolOfferState::Reinstall
+                    ),
                 )
             })?;
             Some(StudioToolOffer {
@@ -151,15 +157,19 @@ fn state_of(
     };
     match installed_version(tool, installed) {
         Some(version) if version.version == entry.version && version.sha256 == entry.sha256 => {
-            StudioToolOfferState::Installed
+            match version.file_state {
+                M3InstalledFileState::Ready => StudioToolOfferState::Installed,
+                _ => StudioToolOfferState::Reinstall,
+            }
         }
         // Another publisher's tool would replace the installed one rather than
         // bring it up to date.
         Some(version) if publisher(&version.source_url) != publisher(&entry.download_url) => {
             StudioToolOfferState::Install
         }
+        // The hub does not have the version that Studio starts.
         None if tool.version.as_deref() == Some(entry.version.as_str()) => {
-            StudioToolOfferState::Installed
+            StudioToolOfferState::Reinstall
         }
         _ => StudioToolOfferState::Update,
     }
@@ -176,6 +186,29 @@ fn installed_version<'a>(
         .filter(|component| component.component_id == tool.id)
         .flat_map(|component| &component.versions)
         .find(|version| version.artifact_path == Path::new(&tool.path))
+}
+
+/// Removes the version that Studio starts from the hub, if its file is missing or
+/// damaged. Otherwise the hub keeps it.
+pub(crate) async fn remove_broken_version(
+    hub: &M3ComponentHub,
+    tool: &StudioTool,
+) -> M3HubResult<()> {
+    let installed = hub.list_installed()?;
+    let Some(version) = installed_version(tool, &installed)
+        .filter(|version| version.file_state != M3InstalledFileState::Ready)
+    else {
+        return Ok(());
+    };
+    hub.remove_broken_component_version(
+        &M3RemoveComponentVersionRequest {
+            component_id: tool.id.clone(),
+            version_key: version.version_key.clone(),
+        },
+        &M3OperationContext::new(10_000),
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
