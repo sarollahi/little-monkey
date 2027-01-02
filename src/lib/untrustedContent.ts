@@ -67,6 +67,8 @@ const UNTRUSTED_TOOL_NAMES = new Set([
   "read_chat",
   "list_runs",
   "read_run",
+  "wait_for_run",
+  "read_run_artifact",
   "list_mcp_servers",
   "search_accounts",
   "read_account_item",
