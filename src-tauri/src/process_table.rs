@@ -37,6 +37,7 @@ use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::process_tree::ProcessIdentity;
 use crate::process_usage::{
     ProcessUsageSample, FIELD_BYTES_EGRESSED, FIELD_BYTES_READ, FIELD_BYTES_WRITTEN,
     FIELD_CPU_TIME_MS, FIELD_GPU_DEVICE_MS, FIELD_GPU_RESIDENT_BYTES, FIELD_PEAK_RSS_BYTES,
@@ -2270,6 +2271,9 @@ impl<'a> ProcessTable<'a> {
         }
 
         let process_id = new_process_id(request.kind);
+        // Whoever creates the row runs the process or waits for it.
+        let host = ProcessIdentity::of(std::process::id())
+            .and_then(|host| Some((i64::from(host.pid), i64::try_from(host.start_time).ok()?)));
         self.connection.execute(
             "INSERT INTO agent_processes (
                 process_id, parent_process_id, kind, external_id, state, run_id,
@@ -2277,14 +2281,16 @@ impl<'a> ProcessTable<'a> {
                 max_wall_ms, max_memory_bytes, max_output_bytes, max_child_processes,
                 max_context_tokens,
                 exit_status, exit_code, exit_signal, exit_reason,
-                created_at_ms, updated_at_ms, started_at_ms, exited_at_ms
+                created_at_ms, updated_at_ms, started_at_ms, exited_at_ms,
+                host_pid, host_start_time
              ) VALUES (
                 ?1, ?2, ?3, ?4, 'admitted', ?5,
                 ?6, ?7, NULL,
                 ?8, ?9, ?10, ?11,
                 ?13,
                 NULL, NULL, NULL, NULL,
-                ?12, ?12, NULL, NULL
+                ?12, ?12, NULL, NULL,
+                ?14, ?15
              )",
             params![
                 process_id,
@@ -2300,6 +2306,8 @@ impl<'a> ProcessTable<'a> {
                 request.limits.max_child_processes.map(|v| v as i64),
                 now_ms,
                 request.limits.max_context_tokens.map(|v| v as i64),
+                host.map(|(pid, _)| pid),
+                host.map(|(_, start_time)| start_time),
             ],
         )?;
 
@@ -3450,6 +3458,34 @@ impl<'a> ProcessTable<'a> {
             )
             .optional()?
             .transpose()
+    }
+
+    /// The program that created the row, if the row says so.
+    pub fn host(&self, process_id: &str) -> ProcessTableResult<Option<ProcessIdentity>> {
+        let host: (Option<i64>, Option<i64>) = self.connection.query_row(
+            "SELECT host_pid, host_start_time FROM agent_processes WHERE process_id = ?1",
+            params![process_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(match host {
+            (Some(pid), Some(start_time)) => u32::try_from(pid)
+                .ok()
+                .zip(u64::try_from(start_time).ok())
+                .map(|(pid, start_time)| ProcessIdentity { pid, start_time }),
+            _ => None,
+        })
+    }
+
+    /// Makes another program the one that created the row.
+    #[cfg(test)]
+    pub(crate) fn set_host(&self, process_id: &str, host: ProcessIdentity) {
+        self.connection
+            .execute(
+                "UPDATE agent_processes SET host_pid = ?2, host_start_time = ?3
+                 WHERE process_id = ?1",
+                params![process_id, host.pid, host.start_time as i64],
+            )
+            .unwrap();
     }
 
     pub fn find_by_external_id(
