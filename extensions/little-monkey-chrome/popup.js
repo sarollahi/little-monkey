@@ -15,10 +15,23 @@ document.documentElement.classList.toggle("asks", asks);
 const [tab] = asks ? [] : await chrome.tabs.query({ active: true, currentWindow: true });
 const site = tab?.url ? siteOf(tab.url) : null;
 
+// All of this is asked for before anything is shown, and then shown at once. What
+// came later would push the rest down, under the pointer of somebody who clicks.
+const everywhere = { origins: ["http://*/*", "https://*/*"] };
+const allowed = site !== null && await chrome.permissions.contains({ origins: [site.pattern] });
+const allAllowed = await chrome.permissions.contains(everywhere);
+// Undefined while the page still loads, because it is not read before that. Null
+// for one that no extension may read, which the browser says right away.
+let page = site ? undefined : null;
+const reading = site && chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageForQuestion })
+  .then(([found]) => found?.result, () => null)
+  .then((result) => { page = result ?? null; });
+const state = await tell({ type: "status" }).catch(() => ({ connected: false }));
+
 if (site) {
   find("site").hidden = false;
   find("siteText").textContent = text("allowSite", site.host);
-  find("allowed").checked = await chrome.permissions.contains({ origins: [site.pattern] });
+  find("allowed").checked = allowed;
   find("allowed").addEventListener("change", async ({ target }) => {
     const change = { origins: [site.pattern] };
     // Chrome asks the user once more, and may close this popup for it.
@@ -27,12 +40,10 @@ if (site) {
   });
 }
 
-const everywhere = { origins: ["http://*/*", "https://*/*"] };
 if (!asks) {
   find("everywhere").hidden = false;
   const all = find("allAllowed");
-  const { origins } = everywhere;
-  all.checked = await chrome.permissions.contains({ origins });
+  all.checked = allAllowed;
   // One site cannot be taken out of all of them.
   find("allowed").disabled = all.checked;
   all.addEventListener("change", async () => {
@@ -43,11 +54,6 @@ if (!asks) {
   });
 }
 
-const [page] = site
-  ? await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageForQuestion }).catch(() => [])
-  : [];
-
-const state = await tell({ type: "status" });
 find("state").textContent = text(state.connected ? "connected" : "notConnected");
 find("missing").hidden = state.connected;
 
@@ -74,11 +80,16 @@ if (state.wanted) {
   });
 }
 
-if (page?.result && state.connected) {
+if (page !== null && state.connected) {
   const form = find("ask");
   const question = find("question");
+  const button = form.querySelector("button");
   form.hidden = false;
-  find("scope").textContent = text(page.result.selection ? "scopeSelection" : "scopePage");
+  const showPage = () => {
+    button.disabled = !page;
+    find("scope").textContent = text(page?.selection ? "scopeSelection" : "scopePage");
+  };
+  showPage();
   question.focus();
   question.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -87,14 +98,14 @@ if (page?.result && state.connected) {
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!question.value.trim()) return;
-    const button = form.querySelector("button");
+    if (!page || !question.value.trim()) return;
     button.disabled = true;
-    const { error } = await tell({ type: "ask", question: { question: question.value.trim(), page: page.result } });
+    const { error } = await tell({ type: "ask", question: { question: question.value.trim(), page } });
     button.disabled = false;
     const answer = find("answer");
     answer.classList.toggle("bad", Boolean(error));
     answer.textContent = text(error ? "askFailed" : "asked");
     if (!error) question.value = "";
   });
+  void reading.then(showPage);
 }

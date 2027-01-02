@@ -223,7 +223,9 @@ function loadingModel(chat: string): string | undefined {
   return activeProvider === "local" && llamaStatus === "starting" ? active?.path ?? undefined : undefined;
 }
 
-async function carryOut({ panel, op, chat, text, page, scope, choice, workflow, trusted }: BrowserPanelStep, showChat: () => void): Promise<void> {
+async function carryOut({ panel, op, chat: named, text, page, scope, choice, workflow, trusted }: BrowserPanelStep, showChat: () => void): Promise<void> {
+  // A panel names no chat until it has heard which one its first message began.
+  const chat = named ?? panels.get(panel) ?? null;
   const known = chat && useSessionStore.getState().sessions.some((session) => session.id === chat) ? chat : null;
   if (op === "close") {
     panels.delete(panel);

@@ -200,6 +200,10 @@ would test the same Rust code as the base branch. `scripts/ci-checks.mjs`
 decides, and the log of **heavy checks** says why. Pushes to `develop` and
 `main` always run every platform.
 
+The check `browser-acceptance` uses the browser extension in real browsers. After a
+change to the extension or to `chrome_bridge.rs`, run it with the browsers you have:
+see [docs/browser-acceptance.md](docs/browser-acceptance.md).
+
 The check `artifact-isolation` verifies artifact/IPC isolation. If you add a surface that
 renders remote content, expect to extend it.
 

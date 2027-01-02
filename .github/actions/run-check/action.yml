@@ -23,7 +23,7 @@ runs:
     - name: Accept only a known check
       # Without this, a misspelled name would skip every step below and pass.
       if: >-
-        !contains(fromJSON('["artifact-isolation", "cargo-lock",
+        !contains(fromJSON('["artifact-isolation", "browser-acceptance", "cargo-lock",
         "channel-secure-store", "computer-use-e2e", "computer-use-full-product",
         "computer-use-mixed-browser", "computer-use-remote-windows",
         "execution-target-contract", "execution-target-docker",
@@ -63,6 +63,11 @@ runs:
       uses: ./.github/actions/artifact-isolation
       with:
         target: ${{ steps.release.outputs.target }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'browser-acceptance'
+      uses: ./.github/actions/browser-acceptance
+      with:
         save-cache: ${{ inputs.save-cache }}
 
     - if: inputs.check == 'cargo-lock'

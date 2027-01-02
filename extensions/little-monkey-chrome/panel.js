@@ -33,9 +33,16 @@ let chat = (await chrome.storage.session.get(kept))[kept] ?? null;
 let followed = false;
 let port = null;
 
-async function tell(op, more = {}) {
-  const { error } = await chrome.runtime.sendMessage({ type: "panel", step: { panel, op, chat, ...more } });
-  return error;
+/** The app takes steps that arrive together in any order, and a message must not
+ * overtake the choice of the model for it. So each step waits until the app has
+ * taken the one before. */
+let taken = Promise.resolve();
+
+function tell(op, more = {}) {
+  const message = { type: "panel", step: { panel, op, chat, ...more } };
+  const answer = taken.then(() => chrome.runtime.sendMessage(message)).then(({ error }) => error);
+  taken = answer.catch(() => {});
+  return answer;
 }
 
 const showChoice = mountChoice(text, async (op, more) => {
