@@ -86,6 +86,9 @@ pub struct RunnerShell {
     /// The supervisor, once the command really runs.
     supervisor_pid: Option<u32>,
     supervisor_start_time: Option<u64>,
+    /// The process that the command must not outlive, if there is one.
+    #[serde(default)]
+    ends_with: Option<ProcessIdentity>,
 }
 
 impl RunnerShell {
@@ -277,7 +280,8 @@ fn unfinished_character(bytes: &[u8]) -> usize {
 /// Starts `command` under a supervisor and returns once it runs.
 ///
 /// `program` is the `monkey-cli` to supervise with. The caller has asked for
-/// permission and resolved both directories.
+/// permission and resolved both directories. With `ends_with_caller` the command
+/// is stopped once this process is gone, however that ended.
 pub fn start(
     data_dir: &Path,
     program: &Path,
@@ -285,7 +289,14 @@ pub fn start(
     workspace_root: &Path,
     cwd: &Path,
     listens: bool,
+    ends_with_caller: bool,
 ) -> Result<RunnerShell, String> {
+    let ends_with = if ends_with_caller {
+        let caller = ProcessIdentity::of(std::process::id());
+        Some(caller.ok_or("this process could not be identified".to_string())?)
+    } else {
+        None
+    };
     let running = list(data_dir)?
         .iter()
         .filter(|task| task.is_running())
@@ -312,6 +323,7 @@ pub fn start(
         finished_at_ms: None,
         supervisor_pid: None,
         supervisor_start_time: None,
+        ends_with,
     };
     let directory = task_directory(data_dir, &task.id)?;
     write_task(&directory, &task)?;
@@ -453,6 +465,11 @@ fn run(data_dir: &Path, directory: &Path, task: &mut RunnerShell) -> Result<(), 
         if directory.join(STOP_FILE).exists() || intent.stop_requested || intent.kill_requested {
             task.finish(BackgroundShellStatus::Killed, None);
             break ProcessExit::cancelled("stopped");
+        }
+        if on_ledger_tick && task.ends_with.is_some_and(|caller| !caller.is_running()) {
+            let reason = "what started this command has ended";
+            task.finish(BackgroundShellStatus::Killed, Some(reason.to_string()));
+            break ProcessExit::cancelled(reason);
         }
         if on_ledger_tick && intent.suspend_requested != suspended {
             let delivered = if suspended {
@@ -760,6 +777,7 @@ mod tests {
             finished_at_ms: None,
             supervisor_pid: None,
             supervisor_start_time: None,
+            ends_with: None,
         }
     }
 

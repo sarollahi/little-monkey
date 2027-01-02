@@ -4,8 +4,13 @@
 //! Offered only to a chat turn of the desktop app, whose Background Tasks panel
 //! shows what runs and can stop it. Any other run would leave commands behind
 //! that nobody sees.
+//!
+//! A subagent of such a turn has them too, with [`SubagentCommands`] between: it
+//! reaches only what it started itself, and its report waits for that.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use little_monkey_lib::runner_shell::{self, RunnerShell};
 use little_monkey_lib::{checkpoints, output_cap, workspace, AppState};
@@ -19,24 +24,62 @@ const LISTED_COMMAND_CHARS: usize = 200;
 /// How many ended commands a compacted turn is told about, the last to end first.
 /// The running ones are all named; the store limits those.
 const MAX_LISTED_ENDED: usize = 5;
+/// How long the report of a subagent waits for its commands. Longer than a
+/// command in the foreground may take, which is why one is started like this.
+const REPORT_WAITS: Duration = Duration::from_secs(10 * 60);
+/// How much of its output comes with the news that a command has ended.
+const NEWS_OUTPUT_CAP: usize = 4_000;
 
 /// Adds the background tools to `tools`, if all of them may be used.
 pub fn offer(tools: &mut Vec<Value>, state: &AppState, perms: &TerminalPermissions) {
+    let running = workspace::primary_root_canon(state)
+        .ok()
+        .map(|root| running_in(&root))
+        .unwrap_or_default();
+    add(
+        tools,
+        perms,
+        "Set run_in_background for a command that should go on after this call and after your answer (a dev server, a file watcher, a long build): it returns a task id at once, and the command runs until it ends by itself or is stopped.",
+        &describe(&running),
+    );
+}
+
+/// The same for a subagent. Returns whether it got them.
+pub fn offer_to_subagent(tools: &mut Vec<Value>, perms: &TerminalPermissions) -> bool {
+    let Some(shell) = add(
+        tools,
+        perms,
+        "Set run_in_background for a command that should run beside your next steps (a long build, a test server): it returns a task id at once. Your report waits until such a command has ended, and you are told how it ended. A server is stopped when you report.",
+        "It reaches only commands that you started yourself.",
+    ) else {
+        return false;
+    };
+    tools[shell]["function"]["parameters"]["properties"]["persistent"] = json!({
+        "type": "boolean",
+        "description": "Together with run_in_background, only for a command that was asked for and has to go on after your report. Name its task id in the report."
+    });
+    true
+}
+
+/// Returns where in `tools` the shell is, if the background tools were added.
+fn add(
+    tools: &mut Vec<Value>,
+    perms: &TerminalPermissions,
+    when_to_use: &str,
+    reach: &str,
+) -> Option<usize> {
     if !["run_shell", "shell_output", "shell_kill"]
         .iter()
         .all(|name| perms.tool_allowed(name))
     {
-        return;
+        return None;
     }
-    let Some(shell) = tools
-        .iter_mut()
-        .find(|tool| tool["function"]["name"] == "run_shell")
-    else {
-        return;
-    };
-    let function = &mut shell["function"];
+    let shell = tools
+        .iter()
+        .position(|tool| tool["function"]["name"] == "run_shell")?;
+    let function = &mut tools[shell]["function"];
     let description = format!(
-        "{} Set run_in_background for a command that should go on after this call and after your answer (a dev server, a file watcher, a long build): it returns a task id at once, and the command runs until it ends by itself or is stopped.",
+        "{} {when_to_use}",
         function["description"].as_str().unwrap_or_default()
     );
     function["description"] = json!(description);
@@ -52,16 +95,12 @@ pub fn offer(tools: &mut Vec<Value>, state: &AppState, perms: &TerminalPermissio
         });
     }
 
-    let running = workspace::primary_root_canon(state)
-        .ok()
-        .map(|root| running_in(&root))
-        .unwrap_or_default();
     let id = json!({ "type": "string", "description": "The task id returned by run_shell." });
     tools.push(json!({
         "type": "function",
         "function": {
             "name": "shell_output",
-            "description": format!("Read what a background command printed since the last time you read it, with its status and exit code. {}", describe(&running)),
+            "description": format!("Read what a background command printed since the last time you read it, with its status and exit code. {reach}"),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -86,6 +125,7 @@ pub fn offer(tools: &mut Vec<Value>, state: &AppState, perms: &TerminalPermissio
             }
         }
     }));
+    Some(shell)
 }
 
 /// `task` as one short line of text: its id, and what it runs.
@@ -119,6 +159,8 @@ pub struct CommandList {
     data_dir: PathBuf,
     roots: Vec<PathBuf>,
     turn_started_at_ms: u64,
+    /// Only these, for a subagent.
+    only: Option<Arc<SubagentCommands>>,
 }
 
 impl CommandList {
@@ -138,6 +180,20 @@ impl CommandList {
                 .filter_map(|root| root.path.canonicalize().ok())
                 .collect(),
             turn_started_at_ms: chrono::Utc::now().timestamp_millis().try_into().ok()?,
+            only: None,
+        })
+    }
+
+    /// The same for a subagent that starts now.
+    pub fn for_subagent(
+        state: &AppState,
+        tools: &[Value],
+        commands: Arc<SubagentCommands>,
+    ) -> Option<Self> {
+        let list = Self::for_turn(state, tools)?;
+        Some(Self {
+            only: Some(commands),
+            ..list
         })
     }
 
@@ -152,6 +208,7 @@ impl CommandList {
         let (running, mut ended): (Vec<_>, Vec<_>) = tasks
             .iter()
             .filter(|task| self.roots.contains(&task.workspace_root))
+            .filter(|task| self.only.as_ref().is_none_or(|own| own.has(&task.id)))
             .filter(|task| {
                 task.is_running()
                     || task
@@ -200,6 +257,7 @@ pub async fn start(
     command: &str,
     cwd: Option<&str>,
     listens: bool,
+    ends_with_turn: bool,
     checkpoint_id: Option<&str>,
 ) -> Result<Value, String> {
     if listens && cfg!(windows) {
@@ -211,6 +269,7 @@ pub async fn start(
         listens,
         open_question: None,
         every_time: false,
+        ends_with_turn,
     };
     let task = self::launch(state, perms, launch, checkpoint_id).await?;
     Ok(json!({ "id": task.id, "command": task.command, "status": task.status }))
@@ -226,6 +285,9 @@ pub struct Launch<'a> {
     /// Whether the question is asked in every mode, and names all the user has to
     /// know. See [`TerminalPermissions::request_every_time`].
     pub every_time: bool,
+    /// Whether it is stopped when the process of this turn is gone. Stopping a
+    /// turn ends that process, and nothing in it gets to clean up.
+    pub ends_with_turn: bool,
 }
 
 /// `text` with what else the user should know about the command.
@@ -250,6 +312,7 @@ pub async fn launch(
         listens,
         open_question,
         every_time,
+        ends_with_turn,
     } = launch;
     let with_note = |text: &str| with_note(text, listens);
     match open_question {
@@ -282,7 +345,15 @@ pub async fn launch(
     let data_dir = data_dir()?;
     let command = command.to_string();
     tokio::task::spawn_blocking(move || {
-        runner_shell::start(&data_dir, &program, &command, &root, &cwd, listens)
+        runner_shell::start(
+            &data_dir,
+            &program,
+            &command,
+            &root,
+            &cwd,
+            listens,
+            ends_with_turn,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -334,6 +405,177 @@ fn reachable(state: &AppState, data_dir: &Path, args: &Value) -> Result<RunnerSh
     } else {
         Err(format!("No background command with id '{id}'"))
     }
+}
+
+/// The background commands that one subagent started.
+///
+/// A report is the last that a turn hears of its subagent. So none of them may
+/// still run by then, or have failed without the subagent knowing, except for
+/// those that are meant to go on.
+#[derive(Default)]
+pub struct SubagentCommands(Mutex<Vec<Started>>);
+
+struct Started {
+    id: String,
+    persistent: bool,
+    /// Whether the subagent knows how it ended.
+    told: bool,
+}
+
+impl SubagentCommands {
+    fn all(&self) -> MutexGuard<'_, Vec<Started>> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.all().iter().any(|started| started.id == id)
+    }
+
+    fn add(&self, id: &str, persistent: bool) {
+        self.all().push(Started {
+            id: id.to_string(),
+            persistent,
+            told: false,
+        });
+    }
+
+    fn told(&self, id: &str) {
+        for started in self.all().iter_mut().filter(|started| started.id == id) {
+            started.told = true;
+        }
+    }
+
+    /// Those that the report has to wait for.
+    fn awaited(&self) -> Vec<String> {
+        self.all()
+            .iter()
+            .filter(|started| !started.persistent && !started.told)
+            .map(|started| started.id.clone())
+            .collect()
+    }
+
+    pub async fn start(
+        &self,
+        state: &AppState,
+        perms: &mut TerminalPermissions,
+        args: &Value,
+        checkpoint_id: Option<&str>,
+    ) -> Result<Value, String> {
+        let persistent = args["persistent"] == true;
+        let started = start(
+            state,
+            perms,
+            args["command"].as_str().unwrap_or_default(),
+            args["cwd"].as_str(),
+            args["accept_connections"] == true,
+            !persistent,
+            checkpoint_id,
+        )
+        .await?;
+        self.add(started["id"].as_str().unwrap_or_default(), persistent);
+        Ok(started)
+    }
+
+    /// Reading also moves on what counts as new, so the turn's own commands stay
+    /// the turn's.
+    fn own<'a>(&self, args: &'a Value) -> Result<&'a str, String> {
+        let id = args["id"].as_str().unwrap_or_default();
+        if self.has(id) {
+            Ok(id)
+        } else {
+            Err(format!("You started no background command with id '{id}'"))
+        }
+    }
+
+    pub async fn output(&self, state: &AppState, args: &Value) -> Result<Value, String> {
+        let id = self.own(args)?;
+        let read = output(state, args).await?;
+        if read["status"] != "running" {
+            self.told(id);
+        }
+        Ok(read)
+    }
+
+    pub async fn kill(&self, state: &AppState, args: &Value) -> Result<Value, String> {
+        let id = self.own(args)?;
+        let killed = kill(state, args).await?;
+        self.told(id);
+        Ok(killed)
+    }
+
+    /// Waits until the commands have ended and returns what the subagent does not
+    /// know yet, if there is anything. A server never ends by itself, so it only
+    /// counts if it has.
+    pub async fn news(&self) -> Option<String> {
+        self.news_within(&data_dir().ok()?, REPORT_WAITS).await
+    }
+
+    async fn news_within(&self, data_dir: &Path, limit: Duration) -> Option<String> {
+        let deadline = Instant::now() + limit;
+        let mut news = Vec::new();
+        for id in self.awaited() {
+            let mut too_long = false;
+            // `None` if the user deleted it, or if it is a server that runs.
+            let ended = loop {
+                let Ok(task) = runner_shell::get(data_dir, &id) else {
+                    break None;
+                };
+                if !task.is_running() {
+                    break Some(task);
+                }
+                if task.listens {
+                    break None;
+                }
+                if Instant::now() >= deadline {
+                    too_long = true;
+                    break stop(data_dir, &id).await.ok();
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            };
+            let Some(task) = ended else { continue };
+            self.told(&id);
+            let how = match (too_long, task.exit_code, &task.reason) {
+                (true, ..) => {
+                    format!("was stopped after {} more minutes", limit.as_secs() / 60)
+                }
+                (_, _, Some(reason)) => format!("ended, because {reason}"),
+                (_, Some(code), None) => format!("ended with exit code {code}"),
+                (_, None, None) => "was stopped".to_string(),
+            };
+            let (text, _) = runner_shell::unread_output(data_dir, &task)
+                .map(|read| output_cap::cap_tail(read.text, NEWS_OUTPUT_CAP))
+                .unwrap_or_default();
+            news.push(match text.trim() {
+                "" => format!("{} {how}. It printed nothing new.", listed(&task)),
+                text => format!("{} {how}. New output:\n{text}", listed(&task)),
+            });
+        }
+        (!news.is_empty()).then(|| {
+            format!(
+                "Background commands that you started have ended, and your report does not take that into account yet. Go on if something is left to do. Then give the whole report again, because only your last message is passed on.\n{}",
+                wrap_untrusted_content("background commands", &news.join("\n\n"))
+            )
+        })
+    }
+
+    /// Stops what still runs and is not meant to go on. However a subagent ends,
+    /// this comes last.
+    pub async fn stop_rest(&self) {
+        let Ok(data_dir) = data_dir() else { return };
+        for id in self.awaited() {
+            if let Err(error) = stop(&data_dir, &id).await {
+                eprintln!("A background command of a subagent was not stopped: {error}");
+            }
+            self.told(&id);
+        }
+    }
+}
+
+async fn stop(data_dir: &Path, id: &str) -> Result<RunnerShell, String> {
+    let (data_dir, id) = (data_dir.to_path_buf(), id.to_string());
+    tokio::task::spawn_blocking(move || runner_shell::stop(&data_dir, &id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
@@ -401,6 +643,7 @@ mod tests {
             data_dir: PathBuf::new(),
             roots: vec![PathBuf::from("/w"), PathBuf::from("/second")],
             turn_started_at_ms: 100,
+            only: None,
         };
         let text = list
             .describe_tasks(&[
@@ -432,6 +675,50 @@ mod tests {
             .collect();
         assert_eq!(ended, ["build", "job8", "job7", "job6", "job5"], "{text}");
         assert_eq!(list.describe_tasks(&[]), None);
+    }
+
+    #[test]
+    fn a_subagent_can_say_what_goes_on_after_its_report() {
+        let base = crate::tools_def::tool_definitions()
+            .as_array()
+            .cloned()
+            .unwrap();
+        let mut perms = TerminalPermissions::new(PermissionMode::Manual);
+        let mut offered = base.clone();
+        assert!(offer_to_subagent(&mut offered, &perms));
+        assert!(names(&offered).ends_with(&["shell_output", "shell_kill"]));
+        let shell = offered
+            .iter()
+            .find(|tool| tool["function"]["name"] == "run_shell")
+            .unwrap();
+        let properties = &shell["function"]["parameters"]["properties"];
+        assert_eq!(properties["persistent"]["type"], "boolean");
+
+        perms.set_tool_allowlist(["run_shell".to_string()]);
+        let mut restricted = base.clone();
+        assert!(!offer_to_subagent(&mut restricted, &perms));
+        assert_eq!(restricted, base);
+    }
+
+    #[tokio::test]
+    async fn a_subagent_reaches_only_the_commands_it_started() {
+        let commands = SubagentCommands::default();
+        commands.add("sh-own", false);
+        commands.add("sh-goes-on", true);
+        assert_eq!(commands.awaited(), ["sh-own"]);
+        let state = AppState::default();
+        for args in [json!({ "id": "sh-of-the-turn" }), json!({})] {
+            for result in [
+                commands.output(&state, &args).await,
+                commands.kill(&state, &args).await,
+            ] {
+                assert!(result.unwrap_err().starts_with("You started no"));
+            }
+        }
+        commands.told("sh-own");
+        assert!(commands.awaited().is_empty());
+        let nowhere = Path::new("/nowhere");
+        assert_eq!(commands.news_within(nowhere, REPORT_WAITS).await, None);
     }
 
     #[test]
