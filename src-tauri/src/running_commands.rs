@@ -53,7 +53,8 @@ impl RunningCommands {
         self.app_quits.cancel();
     }
 
-    /// Waits until what [`Self::end_all_for_quit`] ended is gone.
+    /// Waits until what [`Self::end_all_for_quit`] ended is gone. On Windows, a process may
+    /// take a moment longer: the system ends a job without waiting for it.
     pub fn wait_for_all_to_end(&self) {
         let _ = self
             .ended
@@ -148,8 +149,21 @@ pub(crate) mod tests {
         commands.end_all_for_quit();
         tokio::task::block_in_place(|| commands.wait_for_all_to_end());
         assert!(closed.elapsed() < QUIT_LIMIT, "it did not end by itself");
-        let left: Vec<_> = started.iter().filter(|one| one.is_running()).collect();
-        assert!(left.is_empty(), "still running: {left:?} of {started:?}");
+        // Windows ends the processes of a job without waiting until they are gone. One that
+        // escaped runs for much longer than this.
+        let patience = Duration::from_secs(if cfg!(windows) { 5 } else { 0 });
+        let asked = Instant::now();
+        loop {
+            let left: Vec<_> = started.iter().filter(|one| one.is_running()).collect();
+            if left.is_empty() {
+                break;
+            }
+            assert!(
+                asked.elapsed() < patience,
+                "still running: {left:?} of {started:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
 
         let exit = row().unwrap().exit.expect("the row is closed");
         assert_eq!(exit.status, ExitStatus::Cancelled);
