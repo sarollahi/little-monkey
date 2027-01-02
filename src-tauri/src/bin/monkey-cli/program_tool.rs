@@ -14,6 +14,7 @@ use little_monkey_lib::run_protocol::ToolOutcome;
 use serde_json::{json, Value};
 
 use crate::agent::{self, CallContext, CallEffects};
+use crate::durable_run::safe_protocol_id;
 use crate::permission::TerminalPermissions;
 use crate::{remote_tools, tools_cli};
 
@@ -142,7 +143,7 @@ async fn carry_out(
                 for call in calls {
                     // Where the call stands in the run, as for a direct one: a
                     // repeated run gives the same call the same id.
-                    let call_id = format!("{id}.{}", made.len() + 1);
+                    let call_id = safe_protocol_id("call", &format!("{id}.{}", made.len() + 1));
                     let answer = agent::run_call(
                         context,
                         effects,
