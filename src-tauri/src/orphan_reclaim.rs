@@ -498,8 +498,9 @@ pub fn reclaim_orphaned_native_trees(
         {
             continue;
         }
-        // Nor this: the workflow run that it is a step of goes on in another program.
-        if runs_in_a_live_workflow(table, &record) {
+        if record.kind != ProcessKind::BackgroundShell
+            && belongs_to_another_running_program(table, &record)
+        {
             continue;
         }
         if let Some(closed) = settle(table, &record, reason, now_ms) {
@@ -509,20 +510,14 @@ pub fn reclaim_orphaned_native_trees(
     Ok(uncertain)
 }
 
-/// Whether this row is a step of a workflow run whose program is still there. `monkey
-/// workflow` runs them too, and the app can start meanwhile.
-fn runs_in_a_live_workflow(table: &ProcessTable<'_>, record: &ProcessRecord) -> bool {
-    let Some(parent) = record.parent_process_id.as_deref() else {
-        return false;
-    };
-    table.get(parent).ok().flatten().is_some_and(|run| {
-        run.kind == ProcessKind::WorkflowRun
-            && run.is_live()
-            && run
-                .native_pid
-                .and_then(|host| u32::try_from(host).ok())
-                .is_some_and(crate::os_signal::process_is_alive)
-    })
+/// Whether the resident runner or a `monkey` command runs this and is still there. It
+/// waits for the process and ends it itself.
+fn belongs_to_another_running_program(table: &ProcessTable<'_>, record: &ProcessRecord) -> bool {
+    match table.host(&record.process_id) {
+        Ok(host) => host.is_some_and(|host| host.pid != std::process::id() && host.is_running()),
+        // Left for the next start. What was ended by mistake does not come back.
+        Err(_) => true,
+    }
 }
 
 /// [`reclaim_orphaned_native_trees`] for one row, if it is still live.
@@ -837,34 +832,55 @@ mod tests {
         assert!(crate::os_signal::process_is_alive(pid));
     }
 
-    /// `monkey workflow` runs shell steps too, and the app can start meanwhile.
+    /// The resident runner and `monkey` run commands too, and the app can start meanwhile.
     #[test]
-    fn a_step_of_a_workflow_that_goes_on_in_another_program_is_left_alone() {
+    fn a_command_is_only_ended_when_the_program_that_runs_it_is_gone() {
         use crate::process_table::ProcessProjection;
 
         let ledger = crate::run_ledger::RunLedger::open_in_memory().unwrap();
         let table = ledger.process_table();
-        let mut run =
-            ProcessProjection::new(ProcessKind::WorkflowRun, "run", ProcessState::Running);
-        run.native_pid = Some(i64::from(std::process::id()));
-        table.reconcile(&run, 1).unwrap();
-        let step =
-            ProcessProjection::new(ProcessKind::ForegroundShell, "step", ProcessState::Running)
-                .with_parent(ProcessKind::WorkflowRun, "run");
-        table.reconcile(&step, 1).unwrap();
-        let is_live = || {
-            let row = table.find_by_external_id(ProcessKind::ForegroundShell, "step");
-            row.unwrap().unwrap().is_live()
+        let mut program = sleeping_child();
+        let mut commands = Vec::new();
+        for kind in [
+            ProcessKind::ForegroundShell,
+            ProcessKind::VerifyCommand,
+            ProcessKind::HookCommand,
+            ProcessKind::SandboxRun,
+        ] {
+            let command = sleeping_child();
+            let row = ProcessProjection::new(kind, "command", ProcessState::Running)
+                .with_native_identity(ProcessIdentity::of(command.id()));
+            let (row, _) = table.reconcile(&row, 1).unwrap();
+            assert_eq!(
+                table.host(&row.process_id).unwrap(),
+                ProcessIdentity::of(std::process::id()),
+                "a row names the program that creates it"
+            );
+            table.set_host(
+                &row.process_id,
+                ProcessIdentity::of(program.id()).expect("the program runs"),
+            );
+            commands.push((command, row.process_id));
+        }
+        let ids: Vec<_> = commands.iter().map(|(_, id)| id.clone()).collect();
+        let live = || {
+            let rows = ids.iter().map(|id| table.get(id).unwrap().unwrap());
+            rows.filter(ProcessRecord::is_live).count()
         };
 
         reclaim_orphaned_native_trees(&table, "restart", 2).unwrap();
-        assert!(is_live());
-
-        // That program is gone, and nobody closed its run.
-        run.native_pid = Some(4_242_424);
-        table.reconcile(&run, 3).unwrap();
-        reclaim_orphaned_native_trees(&table, "restart", 4).unwrap();
-        assert!(!is_live());
+        let left_alone = live();
+        // Ended before anything is checked, so that a failure leaves nothing behind.
+        program.kill().unwrap();
+        program.wait().unwrap();
+        reclaim_orphaned_native_trees(&table, "restart", 3).unwrap();
+        let live_without_it = live();
+        for (command, _) in &mut commands {
+            let _ = command.kill();
+            let _ = command.wait();
+        }
+        assert_eq!(left_alone, 4);
+        assert_eq!(live_without_it, 0);
     }
 
     // --- Durable supervised ownership -----------------------------------------

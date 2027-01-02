@@ -781,88 +781,14 @@ fn process_memory_bytes(process_group_id: u32) -> Result<Option<u64>, String> {
     Ok(kib.and_then(|value| value.checked_mul(1024)))
 }
 
-/// Sums the working set of `root` and every descendant, given rows of
-/// `pid parent_pid working_set_bytes`.
-///
-/// Windows has no process group to select on, so the tree is walked by parent.
-/// Kept pure for the same reason as [`sum_group_rss_kib`], and more so: this is the
-/// arm that cannot be exercised on a macOS or Linux developer machine, so the walk
-/// being ordinary Rust is what makes it testable at all. Only the PowerShell
-/// invocation itself goes unverified outside CI.
-///
-/// Iterates to a fixed point rather than recursing, so a cycle in reported parent
-/// ids cannot hang the watchdog — pid reuse can legitimately produce one.
-///
-/// Compiled on every platform on purpose, not behind `cfg(windows)`: this machine
-/// cannot build the Windows target, so gating it would leave the logic neither
-/// typechecked nor tested until CI — which is exactly how the last Windows-only
-/// break got there. The allow marks that the non-Windows build has no caller.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn sum_process_tree_working_set(rows: &str, root: u32) -> Option<u64> {
-    struct Row {
-        pid: u32,
-        parent: u32,
-        bytes: u64,
-    }
-    let parsed: Vec<Row> = rows
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.split_whitespace();
-            let pid = fields.next()?.parse().ok()?;
-            let parent = fields.next()?.parse().ok()?;
-            let bytes = fields.next()?.parse().ok()?;
-            Some(Row { pid, parent, bytes })
-        })
-        .collect();
-
-    let mut members: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
-    if parsed.iter().any(|row| row.pid == root) {
-        members.insert(root);
-    }
-    loop {
-        let before = members.len();
-        for row in &parsed {
-            // `row.pid != row.parent` guards the self-parent case, which would
-            // otherwise make any process its own descendant.
-            if row.pid != row.parent && members.contains(&row.parent) {
-                members.insert(row.pid);
-            }
-        }
-        if members.len() == before {
-            break;
-        }
-    }
-    if members.is_empty() {
-        return None;
-    }
-    Some(
-        parsed
-            .iter()
-            .filter(|row| members.contains(&row.pid))
-            .fold(0u64, |total, row| total.saturating_add(row.bytes)),
-    )
-}
-
 /// See the unix version: this measures the job's whole tree, not just the child
-/// the daemon spawned.
+/// the daemon spawned. Windows has no process group to select on, so the library
+/// walks the tree by parent, and leaves out programs that only share a reused number.
 #[cfg(windows)]
 fn process_memory_bytes(process_id: u32) -> Result<Option<u64>, String> {
-    // One row per process, so the tree walk and the arithmetic stay in Rust where
-    // they are tested. `Format-Table -HideTableHeaders` would still pad and wrap;
-    // an explicit joined string does not.
-    let script = "Get-CimInstance Win32_Process | ForEach-Object { \
-        \"$($_.ProcessId) $($_.ParentProcessId) $($_.WorkingSetSize)\" }";
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .output()
-        .map_err(|error| format!("Failed to inspect process memory: {error}"))?;
-    if !output.status.success() {
-        return Ok(None);
-    }
-    Ok(sum_process_tree_working_set(
-        &String::from_utf8_lossy(&output.stdout),
-        process_id,
-    ))
+    little_monkey_lib::process_tree::measure_tree(process_id)
+        .map(|usage| usage.and_then(|usage| usage.rss_bytes))
+        .map_err(|error| format!("Failed to inspect process memory: {error}"))
 }
 
 struct ActiveProcess {
@@ -2145,7 +2071,7 @@ impl<P: ProcessAdapter, N: NotificationAdapter, C: Clock> DaemonEngine<P, N, C> 
     /// ponytail: no group-wide CPU or disk roll-up. `process_usage::sample` reads
     /// one pid, and summing a process group's CPU needs a per-platform walk of the
     /// group — the same walk `sum_group_rss_kib` and
-    /// `sum_process_tree_working_set` already do for memory, extended to two more
+    /// `process_tree::measure_tree` already do for memory, extended to two more
     /// counters. The upgrade path is to widen those two functions and feed their
     /// output through the same `accumulate_usage` call as here; nothing else
     /// changes.
@@ -3310,44 +3236,6 @@ pub(super) mod tests {
         }
     }
 
-    /// Windows has no process group, so the tree is walked by parent. Tested here
-    /// rather than only on CI because this machine cannot build that target at all.
-    mod windows_tree_walk {
-        use super::*;
-
-        // pid parent working_set_bytes
-        const ROWS: &str = "10 1 100\n11 10 200\n12 11 400\n20 1 800\n";
-
-        #[test]
-        fn the_root_and_every_descendant_count_transitively() {
-            // 100 + 200 + 400; the grandchild (12) is the case a single
-            // `Get-Process -Id` missed.
-            assert_eq!(sum_process_tree_working_set(ROWS, 10), Some(700));
-            assert_eq!(sum_process_tree_working_set(ROWS, 11), Some(600));
-            assert_eq!(sum_process_tree_working_set(ROWS, 20), Some(800));
-        }
-
-        #[test]
-        fn an_absent_root_reads_as_gone() {
-            assert_eq!(sum_process_tree_working_set(ROWS, 999), None);
-        }
-
-        #[test]
-        fn a_parent_cycle_terminates_instead_of_hanging_the_watchdog() {
-            // Pid reuse can legitimately produce a cycle in reported parents. The
-            // fixed-point loop must stop; a recursive walk would not.
-            let cyclic = "10 12 100\n11 10 200\n12 11 400\n";
-            assert_eq!(sum_process_tree_working_set(cyclic, 10), Some(700));
-        }
-
-        #[test]
-        fn a_self_parented_process_does_not_adopt_the_whole_machine() {
-            // Windows reports pid 0 as its own parent; without the guard, every
-            // process whose parent is itself would pull in unrelated trees.
-            let self_parented = "4 4 100\n10 4 200\n99 1 400\n";
-            assert_eq!(sum_process_tree_working_set(self_parented, 4), Some(300));
-        }
-    }
     use std::collections::VecDeque;
     use std::sync::Mutex;
 

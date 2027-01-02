@@ -46,6 +46,7 @@ use std::io;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessNode {
     pub pid: u32,
+    /// Zero where nobody has this process as a child any more (Windows).
     pub parent_pid: u32,
     /// Process group id. Zero where the platform has no such concept (Windows).
     pub process_group_id: u32,
@@ -858,6 +859,32 @@ fn resident_bytes(pid: u32) -> Option<u64> {
 
 // --- Windows ----------------------------------------------------------------
 
+/// Drops the parent numbers that name somebody else by now.
+///
+/// Windows keeps the number of a parent that has ended, and gives the number to
+/// another program. What that one seems to have started then includes programs that it
+/// has nothing to do with. They are older than it, which no child is. Elsewhere a
+/// process without a parent gets a new one.
+#[cfg(any(windows, test))]
+fn drop_reused_parents(nodes: &mut [ProcessNode], start_time: impl Fn(u32) -> Option<u64>) {
+    let started: BTreeMap<u32, u64> = nodes
+        .iter()
+        .filter_map(|node| Some((node.pid, start_time(node.pid)?)))
+        .collect();
+    for node in nodes {
+        // A parent that has ended is not in the list, but can still be asked for as
+        // long as somebody holds on to it, like the app to a command it waited for.
+        let parent = started
+            .get(&node.parent_pid)
+            .copied()
+            .or_else(|| start_time(node.parent_pid));
+        let own = started.get(&node.pid).copied();
+        if own.zip(parent).is_some_and(|(own, parent)| own < parent) {
+            node.parent_pid = 0;
+        }
+    }
+}
+
 #[cfg(windows)]
 fn snapshot_platform() -> io::Result<Vec<ProcessNode>> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -889,6 +916,7 @@ fn snapshot_platform() -> io::Result<Vec<ProcessNode>> {
     }
     // Safe: closes the handle this function opened, exactly once.
     unsafe { CloseHandle(handle) };
+    drop_reused_parents(&mut nodes, process_start_time);
     Ok(nodes)
 }
 
@@ -1047,6 +1075,45 @@ mod tests {
 
     /// Pid reuse can produce a reported cycle, and Windows reports pid 0 as its
     /// own parent. Either would hang a recursive walk.
+    #[test]
+    fn a_program_older_than_its_supposed_parent_is_not_a_member() {
+        // 10 is the command. 12 and its child 13 were started by an earlier 10.
+        let mut nodes = [
+            node(10, 1, 0),
+            node(11, 10, 0),
+            node(12, 10, 0),
+            node(13, 12, 0),
+        ];
+        let started = BTreeMap::from([(10, 500), (11, 510), (12, 100), (13, 110)]);
+        drop_reused_parents(&mut nodes, |pid| started.get(&pid).copied());
+        assert_eq!(tree_members(&nodes, 10), BTreeSet::from([10, 11]));
+        assert_eq!(tree_members(&nodes, 12), BTreeSet::from([12, 13]));
+    }
+
+    /// The command has ended, but the app still holds on to it: it is not in the
+    /// list any more, and its start time is still known.
+    #[test]
+    fn a_command_that_has_ended_keeps_only_what_it_started() {
+        let mut nodes = [node(11, 10, 0), node(12, 10, 0)];
+        let started = BTreeMap::from([(10, 500), (11, 510), (12, 100)]);
+        drop_reused_parents(&mut nodes, |pid| started.get(&pid).copied());
+        assert_eq!(tree_members(&nodes, 10), BTreeSet::from([10, 11]));
+    }
+
+    #[test]
+    fn a_parent_stays_when_a_start_time_is_equal_or_unknown() {
+        let mut nodes = [
+            node(10, 1, 0),
+            node(11, 10, 0),
+            node(12, 10, 0),
+            node(21, 20, 0),
+        ];
+        let before = nodes;
+        let started = BTreeMap::from([(10, 500), (11, 500), (21, 100)]);
+        drop_reused_parents(&mut nodes, |pid| started.get(&pid).copied());
+        assert_eq!(nodes, before);
+    }
+
     #[test]
     fn a_parent_cycle_terminates_instead_of_hanging_the_walk() {
         let nodes = [node(10, 11, 0), node(11, 10, 0)];

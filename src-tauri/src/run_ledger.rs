@@ -216,9 +216,11 @@ const MIGRATION_V23: i64 = 23;
 const MIGRATION_V23_CHECKSUM: &str = "recorded-containment-and-tree-usage-v23-2026-08-15";
 const MIGRATION_V24: i64 = 24;
 const MIGRATION_V24_CHECKSUM: &str = "durable-supervised-ownership-v24-2026-08-15";
+const MIGRATION_V25: i64 = 25;
+const MIGRATION_V25_CHECKSUM: &str = "process-host-v25-2027-01-02";
 
 /// The newest schema this binary knows how to write.
-const SCHEMA_VERSION: i64 = MIGRATION_V24;
+const SCHEMA_VERSION: i64 = MIGRATION_V25;
 
 /// Whether a migration keeps older binaries able to open the database.
 ///
@@ -2329,6 +2331,13 @@ const MIGRATION_LADDER: &[(i64, &str, Compatibility)] = &[
         MIGRATION_V24_CHECKSUM,
         Compatibility::Additive,
     ),
+    // Two nullable columns that an older binary neither selects nor writes. Its rows
+    // simply name no host.
+    (
+        MIGRATION_V25,
+        MIGRATION_V25_CHECKSUM,
+        Compatibility::Additive,
+    ),
 ];
 
 /// The oldest binary that may open a database with `version` applied.
@@ -3149,6 +3158,44 @@ fn apply_migrations(connection: &mut Connection) -> LedgerResult<()> {
                 MIGRATION_V24_CHECKSUM,
                 now_ms_i64()?,
                 min_reader_version_for(MIGRATION_V24)
+            ],
+        )?;
+    }
+
+    let has_v25 = transaction
+        .query_row(
+            "SELECT 1 FROM schema_migrations WHERE version = ?1",
+            [MIGRATION_V25],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if !has_v25 {
+        // Each column on its own, for V24's reason.
+        for (column, statement) in [
+            ("host_pid", MIGRATION_V25_PID_SQL),
+            ("host_start_time", MIGRATION_V25_START_TIME_SQL),
+        ] {
+            let present = transaction
+                .query_row(
+                    "SELECT 1 FROM pragma_table_info('agent_processes') WHERE name = ?1",
+                    [column],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if !present {
+                transaction.execute_batch(statement)?;
+            }
+        }
+        transaction.execute(
+            "INSERT INTO schema_migrations (version, checksum, applied_at_ms, min_reader_version)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                MIGRATION_V25,
+                MIGRATION_V25_CHECKSUM,
+                now_ms_i64()?,
+                min_reader_version_for(MIGRATION_V25)
             ],
         )?;
     }
@@ -4345,6 +4392,23 @@ ALTER TABLE agent_processes ADD COLUMN supervised_session_id INTEGER
 /// [`MIGRATION_V24_SQL`].
 const MIGRATION_V24_BOOT_SQL: &str = r#"
 ALTER TABLE agent_processes ADD COLUMN native_boot_marker TEXT;
+"#;
+
+/// The program that created a row: the app, the resident runner or a `monkey` command.
+/// All of them run commands and write to this table, and a start of the app may only
+/// clean up after those that are gone. `native_pid` cannot say it, because for a command
+/// that is the command itself.
+///
+/// NULL on a row from before V25, and where the host reports no start time.
+const MIGRATION_V25_PID_SQL: &str = r#"
+ALTER TABLE agent_processes ADD COLUMN host_pid INTEGER
+    CHECK (host_pid IS NULL OR host_pid > 0);
+"#;
+
+/// See [`MIGRATION_V25_PID_SQL`]. Together they name a process and not just a number.
+const MIGRATION_V25_START_TIME_SQL: &str = r#"
+ALTER TABLE agent_processes ADD COLUMN host_start_time INTEGER
+    CHECK (host_start_time IS NULL OR host_start_time >= 0);
 "#;
 
 const MIGRATION_V21_SQL: &str = r#"
@@ -8400,6 +8464,32 @@ mod tests {
             MIGRATION_V23,
             "a purely additive migration must inherit the previous breaking floor"
         );
+    }
+
+    #[test]
+    fn a_v24_database_gains_the_host_of_a_process_and_keeps_its_rows() {
+        let database = TempDb::new("process-host-v25-upgrade");
+        drop(RunLedger::open(&database.path).unwrap());
+        Connection::open(&database.path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE agent_processes DROP COLUMN host_pid;
+                 ALTER TABLE agent_processes DROP COLUMN host_start_time;
+                 DELETE FROM schema_migrations WHERE version = 25;
+                 INSERT INTO agent_processes
+                     (process_id, kind, external_id, state, created_at_ms, updated_at_ms)
+                 VALUES ('vrfy-v24', 'verify_command', 'ext-v24', 'running', 10, 10);",
+            )
+            .unwrap();
+
+        let ledger = RunLedger::open(&database.path).unwrap();
+        let applied = ledger.applied_migrations().unwrap();
+        assert_eq!(applied.last(), Some(&MIGRATION_V25));
+        let table = ledger.process_table();
+        assert!(table.get("vrfy-v24").unwrap().unwrap().is_live());
+        assert_eq!(table.host("vrfy-v24").unwrap(), None);
+        // The binary before this one can still open it.
+        assert_eq!(min_reader_version_for(MIGRATION_V25), MIGRATION_V23);
     }
 
     /// The bug K12's acceptance names: before this table, a gated tool call
