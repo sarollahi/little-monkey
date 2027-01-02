@@ -1,8 +1,8 @@
 //! Whole chat turns of the desktop app, from the recipe the window hands over to
 //! what the runner's own `task run` child did: one whose process dies half way,
 //! one that works in a folder on another computer, one that breaks its page, one
-//! that outgrows the context window while its commands run, and one whose
-//! provider is down.
+//! that outgrows the context window while its commands run, two whose subagent
+//! starts commands, and one whose provider is down.
 //!
 //! The harness is that of [`super::channel_agent_e2e`]: the real command line
 //! program, the real engine and an isolated home. Only the model is a stand-in,
@@ -723,6 +723,167 @@ async fn compacted(root: PathBuf) {
     let left = little_monkey_lib::runner_shell::list(&data).expect("commands");
     assert_eq!(left.len(), 2);
     assert!(left.iter().all(|task| !task.is_running()), "{left:?}");
+}
+
+/// A turn whose subagent may start commands.
+fn with_subagents(model: &str, project: &Path) -> Value {
+    let mut recipe = recipe(model, Some(project), None);
+    recipe["desktop_turn"]["tool_profile"]["subagents_enabled"] = json!(true);
+    recipe["max_iterations"] = json!(12);
+    recipe
+}
+
+fn commands() -> Vec<little_monkey_lib::runner_shell::RunnerShell> {
+    let data = little_monkey_lib::app_paths::data_dir().expect("data");
+    little_monkey_lib::runner_shell::list(&data).expect("commands")
+}
+
+fn delegate() -> String {
+    calls(
+        "task",
+        json!({ "description": "build it", "prompt": "Build it.", "profile": "code" }),
+    )
+}
+
+/// The subagent reports while its build runs. The build fails after that, and the
+/// turn has to hear of it; a server ends with the report, and only what is meant
+/// to go on does.
+#[test]
+fn the_report_of_a_subagent_waits_for_its_commands() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "the_report_of_a_subagent_waits_for_its_commands",
+        |root| Box::pin(subagent_waits(root)),
+    );
+}
+
+async fn subagent_waits(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+
+    let step = Arc::new(Mutex::new(0));
+    let model = HttpFixture::spawn(move |head, body, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        let mut step = step.lock().expect("step");
+        *step += 1;
+        let start = |command: &str, more: &str| {
+            let mut arguments = json!({ "command": command, "run_in_background": true });
+            if !more.is_empty() {
+                arguments[more] = json!(true);
+            }
+            calls("run_shell", arguments)
+        };
+        match *step {
+            1 => delegate(),
+            2 => start("sleep 2; echo the-build-is-broken; exit 3", ""),
+            3 => start("echo watching; sleep 300", "persistent"),
+            4 => start("echo serving; sleep 300", "accept_connections"),
+            5 => says("The build is under way."),
+            6 if body.contains("ended with exit code 3")
+                && body.contains("the-build-is-broken") =>
+            {
+                says("The build failed.")
+            }
+            7 if body.contains("The build failed.") && !body.contains("under way") => {
+                says("The turn knows.")
+            }
+            other => says(&format!("Step {other} is wrong.")),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit(&root, &with_subagents(&model.base, &project));
+    runner
+        .work("the turn", |runner| {
+            matches!(
+                runner.state(0),
+                Some(JobState::Succeeded | JobState::Failed)
+            )
+        })
+        .await;
+
+    let events = runner.events(0);
+    assert!(
+        events.contains("The turn knows."),
+        "{events}\n{}",
+        runner.logs()
+    );
+    let data = little_monkey_lib::app_paths::data_dir().expect("data");
+    let running: Vec<_> = commands()
+        .into_iter()
+        .filter(|command| command.is_running())
+        .collect();
+    for command in &running {
+        little_monkey_lib::runner_shell::stop(&data, &command.id).expect("stop it");
+    }
+    assert_eq!(commands().len(), 3);
+    assert_eq!(running.len(), 1, "{running:?}");
+    assert!(running[0].command.contains("watching"), "{running:?}");
+}
+
+/// Stopping a turn ends its process, and a subagent in it cleans up nothing.
+#[test]
+fn what_a_subagent_started_ends_with_a_stopped_turn() {
+    in_isolated_process(
+        "desktop_turn_e2e",
+        "what_a_subagent_started_ends_with_a_stopped_turn",
+        |root| Box::pin(stopped_subagent(root)),
+    );
+}
+
+async fn stopped_subagent(root: PathBuf) {
+    if skipped(&root) {
+        return;
+    }
+    let root = root.canonicalize().expect("root");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).expect("project");
+
+    let step = Arc::new(Mutex::new(0));
+    let model = HttpFixture::spawn(move |head, _, _| {
+        if !head.contains("/chat/completions") {
+            return json_response(r#"{"error":"unexpected"}"#);
+        }
+        let mut step = step.lock().expect("step");
+        *step += 1;
+        match *step {
+            1 => delegate(),
+            2 => calls(
+                "run_shell",
+                json!({ "command": "echo building; sleep 300", "run_in_background": true }),
+            ),
+            _ => says("The build is under way."),
+        }
+    })
+    .expect("the model");
+
+    let mut runner = Runner::new();
+    runner.submit(&root, &with_subagents(&model.base, &project));
+    runner
+        .work("the command", |_| {
+            commands().iter().any(|command| command.is_running())
+        })
+        .await;
+    let job = runner.turns()[0].job_id.clone().expect("a job");
+    let now = chrono::Utc::now().timestamp_millis() as u64;
+    runner.store().request_cancel(&job, now).expect("stop");
+    runner
+        .work("the end of the command", |runner| {
+            runner.state(0) == Some(JobState::Cancelled)
+                && commands().iter().all(|command| !command.is_running())
+        })
+        .await;
+    let ended = commands();
+    assert_eq!(ended.len(), 1);
+    let reason = ended[0].reason.as_deref().unwrap_or_default();
+    assert!(reason.contains("has ended"), "{ended:?}");
 }
 
 /// Writes the text of both files into the second and says how many there were.
