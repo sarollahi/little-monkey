@@ -92,6 +92,8 @@ jobs:
         run: pnpm test:native-auth:contract
       - name: CI helper contract (local HTTP server and Git repositories, no real runs)
         run: pnpm test:ci-helper:contract
+      - name: Browser acceptance contract (its own rules, no browsers)
+        run: pnpm test:browser-acceptance:contract
       - name: Real-evidence preflight contract (no fabricated evidence)
         run: pnpm test:real-agent-exports:contract
 
@@ -271,6 +273,10 @@ jobs:
         # them. Keep the platform-specific selector covered before release.
         run: pnpm test:runtime-archive
 
+      - name: Face Swap tool contract
+        # Needs neither the models nor PyTorch.
+        run: python3 studio-tools/face-swap/test_studio_tool_face_swap.py
+
       - name: Face Swap package script
         # The package itself is only built after a merge, and takes 20 minutes.
         run: pnpm test:face-swap-package
@@ -322,7 +328,7 @@ jobs:
       # the base commit, and there is no base to diff on a push.
       - name: Dependency review
         if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@v4
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           comment-summary-in-pr: on-failure

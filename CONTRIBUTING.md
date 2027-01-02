@@ -118,7 +118,8 @@ state, never a guessed number and never a hard failure of unrelated code.
   code goes behind `#[cfg(target_os = ...)]` and must compile on every target
   in the matrix, not just yours.
 - **User-facing strings** are i18n keys, never literals. `pnpm i18n:lint`
-  enforces this and will fail CI on a missing or orphaned key.
+  enforces this and will fail CI on a missing or orphaned key, and on a
+  `{{placeholder}}` that the code gives no value.
 - **Comments** explain why, not what. The existing code leans on this heavily
   in CI config and platform arms — keep that.
 
@@ -198,6 +199,10 @@ of the extension SDK, unless Rust reads one of the changed files. Those jobs
 would test the same Rust code as the base branch. `scripts/ci-checks.mjs`
 decides, and the log of **heavy checks** says why. Pushes to `develop` and
 `main` always run every platform.
+
+The check `browser-acceptance` uses the browser extension in real browsers. After a
+change to the extension or to `chrome_bridge.rs`, run it with the browsers you have:
+see [docs/browser-acceptance.md](docs/browser-acceptance.md).
 
 The check `artifact-isolation` verifies artifact/IPC isolation. If you add a surface that
 renders remote content, expect to extend it.

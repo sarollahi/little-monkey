@@ -34,7 +34,7 @@ pub(super) const INTERRUPTED_PREFIX: &str = "Stopped because the background runn
 
 /// Steps that leave everything as it was, so it does not matter where they were
 /// cut off.
-const ONLY_READS: [&str; 13] = [
+const ONLY_READS: [&str; 18] = [
     "read_file",
     "list_dir",
     "glob",
@@ -44,6 +44,11 @@ const ONLY_READS: [&str; 13] = [
     "search_docs",
     "search_chats",
     "read_chat",
+    "list_runs",
+    "read_run",
+    "wait_for_run",
+    "read_run_artifact",
+    "list_mcp_servers",
     "shell_output",
     "skill",
     "read_skill_resource",
@@ -123,10 +128,21 @@ impl Progress {
     fn half_done(&self) -> Option<&str> {
         self.steps
             .iter()
-            .find(|step| {
-                step.outcome.is_none() && !step.asking && !ONLY_READS.contains(&step.name.as_str())
-            })
+            .find(|step| step.outcome.is_none() && !step.asking && !self.only_read(step))
             .map(|step| step.name.as_str())
+    }
+
+    fn only_read(&self, step: &Step) -> bool {
+        if step.name != crate::program_tool::NAME {
+            return ONLY_READS.contains(&step.name.as_str());
+        }
+        // A program changes nothing itself. But it would be written again from its
+        // start, so what its calls have changed so far would happen twice.
+        let calls = format!("{}.", step.id);
+        self.steps
+            .iter()
+            .filter(|call| call.id.starts_with(&calls))
+            .all(|call| call.asking || ONLY_READS.contains(&call.name.as_str()))
     }
 
     fn record(&self) -> String {
@@ -400,6 +416,20 @@ mod tests {
             vec![proposed("1", "write_file"), finished("1")],
             vec![proposed("1", "read_file")],
             vec![proposed("1", "run_shell"), asked("1")],
+            vec![
+                proposed("1", "run_program"),
+                proposed("1.1", "read_file"),
+                finished("1.1"),
+                proposed("1.2", "write_file"),
+                asked("1.2"),
+            ],
+            // The write belongs to another call, which is done.
+            vec![
+                proposed("1", "write_file"),
+                finished("1"),
+                proposed("2", "run_program"),
+                proposed("2.1", "grep"),
+            ],
         ] {
             assert_eq!(progress(events).half_done(), None);
         }
@@ -416,6 +446,16 @@ mod tests {
             (
                 vec![proposed("1", "send_message"), finished("2")],
                 "send_message",
+            ),
+            // The write is done, but the program would make it again.
+            (
+                vec![
+                    proposed("1", "run_program"),
+                    proposed("1.1", "write_file"),
+                    finished("1.1"),
+                    proposed("1.2", "read_file"),
+                ],
+                "run_program",
             ),
         ] {
             assert_eq!(progress(events).half_done(), Some(step));

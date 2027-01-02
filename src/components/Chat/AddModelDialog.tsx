@@ -6,6 +6,8 @@ import { providerIsConnected, useModelStore, type ProviderConfig } from "../../s
 import { useSettingsStore, DEFAULT_PROVIDER_MODEL_FILTER } from "../../store/settingsStore";
 import { errorMessage } from "../../lib/errors";
 import { useT, shownError } from "../../lib/i18n";
+import { ModelScope } from "../../lib/modelScope";
+import { appModelKey, chooseModel, useOwnModel } from "../../lib/sessionModel";
 import { ModelManager } from "../Models";
 import { OllamaPanel } from "../Ollama";
 import { Button, IconButton, StatusPill } from "../ui";
@@ -14,6 +16,8 @@ import "../../lib/i18n/settingsTexts";
 type SourceTab = "cloud" | "local" | "ollama";
 
 interface AddModelDialogProps {
+  /** The chat that the model is for, or none for the app's model. */
+  sessionId?: string | null;
   open: boolean;
   onClose: () => void;
 }
@@ -32,18 +36,6 @@ function providerSort(a: ProviderConfig, b: ProviderConfig): number {
   return a.label.localeCompare(b.label);
 }
 
-function targetKey(
-  activeProvider: "local" | "ollama" | "provider",
-  localPath: string | null | undefined,
-  ollamaModel: string | null,
-  providerId: string | null,
-  providerModel: string | null,
-): string {
-  if (activeProvider === "local") return `local:${localPath ?? ""}`;
-  if (activeProvider === "ollama") return `ollama:${ollamaModel ?? ""}`;
-  return `provider:${providerId ?? ""}:${providerModel ?? ""}`;
-}
-
 /**
  * Point-of-use model setup. This intentionally owns no provider transport or
  * credential logic: it drives the same modelStore actions Settings already
@@ -51,7 +43,7 @@ function targetKey(
  * through the Rust provider proxy. Local and Ollama setup reuse their existing
  * production panels instead of creating a second install/runtime path.
  */
-export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
+export function AddModelDialog({ sessionId = null, open, onClose }: AddModelDialogProps) {
   const providers = useModelStore((s) => s.providers);
   const providerModels = useModelStore((s) => s.providerModels);
   const providerKeyError = useModelStore((s) => s.providerKeyError);
@@ -59,12 +51,10 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
   const refreshProviderModels = useModelStore((s) => s.refreshProviderModels);
   const setProviderKey = useModelStore((s) => s.setProviderKey);
   const addCustomProvider = useModelStore((s) => s.addCustomProvider);
-  const useProviderModel = useModelStore((s) => s.useProviderModel);
-  const activeProvider = useModelStore((s) => s.activeProvider);
-  const activeLocalModel = useModelStore((s) => s.active);
-  const activeOllamaModel = useModelStore((s) => s.activeOllamaModel);
-  const activeProviderId = useModelStore((s) => s.activeProviderId);
-  const activeProviderModel = useModelStore((s) => s.activeProviderModel);
+  const own = useOwnModel(sessionId);
+  const appKey = useModelStore(appModelKey);
+  const appProviderId = useModelStore((s) => (s.activeProvider === "provider" ? s.activeProviderId : null));
+  const currentProviderId = own ? (own.kind === "provider" ? own.providerId : null) : appProviderId;
   const providerModelFilters = useSettingsStore((s) => s.providerModelFilters);
   const setProviderModelSelection = useSettingsStore((s) => s.setProviderModelSelection);
   const { t } = useT();
@@ -81,15 +71,9 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
   const [customBusy, setCustomBusy] = useState(false);
   const [customError, setCustomError] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
-  const activationBaselineRef = useRef("");
+  const activationBaselineRef = useRef<string | null>(null);
 
-  const currentTargetKey = targetKey(
-    activeProvider,
-    activeLocalModel?.path,
-    activeOllamaModel,
-    activeProviderId,
-    activeProviderModel,
-  );
+  const currentTargetKey = own?.key ?? appKey;
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
@@ -120,21 +104,8 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
   // flow's select-and-return-to-chat behavior.
   useEffect(() => {
     if (!open || currentTargetKey === activationBaselineRef.current) return;
-    if (source === "local" && activeProvider === "local" && activeLocalModel?.path) {
-      onClose();
-    }
-    if (source === "ollama" && activeProvider === "ollama" && activeOllamaModel) {
-      onClose();
-    }
-  }, [
-    activeLocalModel?.path,
-    activeOllamaModel,
-    activeProvider,
-    currentTargetKey,
-    onClose,
-    open,
-    source,
-  ]);
+    if (source !== "cloud" && currentTargetKey?.startsWith(`${source}:`)) onClose();
+  }, [currentTargetKey, onClose, open, source]);
 
   const sortedProviders = useMemo(() => [...providers].sort(providerSort), [providers]);
   const selectedProvider = selectedProviderId
@@ -151,13 +122,13 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
   useEffect(() => {
     if (!open || selectedProviderId || sortedProviders.length === 0) return;
     const preferred =
-      (activeProvider === "provider" && activeProviderId
-        ? sortedProviders.find((provider) => provider.id === activeProviderId)
+      (currentProviderId
+        ? sortedProviders.find((provider) => provider.id === currentProviderId)
         : undefined) ??
       sortedProviders.find(providerIsConnected) ??
       sortedProviders[0];
     setSelectedProviderId(preferred.id);
-  }, [activeProvider, activeProviderId, open, selectedProviderId, sortedProviders]);
+  }, [currentProviderId, open, selectedProviderId, sortedProviders]);
 
   useEffect(() => {
     if (!open || !selectedProvider || !selectedProviderReady || selectedModels.length > 0) return;
@@ -210,7 +181,8 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
         available.map((model) => model.id),
       );
     }
-    useProviderModel(providerId, modelId);
+    chooseModel(sessionId, { kind: "provider", providerId, model: modelId }).catch((error: unknown) =>
+      console.error("Failed to choose the model", error));
     onClose();
   };
 
@@ -291,8 +263,10 @@ export function AddModelDialog({ open, onClose }: AddModelDialogProps) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5 [overscroll-behavior:contain]">
-          {source === "local" && <ModelManager />}
-          {source === "ollama" && <OllamaPanel />}
+          <ModelScope.Provider value={sessionId}>
+            {source === "local" && <ModelManager />}
+            {source === "ollama" && <OllamaPanel />}
+          </ModelScope.Provider>
           {source === "cloud" && (
             <div className="grid h-full min-h-0 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
               <div className="flex min-h-0 flex-col gap-1 overflow-y-auto [overscroll-behavior:contain]">

@@ -9,7 +9,7 @@
     "message": "Not connected"
   },
   "missing": {
-    "message": "Little Monkey was not found on this computer. Open the app and set up Chrome under Settings → Chrome."
+    "message": "Little Monkey was not found on this computer. Open the app and set up your browser under Settings → Browser extension."
   },
   "wanted": {
     "message": "The agent asks to use $SITE$. It would act there as you, with your sign-in.",
@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "It acts there as you, with your sign-in. The app still asks you about its steps."
   },
+  "allowAll": {
+    "message": "Let the agent use every website"
+  },
+  "allowAllHint": {
+    "message": "It then sees which pages you have open, without a question for each new site. The app still asks you about its steps."
+  },
   "openPanel": {
     "message": "Open beside the page"
   },
@@ -94,5 +100,285 @@
   },
   "pageChanged": {
     "message": "The page changed. Look at what goes along, then send again."
+  },
+  "connectTab": {
+    "message": "Connect this tab"
+  },
+  "disconnectTab": {
+    "message": "Disconnect"
+  },
+  "tabConnected": {
+    "message": "Connected: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "The connected tab was closed, or shows a site that you have not allowed."
+  },
+  "noTab": {
+    "message": "No tab connected"
+  },
+  "connectHint": {
+    "message": "To connect a web page, click the Little Monkey icon on it first."
+  },
+  "siteDeclined": {
+    "message": "The tab was not connected, because you did not allow its site."
+  },
+  "panelHint": {
+    "message": "There the agent works in this tab and sees what changes. The question below only takes the text of the page along."
+  },
+  "model": {
+    "message": "Model"
+  },
+  "onThisComputer": {
+    "message": "on this computer"
+  },
+  "inTheCloud": {
+    "message": "in the cloud"
+  },
+  "chooseModel": {
+    "message": "Choose a model"
+  },
+  "sameAsApp": {
+    "message": "Same as the app: $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "noModel": {
+    "message": "No model yet. Add one in Little Monkey."
+  },
+  "effort": {
+    "message": "How long it thinks"
+  },
+  "effortDefault": {
+    "message": "Default"
+  },
+  "effortLow": {
+    "message": "Light"
+  },
+  "effortMedium": {
+    "message": "Medium"
+  },
+  "effortHigh": {
+    "message": "High"
+  },
+  "effortExtra": {
+    "message": "Extra"
+  },
+  "effortMost": {
+    "message": "Maximum"
+  },
+  "connectAlso": {
+    "message": "Connect this tab, too"
+  },
+  "disconnectOne": {
+    "message": "Disconnect $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ tabs connected",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepTabs": {
+    "message": "Looks at the connected tabs"
+  },
+  "stepOpen": {
+    "message": "Opens a page"
+  },
+  "stepRead": {
+    "message": "Reads the page"
+  },
+  "stepClick": {
+    "message": "Clicks"
+  },
+  "stepType": {
+    "message": "Fills in a field"
+  },
+  "stepScroll": {
+    "message": "Scrolls"
+  },
+  "stepUpload": {
+    "message": "Sends files to the page"
+  },
+  "stepLook": {
+    "message": "Takes a picture of the page"
+  },
+  "stepHover": {
+    "message": "Points at something"
+  },
+  "stepDrag": {
+    "message": "Drags something"
+  },
+  "stepPress": {
+    "message": "Presses a key"
+  },
+  "stepConsole": {
+    "message": "Reads the page's console"
+  },
+  "stepNetwork": {
+    "message": "Looks at what the page loads"
+  },
+  "stepRunning": {
+    "message": "Running"
+  },
+  "stepDone": {
+    "message": "Done"
+  },
+  "stepFailed": {
+    "message": "Did not work"
+  },
+  "deny": {
+    "message": "Don't allow"
+  },
+  "allowForAnswer": {
+    "message": "Allow for this answer"
+  },
+  "allowOnce": {
+    "message": "Allow once"
+  },
+  "pairLabel": {
+    "message": "Answer such questions here"
+  },
+  "pairHint": {
+    "message": "In Little Monkey, choose Settings → Browser extension → Show code, and type the code here. You do this once."
+  },
+  "pairButton": {
+    "message": "Pair"
+  },
+  "pairFailed": {
+    "message": "That did not work. Check the code, or show a new one in Little Monkey."
+  },
+  "pairAgain": {
+    "message": "Little Monkey does not know this browser any more. Pair it again to answer here."
+  },
+  "goOn": {
+    "message": "Go on with “$TITLE$”",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepDownload": {
+    "message": "Saves a file in the project"
+  },
+  "stepScreenshot": {
+    "message": "Saves a picture of the page in the project"
+  },
+  "record": {
+    "message": "Record steps"
+  },
+  "recordingNow": {
+    "message": "Do the steps in the page now. Passwords and card numbers are not recorded."
+  },
+  "stopRecording": {
+    "message": "Finish"
+  },
+  "taskName": {
+    "message": "Name of the task"
+  },
+  "taskWhen": {
+    "message": "When the agent does it"
+  },
+  "whenAsked": {
+    "message": "When I ask"
+  },
+  "whenDaily": {
+    "message": "Every day"
+  },
+  "whenWeekdays": {
+    "message": "Monday to Friday"
+  },
+  "whenWeekly": {
+    "message": "Every week on this day"
+  },
+  "discard": {
+    "message": "Discard"
+  },
+  "saveTask": {
+    "message": "Save"
+  },
+  "saved": {
+    "message": "Saved. You find it in Little Monkey among your tasks."
+  },
+  "savedOff": {
+    "message": "Saved. Its schedule is off, because this browser is not paired. Turn it on in Little Monkey."
+  },
+  "dropStep": {
+    "message": "Leave out: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Open $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Click “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Type “$TEXT$” into $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "You fill in $NAME$ yourself",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Choose “$TEXT$” in $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Press Enter"
+  },
+  "aField": {
+    "message": "a field"
+  },
+  "aList": {
+    "message": "a list"
   }
 }

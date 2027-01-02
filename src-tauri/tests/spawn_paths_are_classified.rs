@@ -80,8 +80,9 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "verify.rs",
         Class::AgentShell,
         "verify commands come from the user's Settings rather than from a model, and are \
-         executed on the agent's behalf after a turn writes files; the command's own \
-         timeout is its wall limit and the class defaults bound the tree",
+         executed on the agent's behalf after a turn writes files; the Tests panel \
+         runs the project's test tools here too, when the user presses a button; the \
+         command's own timeout is its wall limit and the class defaults bound the tree",
     ),
     (
         "hooks.rs",
@@ -95,6 +96,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the opt-in disposable-copy run; the Seatbelt/Landlock boundary confines it in \
          space and the controller bounds it in memory, process count and time. Windows \
          reaches its own job object through `sandbox_windows::run_confined`",
+    ),
+    (
+        "workflow_shell.rs",
+        Class::AgentShell,
+        "the shell step of a workflow: the user's command, with the same controller and class \
+         defaults as the agent's shell, and the step's own timeout as the wall limit",
     ),
     // --- The machinery itself ------------------------------------------------
     (
@@ -161,6 +168,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the bundled llama.cpp server, supervised by its own health and restart policy",
     ),
     (
+        "llama/pool.rs",
+        Class::ResourceInfrastructure,
+        "spawns only under `cfg(test)`: a `sleep` with a fixed time stands in for a loaded \
+         model server. The servers it keeps are started in `llama.rs`",
+    ),
+    (
         "graphics_cards.rs",
         Class::HostUtility,
         "asks the bundled llama.cpp server for its list of graphics cards, with one fixed \
@@ -196,11 +209,6 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
          runtime under a temporary root; spawns only in its own ignored end-to-end test. \
          The MLX service process itself is not started here — `m3_production.rs` above \
          owns that, and this file only speaks HTTP to the hub in front of it",
-    ),
-    (
-        "m4_runtime.rs",
-        Class::ManagedService,
-        "workflow node execution, bounded by the definition's own per-node budgets",
     ),
     (
         "browser_worker.rs",
@@ -310,6 +318,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
          owner-sourced bound rather than a `ProcessLimits` one",
     ),
     (
+        "studio_tools/tool_tree.rs",
+        Class::ManagedService,
+        "starts and ends the commands that `studio_tools.rs` builds, each as a process group \
+         or a Windows job; builds commands of its own only in its tests",
+    ),
+    (
         "studio_parity.rs",
         Class::ManagedService,
         "Character Studio's MFLUX trainer: the verified runtime's Python on a fixed module, \
@@ -351,6 +365,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         Class::HostUtility,
         "an ignored test for Apple Silicon: the MLX service of this repository, `curl` to it \
          on this computer, and `ps` to see that a cancelled trainer is gone",
+    ),
+    (
+        "test_list/tests/jvm.rs",
+        Class::HostUtility,
+        "a test: `javac` and `jar` with fixed arguments, to make a stand-in for Gradle's \
+         wrapper in a temporary folder. The run itself goes through `verify.rs`",
     ),
     // --- Bounded host utilities ---------------------------------------------
     (
@@ -549,6 +569,13 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
          argv is built here",
     ),
     (
+        "daemon/lock.rs",
+        Class::HostUtility,
+        "macOS runs /usr/sbin/lsof with fixed flags, the numeric PID from the old \
+         daemon marker and the profile lock path. The exit test runs only its own \
+         test binary with an exact test name. Neither accepts model-authored arguments.",
+    ),
+    (
         "daemon/mod.rs",
         Class::ManagedService,
         "daemon service lifecycle",
@@ -607,6 +634,12 @@ const CLASSIFIED_CLI: &[(&str, Class, &str)] = &[
         Class::ResourceInfrastructure,
         "the desktop chats' end-to-end acceptance test; spawns only under `cfg(test)`, to run \
          the CLI binary's own commands and to end the process of a turn",
+    ),
+    (
+        "test_tool_tests.rs",
+        Class::ResourceInfrastructure,
+        "a unit test; spawns only under `cfg(test)`, to re-exec itself as a turn that a \
+         signal ends",
     ),
 ];
 
@@ -835,6 +868,10 @@ const TREE_OWNERS: &[(&str, &str)] = &[
     (
         "browser_worker.rs",
         "Chromium's renderer, GPU, network and utility children",
+    ),
+    (
+        "workflow_shell.rs",
+        "the shell step of a workflow and what its command starts",
     ),
 ];
 

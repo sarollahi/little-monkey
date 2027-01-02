@@ -527,6 +527,10 @@ pub async fn mlx_chat_start(
     };
 
     let _owner = m3.mlx_ownership.acquire().await?;
+    let running = state.mlx_chat.status();
+    if running.running && running.model_path != model_path {
+        refuse_while_needed(&state.chat_pool, &running)?;
+    }
     state.generation_engine.stop()?;
     // A bundle installed — or a folder added — since the drivers were last
     // built is not in the MLX adapter's model map yet, and the driver refuses a
@@ -555,13 +559,38 @@ pub fn mlx_chat_status(state: tauri::State<'_, crate::AppState>) -> MlxChatStatu
     state.mlx_chat.status()
 }
 
-/// Closes the endpoint and unloads the MLX service process behind it.
+/// The MLX runtime holds one model. Another one must not take its place while an
+/// answer needs it.
+fn refuse_while_needed(
+    pool: &crate::llama::pool::ChatPool,
+    running: &MlxChatStatus,
+) -> Result<(), String> {
+    if !pool.is_held(&running.model_path) {
+        return Ok(());
+    }
+    let model = std::path::Path::new(&running.model_path)
+        .file_name()
+        .map_or_else(
+            || running.model_id.clone().into(),
+            |name| name.to_string_lossy(),
+        );
+    Err(format!(
+        "The MLX runtime holds one model at a time, and {model} is still answering. Wait until that answer has finished, or stop it."
+    ))
+}
+
+/// Closes the endpoint and unloads the MLX service process behind it. With
+/// `only_idle` it refuses while a running answer needs the model.
 #[tauri::command]
 pub async fn mlx_chat_stop(
     state: tauri::State<'_, crate::AppState>,
     m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
+    only_idle: Option<bool>,
 ) -> Result<(), String> {
     let status = state.mlx_chat.status();
+    if only_idle == Some(true) && status.running {
+        refuse_while_needed(&state.chat_pool, &status)?;
+    }
     state.mlx_chat.stop()?;
     if !status.running {
         return Ok(());
@@ -587,6 +616,22 @@ pub async fn mlx_chat_stop(
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_answer_keeps_its_model() {
+        let pool = crate::llama::pool::ChatPool::default();
+        let running = MlxChatStatus {
+            running: true,
+            model_path: "/models/qwen-mlx".into(),
+            ..MlxChatStatus::stopped()
+        };
+        assert!(refuse_while_needed(&pool, &running).is_ok());
+        pool.hold("main", vec!["/models/qwen-mlx".into()], |_| true);
+        let refused = refuse_while_needed(&pool, &running).unwrap_err();
+        assert!(refused.contains("qwen-mlx is still answering"), "{refused}");
+        pool.hold("main", Vec::new(), |_| true);
+        assert!(refuse_while_needed(&pool, &running).is_ok());
+    }
 
     /// The whole path, on real weights and the real MLX runtime: install a
     /// safetensors repository, point the hub at it, start this endpoint, and

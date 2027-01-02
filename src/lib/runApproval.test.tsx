@@ -105,7 +105,7 @@ it("is shown by the chat and the panel, and not written into the answer", async 
   expect(answer()).toBe("I will note that.");
   expect(bar()!.textContent).toContain("Save memory");
   expect(document.body.textContent).not.toMatch(/interactive|sha256/);
-  expect(panel()).toMatchObject({ asks: true, messages: [{ role: "user" }, { role: "assistant", text: "I will note that." }] });
+  expect(panel()).toMatchObject({ asks: true, messages: [{ role: "user" }, { role: "assistant", text: "I will note that." }, { role: "steps", steps: [{ state: "running" }] }] });
 
   await happens("running", decided("1", "allow_once"));
   expect(panel()).toMatchObject({ asks: false, working: true });
@@ -147,8 +147,13 @@ it("offers no lasting yes for a command or a sensitive place", async () => {
 it("says what the runner asks when that is no secret", async () => {
   await happens("waiting_for_permission", ...waits("1", { tool_name: "chrome_browser", detail: 'Click "Buy now" on shop.example' }));
   expect(bar()!.textContent).toContain('Click "Buy now" on shop.example');
-  // The panel only says that something waits. What it is stays in the app.
-  expect(JSON.stringify(panel())).not.toContain("Buy now");
+  // A paired browser signs its answer to exactly this: see approval.js.
+  expect(panel()).toMatchObject({ asks: true, approval: { run: "run-1", request: "1", operation: "sha-1", question: 'Click "Buy now" on shop.example' } });
+
+  // Of anything else, the panel only says that something waits.
+  await happens("waiting_for_permission", decided("1", "allow_once"), ...waits("2", { tool_name: "send_mail", detail: "Send it to Ann" }));
+  expect(panel()).toMatchObject({ asks: true, approval: null });
+  expect(JSON.stringify(panel())).not.toContain("Ann");
 });
 
 it("keeps the tool in the chat when the agent had written nothing yet", async () => {

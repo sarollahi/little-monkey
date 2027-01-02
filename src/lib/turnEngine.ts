@@ -170,7 +170,8 @@ function validateToolArguments(value: unknown, schema: object): string | null {
  * (`useOllamaModel` vs `useProviderModel`) to call when it picks a
  * different target — both still stream via the same `streamChat` transport. */
 export type ResolvedTarget =
-  | { kind: 'local'; baseUrl: string; modelLabel?: string }
+  /** `modelPath` says which model answers there. Several can run at once. */
+  | { kind: 'local'; baseUrl: string; modelLabel?: string; modelPath?: string }
   | { kind: 'ollama'; baseUrl: string; model: string }
   | { kind: 'provider'; providerId: string; model: string };
 
@@ -190,9 +191,9 @@ export function costTargetKey(target: ResolvedTarget): string {
     return providerModelTargetKey(target.providerId, target.model);
   }
   if (target.kind === 'ollama') return ollamaModelTargetKey(target.model);
-  return localModelTargetKey(
-    useModelStore.getState().active?.id ?? target.modelLabel ?? 'local',
-  );
+  const { active, installed } = useModelStore.getState();
+  const model = target.modelPath ? installed.find((entry) => entry.path === target.modelPath) : active;
+  return localModelTargetKey(model?.id ?? target.modelLabel ?? 'local');
 }
 
 /**
@@ -1393,6 +1394,7 @@ async function executeToolCallInner(
     const background = args.run_in_background === true;
     const passthrough = { ...args };
     delete passthrough.run_in_background;
+    delete passthrough.persistent;
     const invocation = invoke(background ? 'tool_run_shell_background' : 'tool_run_shell', passthrough).then(
       stringifyToolResult,
       stringifyToolError,
@@ -1595,7 +1597,7 @@ async function gateProviderWire(
   const workspaceId = primaryRoot(useWorkspaceStore.getState().roots)?.path ?? 'global';
   const refusal = (streamError: string): { ok: false; refusal: AttemptResult } => ({
     ok: false,
-    refusal: { content: '', toolCalls: [], streamError, contentStarted: false },
+    refusal: { content: '', toolCalls: [], streamError, contentStarted: false, refused: true },
   });
   let outcome: Awaited<ReturnType<typeof gatePrivacyWireMessages>>;
   try {
@@ -1625,6 +1627,9 @@ export interface AttemptResult {
   streamError: string | null;
   /** Whether any content/tool-call fragment arrived before `streamError` (if any) — the failover safety rule below only ever retries a *different* target when this is `false`, since a mid-stream error has already shown the user partial output that a retry could duplicate or contradict. */
   contentStarted: boolean;
+  /** This app refused to send the request (Privacy Firewall or cost budget), so
+   * `streamError` is no failure of the target. */
+  refused?: true;
   /** The raw token counts from this attempt's own `usage` stream event, if
    * one arrived — populated regardless of `recordUsage` (see that param's
    * doc comment): `recordUsage` only gates whether `useUsageStore` gets
@@ -1754,6 +1759,7 @@ export async function attemptStream(
         toolCalls: [],
         streamError: errorMessage(error),
         contentStarted: false,
+        refused: true,
       };
     }
     if (!privacy?.preGated) {

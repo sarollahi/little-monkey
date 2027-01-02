@@ -68,6 +68,7 @@ import { SideTaskDetail } from "../SideTasks";
 import { errorMessage } from "../../lib/errors";
 import { formatTimestamp } from "../../lib/format";
 import "../../lib/i18n/settingsTexts";
+import { noteFor, questionFor } from "../../lib/i18n/runNotes";
 import { wordFor } from "../../lib/i18n/words";
 
 interface AgentInboxProps {
@@ -77,6 +78,9 @@ interface AgentInboxProps {
    * auditing something unusual can still drop to the raw ledger dump. */
   onOpenRunCenter: (runId: string) => void;
 }
+
+/** Goes into the run's record, which is in English: see `runNotes.ts`. */
+const CANCEL_REASON = "Cancelled from Agent Inbox";
 
 const STATUS_TABS: Array<InboxStatus | "all"> = [
   "all",
@@ -207,9 +211,9 @@ function ApprovalRow({ approval, t }: { approval: RunEnrichment["approvals"][num
         <p className="font-medium text-foreground">{approval.toolName}</p>
         {approval.riskLevel && <StatusPill tone={RISK_TONE[approval.riskLevel]}>{t(`AgentInbox.risk.${approval.riskLevel}`)}</StatusPill>}
       </div>
-      <p className="mt-1 whitespace-pre-wrap break-all text-[11px] text-muted">{approval.detail}</p>
+      <p className="mt-1 whitespace-pre-wrap break-all text-[11px] text-muted">{questionFor(approval.detail)}</p>
       <p className="mt-1 text-[11px] text-faint">
-        {t("AgentInbox.detail.decision")}: <StatusPill tone={tone}>{approval.decision ?? t("AgentInbox.detail.pending")}</StatusPill>
+        {t("AgentInbox.detail.decision")}: <StatusPill tone={tone}>{approval.decision ? wordFor(approval.decision) : t("AgentInbox.detail.pending")}</StatusPill>
       </p>
     </li>
   );
@@ -397,7 +401,7 @@ function DetailPane(props: DetailPaneProps) {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-medium">{enrichment.pendingApproval.toolName}</p>
-                <p className="mt-1 text-xs text-muted">{enrichment.pendingApproval.detail}</p>
+                <p className="mt-1 text-xs text-muted">{questionFor(enrichment.pendingApproval.detail)}</p>
               </div>
               {enrichment.pendingApproval.riskLevel && (
                 <StatusPill tone={RISK_TONE[enrichment.pendingApproval.riskLevel]}>{t(`AgentInbox.risk.${enrichment.pendingApproval.riskLevel}`)}</StatusPill>
@@ -500,7 +504,7 @@ function DetailPane(props: DetailPaneProps) {
               {enrichment.mutations.map((mutation) => (
                 <li key={mutation.mutationId} className="rounded-md border border-border bg-surface px-3 py-2 text-xs">
                   <p className="font-medium text-foreground">{wordFor(mutation.kind)}</p>
-                  <p className="mt-0.5 text-[11px] text-muted">{mutation.summary}</p>
+                  <p className="mt-0.5 text-[11px] text-muted">{noteFor(mutation.summary)}</p>
                   <p className="mt-1 text-[11px] text-faint">
                     {mutation.confirmedAtMs != null ? t("AgentInbox.detail.mutationConfirmed") : t("AgentInbox.detail.mutationPending")}
                   </p>
@@ -527,8 +531,8 @@ function DetailPane(props: DetailPaneProps) {
               {enrichment.verifications.map((verification) => (
                 <li key={verification.verificationId} className="flex items-center justify-between gap-3 rounded-md border border-border bg-surface px-3 py-2 text-xs">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-foreground">{verification.name}</p>
-                    <p className="mt-0.5 truncate text-[11px] text-faint">{verification.summary}</p>
+                    <p className="truncate font-medium text-foreground">{noteFor(verification.name)}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-faint">{noteFor(verification.summary)}</p>
                   </div>
                   <StatusPill tone={verification.passed ? "success" : "danger"}>
                     {verification.passed ? t("AgentInbox.detail.outcome.succeeded") : t("AgentInbox.detail.outcome.failed")}
@@ -765,8 +769,8 @@ export function AgentInbox({ onClose, onOpenRunCenter }: AgentInboxProps) {
     const runId = selectedRun.spec.run_id;
     const managed = isDaemonManagedRun(runId, daemon?.managedRunIds ?? []);
     void runAction("cancel", async () => {
-      if (managed) await daemonCancel(runId, t("AgentInbox.cancelReason"));
-      else await requestRunCancellation(runId, t("AgentInbox.cancelReason"));
+      if (managed) await daemonCancel(runId, CANCEL_REASON);
+      else await requestRunCancellation(runId, CANCEL_REASON);
       await useRunStore.getState().refreshRun(runId);
     });
   }, [selectedRun, daemon, runAction, t]);

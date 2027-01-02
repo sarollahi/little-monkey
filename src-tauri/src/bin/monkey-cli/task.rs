@@ -1061,7 +1061,7 @@ pub fn autonomous_start(
     let workspace_revision = autonomous_workspace_revision(&workspace_path)?;
     let run_id = format!("task-{}", uuid::Uuid::new_v4());
     let task_id = run_id.clone();
-    let recipe = Recipe { version: recipes::RECIPE_SCHEMA_VERSION, name: format!("autonomous-{run_id}"), description: Some("Durable autonomous task queued through the resident daemon.".to_string()), target: recipe_target, workspace: workspace.roots.first().map(|root| root.canonical_path.clone()), permission_mode: "auto".to_string(), system: Some("Plan the objective using repository evidence, execute bounded work, run verification, review the diff, and report structured evidence. Do not claim success without checks.".to_string()), prompt: objective.to_string(), params: Default::default(), max_iterations: Some(128), timeout_seconds: Some(DEFAULT_WALL_TIME_MS / 1_000), output: recipes::RecipeOutput { json: true }, channel_send: None, desktop_turn: None, placed_run: None, autonomous_task: Some(recipes::AutonomousTaskSnapshot { schema_version: recipes::AUTONOMOUS_TASK_RECIPE_SCHEMA_VERSION, task_id: run_id.clone(), objective: objective.to_string(), source: "cli".to_string(), relevant_files: Vec::new(), current_workspace_revision: workspace_revision.clone(), max_repair_rounds: 2, max_workers: 4, guidance: Vec::new(), delivery_intent: Some("leave_worktree".to_string()), execution_owner: Some(recipes::AutonomousTaskOwnerSnapshot { kind: "daemon".to_string(), instance_id: "resident-daemon".to_string(), lease_epoch: 1, lease_expires_at_ms: unix_time_ms()?.saturating_add(DEFAULT_WALL_TIME_MS) }), previous_execution_owner: None, task_snapshot: Some(serde_json::json!({ "taskId": run_id, "objective": objective, "source": "cli", "workspaceRevision": workspace_revision, "relevantFiles": [], "planningContext": { "repositoryManifest": autonomous_repository_manifest(&workspace_path) }, "outcome": "RUNNING" })), completed_nodes: Vec::new(), next_node_id: Some("planner".to_string()) }) };
+    let recipe = Recipe { version: recipes::RECIPE_SCHEMA_VERSION, name: format!("autonomous-{run_id}"), description: Some("Durable autonomous task queued through the resident daemon.".to_string()), target: recipe_target, workspace: workspace.roots.first().map(|root| root.canonical_path.clone()), permission_mode: "auto".to_string(), system: Some("Plan the objective using repository evidence, execute bounded work, run verification, review the diff, and report structured evidence. Do not claim success without checks.".to_string()), prompt: objective.to_string(), params: Default::default(), max_iterations: Some(128), timeout_seconds: Some(DEFAULT_WALL_TIME_MS / 1_000), output: recipes::RecipeOutput { json: true }, channel_send: None, desktop_turn: None, placed_run: None, autonomous_task: Some(recipes::AutonomousTaskSnapshot { schema_version: recipes::AUTONOMOUS_TASK_RECIPE_SCHEMA_VERSION, task_id: run_id.clone(), objective: objective.to_string(), source: "cli".to_string(), relevant_files: Vec::new(), current_workspace_revision: workspace_revision.clone(), max_repair_rounds: 2, max_workers: 4, guidance: Vec::new(), delivery_intent: Some("leave_worktree".to_string()), execution_owner: Some(recipes::AutonomousTaskOwnerSnapshot { kind: "daemon".to_string(), instance_id: "resident-daemon".to_string(), lease_epoch: 1, lease_expires_at_ms: unix_time_ms()?.saturating_add(DEFAULT_WALL_TIME_MS) }), previous_execution_owner: None, task_snapshot: Some(serde_json::json!({ "taskId": run_id, "objective": objective, "source": "cli", "workspaceRevision": workspace_revision, "relevantFiles": [], "planningContext": { "repositoryManifest": autonomous_repository_manifest(&workspace_path) }, "outcome": "RUNNING" })), completed_nodes: Vec::new(), next_node_id: Some("planner".to_string()) }), browser_sites: Vec::new() };
     let mut recipe = recipe;
     if let Some(executor_target) = executor_target {
         if let Some(snapshot) = recipe.autonomous_task.as_mut() {
@@ -1452,11 +1452,14 @@ fn desktop_chat_options(
         // Set by the caller, which knows the chat and where it came from.
         chat_search: None,
         beside_the_app: false,
+        app_status: false,
+        browser_sites: Vec::new(),
         chat_id: String::new(),
         checkpoint: None,
         pictures: tool_profile.pictures_enabled,
         page_check: tool_profile.page_check_enabled,
         remote_workspace: None,
+        recovery: None,
         // The recipe's `max_iterations` carries the desktop's own setting.
         max_rounds: None,
         context,
@@ -5418,6 +5421,7 @@ async fn run_inner(
     if let Some(snapshot) = &recipe.desktop_turn {
         apply_desktop_execution_roots(&state, snapshot)?;
     }
+    little_monkey_lib::workflow_shell::end_steps_on_signals(state.running_commands.clone())?;
 
     let mut options = if let Some(snapshot) = &recipe.desktop_turn {
         // The recipe file is already the daemon's immutable private copy.
@@ -5435,8 +5439,14 @@ async fn run_inner(
             options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
             // Nobody here would see, or stop, what such a run leaves behind.
             options.beside_the_app = true;
+            options.app_status = true;
             options.chat_id = snapshot.session_id.clone();
             options.checkpoint = snapshot.checkpoint.clone();
+            options.recovery = Some(Arc::new(crate::target_recovery::TargetRecovery::new(
+                snapshot.target.clone(),
+                snapshot.execution_base_url.clone(),
+                snapshot.stand_ins.clone(),
+            )));
         }
         if let Some(remote) = &snapshot.remote_workspace {
             let keep = options.checkpoint.as_ref().map(|turn| turn.max_keep);
@@ -5464,6 +5474,8 @@ async fn run_inner(
         // another machine's run.
         if recipe.placed_run.is_none() {
             options.system = crate::effective_system(cli, &state, options.system.as_deref());
+            options.browser_sites = recipe.browser_sites.clone();
+            options.app_status = crate::app_status_tool::is_scheduled();
         }
         options
     };
@@ -6060,12 +6072,16 @@ async fn run_inner(
 
     if iterations_capped {
         recorder.emit(RunEvent::Failed {
-            code: if final_message.as_deref().is_some_and(|message| {
-                message.starts_with(crate::turn_limits::REPEAT_MESSAGE_PREFIX)
-            }) {
-                "repeated_tool_calls"
-            } else {
-                "iteration_limit"
+            code: match final_message.as_deref().unwrap_or_default() {
+                message if message.starts_with(crate::turn_limits::REPEAT_MESSAGE_PREFIX) => {
+                    "repeated_tool_calls"
+                }
+                message
+                    if message.starts_with(crate::turn_limits::REPEATED_TEXT_MESSAGE_PREFIX) =>
+                {
+                    "repeated_text"
+                }
+                _ => "iteration_limit",
             }
             .to_string(),
             message: final_message
@@ -7014,6 +7030,7 @@ mod tests {
             desktop_turn: None,
             placed_run: None,
             autonomous_task: None,
+            browser_sites: Vec::new(),
         }
     }
 

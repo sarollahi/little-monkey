@@ -9,7 +9,7 @@
     "message": "Non connecté"
   },
   "missing": {
-    "message": "Little Monkey est introuvable sur cet ordinateur. Ouvrez l'application et configurez Chrome dans Paramètres → Chrome."
+    "message": "Little Monkey est introuvable sur cet ordinateur. Ouvrez l'application et configurez votre navigateur dans Paramètres → Extension de navigateur."
   },
   "wanted": {
     "message": "L'agent demande à utiliser $SITE$. Il y agirait en votre nom, avec votre connexion.",
@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Il y agit en votre nom, avec votre connexion. L'application vous consulte toujours sur ses actions."
   },
+  "allowAll": {
+    "message": "Laisser l'agent utiliser tous les sites web"
+  },
+  "allowAllHint": {
+    "message": "Il voit alors quelles pages vous avez ouvertes, sans demander pour chaque nouveau site. L'application vous consulte toujours sur ses actions."
+  },
   "openPanel": {
     "message": "Ouvrir à côté de la page"
   },
@@ -94,5 +100,285 @@
   },
   "pageChanged": {
     "message": "La page a changé. Vérifiez ce qui est joint, puis renvoyez."
+  },
+  "connectTab": {
+    "message": "Connecter cet onglet"
+  },
+  "disconnectTab": {
+    "message": "Déconnecter"
+  },
+  "tabConnected": {
+    "message": "Connecté : $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "L'onglet connecté a été fermé ou affiche un site que vous n'avez pas autorisé."
+  },
+  "noTab": {
+    "message": "Aucun onglet connecté"
+  },
+  "connectHint": {
+    "message": "Pour connecter une page web, cliquez d'abord sur l'icône de Little Monkey sur celle-ci."
+  },
+  "siteDeclined": {
+    "message": "L'onglet n'a pas été connecté, car vous n'avez pas autorisé son site."
+  },
+  "panelHint": {
+    "message": "L'agent y travaille dans cet onglet et voit ce qui change. La question ci-dessous ne joint que le texte de la page."
+  },
+  "model": {
+    "message": "Modèle"
+  },
+  "onThisComputer": {
+    "message": "sur cet ordinateur"
+  },
+  "inTheCloud": {
+    "message": "dans le cloud"
+  },
+  "chooseModel": {
+    "message": "Choisir un modèle"
+  },
+  "sameAsApp": {
+    "message": "Comme dans l’app : $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "noModel": {
+    "message": "Pas encore de modèle. Ajoutez-en un dans Little Monkey."
+  },
+  "effort": {
+    "message": "Durée de réflexion"
+  },
+  "effortDefault": {
+    "message": "Par défaut"
+  },
+  "effortLow": {
+    "message": "Léger"
+  },
+  "effortMedium": {
+    "message": "Moyen"
+  },
+  "effortHigh": {
+    "message": "Élevé"
+  },
+  "effortExtra": {
+    "message": "Très élevé"
+  },
+  "effortMost": {
+    "message": "Maximum"
+  },
+  "connectAlso": {
+    "message": "Connecter aussi cet onglet"
+  },
+  "disconnectOne": {
+    "message": "Déconnecter $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ onglets connectés",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepTabs": {
+    "message": "Consulte les onglets"
+  },
+  "stepOpen": {
+    "message": "Ouvre une page"
+  },
+  "stepRead": {
+    "message": "Lit la page"
+  },
+  "stepClick": {
+    "message": "Clique"
+  },
+  "stepType": {
+    "message": "Remplit un champ"
+  },
+  "stepScroll": {
+    "message": "Fait défiler"
+  },
+  "stepUpload": {
+    "message": "Envoie des fichiers à la page"
+  },
+  "stepLook": {
+    "message": "Prend une image de la page"
+  },
+  "stepHover": {
+    "message": "Pointe un élément"
+  },
+  "stepDrag": {
+    "message": "Fait glisser un élément"
+  },
+  "stepPress": {
+    "message": "Appuie sur une touche"
+  },
+  "stepConsole": {
+    "message": "Lit la console de la page"
+  },
+  "stepNetwork": {
+    "message": "Regarde ce que charge la page"
+  },
+  "stepRunning": {
+    "message": "En cours"
+  },
+  "stepDone": {
+    "message": "Terminé"
+  },
+  "stepFailed": {
+    "message": "A échoué"
+  },
+  "deny": {
+    "message": "Refuser"
+  },
+  "allowForAnswer": {
+    "message": "Autoriser pour cette réponse"
+  },
+  "allowOnce": {
+    "message": "Autoriser une fois"
+  },
+  "pairLabel": {
+    "message": "Répondre ici à ces questions"
+  },
+  "pairHint": {
+    "message": "Dans Little Monkey, choisissez Paramètres → Extension de navigateur → Afficher le code, puis saisissez le code ici. Une seule fois suffit."
+  },
+  "pairButton": {
+    "message": "Associer"
+  },
+  "pairFailed": {
+    "message": "Cela n'a pas fonctionné. Vérifiez le code ou affichez-en un nouveau dans Little Monkey."
+  },
+  "pairAgain": {
+    "message": "Little Monkey ne reconnaît plus ce navigateur. Associez-le à nouveau pour répondre ici."
+  },
+  "goOn": {
+    "message": "Reprendre « $TITLE$ »",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepDownload": {
+    "message": "Enregistre un fichier dans le projet"
+  },
+  "stepScreenshot": {
+    "message": "Enregistre une image de la page dans le projet"
+  },
+  "record": {
+    "message": "Enregistrer des étapes"
+  },
+  "recordingNow": {
+    "message": "Effectuez maintenant les étapes dans la page. Les mots de passe et numéros de carte ne sont pas enregistrés."
+  },
+  "stopRecording": {
+    "message": "Terminer"
+  },
+  "taskName": {
+    "message": "Nom de la tâche"
+  },
+  "taskWhen": {
+    "message": "Quand l'agent la fait"
+  },
+  "whenAsked": {
+    "message": "Quand je le demande"
+  },
+  "whenDaily": {
+    "message": "Tous les jours"
+  },
+  "whenWeekdays": {
+    "message": "Du lundi au vendredi"
+  },
+  "whenWeekly": {
+    "message": "Chaque semaine ce jour-là"
+  },
+  "discard": {
+    "message": "Abandonner"
+  },
+  "saveTask": {
+    "message": "Enregistrer"
+  },
+  "saved": {
+    "message": "Enregistrée. Elle se trouve dans Little Monkey, parmi vos tâches."
+  },
+  "savedOff": {
+    "message": "Enregistrée. Sa planification est désactivée, car ce navigateur n'est pas associé. Activez-la dans Little Monkey."
+  },
+  "dropStep": {
+    "message": "Retirer : $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Ouvrir $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Cliquer sur « $NAME$ »",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Saisir « $TEXT$ » dans $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "Vous remplissez $NAME$ vous-même",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Choisir « $TEXT$ » dans $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Appuyer sur Entrée"
+  },
+  "aField": {
+    "message": "un champ"
+  },
+  "aList": {
+    "message": "une liste"
   }
 }

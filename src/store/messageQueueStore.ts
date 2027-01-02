@@ -16,6 +16,7 @@ export interface QueuedMessage {
   /** Without the pasted text, which is part of `text`. */
   attachments: AttachmentRef[];
   ultracode: boolean;
+  localModelPath?: string;
   /** See `runAgentTurn`. */
   changesOptional?: boolean;
   draft: ComposerDraft;

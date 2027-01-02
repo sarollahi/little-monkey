@@ -86,3 +86,10 @@ export function formatTimestamp(
   if (value == null || !Number.isFinite(value) || value <= 0) return fallback;
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle }).format(value);
 }
+
+/** The day alone, where the time of day says nothing, such as a release. Empty
+ * for a number that is no date, which `Intl` would throw on. */
+export function formatDate(value: number | null): string {
+  if (value === null || Number.isNaN(new Date(value).getTime())) return "";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(value);
+}

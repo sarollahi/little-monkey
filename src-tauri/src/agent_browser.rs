@@ -15,7 +15,7 @@
 //! page can lead elsewhere.
 
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
@@ -106,7 +106,7 @@ fn is_local(url: &Url) -> bool {
     }
 }
 
-const NOT_REACHABLE: &str = "Only websites and pages that this computer serves can be used, such as http://localhost:5173. Files and addresses of the local network cannot.";
+const NOT_REACHABLE: &str = "Only websites and pages that this computer serves can be used. Files and addresses of the local network cannot.";
 
 /// The site of `address`, as the user is asked about it, if it is one on the
 /// internet. `www.` is the same site to everybody, any other subdomain may be
@@ -182,6 +182,37 @@ fn require_public(url: &Url) -> Result<(), String> {
         return Err(NOT_REACHABLE.to_string());
     }
     Ok(())
+}
+
+/// How long a server that has only just been started may take to listen.
+const STARTS_WITHIN: Duration = Duration::from_secs(2);
+
+/// Fails when nothing listens at `address`, a page of this computer. The panel
+/// would show the system's own page about that, which reads like any other page.
+/// Blocks, so not for the main thread.
+pub fn require_server(address: &str) -> Result<(), String> {
+    let url = Url::parse(address).map_err(|error| error.to_string())?;
+    let host = url.host_str().unwrap_or_default();
+    let port = url.port_or_known_default().unwrap_or(80);
+    // Not every system knows the names below `localhost`, which browsers do.
+    let name = if host.ends_with("localhost") {
+        "localhost"
+    } else {
+        host.trim_matches(['[', ']'])
+    };
+    let deadline = Instant::now() + STARTS_WITHIN;
+    loop {
+        let mut places = (name, port).to_socket_addrs().into_iter().flatten();
+        if places.any(|place| TcpStream::connect_timeout(&place, Duration::from_secs(1)).is_ok()) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "Nothing answers at {host}:{port}: no server runs there. Do not try other addresses. Ask the user for the right one, or start the project's own server first."
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 // --------------------------------------------------------------- the user's yes
@@ -831,6 +862,21 @@ mod tests {
         ] {
             assert!(!is_local_page(other), "{other}");
         }
+    }
+
+    #[test]
+    fn a_page_that_nobody_serves_is_an_error_and_not_a_page() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        for host in ["127.0.0.1", "localhost", "shop.localhost"] {
+            assert_eq!(
+                require_server(&format!("http://{host}:{port}/cart")),
+                Ok(())
+            );
+        }
+        drop(server);
+        let error = require_server(&format!("https://localhost:{port}/cart")).unwrap_err();
+        assert!(error.contains(&format!("localhost:{port}")), "{error}");
     }
 
     #[test]

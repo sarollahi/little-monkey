@@ -85,7 +85,8 @@ const KEYCHAIN_SERVICE_BASE: &str = "com.littlemonkey.extensions";
 
 static STORE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 static INVOCATION_GATE: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
-static EXTENSION_ENGINE: LazyLock<Result<Engine, String>> = LazyLock::new(build_engine);
+static EXTENSION_ENGINE: LazyLock<Result<Engine, String>> =
+    LazyLock::new(|| build_engine(cfg!(target_os = "macos")));
 static COMPONENT_CACHE: LazyLock<Mutex<HashMap<String, Component>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static COMPONENT_COMPILATION_GATE: LazyLock<Arc<tokio::sync::Semaphore>> =
@@ -4516,12 +4517,27 @@ fn write_workspace_file(root: &Path, relative: &str, bytes: &[u8]) -> Result<(),
     result
 }
 
-fn build_engine() -> Result<Engine, String> {
+/// The engine that runs every guest, in the app and in the background runner.
+///
+/// Wasmtime normally compiles a guest to machine code. A Mac app with the
+/// hardened runtime may not run code that it has written itself: macOS ends the
+/// whole process ("Code Signature Invalid"), not just the guest. The entitlements
+/// that lift this would lift it for everything in the app, so on macOS Wasmtime
+/// interprets the guest instead (Pulley). That is slower, but fuel counts
+/// instructions and not time, so a slower guest does not run out of it sooner.
+///
+/// An unsigned build, which is what tests run in, does not show the difference.
+fn build_engine(interpreted: bool) -> Result<Engine, String> {
     let mut config = Config::new();
     config.wasm_component_model(true);
     config.consume_fuel(true);
     config.epoch_interruption(true);
     config.cranelift_nan_canonicalization(true);
+    if interpreted {
+        config
+            .target("pulley64")
+            .map_err(|error| format!("Cannot select the extension interpreter: {error}"))?;
+    }
     Engine::new(&config).map_err(|error| format!("Cannot initialize extension runtime: {error}"))
 }
 
@@ -7091,6 +7107,140 @@ mod tests {
         assert_eq!(detail.health.trap_count, 1);
         assert_eq!(detail.health.consecutive_failures, 1);
         assert_eq!(detail.health.state, HealthState::Degraded);
+    }
+
+    /// The signed Mac app cannot run machine code that it has just compiled, and
+    /// a test build is not signed, so nothing else here would notice a change.
+    #[test]
+    fn extensions_are_interpreted_on_macos_and_compiled_elsewhere() {
+        let engine = EXTENSION_ENGINE.as_ref().unwrap();
+        assert_eq!(engine.is_pulley(), cfg!(target_os = "macos"));
+    }
+
+    /// A manager whose guests are interpreted, whatever this system does.
+    ///
+    /// Compiled components are cached by their digest alone, because a process
+    /// has one engine. A component used with this manager must therefore not be
+    /// used with another one, unless it is taken out of the cache in between.
+    fn interpreting_manager(app_data: &Path) -> ExtensionManager {
+        let mut manager = ExtensionManager::new(app_data).unwrap();
+        manager.engine = build_engine(true).unwrap();
+        assert!(manager.engine.is_pulley());
+        manager
+    }
+
+    /// The interpreter gives the same answer for the same fuel as machine code.
+    ///
+    /// Only the memory a guest starts with may cost more. Linux maps it, but
+    /// Windows and macOS copy it, and Wasmtime charges for every byte of the
+    /// pages it fills: 4 or 16 KB each for machine code, 64 KB for the
+    /// interpreter. The loop is long enough that one instruction counted
+    /// differently in each round would cost more than such a page.
+    #[tokio::test]
+    async fn an_interpreted_guest_answers_and_costs_the_same_as_a_compiled_one() {
+        let _runtime = runtime_guard();
+        let root = TestRoot::new();
+        let component = component_wat(
+            r#"{"same":"on every system"}"#,
+            "(local $left i32)
+             (local.set $left (i32.const 100000))
+             (loop $next
+               (i32.store (i32.const 512)
+                 (i32.add (i32.load (i32.const 512)) (local.get $left)))
+               (br_if $next
+                 (local.tee $left (i32.sub (local.get $left) (i32.const 1)))))",
+        );
+        let source = write_bundle(&root.0, "same", &component, SemanticVersion::new(1, 0, 0));
+        let mut compiling = ExtensionManager::new(root.0.join("compiled")).unwrap();
+        compiling.engine = build_engine(false).unwrap();
+        let interpreting = interpreting_manager(&root.0.join("interpreted"));
+
+        let mut results = Vec::new();
+        for manager in [compiling, interpreting] {
+            install_running(&manager, &source, "dev.example.echo").await;
+            let result = manager
+                .invoke(loop_invocation("dev.example.echo", "echo", "same"))
+                .await
+                .unwrap();
+            results.push((result.output_json, result.fuel_consumed));
+            COMPONENT_CACHE
+                .lock()
+                .unwrap()
+                .remove(&sha256_bytes(&component));
+        }
+        let [(compiled, compiled_fuel), (interpreted, interpreted_fuel)] = &results[..] else {
+            panic!("both managers answer");
+        };
+        assert_eq!(compiled, r#"{"same":"on every system"}"#);
+        assert_eq!(compiled, interpreted);
+        assert!(*compiled_fuel > 100_000);
+        assert!(
+            compiled_fuel.abs_diff(*interpreted_fuel) < 64 * 1024,
+            "compiled {compiled_fuel}, interpreted {interpreted_fuel}"
+        );
+    }
+
+    /// Every limit that keeps a guest in its place also holds when interpreted.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_interpreted_guest_keeps_to_every_limit() {
+        let _runtime = runtime_guard();
+        let root = TestRoot::new();
+        let install = |name: &'static str, body: &'static str| {
+            let component = component_wat(&format!(r#"{{"interpreted":"{name}"}}"#), body);
+            let source = write_bundle(&root.0, name, &component, SemanticVersion::new(1, 0, 0));
+            let manager = interpreting_manager(&root.0.join(format!("{name}-data")));
+            async move {
+                install_running(&manager, &source, "dev.example.echo").await;
+                manager
+            }
+        };
+
+        // Fuel.
+        let manager = install("runaway", "(loop $forever (br $forever))")
+            .await
+            .with_fuel(FUEL_A_RUNAWAY_BURNS_AT_ONCE);
+        assert_eq!(
+            manager
+                .invoke(loop_invocation("dev.example.echo", "echo", "runaway"))
+                .await
+                .unwrap_err(),
+            FUEL_EXHAUSTED_ERROR
+        );
+
+        // Memory: growing past the limit fails, and so does an access outside.
+        for (name, body) in [
+            ("grow", "i32.const 2048 memory.grow drop"),
+            ("outside", "(drop (i32.load (i32.const -4)))"),
+        ] {
+            let manager = install(name, body).await;
+            let error = manager
+                .invoke(loop_invocation("dev.example.echo", "echo", name))
+                .await
+                .unwrap_err();
+            assert!(error.starts_with("Component trapped"), "{name}: {error}");
+            let detail = manager.inspect("dev.example.echo").unwrap();
+            assert_eq!(detail.health.trap_count, 1);
+        }
+
+        // Cancellation of a guest that has already called the host.
+        let app_data = root.0.join("cancel-data");
+        let manager = interpreting_manager(&app_data).with_fuel(FUEL_A_TEST_WINDOW_CANNOT_BURN);
+        let evidence = b"an interpreted guest was here";
+        install_guest_that_signals_then_never_returns(
+            &manager,
+            &root.0,
+            "dev.example.cancelled",
+            "loop",
+            evidence,
+        )
+        .await;
+        let running = manager.clone();
+        let invocation = loop_invocation("dev.example.cancelled", "loop", "cancelled");
+        let task = tokio::spawn(async move { running.invoke(invocation).await });
+        let store = ArtifactStore::new(app_data.join("content-v1")).unwrap();
+        wait_until_written(&store, &sha256_bytes(evidence)).await;
+        assert!(cancel("cancelled").unwrap());
+        assert_eq!(task.await.unwrap().unwrap_err(), CANCELLED_ERROR);
     }
 
     /// A record with nothing on it but the counters this asserts about.

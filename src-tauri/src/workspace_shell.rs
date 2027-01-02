@@ -32,12 +32,14 @@
 //! Seatbelt filesystem/network policy. The K4 roadmap entry owns that lifetime
 //! limitation; this module does not call a Darwin process group a process tree.
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 #[cfg(not(target_os = "windows"))]
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::AsyncRead;
@@ -288,7 +290,7 @@ pub(crate) struct ForegroundShell {
     /// handle *is* the containment, and dropping it early would release the tree.
     controller: ResourceController,
     native_pid: u32,
-    _runtime: ShellRuntime,
+    _runtime: Arc<ShellRuntime>,
 }
 
 impl ForegroundShell {
@@ -493,26 +495,40 @@ fn harden_macos_child_authority(fd_sweep: &mut MacFdSweep) -> io::Result<()> {
     Ok(())
 }
 
+/// What a confined child runs.
+#[derive(Clone, Copy)]
+enum Work<'a> {
+    /// A line for the system's shell.
+    Line(&'a str),
+    /// A program by its full path, and its arguments, which no shell reads.
+    Program(&'a OsStr, &'a [OsString]),
+}
+
+#[cfg(not(target_os = "windows"))]
+impl Work<'_> {
+    fn program_and_args(self) -> (OsString, Vec<OsString>) {
+        match self {
+            Work::Line(line) => ("/bin/sh".into(), vec!["-c".into(), line.into()]),
+            Work::Program(program, args) => (program.to_os_string(), args.to_vec()),
+        }
+    }
+}
+
 #[cfg(not(target_os = "windows"))]
 fn configure_tokio(
     runtime: &ShellRuntime,
-    shell_command: &str,
+    work: Work,
     controller: &ResourceController,
 ) -> io::Result<tokio::process::Command> {
+    let (program, args) = work.program_and_args();
     #[cfg(target_os = "macos")]
-    let (program, args) = (
-        "/usr/bin/sandbox-exec",
-        vec![
-            "-f".to_string(),
-            runtime.profile.to_string_lossy().into_owned(),
-            "--".to_string(),
-            "/bin/sh".to_string(),
-            "-c".to_string(),
-            shell_command.to_string(),
-        ],
-    );
-    #[cfg(not(target_os = "macos"))]
-    let (program, args) = ("/bin/sh", vec!["-c".to_string(), shell_command.to_string()]);
+    let (program, args) = {
+        let mut confined: Vec<OsString> =
+            vec!["-f".into(), runtime.profile.clone().into(), "--".into()];
+        confined.push(program);
+        confined.extend(args);
+        (OsString::from("/usr/bin/sandbox-exec"), confined)
+    };
 
     let mut command = tokio::process::Command::new(program);
     command
@@ -874,11 +890,19 @@ pub(crate) fn spawn_foreground(
     limits: ProcessLimits,
 ) -> io::Result<ForegroundShell> {
     let runtime = ShellRuntime::create(workspace_root, cwd, false)?;
+    spawn_work(Arc::new(runtime), Work::Line(shell_command), limits)
+}
+
+fn spawn_work(
+    runtime: Arc<ShellRuntime>,
+    work: Work,
+    limits: ProcessLimits,
+) -> io::Result<ForegroundShell> {
     let mut controller =
         ResourceController::new(effective_shell_limits(ProcessKind::ForegroundShell, limits));
     #[cfg(not(target_os = "windows"))]
     let (child, stdout, stderr) = {
-        let mut child = configure_tokio(&runtime, shell_command, &controller)?.spawn()?;
+        let mut child = configure_tokio(&runtime, work, &controller)?.spawn()?;
         let stdout = child
             .stdout
             .take()
@@ -895,7 +919,11 @@ pub(crate) fn spawn_foreground(
         .ok_or_else(|| io::Error::other("confined shell exited before its pid was recorded"))?;
     #[cfg(target_os = "windows")]
     let (child, stdout, stderr) = {
-        let mut child = spawn_windows(&runtime, shell_command, &controller)?;
+        let line = match work {
+            Work::Line(line) => line.to_string(),
+            Work::Program(program, args) => cmd_line(program, args)?,
+        };
+        let mut child = spawn_windows(&runtime, &line, &controller)?;
         let stdout = child
             .stdout
             .take()
@@ -1174,7 +1202,133 @@ pub async fn run_to_output(
     output_cap: Option<usize>,
     limits: ProcessLimits,
 ) -> io::Result<ShellOutput> {
-    let mut shell = spawn_foreground(workspace_root, cwd, shell_command, limits)?;
+    let shell = spawn_foreground(workspace_root, cwd, shell_command, limits)?;
+    wait_for_output(shell, timeout, output_cap).await
+}
+
+/// A program that the app itself names, with each of its arguments, confined like a
+/// command of the agent. For work that the agent may start and not word.
+pub struct ConfinedProgram {
+    runtime: Arc<ShellRuntime>,
+}
+
+impl ConfinedProgram {
+    pub fn new(workspace_root: &Path, cwd: &Path) -> io::Result<Self> {
+        let runtime = Arc::new(ShellRuntime::create(workspace_root, cwd, false)?);
+        Ok(Self { runtime })
+    }
+
+    /// A folder outside of the project that the program may write to. It is gone with
+    /// `self`, and what is in there after a run is the program's word.
+    pub fn folder(&self) -> PathBuf {
+        self.runtime.root.join(PRIVATE_TMP)
+    }
+
+    /// Where the program would look for others. Some folders of the app's own `PATH`
+    /// are not open to it.
+    pub fn search_path(&self) -> OsString {
+        let path = self.runtime.env.iter().find(|(key, _)| key == "PATH");
+        path.map_or_else(OsString::new, |(_, value)| value.into())
+    }
+
+    /// Runs `program`, a full path, with `env` besides what every command gets.
+    pub async fn run(
+        &mut self,
+        program: &OsStr,
+        args: &[OsString],
+        env: &[(&str, OsString)],
+        timeout: Duration,
+        output_cap: Option<usize>,
+        limits: ProcessLimits,
+    ) -> io::Result<ShellOutput> {
+        if !Path::new(program).is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a confined program needs its full path",
+            ));
+        }
+        // Nothing else holds it between two runs.
+        if let Some(runtime) = Arc::get_mut(&mut self.runtime) {
+            for (key, value) in env {
+                runtime.env.retain(|(known, _)| known != key);
+                let value = value.to_string_lossy().into_owned();
+                runtime.env.push(((*key).to_string(), value));
+            }
+        }
+        let shell = spawn_work(self.runtime.clone(), Work::Program(program, args), limits)?;
+        wait_for_output(shell, timeout, output_cap).await
+    }
+}
+
+/// One line that `cmd.exe` gives on as `program` with exactly these arguments. On
+/// Windows a confined process is started through it, as the variables for its
+/// temporary folder have to be set again from inside.
+///
+/// The program stands in quotes. In the arguments every sign that `cmd` or a program
+/// could take for more than itself gets a `^` in front, quotes too, so that `cmd` never
+/// takes a part of them for quoted and reads each `^`.
+#[cfg(any(target_os = "windows", test))]
+fn cmd_line(program: &OsStr, args: &[OsString]) -> io::Result<String> {
+    const LONGEST: usize = 8_191;
+    let refused = |reason: &str| io::Error::new(io::ErrorKind::InvalidInput, reason.to_string());
+    let text = |value: &OsStr| {
+        let value = value
+            .to_str()
+            .ok_or_else(|| refused("an argument is not valid text"))?;
+        if value.contains(['\n', '\r', '\0']) {
+            return Err(refused("an argument has more than one line"));
+        }
+        Ok(value.to_string())
+    };
+    let program = text(program)?;
+    if program.contains(['%', '"']) {
+        return Err(refused(
+            "the program is in a folder whose name has a % in it",
+        ));
+    }
+    let mut line = format!("\"{program}\"");
+    for argument in args {
+        line.push(' ');
+        for character in in_quotes(&text(argument)?).chars() {
+            if r#"()%!^"<>&|"#.contains(character) {
+                line.push('^');
+            }
+            line.push(character);
+        }
+    }
+    // Room for what goes in front of it.
+    if line.len() > LONGEST - 1_000 {
+        return Err(refused("the command is too long for Windows"));
+    }
+    Ok(line)
+}
+
+/// An argument as the programs of Windows read it back.
+#[cfg(any(target_os = "windows", test))]
+fn in_quotes(argument: &str) -> String {
+    let mut quoted = String::from("\"");
+    let mut slashes = 0;
+    for character in argument.chars() {
+        match character {
+            '\\' => slashes += 1,
+            '"' => {
+                quoted.extend(std::iter::repeat_n('\\', slashes + 1));
+                slashes = 0;
+            }
+            _ => slashes = 0,
+        }
+        quoted.push(character);
+    }
+    quoted.extend(std::iter::repeat_n('\\', slashes));
+    quoted.push('"');
+    quoted
+}
+
+async fn wait_for_output(
+    mut shell: ForegroundShell,
+    timeout: Duration,
+    output_cap: Option<usize>,
+) -> io::Result<ShellOutput> {
     let enforcement = shell.capabilities();
     let containment = shell.containment();
     let effective = shell.effective_limits();
@@ -1322,6 +1476,101 @@ mod tests {
         shell_command: &str,
     ) -> io::Result<ForegroundShell> {
         spawn_foreground(workspace_root, cwd, shell_command, ProcessLimits::default())
+    }
+
+    #[test]
+    fn a_line_for_cmd_gives_each_argument_on_as_it_is() {
+        let args: Vec<OsString> = [
+            "plain",
+            "a b",
+            "",
+            "--test=^(?:a|b) & del %TEMP% > \"x\"!",
+            r"C:\dir\",
+            r#"back\"slash"#,
+        ]
+        .map(OsString::from)
+        .into();
+        assert_eq!(
+            cmd_line(OsStr::new(r"C:\Program Files\node.exe"), &args).unwrap(),
+            [
+                r#""C:\Program Files\node.exe""#,
+                r#"^"plain^""#,
+                r#"^"a b^""#,
+                r#"^"^""#,
+                r#"^"--test=^^^(?:a^|b^) ^& del ^%TEMP^% ^> \^"x\^"^!^""#,
+                r#"^"C:\dir\\^""#,
+                r#"^"back\\\^"slash^""#,
+            ]
+            .join(" ")
+        );
+        let refused = |program: &str, argument: &str| {
+            cmd_line(OsStr::new(program), &[argument.into()]).unwrap_err();
+        };
+        refused(r"C:\node.exe", "two\nlines");
+        refused(r"C:\%TEMP%\node.exe", "a");
+        refused(r#"C:\a" & b"#, "a");
+        refused(r"C:\node.exe", &"a".repeat(8_000));
+    }
+
+    /// What a shell would act on is only text for a program, and the boundary is the
+    /// one of every command.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_confined_program_gets_its_arguments_unread() {
+        if !confinement_available_for_test() {
+            return;
+        }
+        let tree = TestTree::create();
+        let workspace = tree.0.join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let secret = tree.0.join("secret");
+        fs::write(&secret, "the secret").unwrap();
+
+        let mut program = ConfinedProgram::new(&workspace, &workspace).unwrap();
+        let folder = program.folder();
+        let script = format!(
+            "printf '%s|' \"$@\" \"$KIND\"; echo word > {}; cat {}",
+            quote(&folder.join("report")),
+            quote(&secret)
+        );
+        let odd = "$(touch made) `touch made` ; touch made && '\"";
+        let args = ["-c", &script, "sh", odd, "--x=*"].map(OsString::from);
+        let limit = Duration::from_secs(20);
+        let env = [("KIND", OsString::from("value"))];
+        let output = program
+            .run(
+                OsStr::new("/bin/sh"),
+                &args,
+                &env,
+                limit,
+                Some(10_000),
+                ProcessLimits::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("{odd}|--x=*|value|")
+        );
+        assert_ne!(output.exit_code, Some(0), "it read a file outside");
+        assert!(!workspace.join("made").exists());
+        // What it wrote is there until the program is let go.
+        let report = fs::read_to_string(folder.join("report")).unwrap();
+        assert_eq!(report, "word\n");
+
+        let by_name = program
+            .run(
+                OsStr::new("sh"),
+                &args,
+                &env,
+                limit,
+                None,
+                ProcessLimits::default(),
+            )
+            .await;
+        assert!(by_name.is_err(), "a name that would have to be looked up");
+        drop(program);
+        assert!(!folder.exists());
     }
 
     #[cfg(unix)]
@@ -1716,12 +1965,12 @@ sysread($peer, $name, 16); syswrite($peer, "hello $name");
         let runtime = ShellRuntime::create(&workspace, &workspace, false).expect("create shell runtime");
         let mut command = configure_tokio(
             &runtime,
-            &format!(
+            Work::Line(&format!(
                 "if LITTLE_MONKEY_FD_PROBE_PATH={} {} --exact workspace_shell::tests::inherited_fd_probe_child --test-threads=1 >/dev/null 2>&1; then printf PROBE_OK:; else printf PROBE_BROKEN:; fi; LITTLE_MONKEY_INHERITED_FD_PROBE=\"$LATE_FD\" {} --exact workspace_shell::tests::inherited_fd_probe_child --test-threads=1 >/dev/null 2>&1 && printf ESCAPE_FD || printf DENIED_FD",
                 quote(&inside_probe),
                 quote(&probe_executable),
                 quote(&probe_executable),
-            ),
+            )),
             &ResourceController::new(EffectiveLimits::default()),
         )
         .expect("configure confined inherited-descriptor probe");

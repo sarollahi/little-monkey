@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import { agentWorktreeClient } from "./agentWorktree";
-import { resolveTarget, snapshotForResolvedTarget } from "./targetRouting";
+import { assertFrozenTargetSensitivity, AUTONOMOUS_WORK, backgroundTarget, resolveTarget, snapshotForResolvedTarget } from "./targetRouting";
 import type { ResolvedTarget } from "./turnEngine";
 import {
   attachDurableRun, beginDurableRun, defaultRunBudgets, modelTargetToRunWire,
@@ -19,7 +19,8 @@ import { appendRunEvent } from "./runProtocol";
 import type { RunSpecWire } from "./runProtocol";
 import { usePermissionStore } from "../store/permissionStore";
 import { primaryRoot, useWorkspaceStore } from "../store/workspaceStore";
-import { effortForTarget } from "../store/modelStore";
+import { holdUntil } from "./localHold";
+import { chatEffort } from "./sessionModel";
 
 export interface TaskNodeResult {
   ok: boolean;
@@ -100,6 +101,7 @@ function consumedPlacementNode(node: TaskPlanNode, kind: string): TaskPlanNode {
 }
 
 export function buildAutonomousPlacementRunSpec(task: AutonomousTask, node: TaskPlanNode, kind: string): RunSpecWire {
+  assertFrozenTargetSensitivity(task.targetSnapshot, AUTONOMOUS_WORK);
   const placedNode = consumedPlacementNode(node, kind);
   const taskSnapshot = {
     ...structuredClone(task),
@@ -615,7 +617,7 @@ export async function runAutonomousTask(params: RunAutonomousTaskParams): Promis
 export function defaultAutonomousTaskRuntime(resolvedTarget: ResolvedTarget, placementAdapters: AutonomousTaskPlacementAdapters = {}): AutonomousTaskRuntime {
   return {
     plan: async (task, context) => {
-      const result = await runSubagentTask({ sessionId: task.sessionId ?? task.taskId, runId: task.taskId, parentCheckpointId: null, taskId: `${task.taskId}-planner`, description: "Plan autonomous task", prompt: `Inspect the repository and return JSON only. Build a context-aware DAG with real file scopes; never invent numbered scopes. Schema: {plan:{planId,strategy,nodes:[...]},acceptanceCriteria:[...],summary}\n${buildWorkerContext(task, { nodeId: "planner", taskClass: "investigation", objective: task.objective, dependencies: [], mutationScope: [], isolation: "shared", status: "running", attempt: 1, workerId: null, resultSummary: null })}`, profile: "explore", capabilities: ["read"], target: resolvedTarget, effort: effortForTarget(resolvedTarget), parentSignal: context.signal });
+      const result = await runSubagentTask({ sessionId: task.sessionId ?? task.taskId, runId: task.taskId, parentCheckpointId: null, taskId: `${task.taskId}-planner`, description: "Plan autonomous task", prompt: `Inspect the repository and return JSON only. Build a context-aware DAG with real file scopes; never invent numbered scopes. Schema: {plan:{planId,strategy,nodes:[...]},acceptanceCriteria:[...],summary}\n${buildWorkerContext(task, { nodeId: "planner", taskClass: "investigation", objective: task.objective, dependencies: [], mutationScope: [], isolation: "shared", status: "running", attempt: 1, workerId: null, resultSummary: null })}`, profile: "explore", capabilities: ["read"], target: resolvedTarget, effort: chatEffort(task.sessionId, resolvedTarget), parentSignal: context.signal });
       const candidate = result.match(/\{[\s\S]*\}/)?.[0];
       if (!candidate) throw new Error("Autonomous planner did not return structured JSON.");
       try {
@@ -648,7 +650,7 @@ export function defaultAutonomousTaskRuntime(resolvedTarget: ResolvedTarget, pla
       const snapshot = mutatingNode && node.isolation === "shared" ? await agentWorktreeClient.workspaceSnapshot().catch(() => undefined) : undefined;
       let result: Awaited<ReturnType<typeof runSubagentTaskStructured>>;
       try {
-        result = await runSubagentTaskStructured({ sessionId: task.sessionId ?? task.taskId, runId: task.taskId, parentCheckpointId: null, taskId: `${task.taskId}-${node.nodeId}`, description: node.objective.slice(0, 120), prompt: buildWorkerContext(task, node), profile: node.taskClass === "investigation" || node.taskClass === "review" ? "explore" : "code", capabilities: [...required], isolation: node.isolation === "worktree" ? "worktree" : undefined, target: resolvedTarget, effort: effortForTarget(resolvedTarget), parentSignal: context.signal, beforeToolCall: context.beforeSideEffectAsync ?? context.beforeSideEffect });
+        result = await runSubagentTaskStructured({ sessionId: task.sessionId ?? task.taskId, runId: task.taskId, parentCheckpointId: null, taskId: `${task.taskId}-${node.nodeId}`, description: node.objective.slice(0, 120), prompt: buildWorkerContext(task, node), profile: node.taskClass === "investigation" || node.taskClass === "review" ? "explore" : "code", capabilities: [...required], isolation: node.isolation === "worktree" ? "worktree" : undefined, target: resolvedTarget, effort: chatEffort(task.sessionId, resolvedTarget), parentSignal: context.signal, beforeToolCall: context.beforeSideEffectAsync ?? context.beforeSideEffect });
       } catch (error) {
         if (snapshot) {
           const changed = await agentWorktreeClient.workspaceChangedFilesSinceSnapshot(snapshot.id).catch(() => []);
@@ -708,7 +710,7 @@ export function defaultAutonomousTaskRuntime(resolvedTarget: ResolvedTarget, pla
     },
     review: async (task, node, context) => {
       const beforeRevision = await agentWorktreeClient.workspaceRevision().catch(() => task.workspaceRevision);
-      const result = await runSubagentTask({ sessionId: task.sessionId ?? task.taskId, runId: task.taskId, parentCheckpointId: null, taskId: `${task.taskId}-${node.nodeId}`, description: "Review task diff", prompt: `${buildWorkerContext(task, node)}\nReview only. Do not mutate files. Return strict JSON with verdict, findings, filesReviewed, acceptanceCriteria, securityFindings, testCoverageFindings.`, profile: "explore", target: resolvedTarget, effort: effortForTarget(resolvedTarget), parentSignal: context.signal, beforeToolCall: context.beforeSideEffectAsync ?? context.beforeSideEffect });
+      const result = await runSubagentTask({ sessionId: task.sessionId ?? task.taskId, runId: task.taskId, parentCheckpointId: null, taskId: `${task.taskId}-${node.nodeId}`, description: "Review task diff", prompt: `${buildWorkerContext(task, node)}\nReview only. Do not mutate files. Return strict JSON with verdict, findings, filesReviewed, acceptanceCriteria, securityFindings, testCoverageFindings.`, profile: "explore", target: resolvedTarget, effort: chatEffort(task.sessionId, resolvedTarget), parentSignal: context.signal, beforeToolCall: context.beforeSideEffectAsync ?? context.beforeSideEffect });
       const testedRevision = await agentWorktreeClient.workspaceRevision().catch(() => task.workspaceRevision);
       const mutated = Boolean(beforeRevision && testedRevision && beforeRevision !== testedRevision);
       const review = parseStructuredReview(result); const criteria = task.acceptanceCriteria.filter((candidate) => candidate.method === "review");
@@ -789,6 +791,7 @@ export interface AutonomousTaskDaemonSubmission {
 export async function submitAutonomousTaskToDaemon(task: AutonomousTask): Promise<AutonomousTaskDaemonSubmission> {
   const root = primaryRoot(task.workspaceRoots);
   if (!root) throw new Error("Autonomous task handoff requires an open workspace.");
+  assertFrozenTargetSensitivity(task.targetSnapshot, AUTONOMOUS_WORK);
   const target = task.targetSnapshot.kind === "provider"
     ? { provider: task.targetSnapshot.providerId, model: task.targetSnapshot.model, ollama: null, local_url: null, managed_model: null }
     : task.targetSnapshot.kind === "ollama"
@@ -844,7 +847,7 @@ async function finishAutonomousRun(recorder: Awaited<ReturnType<typeof attachDur
 }
 
 export async function startAutonomousTask(params: StartAutonomousTaskParams): Promise<StartedAutonomousTask> {
-  const resolvedTarget = await resolveTarget();
+  const { target: resolvedTarget, decision } = backgroundTarget(await resolveTarget(params.sessionId), { taskClasses: AUTONOMOUS_WORK });
   const targetSnapshot = snapshotForResolvedTarget(resolvedTarget);
   if (!targetSnapshot) throw new Error("The selected execution target is unavailable.");
   const roots = useWorkspaceStore.getState().roots;
@@ -860,18 +863,22 @@ export async function startAutonomousTask(params: StartAutonomousTaskParams): Pr
   const control = new AutonomousTaskControl();
   const signal = mergeSignals(control.signal, params.signal);
   const recorder = await beginDurableRun({ runId: task.taskId, kind: "autonomous_task", task: task.objective, instructions: "Universal autonomous task coordinator", target: targetSnapshot, roots, permissionMode: permission.mode, allowNetwork: false, allowExternalMutations: false, budgets: { ...runBudgets, wall_time_ms: task.budgetSnapshot.wallTimeMs, max_model_calls: task.budgetSnapshot.maxModelCalls, max_tool_calls: task.budgetSnapshot.maxToolCalls }, workspaceAccess: "read_write" });
+  if (decision) recorder?.recordRoutingDecision(decision);
   const eventSink: AutonomousTaskEventSink = async (event) => { if (recorder) await appendRunEvent(task.taskId, taskEventToRunEvent(event)); };
   const completion = runAutonomousTask({ task, resolvedTarget, runtime: params.runtime ?? defaultAutonomousTaskRuntime(resolvedTarget, defaultAutonomousTaskPlacementAdapters()), signal, eventSink, onUpdate: params.onUpdate, control, ownerFence }).then(async (result) => {
     await finishAutonomousRun(recorder, result); return result;
   });
   void completion.catch(async (error) => { await recorder?.fail(error); });
+  void holdUntil(completion, resolvedTarget.kind === "local" ? resolvedTarget.modelPath ?? null : null);
   return { task, runId: task.taskId, control, completion };
 }
 
 export interface ResumeAutonomousTaskParams { task: AutonomousTask; onUpdate?: (task: AutonomousTask) => void; runtime?: AutonomousTaskRuntime; signal?: AbortSignal; approval?: { requestId: string; confirmation: string; operationDigest?: string }; }
 
 export async function resumeAutonomousTask(params: ResumeAutonomousTaskParams): Promise<StartedAutonomousTask> {
-  const resolvedTarget = await resolveTarget(); const control = new AutonomousTaskControl(); const signal = mergeSignals(control.signal, params.signal);
+  // Nodes that are placed elsewhere go on with the model that the task was frozen with.
+  assertFrozenTargetSensitivity(params.task.targetSnapshot, AUTONOMOUS_WORK);
+  const { target: resolvedTarget } = backgroundTarget(await resolveTarget(params.task.sessionId), { taskClasses: AUTONOMOUS_WORK }); const control = new AutonomousTaskControl(); const signal = mergeSignals(control.signal, params.signal);
   const task = { ...params.task, outcome: "RUNNING" as const, repairRounds: ["FAILED", "VERIFICATION_FAILED", "DELIVERY_FAILED", "WAITING_USER", "EXECUTION_TARGET_LOST"].includes(params.task.outcome) ? 0 : params.task.repairRounds, plan: params.task.plan ? { ...params.task.plan, nodes: params.task.plan.nodes.map((node) => node.status === "running" || node.status === "failed" || node.status === "blocked" || (params.task.waitingApproval && node.nodeId === params.task.waitingApproval.nodeId) ? { ...node, status: "pending" as const, workerId: null } : node) } : null, waitingReason: null, waitingApproval: null, updatedAtMs: Date.now() };
   if (task.executionOwner.kind !== "desktop") throw new Error("Only the current desktop owner may resume an autonomous task.");
   const ownerFence = async (owner = task.executionOwner): Promise<void> => {
@@ -882,5 +889,6 @@ export async function resumeAutonomousTask(params: ResumeAutonomousTaskParams): 
   const eventSink: AutonomousTaskEventSink = async (event) => { if (recorder) await appendRunEvent(task.taskId, taskEventToRunEvent(event)); };
   const completion = runAutonomousTask({ task, resolvedTarget, runtime: params.runtime ?? defaultAutonomousTaskRuntime(resolvedTarget, defaultAutonomousTaskPlacementAdapters()), signal, eventSink, onUpdate: params.onUpdate, control, approval: params.approval, ownerFence }).then(async (result) => { await finishAutonomousRun(recorder, result); return result; });
   void completion.catch(async (error) => { await recorder?.fail(error); });
+  void holdUntil(completion, resolvedTarget.kind === "local" ? resolvedTarget.modelPath ?? null : null);
   return { task, runId: task.taskId, control, completion };
 }

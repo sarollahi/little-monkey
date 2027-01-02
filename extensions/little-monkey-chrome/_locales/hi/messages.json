@@ -9,7 +9,7 @@
     "message": "कनेक्ट नहीं है"
   },
   "missing": {
-    "message": "इस कंप्यूटर पर Little Monkey नहीं मिला। ऐप खोलें और सेटिंग्स → Chrome में Chrome सेट अप करें।"
+    "message": "इस कंप्यूटर पर Little Monkey नहीं मिला। ऐप खोलें और सेटिंग्स → ब्राउज़र एक्सटेंशन में अपना ब्राउज़र सेट अप करें।"
   },
   "wanted": {
     "message": "एजेंट $SITE$ का उपयोग करना चाहता है। वह वहाँ आपके साइन-इन के साथ आपकी ओर से काम करेगा।",
@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "वह वहाँ आपके साइन-इन के साथ आपकी ओर से काम करता है। ऐप फिर भी उसके कदमों के बारे में आपसे पूछता है।"
   },
+  "allowAll": {
+    "message": "एजेंट को हर वेबसाइट का उपयोग करने दें"
+  },
+  "allowAllHint": {
+    "message": "तब वह हर नई साइट के लिए पूछे बिना देख सकता है कि आपके कौन-से पेज खुले हैं। ऐप फिर भी उसके कदमों के बारे में आपसे पूछता है।"
+  },
   "openPanel": {
     "message": "पेज के बगल में खोलें"
   },
@@ -94,5 +100,285 @@
   },
   "pageChanged": {
     "message": "पेज बदल गया है। देखें कि साथ में क्या जा रहा है, फिर दोबारा भेजें।"
+  },
+  "connectTab": {
+    "message": "यह टैब जोड़ें"
+  },
+  "disconnectTab": {
+    "message": "हटाएँ"
+  },
+  "tabConnected": {
+    "message": "जुड़ा हुआ: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "जुड़ा हुआ टैब बंद हो गया है, या ऐसी साइट दिखा रहा है जिसकी आपने अनुमति नहीं दी है।"
+  },
+  "noTab": {
+    "message": "कोई टैब जुड़ा नहीं है"
+  },
+  "connectHint": {
+    "message": "किसी वेब पेज को जोड़ने के लिए पहले उस पर Little Monkey के आइकन पर क्लिक करें।"
+  },
+  "siteDeclined": {
+    "message": "टैब नहीं जुड़ा, क्योंकि आपने उसकी साइट की अनुमति नहीं दी।"
+  },
+  "panelHint": {
+    "message": "वहाँ एजेंट इसी टैब में काम करता है और बदलाव देखता है। नीचे का सवाल केवल पेज का टेक्स्ट साथ ले जाता है।"
+  },
+  "model": {
+    "message": "मॉडल"
+  },
+  "onThisComputer": {
+    "message": "इस कंप्यूटर पर"
+  },
+  "inTheCloud": {
+    "message": "क्लाउड में"
+  },
+  "chooseModel": {
+    "message": "मॉडल चुनें"
+  },
+  "sameAsApp": {
+    "message": "ऐप जैसा ही: $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "noModel": {
+    "message": "अभी कोई मॉडल नहीं है। Little Monkey में एक जोड़ें।"
+  },
+  "effort": {
+    "message": "कितनी देर सोचता है"
+  },
+  "effortDefault": {
+    "message": "डिफ़ॉल्ट"
+  },
+  "effortLow": {
+    "message": "हल्का"
+  },
+  "effortMedium": {
+    "message": "मध्यम"
+  },
+  "effortHigh": {
+    "message": "ज़्यादा"
+  },
+  "effortExtra": {
+    "message": "बहुत ज़्यादा"
+  },
+  "effortMost": {
+    "message": "अधिकतम"
+  },
+  "connectAlso": {
+    "message": "यह टैब भी जोड़ें"
+  },
+  "disconnectOne": {
+    "message": "$PAGE$ हटाएँ",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ टैब जुड़े हैं",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepTabs": {
+    "message": "टैब देखता है"
+  },
+  "stepOpen": {
+    "message": "एक पेज खोलता है"
+  },
+  "stepRead": {
+    "message": "पेज पढ़ता है"
+  },
+  "stepClick": {
+    "message": "क्लिक करता है"
+  },
+  "stepType": {
+    "message": "एक फ़ील्ड भरता है"
+  },
+  "stepScroll": {
+    "message": "स्क्रॉल करता है"
+  },
+  "stepUpload": {
+    "message": "पेज को फ़ाइलें भेजता है"
+  },
+  "stepLook": {
+    "message": "पेज की तस्वीर लेता है"
+  },
+  "stepHover": {
+    "message": "किसी चीज़ पर पॉइंटर रखता है"
+  },
+  "stepDrag": {
+    "message": "कुछ खींचता है"
+  },
+  "stepPress": {
+    "message": "एक कुंजी दबाता है"
+  },
+  "stepConsole": {
+    "message": "पेज का कंसोल पढ़ता है"
+  },
+  "stepNetwork": {
+    "message": "देखता है कि पेज क्या लोड करता है"
+  },
+  "stepRunning": {
+    "message": "चल रहा है"
+  },
+  "stepDone": {
+    "message": "पूरा हुआ"
+  },
+  "stepFailed": {
+    "message": "नहीं हो पाया"
+  },
+  "deny": {
+    "message": "अनुमति न दें"
+  },
+  "allowForAnswer": {
+    "message": "इस जवाब के लिए अनुमति दें"
+  },
+  "allowOnce": {
+    "message": "एक बार अनुमति दें"
+  },
+  "pairLabel": {
+    "message": "ऐसे सवालों के जवाब यहीं दें"
+  },
+  "pairHint": {
+    "message": "Little Monkey में सेटिंग्स → ब्राउज़र एक्सटेंशन → कोड दिखाएँ चुनें और कोड यहाँ लिखें। यह केवल एक बार करना होता है।"
+  },
+  "pairButton": {
+    "message": "जोड़ें"
+  },
+  "pairFailed": {
+    "message": "यह नहीं हो पाया। कोड जाँचें, या Little Monkey में नया कोड दिखाएँ।"
+  },
+  "pairAgain": {
+    "message": "Little Monkey अब इस ब्राउज़र को नहीं पहचानता। यहाँ जवाब देने के लिए इसे फिर से जोड़ें।"
+  },
+  "goOn": {
+    "message": "“$TITLE$” जारी रखें",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepDownload": {
+    "message": "प्रोजेक्ट में एक फ़ाइल सहेजता है"
+  },
+  "stepScreenshot": {
+    "message": "प्रोजेक्ट में पेज की तस्वीर सहेजता है"
+  },
+  "record": {
+    "message": "कदम रिकॉर्ड करें"
+  },
+  "recordingNow": {
+    "message": "अब पेज पर कदम करें। पासवर्ड और कार्ड नंबर रिकॉर्ड नहीं होते।"
+  },
+  "stopRecording": {
+    "message": "पूरा करें"
+  },
+  "taskName": {
+    "message": "काम का नाम"
+  },
+  "taskWhen": {
+    "message": "एजेंट इसे कब करे"
+  },
+  "whenAsked": {
+    "message": "जब मैं कहूँ"
+  },
+  "whenDaily": {
+    "message": "हर दिन"
+  },
+  "whenWeekdays": {
+    "message": "सोमवार से शुक्रवार"
+  },
+  "whenWeekly": {
+    "message": "हर हफ़्ते इसी दिन"
+  },
+  "discard": {
+    "message": "हटाएँ"
+  },
+  "saveTask": {
+    "message": "सहेजें"
+  },
+  "saved": {
+    "message": "सहेजा गया। यह Little Monkey में आपके कामों में है।"
+  },
+  "savedOff": {
+    "message": "सहेजा गया। इसका शेड्यूल बंद है, क्योंकि यह ब्राउज़र जोड़ा नहीं गया है। इसे Little Monkey में चालू करें।"
+  },
+  "dropStep": {
+    "message": "छोड़ें: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "$PAGE$ खोलें",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "“$NAME$” पर क्लिक करें",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "$NAME$ में “$TEXT$” लिखें",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "$NAME$ आप खुद भरते हैं",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "$NAME$ में “$TEXT$” चुनें",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Enter दबाएँ"
+  },
+  "aField": {
+    "message": "एक फ़ील्ड"
+  },
+  "aList": {
+    "message": "एक सूची"
   }
 }

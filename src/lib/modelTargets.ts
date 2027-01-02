@@ -218,7 +218,8 @@ function normalizedBaseUrl(baseUrl: string | undefined): string {
   return trimmed || DEFAULT_OLLAMA_BASE_URL;
 }
 
-function localTarget(model: ModelInfo): LocalModelTargetSnapshot {
+/** An installed local model, whether or not it is running. */
+export function localModelTarget(model: ModelInfo): LocalModelTargetSnapshot {
   return freezeTarget({
     kind: "local",
     key: localModelTargetKey(model.id),
@@ -271,7 +272,7 @@ function ollamaTarget(
   });
 }
 
-function providerTarget(
+export function providerModelTarget(
   provider: ProviderConfig,
   model: ProviderModelInfo,
   effortByTarget: Readonly<Record<string, EffortLevel>> | undefined,
@@ -342,7 +343,7 @@ export function buildModelTargetInventory(input: ModelTargetInventoryInput): Mod
       : null;
 
   if (eligibleLocal) {
-    const target = localTarget(eligibleLocal);
+    const target = localModelTarget(eligibleLocal);
     seenKeys.add(target.key);
     groups.push(freezeGroup({ key: "local", kind: "local", label: translate("ModelTargets.local"), targets: [target] }));
   }
@@ -352,7 +353,7 @@ export function buildModelTargetInventory(input: ModelTargetInventoryInput): Mod
     const targets: ProviderModelTargetSnapshot[] = [];
     for (const model of input.providerModels[provider.id] ?? []) {
       if (!model.id.trim()) continue;
-      const target = providerTarget(provider, model, input.effortByTarget);
+      const target = providerModelTarget(provider, model, input.effortByTarget);
       if (seenKeys.has(target.key)) continue;
       seenKeys.add(target.key);
       targets.push(target);

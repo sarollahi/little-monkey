@@ -6,7 +6,7 @@ pub(crate) mod call_socket;
 pub(crate) mod callback_exposure;
 pub(crate) mod channel_adapter;
 #[cfg(test)]
-mod channel_agent_e2e;
+pub(crate) mod channel_agent_e2e;
 pub(crate) mod channel_audit;
 pub(crate) mod channel_commands;
 pub(crate) mod channel_ingress;
@@ -34,7 +34,8 @@ mod ingress_contract;
 pub(crate) mod ingress_store;
 mod interrupted_turns;
 mod issue_to_pr_monitor;
-mod ledger;
+pub(crate) mod ledger;
+mod lock;
 /// The whole path against a real provider account, agent included.
 #[cfg(test)]
 mod live_agent_e2e;
@@ -94,7 +95,8 @@ use crate::durable_run::{bounded_text, CliRunEventSink, DurableRunRecorder};
 
 use self::engine::{DaemonEngine, OsNotificationAdapter, RealProcessAdapter, SystemClock};
 use self::ledger::SharedLedger;
-use self::service::{DaemonLock, ServiceManager};
+use self::lock::DaemonLock;
+use self::service::ServiceManager;
 use self::store::{
     DaemonConfig, DaemonPaths, DaemonStore, JobState, NewDaemonJob, PendingDelivery,
 };
@@ -1942,6 +1944,7 @@ fn placed_recipe(
             .map(serde_json::from_value)
             .transpose()
             .map_err(|error| format!("placed autonomous task snapshot is invalid: {error}"))?,
+        browser_sites: Vec::new(),
     };
     little_monkey_lib::recipes::validate_recipe(&recipe)
         .map_err(|error| format!("the placed spec does not form a runnable recipe: {error}"))?;
@@ -2062,11 +2065,14 @@ impl remote::api::PlacementQueue for DaemonPlacementQueue {
 }
 
 pub(crate) fn cancel_client_run(run_id: &str, reason: &str) -> Result<(), String> {
-    let paths = DaemonPaths::resolve()?;
-    let mut store = DaemonStore::open(&paths)?;
+    cancel_run_at(&DaemonPaths::resolve()?, run_id, reason)
+}
+
+pub(crate) fn cancel_run_at(paths: &DaemonPaths, run_id: &str, reason: &str) -> Result<(), String> {
+    let mut store = DaemonStore::open(paths)?;
     let job = store.request_cancel(run_id, now_ms()?)?;
     if let Some(run_id) = job.run_id.as_deref() {
-        append_cancellation(&paths, run_id, reason)?;
+        append_cancellation(paths, run_id, reason)?;
     }
     Ok(())
 }
@@ -2707,6 +2713,7 @@ fn event_type(event: &RunEvent) -> &'static str {
         RunEvent::PermissionRequested { .. } => "permission_requested",
         RunEvent::PermissionDecided { .. } => "permission_decided",
         RunEvent::RoutingDecided { .. } => "routing_decided",
+        RunEvent::RecoveryAttempted { .. } => "recovery_attempted",
         RunEvent::ToolStarted { .. } => "tool_started",
         RunEvent::SkillInvoked { .. } => "skill_invoked",
         RunEvent::ToolFinished { .. } => "tool_finished",
@@ -2765,14 +2772,35 @@ fn append_cancellation(paths: &DaemonPaths, run_id: &str, reason: &str) -> Resul
     if run.status.is_terminal() || run.status == RunStatus::Cancelling {
         return Ok(());
     }
-    let recorder = control_recorder(&shared, run_id)?;
-    recorder.emit(RunEvent::CancellationRequested {
-        requested_by: recorder.client_identity(),
-        reason: Some(bounded_text(reason, 60 * 1024)),
-    })?;
-    recorder.emit(RunEvent::Cancelling {
-        reason: Some(bounded_text(reason, 60 * 1024)),
-    })
+    note_cancellation(&shared, control_recorder(&shared, run_id)?.as_ref(), reason)
+}
+
+fn note_cancellation(
+    shared: &SharedLedger,
+    recorder: &dyn CliRunEventSink,
+    reason: &str,
+) -> Result<(), String> {
+    for event in [
+        RunEvent::CancellationRequested {
+            requested_by: recorder.client_identity(),
+            reason: Some(bounded_text(reason, 60 * 1024)),
+        },
+        RunEvent::Cancelling {
+            reason: Some(bounded_text(reason, 60 * 1024)),
+        },
+    ] {
+        if let Err(error) = recorder.emit(event) {
+            // The request to stop is saved before this note is written, so the
+            // service may have ended the run by now. Then the stop has worked.
+            let run = shared.load_run(&recorder.run_id())?;
+            return if run.is_some_and(|run| run.status.is_terminal()) {
+                Ok(())
+            } else {
+                Err(error)
+            };
+        }
+    }
+    Ok(())
 }
 
 fn retry(cli: &crate::Cli, run_id: &str, acknowledge: bool) -> Result<(), String> {
@@ -4042,7 +4070,75 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use little_monkey_lib::run_protocol::UsageSnapshot;
     use little_monkey_lib::workflow_core::{workflow_core_fixtures, WorkflowRunStatus};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Writes like a recorder, but the service does something to the run just before
+    /// one of the events.
+    struct Overtaken<F> {
+        recorder: Arc<DurableRunRecorder>,
+        events_before: AtomicUsize,
+        service: F,
+    }
+
+    impl<F: Fn() -> Result<(), String> + Send + Sync> CliRunEventSink for Overtaken<F> {
+        fn emit(&self, event: RunEvent) -> Result<(), String> {
+            if self.events_before.fetch_sub(1, Ordering::SeqCst) == 0 {
+                (self.service)()?;
+            }
+            self.recorder.emit(event)
+        }
+        fn current_usage(&self) -> Result<UsageSnapshot, String> {
+            self.recorder.current_usage()
+        }
+        fn client_identity(&self) -> ClientIdentity {
+            self.recorder.client_identity()
+        }
+        fn run_id(&self) -> String {
+            self.recorder.run_id()
+        }
+    }
+
+    /// The service ends a run as soon as it sees the saved request to stop. That can
+    /// be before, or in the middle of, the note about the request.
+    #[test]
+    fn a_stop_that_has_already_worked_is_not_an_error() {
+        let path = std::env::temp_dir().join(format!(
+            "little-monkey-stop-note-{}.sqlite3",
+            uuid::Uuid::new_v4()
+        ));
+        let shared = SharedLedger::open(&path).unwrap();
+        let note = |run_id: &str, events_before: usize, ended: bool| {
+            let spec = crate::durable_run::tests::spec(run_id, run_id);
+            shared.run_ledger().unwrap().submit_run(&spec).unwrap();
+            let sink = Overtaken {
+                recorder: control_recorder(&shared, run_id).unwrap(),
+                events_before: events_before.into(),
+                service: || {
+                    if !ended {
+                        return Err("the disk is full".to_string());
+                    }
+                    control_recorder(&SharedLedger::open(&path)?, run_id)?
+                        .emit(RunEvent::Cancelled { reason: None })
+                },
+            };
+            let result = note_cancellation(&shared, &sink, "Stop");
+            (result, shared.load_run(run_id).unwrap().unwrap().status)
+        };
+
+        assert_eq!(note("before", 0, true), (Ok(()), RunStatus::Cancelled));
+        assert_eq!(note("between", 1, true), (Ok(()), RunStatus::Cancelled));
+        // Any other failure is still told.
+        assert_eq!(
+            note("failed", 0, false).0,
+            Err("the disk is full".to_string())
+        );
+
+        for end in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{end}", path.display()));
+        }
+    }
 
     #[test]
     fn a_chat_only_desktop_turn_does_not_acquire_the_daemons_working_directory() {
@@ -4364,7 +4460,9 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&app_data).unwrap();
-        let services = little_monkey_lib::m4_runtime::production_m4_services(&app_data).unwrap();
+        let services =
+            little_monkey_lib::m4_runtime::production_m4_services(&app_data, Default::default())
+                .unwrap();
         let mut definition = workflow_core_fixtures()
             .into_iter()
             .find(|fixture| fixture.fixture_id == "parallel-transform")

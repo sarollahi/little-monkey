@@ -40,13 +40,36 @@ Up to three tools stay resident at once, and each is left running between runs s
 a model is not reloaded per operation — alternating two tools (swap a face, then
 upscale the result) is the normal way these get used. Past that the least
 recently used one is stopped, so the tool being worked with is never the one
-evicted. A tool is also killed when it is removed from the library, on "Release
-memory", and on app exit.
+evicted. A tool is also stopped when it is removed from the library, on "Release
+memory", and when the app quits.
+
+## Stopping
+
+The app ends a tool together with everything it started, so a tool may start
+programs of its own.
+
+- **Linux and macOS**: every process of the tool gets `SIGTERM`. What still runs
+  after five seconds, or after two when the app quits, is ended with `SIGKILL`.
+- **Windows**: all processes are ended at once, without notice.
+
+The app also gives every start a temporary folder of its own, in `TMPDIR` or, on
+Windows, in `TMP` and `TEMP`, and removes it when the tool has ended. A one-file
+program, such as one that PyInstaller builds with `--onefile`, unpacks into that
+folder. Anything that must survive belongs in `LITTLE_MONKEY_STUDIO_TOOL_DATA_DIR`.
+
+That folder is in `~/.cache/com.littlemonkey.app` on Linux, because `/tmp` is often
+a memory disk there that is too small for a large tool. On macOS and Windows it is
+in the system's temporary folder. If a PyInstaller program cannot write what it
+unpacks, Studio says that there is not enough space, and where.
+
+If the app is killed, Windows ends its tools with it. On Linux and macOS they run
+on until the app starts again, which ends them. Their temporary folders are
+removed at that start on every system.
 
 ## `GET /tool/v1/manifest`
 
 Answer once you are ready to serve runs — the app polls this until it succeeds
-and treats the first success as "loaded". You have 120 seconds.
+and treats the first success as "loaded". You have 300 seconds.
 
 ```json
 {
@@ -136,6 +159,13 @@ kind `studio_tool` is downloaded, checked against its declared SHA-256,
 versioned and made rollback-able before it is ever run. That is the **Verified**
 badge in the tools list.
 
+The app looks at the file again later: at its size when it lists the tool, and at
+its SHA-256 each time it starts the tool's process. A file that is gone, or that is
+not the one that was installed, is never started. Studio → Tools and Settings →
+Runtime Hub → Components then say **File missing** or **File damaged**, and offer
+to install that version again or to remove it. The app and all other tools work as
+before.
+
 There is no catalog server to poll, so a catalog is a JSON file you hand out and
 the user imports with **Import a catalog** in Studio → Tools:
 
@@ -169,6 +199,24 @@ MLX and accelerator components, so a file titled "tool catalog" must not be able
 to add or replace an inference runtime; entries of other kinds are dropped.
 Importing merges rather than replaces, so a second publisher's catalog does not
 discard the first's.
+
+### Publishing a new version
+
+Hand out a catalog with the new `version`, `sha256`, `sizeBytes` and
+`downloadUrl` and the same `componentId`. Studio shows one row per tool, for its
+newest version: **Install** if the tool is not installed, **Update** if an older
+version is, **Installed** if it is that version. An update finishes a run that
+has begun, stops the tool and starts the new version.
+
+- The catalog that arrives last replaces the versions before it. An older
+  catalog does not, if both say when they were published: set `publishedAtMs`.
+  It is also the date Studio shows beside the version. `0` means that the date is
+  not known. App 1.14.0 and earlier refuse a catalog that contains a `0`.
+- Versions replace each other only if they come from the same publisher, which is
+  the repository for a `downloadUrl` on github.com and the host for any other.
+  The same tool from somebody else is a row of its own.
+- This is about Studio tools only. Runtimes keep all their versions in
+  Settings → Runtime Hub → Components.
 
 A binary you point at yourself is labelled **Your own** and is not checked by
 anything — allowed for the same reason a weight file from your own disk is

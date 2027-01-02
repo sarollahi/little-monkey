@@ -1,0 +1,56 @@
+name: Check a signed macOS release
+description: Receive one disk image and run either installation or the Safari trial on a disposable Mac.
+inputs:
+  request:
+    description: Source run, mode, digest and upgrade version from the dispatch
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - name: Make a one-use certificate
+      shell: bash
+      env:
+        REQUEST: ${{ inputs.request }}
+      run: bash scripts/macos-release-check.sh key
+    - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: macos-recipient
+        path: ${{ runner.temp }}/recipient.pem
+        if-no-files-found: error
+        retention-days: 1
+    - name: Decrypt and verify the exact installer
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash scripts/macos-release-check.sh receive
+    - name: Install, upgrade, use and uninstall it like a user
+      if: env.MODE == 'install'
+      shell: bash
+      run: |
+        node scripts/system-install.mjs --confirm-disposable --artifacts artifacts \
+          --previous previous --previous-version "$PREVIOUS_VERSION"
+        node scripts/install-smoke.mjs --require-clean --artifacts artifacts \
+          --previous previous --previous-version "$PREVIOUS_VERSION"
+    - name: Install the app and turn its extension on
+      if: env.MODE == 'safari'
+      shell: bash
+      run: node scripts/try-safari-extension.mjs --artifacts artifacts --confirm-disposable
+    # Only with the signed app does an ordinary Safari run the extension. 3 means
+    # that nothing was tried, because Safari took no click that turns it on.
+    - name: Try the extension at work with the installed app
+      if: env.MODE == 'safari'
+      shell: bash
+      run: |
+        node scripts/browser-acceptance.mjs --browsers safari --confirm-disposable \
+          --app "/Applications/Little Monkey.app/Contents/MacOS/monkey-cli" \
+          --report "$RUNNER_TEMP/browser-acceptance-safari.json" || [ $? -eq 3 ]
+    - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      if: always() && env.MODE == 'safari'
+      with:
+        name: browser-acceptance-safari
+        path: ${{ runner.temp }}/browser-acceptance-safari.json
+        if-no-files-found: ignore

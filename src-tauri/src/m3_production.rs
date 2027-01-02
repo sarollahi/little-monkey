@@ -20,7 +20,7 @@ use crate::m3_runtime_hub::{
     M3InstalledModelView, M3JetsonInfo, M3ModelCapabilities, M3OperationContext, M3RuntimeDriver,
     M3RuntimeHub, M3RuntimeHubDependencies, M3RuntimeKind, M3RuntimeReconciler,
     M3RuntimeStatusView, ReqwestM3DownloadTransport, RuntimeAdapterM3Driver,
-    StaticM3ComponentSource, SystemM3Clock,
+    StaticM3ComponentSource, SystemM3Clock, COMPONENT_WITHOUT_DATE_MS,
 };
 // MLX is Metal-only, so the module and everything that assembles it are compiled
 // into the macOS build alone.
@@ -1320,11 +1320,15 @@ pub fn component_registry_entries(root: &Path) -> M3HubResult<Vec<M3ComponentCat
 /// reads `source_id`: identity is `component_id`, and a version is keyed on
 /// version/digest/URL. The digest and the publisher-key check that actually
 /// establish trust are untouched.
+///
+/// An entry without a date gets the one the registry has for that, see
+/// [`COMPONENT_WITHOUT_DATE_MS`].
 fn adopt_into_registry(entries: Vec<M3ComponentCatalogEntry>) -> Vec<M3ComponentCatalogEntry> {
     entries
         .into_iter()
         .map(|mut entry| {
             entry.source_id = COMPONENT_REGISTRY_SOURCE_ID.to_string();
+            entry.published_at_ms = entry.published_at_ms.max(COMPONENT_WITHOUT_DATE_MS);
             entry
         })
         .collect()
@@ -1370,11 +1374,15 @@ fn load_component_sources(root: &Path) -> M3HubResult<Vec<Arc<dyn M3ComponentSou
 /// [`M3ComponentCatalogEntry::registry_key`] — the backend's one definition, so a
 /// fetched catalog and an imported file cannot be adopted by two subtly different
 /// rules.
+///
+/// Versions accumulate, except those of Studio tools, where the arriving one takes
+/// the place of the one before it: see [`crate::studio_tools::versions`].
 pub fn merge_component_registry_entries(
     hub: &M3ComponentHub,
     incoming: Vec<M3ComponentCatalogEntry>,
 ) -> M3HubResult<Vec<M3ComponentCatalogEntry>> {
-    let held = component_registry_entries(hub.root())?;
+    let mut held = component_registry_entries(hub.root())?;
+    crate::studio_tools::versions::drop_superseded(&mut held, &incoming);
     // A `BTreeMap` rather than insertion order: the file is rewritten on every
     // adoption, and a stable order is what keeps two idempotent syncs from
     // producing two different files. `list_registry` sorts for display anyway.
@@ -3969,6 +3977,14 @@ impl ProductionRuntimeFactory {
         installed: &[M3InstalledModelView],
         platform: PlatformCapabilities,
     ) -> M3HubResult<Vec<Arc<dyn M3RuntimeDriver>>> {
+        // A driver gets the paths it may load, so a model without its file is not
+        // among them.
+        let installed: Vec<_> = installed
+            .iter()
+            .filter(|model| !model.lacks_its_file())
+            .cloned()
+            .collect();
+        let installed = installed.as_slice();
         let mut drivers = Vec::new();
         if let Some(binary) = find_production_llama_binary(&self.root)? {
             let models = runtime_models(installed, M3RuntimeKind::LlamaCpp)?;
@@ -4067,6 +4083,7 @@ fn runtime_inventory_signature(
 ) -> Vec<(String, String)> {
     let mut signature = installed
         .iter()
+        .filter(|model| !model.lacks_its_file())
         .map(|model| (model.asset_id.clone(), model.active_version_key.clone()))
         .collect::<Vec<_>>();
     signature.extend(
@@ -4091,6 +4108,22 @@ fn runtime_inventory_signature(
             .map(|entry| (external_mlx_model_id(&entry.path), entry.path)),
     );
     signature.sort();
+    signature
+}
+
+/// What remains of a signature after the files of some models disappeared.
+///
+/// That is no change of the inventory: it takes nothing away from the model that is
+/// loaded, and the hub refuses to load one without its file.
+fn without_lost_files(
+    mut signature: Vec<(String, String)>,
+    installed: &[M3InstalledModelView],
+) -> Vec<(String, String)> {
+    signature.retain(|(asset_id, _)| {
+        !installed
+            .iter()
+            .any(|model| &model.asset_id == asset_id && model.lacks_its_file())
+    });
     signature
 }
 
@@ -4162,7 +4195,7 @@ impl M3RuntimeReconciler for ProductionRuntimeReconciler {
                 }
             }
             if managed_running {
-                if requested_signature != current_signature {
+                if requested_signature != without_lost_files(current_signature, installed) {
                     return Err(M3HubError::Conflict(
                         "managed runtime inventory cannot change while a model is loaded"
                             .to_string(),
@@ -7057,5 +7090,69 @@ GPU1:
             after,
             vec![(external_mlx_model_id(&folder_path), folder_path)]
         );
+    }
+
+    fn installed_model(name: &str, file_state: &str) -> M3InstalledModelView {
+        serde_json::from_value(serde_json::json!({
+            "assetId": name,
+            "modelId": name,
+            "displayName": name,
+            "runtime": "llama_cpp",
+            "variantId": "q4",
+            "capabilities": {
+                "chat": true, "embeddings": false, "toolCalling": false,
+                "vision": false, "structuredOutput": false,
+            },
+            "estimatedRamBytes": 1,
+            "estimatedVramBytes": 0,
+            "requiredAccelerator": null,
+            "activeVersionKey": "1",
+            "versions": [{
+                "versionKey": "1",
+                "revision": "1",
+                "sha256": "a",
+                "sizeBytes": 1,
+                "artifactPath": "/models/a",
+                "fileState": file_state,
+                "installedAtMs": 1,
+                "active": true,
+                "license": {
+                    "name": "MIT", "spdxId": null, "sourceUrl": "https://example.test",
+                    "revision": "1", "retrievedAtMs": 1, "rawDeclaration": "MIT",
+                },
+                "sourceId": "test",
+                "template": null,
+                "projector": null,
+                "catalogRetrievedAtMs": null,
+                "projectorVerification": "not_required",
+                "projectorVerifiedAtMs": null,
+                "estimatedProjectorMemoryBytes": null,
+                "visionReady": false,
+            }],
+        }))
+        .expect("an installed model")
+    }
+
+    /// While a model is loaded, the drivers stay. Only a file that disappeared may
+    /// differ then. Everything else has to wait until the model is unloaded.
+    #[test]
+    fn a_lost_file_is_no_change_for_the_model_that_is_loaded() {
+        let root = TestRoot::new("lost-file");
+        let signature = |installed: &[_]| runtime_inventory_signature(installed, &root.0);
+        let (a, b) = (installed_model("a", "ready"), installed_model("b", "ready"));
+        let current = signature(&[a.clone(), b.clone()]);
+        assert_eq!(current.len(), 2);
+        let changed = |current: &Vec<_>, installed: &[M3InstalledModelView]| {
+            signature(installed) != without_lost_files(current.clone(), installed)
+        };
+        assert!(!changed(&current, &[a.clone(), b.clone()]));
+        for state in ["missing", "damaged"] {
+            let lost = installed_model("b", state);
+            assert!(!changed(&current, &[a.clone(), lost.clone()]));
+            assert_eq!(signature(&[a.clone(), lost]), signature(&[a.clone()]));
+        }
+        assert!(changed(&current, &[a.clone()]), "b was deleted");
+        let without_b = signature(&[a.clone()]);
+        assert!(changed(&without_b, &[a, b]), "b was downloaded again");
     }
 }

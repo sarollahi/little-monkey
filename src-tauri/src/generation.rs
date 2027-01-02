@@ -2207,6 +2207,9 @@ fn free_port() -> Result<u16, String> {
 ///
 /// The inner process is shared so an idle-unload timer can safely outlive the
 /// command that scheduled it without keeping a second engine state around.
+///
+/// Dropping it leaves the engine running. The API server holds a copy, and the
+/// app's own one is never dropped: see [`end_for_quit`](Self::end_for_quit).
 #[derive(Clone, Default)]
 pub struct GenerationEngineState {
     inner: Arc<Mutex<EngineProcess>>,
@@ -2238,9 +2241,27 @@ struct EngineProcess {
     activity_token: u64,
 }
 
+/// Kills the engine and everything it started, without waiting for their end.
+///
+/// The MLX video service makes every clip in a program of its own, which keeps
+/// the model in memory when only the service is killed. No engine on Windows
+/// starts another program.
+fn kill_process(child: &mut Child) {
+    // Before the kill: afterwards nothing says whose program it was.
+    #[cfg(unix)]
+    let started = crate::process_tree::snapshot()
+        .map(|nodes| crate::process_tree::owned_identities(&nodes, child.id()))
+        .unwrap_or_default();
+    let _ = child.kill();
+    #[cfg(unix)]
+    for process in started {
+        crate::os_signal::kill_by_identity(process);
+    }
+}
+
 fn stop_process(state: &mut EngineProcess) {
     if let Some(mut child) = state.child.take() {
-        let _ = child.kill();
+        kill_process(&mut child);
         let _ = child.wait();
     }
     state.model_id = None;
@@ -2302,15 +2323,29 @@ impl GenerationEngineState {
         }
     }
 
-    /// Kills the running server, if any. Called on model switch and on
-    /// shutdown — the loaded weights are tens of gigabytes, so the engine is
-    /// never kept warm across a switch.
+    /// Kills the running server, if any. Called on model switch — the loaded
+    /// weights are tens of gigabytes, so the engine is never kept warm across a
+    /// switch. [`end_for_quit`](Self::end_for_quit) is for the app's own end.
     pub fn stop(&self) -> Result<(), String> {
         let mut state = self.inner.lock().map_err(|error| error.to_string())?;
         stop_process(&mut state);
         // Keep the tail: `ensure_ready` stops a failed launch before reporting,
         // and dropping it here would throw away the only useful diagnosis.
         Ok(())
+    }
+
+    /// Kills the running server because the app quits.
+    ///
+    /// Must be the last thing the app does, and does not wait for the end of the
+    /// process. A job that finds its engine gone is marked as failed, and the next
+    /// one in the queue starts a new engine. If the app is gone before that, the
+    /// job is offered again at the next start as interrupted.
+    pub fn end_for_quit(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            if let Some(child) = state.child.as_mut() {
+                kill_process(child);
+            }
+        }
     }
 
     /// Releases the loaded weights after a quiet period, unless another run
@@ -2598,12 +2633,6 @@ impl GenerationEngineState {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
-    }
-}
-
-impl Drop for GenerationEngineState {
-    fn drop(&mut self) {
-        let _ = self.stop();
     }
 }
 
@@ -3078,6 +3107,7 @@ pub fn replace_workflow_placeholders(value: &mut Value, request: &GenerationRequ
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process_tree::{owned_identities, snapshot, ProcessIdentity};
 
     /// A path the host agrees is absolute.
     ///
@@ -5041,6 +5071,79 @@ ggml_metal_device_init: recommendedMaxWorkingSetSize = 40200.90 MB
         engine.stop().unwrap();
         assert!(engine.base_url().is_none());
         assert!(engine.ready_base_url().is_none());
+    }
+
+    /// An engine that has started a program of its own, as the MLX video service
+    /// does for every clip. On Windows no engine does.
+    fn running_engine() -> (GenerationEngineState, Vec<ProcessIdentity>) {
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("ping");
+            command.args(["-n", "300", "127.0.0.1"]);
+            command
+        } else {
+            let mut command = Command::new("sh");
+            command.args(["-c", "sleep 300 & wait"]);
+            command
+        };
+        let child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let root = child.id();
+        let engine = GenerationEngineState::default();
+        engine.inner.lock().unwrap().child = Some(child);
+
+        let expected = if cfg!(windows) { 1 } else { 2 };
+        let mut processes = Vec::new();
+        assert!(
+            within_twenty_seconds(|| {
+                processes = owned_identities(&snapshot().unwrap(), root);
+                processes.len() >= expected
+            }),
+            "the engine did not start its program: {processes:?}"
+        );
+        (engine, processes)
+    }
+
+    fn within_twenty_seconds(mut reached: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !reached() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// The API server drops its copy when it is turned on or off.
+    #[test]
+    fn dropping_a_copy_leaves_the_engine_running() {
+        let (engine, processes) = running_engine();
+        drop(engine.clone());
+        assert!(engine.child_exited().unwrap().is_none());
+        assert!(processes.iter().all(ProcessIdentity::is_running));
+        engine.stop().unwrap();
+    }
+
+    #[test]
+    fn stopping_the_engine_ends_what_it_started() {
+        let (engine, processes) = running_engine();
+        engine.stop().unwrap();
+        assert!(within_twenty_seconds(|| !processes
+            .iter()
+            .any(ProcessIdentity::is_running)));
+    }
+
+    #[test]
+    fn quitting_the_app_ends_the_engine_and_what_it_started() {
+        let (engine, processes) = running_engine();
+        engine.end_for_quit();
+        assert!(within_twenty_seconds(|| !processes
+            .iter()
+            .any(ProcessIdentity::is_running)));
     }
 
     /// An engine too old to report any of this must read as "said nothing",

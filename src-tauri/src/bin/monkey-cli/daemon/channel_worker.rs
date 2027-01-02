@@ -117,6 +117,7 @@ pub(crate) fn test_frozen_execution(ingress: &ConversationIngress) -> FrozenExec
         desktop_turn: None,
         placed_run: None,
         autonomous_task: None,
+        browser_sites: Vec::new(),
     };
     FrozenExecutionContext::V1(
         FrozenExecutionContextV1 {

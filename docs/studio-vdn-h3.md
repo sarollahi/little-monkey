@@ -61,6 +61,10 @@ It may still be slow, and RAM/disk requirements can be substantial.
   not supplied by the caller. One job runs at a time; a UUID selects
   cancellation, files are cleaned after completion or failure, and a four-hour
   wall prevents perpetual waits. Logs are not kept by the model worker.
+- Quitting the app ends the worker and everything it started. It gets two
+  seconds to remove its temporary files before it is killed; what is left then
+  is removed at the next start, which also continues a job that has had fewer
+  than three attempts.
 - Only nonempty MP4 files with an MP4 `ftyp` box of <=256 MB are published
   into the existing Gallery content store. Fake successes are rejected.
 - First/last frame files must have actual PNG/JPEG magic, exist and be <=32 MB.

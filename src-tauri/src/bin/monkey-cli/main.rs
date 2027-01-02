@@ -15,6 +15,8 @@
 
 mod acp;
 mod agent;
+mod app_status_tool;
+mod app_work_tool;
 mod background_shell_tool;
 mod browser_panel_tool;
 mod channels_cli;
@@ -44,6 +46,7 @@ mod ollama_api;
 mod peers_cli;
 mod page_check;
 mod permission;
+mod program_tool;
 mod remote_tools;
 mod plugins_cli;
 mod processes_cli;
@@ -51,6 +54,7 @@ mod profiles_cli;
 mod providers_cli;
 mod repl;
 mod revisions_cli;
+mod saved_file;
 mod security_cli;
 mod simulator_tool;
 mod skills_cli;
@@ -58,9 +62,11 @@ mod sse;
 mod stacks_cli;
 mod standards_cli;
 mod support_bundle_cli;
+mod target_recovery;
 mod task;
 mod telecom_audit;
 mod telecom_cli;
+mod test_tool;
 mod tool_pictures;
 mod tools_cli;
 mod tools_def;
@@ -73,11 +79,13 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 
 use clap::{Args, Parser, Subcommand};
 use little_monkey_lib::chrome_bridge;
 use little_monkey_lib::mcp::McpServerEntry;
 use little_monkey_lib::prompts::{self, PromptEntry};
+use little_monkey_lib::running_commands::RunningCommands;
 use little_monkey_lib::workspace::{self, WorkspaceRoot};
 use little_monkey_lib::{memory, rules, AppState};
 
@@ -344,11 +352,14 @@ impl ChatFlags {
             quiet: false,
             chat_search: None,
             beside_the_app: false,
+            app_status: false,
+            browser_sites: Vec::new(),
             chat_id: String::new(),
             checkpoint: None,
             pictures: false,
             page_check: false,
             remote_workspace: None,
+            recovery: None,
         })
     }
 }
@@ -1159,6 +1170,13 @@ async fn resolve_target(
     }
 }
 
+/// One list for every folder that a run works in, as one signal ends them all.
+fn commands_of_this_process() -> Arc<RunningCommands> {
+    static COMMANDS: LazyLock<Arc<RunningCommands>> =
+        LazyLock::new(|| Arc::new(RunningCommands::of_monkey()));
+    COMMANDS.clone()
+}
+
 fn build_state(workspace: &Option<PathBuf>) -> Result<AppState, String> {
     let root = match workspace {
         Some(p) => p.clone(),
@@ -1177,7 +1195,10 @@ fn build_state(workspace: &Option<PathBuf>) -> Result<AppState, String> {
         .unwrap_or_else(|| canonical.to_string_lossy().to_string());
     let id = canonical.to_string_lossy().to_string();
 
-    let state = AppState::default();
+    let state = AppState {
+        running_commands: commands_of_this_process(),
+        ..AppState::default()
+    };
     *state.workspace_roots.lock().unwrap() = vec![WorkspaceRoot {
         id,
         path: canonical,

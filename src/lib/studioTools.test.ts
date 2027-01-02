@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   clampToolNumber,
   missingRequired,
+  shortToolVersion,
   toolDefaults,
+  toolFile,
+  type StudioTool,
   type ToolInput,
   type ToolManifest,
 } from "./studioTools";
@@ -102,5 +105,51 @@ describe("clampToolNumber", () => {
 
   it("leaves an unbounded number alone", () => {
     expect(clampToolNumber(input("free", { kind: "number" }), "1000")).toBe(1000);
+  });
+});
+
+describe("toolFile", () => {
+  const tool: StudioTool = {
+    id: "face-swap",
+    name: "Face Swap",
+    path: "/components/one",
+    version: "1",
+    managed: true,
+  };
+  const installed = (artifactPath: string, fileState: string, reinstall: unknown = null) =>
+    [{ componentId: "face-swap", versions: [{ artifactPath, fileState, reinstall }] }] as never;
+
+  it("is what the hub says about the version that Studio starts", () => {
+    const reinstall = { version: "1" };
+    expect(toolFile(tool, installed("/components/one", "ready")).state).toBe("ready");
+    expect(toolFile(tool, installed("/components/one", "damaged", reinstall))).toEqual({
+      state: "damaged",
+      reinstall,
+    });
+  });
+
+  it("is missing when the hub no longer has that version", () => {
+    const missing = { state: "missing", reinstall: null };
+    expect(toolFile(tool, [])).toEqual(missing);
+    expect(toolFile(tool, installed("/components/two", "ready"))).toEqual(missing);
+  });
+
+  it("says nothing against a binary of the user's own", () => {
+    expect(toolFile({ ...tool, managed: false }, []).state).toBe("ready");
+  });
+});
+
+describe("shortToolVersion", () => {
+  it("cuts the commit and drops the system", () => {
+    const commit = "ee935f98d5ce7cb8d1cf3db09a08df92845b3ba5";
+    for (const system of ["linux-x86_64", "windows-x86_64", "macos-aarch64"]) {
+      expect(shortToolVersion(`ghost-3_256-${commit}-${system}`)).toBe("ghost-3_256-ee935f98");
+    }
+  });
+
+  it("leaves any other version alone", () => {
+    for (const version of ["1.2.0", "2027-01-01", "company-7", "1.0-linux-x86_64-beta"]) {
+      expect(shortToolVersion(version)).toBe(version);
+    }
   });
 });

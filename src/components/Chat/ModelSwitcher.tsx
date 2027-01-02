@@ -1,12 +1,24 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { lazy } from "../../app/lazy";
-import { Check, ChevronDown, Plus, Search, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Loader2, MessagesSquare, Plus, Search, TriangleAlert } from "lucide-react";
 
 import { providerIsConnected, useModelStore, type CloudModelRetirementWarning } from "../../store/modelStore";
-import type { ModelInfo, OllamaModelInfo } from "../../store/modelStore";
 import { useSettingsStore, DEFAULT_PROVIDER_MODEL_FILTER } from "../../store/settingsStore";
 import { cloudModelRetirementWarning } from "../../lib/modelRetirement";
-import { useT } from "../../lib/i18n";
+import { shownError, useT } from "../../lib/i18n";
+import { localModelTargetKey, ollamaModelTargetKey, providerModelTargetKey } from "../../lib/modelTargets";
+import {
+  appModelKey,
+  appModelName,
+  chooseModel,
+  followApp,
+  isAppChoice,
+  localModelState,
+  shownModelProblem,
+  makeAppModel,
+  useOwnModel,
+  type ModelChoice,
+} from "../../lib/sessionModel";
 import { visibleProviderModelsForProvider } from "../../lib/providerModelSelection";
 
 const AddModelDialog = lazy(() =>
@@ -34,7 +46,9 @@ function retirementTooltip(
 }
 
 /**
- * Point-of-use chat model picker. In addition to switching already available
+ * Point-of-use chat model picker. With a `sessionId` it picks the model of that
+ * chat and can let the chat follow the app again. Without one it picks the app's
+ * model. In addition to switching already available
  * targets, it owns discovery/search and opens a lazy-loaded setup dialog, so a
  * user who reaches "No model" never has to know which Settings subsection
  * configures which runtime/provider.
@@ -42,21 +56,30 @@ function retirementTooltip(
  * `placement` defaults to "up" for ChatWindow's bottom composer; panels near
  * the top of a scroll container pass "down" so the dropdown is not clipped.
  */
-export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" } = {}) {
+export function ModelSwitcher(
+  { sessionId = null, placement = "up" }: { sessionId?: string | null; placement?: "up" | "down" } = {},
+) {
   const installed = useModelStore((s) => s.installed);
   const ollamaModels = useModelStore((s) => s.ollamaModels);
-  const active = useModelStore((s) => s.active);
-  const activeProvider = useModelStore((s) => s.activeProvider);
-  const activeOllamaModel = useModelStore((s) => s.activeOllamaModel);
-  const start = useModelStore((s) => s.start);
-  const useOllamaModel = useModelStore((s) => s.useOllamaModel);
+  const own = useOwnModel(sessionId);
+  const appKey = useModelStore(appModelKey);
+  const appName = useModelStore(appModelName);
+  const current = own?.key ?? appKey;
+  const localPath = useModelStore((s) =>
+    own ? (own.kind === "local" ? own.modelPath : null) : s.activeProvider === "local" ? s.active?.path ?? null : null);
+  const localStatus = useModelStore((s) => (localPath ? localModelState(localPath, s).status : null));
+  const loadError = useModelStore((s) => (own && localPath ? localModelState(localPath, s).error : null));
+  const problem = useModelStore((s) => (own ? shownModelProblem(own, s) : null));
+  const starting = localStatus === "starting";
   const providers = useModelStore((s) => s.providers);
   const providerModels = useModelStore((s) => s.providerModels);
   // Subscribe so retirement badges update when the async check resolves.
   useModelStore((s) => s.providerModelRetirements);
-  const activeProviderId = useModelStore((s) => s.activeProviderId);
-  const activeProviderModel = useModelStore((s) => s.activeProviderModel);
-  const useProviderModel = useModelStore((s) => s.useProviderModel);
+  const isNewChatModel = useModelStore((s) => own !== null && isAppChoice(own, s));
+  const appProviderId = useModelStore((s) => (s.activeProvider === "provider" ? s.activeProviderId : null));
+  const appProviderModel = useModelStore((s) => (s.activeProvider === "provider" ? s.activeProviderModel : null));
+  const activeProviderId = own ? (own.kind === "provider" ? own.providerId : null) : appProviderId;
+  const activeProviderModel = own ? (own.kind === "provider" ? own.model : null) : appProviderModel;
   const providerModelFilters = useSettingsStore((s) => s.providerModelFilters);
   const { t } = useT();
 
@@ -64,6 +87,9 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
   // Embedding-only GGUFs can be installed for Knowledge Stacks, but they
   // cannot answer chat requests and must never appear as chat targets.
   const installedChatModels = installed.filter((model) => model.kind === "chat");
+
+  // A chat that follows the app has its tick at that row.
+  const ticked = sessionId && !own ? null : current;
 
   const [open, setOpen] = useState(false);
   const [addModelOpen, setAddModelOpen] = useState(false);
@@ -93,17 +119,13 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
     if (!open) setQuery("");
   }, [open]);
 
-  let label: string | null = null;
-  if (activeProvider === "local" && active) {
-    label = active.name;
-  } else if (activeProvider === "ollama" && activeOllamaModel) {
-    label = activeOllamaModel;
-  } else if (activeProvider === "provider" && activeProviderModel) {
-    label = activeProviderModel;
-  }
+  const label = own ? own.displayName : appName;
+  const warning = own && (problem
+    ? t(`SessionModel.${problem}`, { model: own.displayName, provider: own.label })
+    : loadError && t("SessionModel.notLoaded", { model: own.displayName, reason: shownError(loadError) }));
 
   const activeRetirement =
-    activeProvider === "provider" && activeProviderId && activeProviderModel
+    activeProviderId && activeProviderModel
       ? cloudModelRetirementWarning(activeProviderId, activeProviderModel)
       : null;
 
@@ -121,7 +143,7 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
       provider.id,
       providerModels[provider.id] ?? [],
       providerModelFilters[provider.id] ?? DEFAULT_PROVIDER_MODEL_FILTER,
-      { activeProvider, activeProviderId, activeProviderModel },
+      { activeProvider: activeProviderId ? "provider" : "local", activeProviderId, activeProviderModel },
     ),
   }));
 
@@ -152,20 +174,10 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
     triggerRef.current?.focus();
   }
 
-  function handleSelectLocal(model: ModelInfo) {
-    start(model).catch((error) => {
-      console.error("Failed to start local model", error);
+  function choose(choice: ModelChoice) {
+    chooseModel(sessionId, choice).catch((error: unknown) => {
+      console.error("Failed to choose the model", error);
     });
-    closePicker();
-  }
-
-  function handleSelectOllama(model: OllamaModelInfo) {
-    useOllamaModel(model.name);
-    closePicker();
-  }
-
-  function handleSelectProvider(providerId: string, modelId: string) {
-    useProviderModel(providerId, modelId);
     closePicker();
   }
 
@@ -183,9 +195,16 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
           onClick={() => setOpen((prev) => !prev)}
           aria-haspopup="true"
           aria-expanded={open}
+          aria-busy={starting}
           className="flex w-full cursor-pointer items-center gap-1 text-xs font-mono text-muted hover:text-foreground"
         >
+          {starting && <Loader2 size={12} className="shrink-0 animate-spin" aria-label={t("ModelCard.statusStarting")} />}
           {label ? <span className="truncate">{label}</span> : <span className="truncate text-faint">{t("ModelSwitcher.noModel")}</span>}
+          {warning && (
+            <span className="shrink-0" title={warning}>
+              <TriangleAlert size={12} className="text-danger" aria-label={warning} />
+            </span>
+          )}
           {activeRetirement && (
             <span className="shrink-0" title={retirementTooltip(t, activeRetirement)}>
               <TriangleAlert size={12} className="text-warning" aria-label={t("ModelSwitcher.retiredBadge")} />
@@ -221,17 +240,36 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
               </div>
             )}
 
+            {warning && <p role="alert" className="shrink-0 border-b border-border px-3 py-2 text-xs text-danger">{warning}</p>}
+
             <div className="min-h-0 flex-1 overflow-y-auto py-1 [overscroll-behavior:contain]">
+              {sessionId && !query.trim() && (appName || own) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    followApp(sessionId);
+                    closePicker();
+                  }}
+                  title={t("ModelSwitcher.appModelHint")}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-surface-2"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate">{t("ModelSwitcher.appModel")}</span>
+                    <span className="block truncate text-xs text-faint">{appName ?? t("ModelSwitcher.noModel")}</span>
+                  </span>
+                  {!own && <Check size={14} className="shrink-0 text-accent" />}
+                </button>
+              )}
               {filteredLocalModels.length > 0 && (
                 <>
                   <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-faint">{t("ModelSwitcher.localSectionLabel")}</p>
                   {filteredLocalModels.map((model) => {
-                    const isActive = activeProvider === "local" && active?.path === model.path;
+                    const isActive = ticked === localModelTargetKey(model.id);
                     return (
                       <button
                         key={model.id}
                         type="button"
-                        onClick={() => handleSelectLocal(model)}
+                        onClick={() => choose({ kind: "local", model })}
                         className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-sm hover:bg-surface-2"
                       >
                         <span className="truncate">{model.name}</span>
@@ -246,14 +284,13 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
                 <div key={provider.id}>
                   <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-faint">{provider.label}</p>
                   {models.map((model) => {
-                    const isActive =
-                      activeProvider === "provider" && activeProviderId === provider.id && activeProviderModel === model.id;
+                    const isActive = ticked === providerModelTargetKey(provider.id, model.id);
                     const retirement = cloudModelRetirementWarning(provider.id, model.id);
                     return (
                       <button
                         key={`${provider.id}/${model.id}`}
                         type="button"
-                        onClick={() => handleSelectProvider(provider.id, model.id)}
+                        onClick={() => choose({ kind: "provider", providerId: provider.id, model: model.id })}
                         className="flex w-full cursor-pointer items-center justify-between gap-1.5 px-3 py-2 text-left text-sm hover:bg-surface-2"
                       >
                         <span className="truncate">{model.id}</span>
@@ -275,12 +312,12 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
                 <>
                   <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-faint">{t("ModelSwitcher.ollamaSectionLabel")}</p>
                   {filteredOllamaModels.map((model) => {
-                    const isActive = activeProvider === "ollama" && activeOllamaModel === model.name;
+                    const isActive = ticked === ollamaModelTargetKey(model.name);
                     return (
                       <button
                         key={model.name}
                         type="button"
-                        onClick={() => handleSelectOllama(model)}
+                        onClick={() => choose({ kind: "ollama", model: model.name })}
                         className="flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-sm hover:bg-surface-2"
                       >
                         <span className="flex min-w-0 items-center gap-1.5">
@@ -307,6 +344,20 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
             </div>
 
             <div className="shrink-0 border-t border-border p-1.5">
+              {sessionId && own && !problem && !isNewChatModel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    makeAppModel(sessionId).catch((error: unknown) => console.error("Failed to choose the model", error));
+                    closePicker();
+                  }}
+                  title={t("ModelSwitcher.useForNewChatsHint", { model: own.displayName })}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-foreground hover:bg-surface-2"
+                >
+                  <MessagesSquare size={15} className="shrink-0 text-accent" />
+                  {t("ModelSwitcher.useForNewChats")}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={openAddModel}
@@ -328,7 +379,7 @@ export function ModelSwitcher({ placement = "up" }: { placement?: "up" | "down" 
             </div>
           }
         >
-          <AddModelDialog open onClose={() => setAddModelOpen(false)} />
+          <AddModelDialog sessionId={sessionId} open onClose={() => setAddModelOpen(false)} />
         </Suspense>
       )}
     </>

@@ -35,6 +35,8 @@ function makeDraftId(): string {
 
 interface PmCopilotStoreState {
   draftId: string;
+  /** The chat that the goal was written in, whose model makes the plan. */
+  sessionId: string | null;
   goal: string;
   status: PmCopilotStatus;
   error: string | null;
@@ -49,7 +51,7 @@ interface PmCopilotStoreState {
 
   setGoal: (goal: string) => void;
   setSlug: (slug: string) => void;
-  startFromGoal: (goal: string) => Promise<void>;
+  startFromGoal: (goal: string, sessionId: string) => Promise<void>;
   generate: () => Promise<void>;
   cancelGenerate: () => void;
 
@@ -86,6 +88,7 @@ function mutatePlan(state: PmCopilotStoreState, mutator: (plan: PmPlan) => PmPla
 
 export const usePmCopilotStore = create<PmCopilotStoreState>((set, get) => ({
   draftId: makeDraftId(),
+  sessionId: null,
   goal: "",
   status: "idle",
   error: null,
@@ -117,17 +120,18 @@ export const usePmCopilotStore = create<PmCopilotStoreState>((set, get) => ({
    * edits, regenerates, and saves; the chat composer is the single place a
    * goal is typed, so the panel never duplicates the chat input.
    */
-  startFromGoal: async (goal) => {
+  startFromGoal: async (goal, sessionId) => {
     get().reset();
+    set({ sessionId });
     get().setGoal(goal);
     await get().generate();
   },
 
   generate: async () => {
-    const { draftId, goal } = get();
+    const { draftId, goal, sessionId } = get();
     set({ status: "generating", error: null, saveStatus: "idle", saveError: null, savedPath: null });
     try {
-      const { plan, target } = await generatePmPlan(draftId, goal);
+      const { plan, target } = await generatePmPlan(draftId, goal, sessionId);
       set((state) => ({
         status: "ready",
         plan,
@@ -249,6 +253,7 @@ export const usePmCopilotStore = create<PmCopilotStoreState>((set, get) => ({
   reset: () =>
     set({
       draftId: makeDraftId(),
+      sessionId: null,
       goal: "",
       status: "idle",
       error: null,

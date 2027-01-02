@@ -3,6 +3,7 @@ import { ShieldQuestion } from "lucide-react";
 import { errorMessage } from "../../lib/errors";
 import { formatTimestamp } from "../../lib/format";
 import { shownError, useT } from "../../lib/i18n";
+import { questionFor } from "../../lib/i18n/runNotes";
 import type { RunApproval } from "../../lib/runApproval";
 import { decideRunPermission, type PermissionDecision } from "../../lib/runProtocol";
 import { useRunApprovalStore } from "../../store/runApprovalStore";
@@ -46,7 +47,7 @@ function Request({ approval }: { approval: RunApproval }) {
           <p className="text-xs text-muted">{t("RunApprovalBar.title")}</p>
           <p className="break-words font-medium text-foreground">{activityCallCommandLine(call)}</p>
           {approval.question
-            ? <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-foreground">{approval.question}</p>
+            ? <p className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-foreground">{questionFor(approval.question)}</p>
             : <p className="text-xs text-muted">{t("RunApprovalBar.notShown")}</p>}
           {approval.sensitive && <p className="text-xs font-medium text-danger">{t("PermissionModal.riskFlooredText")}</p>}
         </div>
@@ -56,7 +57,7 @@ function Request({ approval }: { approval: RunApproval }) {
         <p className="mr-auto text-[11px] text-faint">{t("RunApprovalBar.until", { time: formatTimestamp(approval.expiresAtMs) })}</p>
         <Button size="sm" disabled={sent} onClick={() => void answer("deny")}>{t("PermissionModal.denyButton")}</Button>
         {/* The runner asks about each command anyway. */}
-        {approval.tool !== "run_shell" && !approval.sensitive && (
+        {approval.tool !== "run_shell" && approval.tool !== "run_tests" && !approval.sensitive && (
           <Button size="sm" disabled={sent} onClick={() => void answer("allow_for_run")}>{t("RunApprovalBar.allowForAnswer")}</Button>
         )}
         <Button size="sm" variant="primary" disabled={sent} onClick={() => void answer("allow_once")}>{t("PermissionModal.allowOnceButton")}</Button>

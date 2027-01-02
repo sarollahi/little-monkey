@@ -129,7 +129,8 @@ export interface RemoteHostConfigureRequest {
 }
 
 export interface RemotePairRequest {
-  output: string;
+  /** Where to write the invitation as a file as well, for another computer. */
+  output?: string;
   expiresMinutes: number;
   actions: string[];
   runIds: string[];
@@ -256,14 +257,15 @@ export const remoteHostConfigure = (request: RemoteHostConfigureRequest) => invo
 export const remoteHostDisable = () => invoke<string>("remote_host_disable");
 /** What one created invitation gives the pairing panel.
  *
- * The compact bootstrap is returned beside the file because both are the *same*
- * one-time token: an operator who scans the code and an operator who transfers
+ * Where a file was asked for, the compact bootstrap is returned beside it,
+ * because both are the *same* one-time token: an operator who scans the code and an operator who transfers
  * the JSON are doing the same pairing, and asking for the code afterwards would
  * mean creating a second invitation and stranding the first. `qr_svg` is a
  * self-contained SVG document with its own quiet zone — the node renders it so
  * the module geometry has one implementation. */
 export interface RemotePairCreated {
-  invitation_path: string;
+  /** `null` when no file was asked for. */
+  invitation_path: string | null;
   controller_url: string;
   expires_at_ms: number;
   /** `littlemonkey://pair/…` — the same string the code encodes, for pasting. */
@@ -274,6 +276,8 @@ export interface RemotePairCreated {
 }
 
 export const remotePairCreate = (request: RemotePairRequest) => invoke<RemotePairCreated>("remote_pair_create", { request });
+/** The id by which an invitation names a folder. */
+export const remoteWorkspaceId = (path: string) => invoke<string>("remote_workspace_id", { path });
 export const remotePairList = () => invoke<string>("remote_pair_list");
 export const remotePairRevoke = (deviceId: string, reason: string) => invoke<string>("remote_pair_revoke", { deviceId, reason });
 export const remotePairRotate = (deviceId: string, output: string) => invoke<string>("remote_pair_rotate", { deviceId, output });

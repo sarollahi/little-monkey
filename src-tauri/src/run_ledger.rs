@@ -216,9 +216,11 @@ const MIGRATION_V23: i64 = 23;
 const MIGRATION_V23_CHECKSUM: &str = "recorded-containment-and-tree-usage-v23-2026-08-15";
 const MIGRATION_V24: i64 = 24;
 const MIGRATION_V24_CHECKSUM: &str = "durable-supervised-ownership-v24-2026-08-15";
+const MIGRATION_V25: i64 = 25;
+const MIGRATION_V25_CHECKSUM: &str = "process-host-v25-2027-01-02";
 
 /// The newest schema this binary knows how to write.
-const SCHEMA_VERSION: i64 = MIGRATION_V24;
+const SCHEMA_VERSION: i64 = MIGRATION_V25;
 
 /// Whether a migration keeps older binaries able to open the database.
 ///
@@ -1514,9 +1516,35 @@ impl RunLedger {
             "SELECT run_id FROM runs WHERE archived_at_ms IS NULL
              ORDER BY created_at_ms DESC, run_id DESC LIMIT ?1"
         };
+        self.load_listed(sql, [limit])
+    }
+
+    /// The newest runs whose status is one of `statuses`, without the archived
+    /// ones. One that has been waiting for a long time is found however many
+    /// other runs came after it.
+    pub fn list_runs_with_status(
+        &self,
+        statuses: &[RunStatus],
+        limit: usize,
+    ) -> LedgerResult<Vec<StoredRun>> {
+        let limit = bounded_limit(limit)?;
+        let marks = vec!["?"; statuses.len()].join(", ");
+        let sql = format!(
+            "SELECT run_id FROM runs WHERE archived_at_ms IS NULL AND status IN ({marks})
+             ORDER BY created_at_ms DESC, run_id DESC LIMIT {limit}"
+        );
+        let words = statuses.iter().map(|status| run_status_token(*status));
+        self.load_listed(&sql, rusqlite::params_from_iter(words))
+    }
+
+    fn load_listed(
+        &self,
+        sql: &str,
+        parameters: impl rusqlite::Params,
+    ) -> LedgerResult<Vec<StoredRun>> {
         let mut statement = self.connection.prepare(sql)?;
         let ids = statement
-            .query_map([limit], |row| row.get::<_, String>(0))?
+            .query_map(parameters, |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         ids.into_iter()
             .map(|run_id| {
@@ -1525,6 +1553,19 @@ impl RunLedger {
                 })
             })
             .collect()
+    }
+
+    /// The worktree that the resident runner made for this run alone, if it did:
+    /// its path, and the Git directory of the repository it belongs to.
+    pub fn owned_worktree(&self, run_id: &str) -> LedgerResult<Option<(String, String)>> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT canonical_path, common_git_dir FROM worktree_leases WHERE run_id = ?1",
+                [run_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
     }
 
     /// Hides a terminal run from the default `list_runs` result without
@@ -2076,9 +2117,9 @@ fn configure_connection(connection: &Connection) -> LedgerResult<()> {
     connection.set_limit(Limit::SQLITE_LIMIT_LIKE_PATTERN_LENGTH, 4_096)?;
     connection.set_limit(Limit::SQLITE_LIMIT_VARIABLE_NUMBER, 512)?;
     connection.set_limit(Limit::SQLITE_LIMIT_TRIGGER_DEPTH, 32)?;
+    crate::sqlite_start::use_wal(connection)?;
     connection.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = FULL;
+        "PRAGMA synchronous = FULL;
          PRAGMA foreign_keys = ON;
          PRAGMA trusted_schema = OFF;
          PRAGMA recursive_triggers = ON;
@@ -2288,6 +2329,13 @@ const MIGRATION_LADDER: &[(i64, &str, Compatibility)] = &[
     (
         MIGRATION_V24,
         MIGRATION_V24_CHECKSUM,
+        Compatibility::Additive,
+    ),
+    // Two nullable columns that an older binary neither selects nor writes. Its rows
+    // simply name no host.
+    (
+        MIGRATION_V25,
+        MIGRATION_V25_CHECKSUM,
         Compatibility::Additive,
     ),
 ];
@@ -3110,6 +3158,44 @@ fn apply_migrations(connection: &mut Connection) -> LedgerResult<()> {
                 MIGRATION_V24_CHECKSUM,
                 now_ms_i64()?,
                 min_reader_version_for(MIGRATION_V24)
+            ],
+        )?;
+    }
+
+    let has_v25 = transaction
+        .query_row(
+            "SELECT 1 FROM schema_migrations WHERE version = ?1",
+            [MIGRATION_V25],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if !has_v25 {
+        // Each column on its own, for V24's reason.
+        for (column, statement) in [
+            ("host_pid", MIGRATION_V25_PID_SQL),
+            ("host_start_time", MIGRATION_V25_START_TIME_SQL),
+        ] {
+            let present = transaction
+                .query_row(
+                    "SELECT 1 FROM pragma_table_info('agent_processes') WHERE name = ?1",
+                    [column],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if !present {
+                transaction.execute_batch(statement)?;
+            }
+        }
+        transaction.execute(
+            "INSERT INTO schema_migrations (version, checksum, applied_at_ms, min_reader_version)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                MIGRATION_V25,
+                MIGRATION_V25_CHECKSUM,
+                now_ms_i64()?,
+                min_reader_version_for(MIGRATION_V25)
             ],
         )?;
     }
@@ -4308,6 +4394,23 @@ const MIGRATION_V24_BOOT_SQL: &str = r#"
 ALTER TABLE agent_processes ADD COLUMN native_boot_marker TEXT;
 "#;
 
+/// The program that created a row: the app, the resident runner or a `monkey` command.
+/// All of them run commands and write to this table, and a start of the app may only
+/// clean up after those that are gone. `native_pid` cannot say it, because for a command
+/// that is the command itself.
+///
+/// NULL on a row from before V25, and where the host reports no start time.
+const MIGRATION_V25_PID_SQL: &str = r#"
+ALTER TABLE agent_processes ADD COLUMN host_pid INTEGER
+    CHECK (host_pid IS NULL OR host_pid > 0);
+"#;
+
+/// See [`MIGRATION_V25_PID_SQL`]. Together they name a process and not just a number.
+const MIGRATION_V25_START_TIME_SQL: &str = r#"
+ALTER TABLE agent_processes ADD COLUMN host_start_time INTEGER
+    CHECK (host_start_time IS NULL OR host_start_time >= 0);
+"#;
+
 const MIGRATION_V21_SQL: &str = r#"
 CREATE TABLE agent_processes_v21 (
     process_id TEXT PRIMARY KEY,
@@ -5184,6 +5287,7 @@ fn derive_event_effects(event: &RunEvent) -> EventEffects<'_> {
         // fact about *why* this run's target was chosen, recorded beside the
         // snapshot that records what it was.
         RunEvent::RoutingDecided { .. } => ("routing_decided", None, Projection::None),
+        RunEvent::RecoveryAttempted { .. } => ("recovery_attempted", None, Projection::None),
         RunEvent::ToolStarted { .. } => ("tool_started", None, Projection::None),
         RunEvent::SkillInvoked { .. } => ("skill_invoked", None, Projection::None),
         RunEvent::ToolFinished { .. } => ("tool_finished", None, Projection::None),
@@ -8360,6 +8464,32 @@ mod tests {
             MIGRATION_V23,
             "a purely additive migration must inherit the previous breaking floor"
         );
+    }
+
+    #[test]
+    fn a_v24_database_gains_the_host_of_a_process_and_keeps_its_rows() {
+        let database = TempDb::new("process-host-v25-upgrade");
+        drop(RunLedger::open(&database.path).unwrap());
+        Connection::open(&database.path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE agent_processes DROP COLUMN host_pid;
+                 ALTER TABLE agent_processes DROP COLUMN host_start_time;
+                 DELETE FROM schema_migrations WHERE version = 25;
+                 INSERT INTO agent_processes
+                     (process_id, kind, external_id, state, created_at_ms, updated_at_ms)
+                 VALUES ('vrfy-v24', 'verify_command', 'ext-v24', 'running', 10, 10);",
+            )
+            .unwrap();
+
+        let ledger = RunLedger::open(&database.path).unwrap();
+        let applied = ledger.applied_migrations().unwrap();
+        assert_eq!(applied.last(), Some(&MIGRATION_V25));
+        let table = ledger.process_table();
+        assert!(table.get("vrfy-v24").unwrap().unwrap().is_live());
+        assert_eq!(table.host("vrfy-v24").unwrap(), None);
+        // The binary before this one can still open it.
+        assert_eq!(min_reader_version_for(MIGRATION_V25), MIGRATION_V23);
     }
 
     /// The bug K12's acceptance names: before this table, a gated tool call

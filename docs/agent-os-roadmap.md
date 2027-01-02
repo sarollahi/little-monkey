@@ -1404,15 +1404,15 @@ only the measurement did not.
 - **`ps -eo pgid=,rss=` filtered in Rust, not `ps -g <pgid>`.** `-g` selects by
   process group on BSD and by *effective group* on procps, so the obvious command
   would have silently measured something unrelated on Linux. Same fork cost.
-- **Windows walks the tree by parent**, having no process group, and iterates to a
-  fixed point rather than recursing: pid reuse can produce a cycle in reported
-  parent ids, and Windows reports pid 0 as its own parent. Both have tests.
-- **The summing is pure Rust and the platform command only produces rows.** That
-  is a direct response to the previous slice reaching CI with a Windows-only
-  break: this machine has Homebrew Rust rather than rustup, so the Windows target
-  cannot be added and `cfg(windows)` code cannot be typechecked locally at all.
-  The tree walk is therefore compiled and tested on *every* platform, with only
-  the PowerShell invocation string unverified outside CI.
+- **Windows walks the tree by parent**, having no process group, with the walk of
+  the library (`process_tree::measure_tree`): a visited set ends a cycle in reported
+  parent ids, and Windows reports pid 0 as its own parent. Both have tests. The walk
+  also leaves out a program that is older than its supposed parent. Windows keeps the
+  number of a parent that has ended and soon gives it to another program, which then
+  seems to have started programs it has nothing to do with, and a job could be stopped
+  for their memory.
+- **The rule is pure Rust and runs on *every* platform in the tests.** Only the calls
+  that read the process list and the start times are Windows code.
 - **An exited group reads as `None`, never `Some(0)`.** Zero bytes is a budget
   trivially satisfied forever; "nothing to measure" is what an exited job is.
 
@@ -5415,8 +5415,8 @@ this project does not have; Linux has no OS-level binary signature to verify,
 which is why the integrity check reports the runtime digests as the whole of
 the evidence there), a release penetration test, the texts that are still in
 English only (some 900 error details and validation messages in `src/lib` and
-`src/store`, the notes a run keeps in its record, and what the native core and the
-command line report), and a read-through of the translations by native speakers.
+`src/store`, and what the native core and the command line report), and a
+read-through of the translations by native speakers.
 
 **Acceptance:** ROADMAP #8 in full, plus a startup self-integrity check that
 verifies the app's own binary signature and the digests of every managed

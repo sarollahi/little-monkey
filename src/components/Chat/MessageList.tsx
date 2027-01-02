@@ -2,6 +2,7 @@ import { memo, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } f
 import { invoke } from "@tauri-apps/api/core";
 import { reapplyCheckpoint, revertCheckpoint } from "../../lib/checkpointCompensation";
 import {
+  Activity as ActivityIcon,
   ArrowDown,
   BookmarkX,
   BookOpen,
@@ -14,6 +15,7 @@ import {
   FilePenLine,
   FileSearch,
   FileText,
+  FlaskConical,
   Folder,
   Globe,
   ListChecks,
@@ -399,6 +401,16 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   search_docs: BookOpen,
   search_chats: MessagesSquare,
   read_chat: MessagesSquare,
+  list_runs: ActivityIcon,
+  read_run: ActivityIcon,
+  wait_for_run: ActivityIcon,
+  read_run_artifact: ActivityIcon,
+  cancel_run: ActivityIcon,
+  change_chat: MessagesSquare,
+  list_mcp_servers: Plug,
+  list_tests: FlaskConical,
+  run_tests: FlaskConical,
+  read_test_run: FlaskConical,
   search_accounts: Plug,
   read_account_item: Plug,
   read_calendar: CalendarDays,
@@ -1032,7 +1044,7 @@ function TurnStatusLine({ status }: { status: TurnStatus }) {
   return (
     // Deliberately NOT a `role="status"` live region: the elapsed label
     // changes every second and would spam screen readers.
-    <div className="flex items-center gap-2 text-xs text-faint">
+    <div className="flex min-w-0 items-center gap-2 text-xs text-faint">
       <span className="animate-pulse text-accent" aria-hidden>
         ✳
       </span>
@@ -1136,6 +1148,7 @@ interface TimelineRowProps
     | "onOpenSettingsTab"
   > {
   item: TimelineItem;
+  turnStatus?: TurnStatus;
   /** Only read by a checkpoint row; see `checkpointAnchorValid`. */
   anchorValid: boolean;
   translations: readonly MessageTranslation[] | undefined;
@@ -1149,6 +1162,7 @@ interface TimelineRowProps
  */
 const TimelineRow = memo(function TimelineRow({
   item,
+  turnStatus,
   sessionId,
   anchorValid,
   translations,
@@ -1165,6 +1179,7 @@ const TimelineRow = memo(function TimelineRow({
     const bubble = (
       <MessageBubble
         message={item.message}
+        liveStatus={turnStatus && <TurnStatusLine status={turnStatus} />}
         index={item.index}
         sessionId={sessionId}
         onEditMessage={editable ? onEditUserMessage : undefined}
@@ -1330,6 +1345,11 @@ function MessageList({
   const timeline = buildTimeline(messages, messageIndexOffset).filter((item) => !(turnStatus && item.kind === "typing"));
   const summaryOnly = useSettingsStore((state) => state.transcriptView === "summary");
   const items = summaryOnly ? withoutWork(timeline) : timeline;
+  // Share the last assistant reply's action row. Tool and user rows still
+  // need a standalone timer, and verification has its own progress row.
+  const last = items[items.length - 1];
+  const liveStatus = runningVerifyLabel ? undefined : turnStatus;
+  const inlineStatus = last?.kind === "bubble" && last.message.role === "assistant";
   // Two narrow subscriptions rather than the session itself, which changes
   // with every streamed chunk.
   const messageTranslations = useSessionStore(
@@ -1363,6 +1383,7 @@ function MessageList({
               <TimelineRow
                 key={item.key}
                 item={item}
+                turnStatus={inlineStatus && item === last ? liveStatus : undefined}
                 sessionId={sessionId}
                 anchorValid={item.kind === "checkpoint" && checkpointAnchorValid(messages, item.notice)}
                 translations={messageTranslations}
@@ -1378,7 +1399,7 @@ function MessageList({
             {runningVerifyLabel && <VerifyRunningRow label={runningVerifyLabel} />}
             {/* Hidden while the verify row shows — one live row at a time,
                 and "thinking…" would be wrong during a verify command. */}
-            {turnStatus && !runningVerifyLabel && <TurnStatusLine status={turnStatus} />}
+            {liveStatus && !inlineStatus && <TurnStatusLine status={liveStatus} />}
             {(showRetry || showContinue) && (
               <div className="-mt-4 flex justify-start gap-1">
                 {showContinue && (

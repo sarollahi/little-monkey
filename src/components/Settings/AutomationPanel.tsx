@@ -34,6 +34,7 @@ import { buildModelTargetInventory } from "../../lib/modelTargets";
 import { useRoutingPolicyStore } from "../../store/routingPolicyStore";
 import { USER_HOOK_EVENTS, useUserHooksStore, type UserHookEvent } from "../../store/userHooksStore";
 import { useCustomAgentStore } from "../../store/customAgentStore";
+import { noteFor } from "../../lib/i18n/runNotes";
 import { wordFor } from "../../lib/i18n/words";
 
 /** No shared toggle-switch component exists in `ui/` yet — this one is small and specific enough to keep local rather than promote prematurely. */
@@ -883,12 +884,12 @@ function DispatchPolicySection() {
           <span className="font-semibold text-foreground">
             {t("AutomationPanel.dispatchLastDecisionLabel")}
           </span>{" "}
-          <span className="text-muted">{lastDecision.reason}</span>
+          <span className="text-muted">{noteFor(lastDecision.reason)}</span>
           {lastDecision.rejected.length > 0 && (
             <ul className="mt-1.5 flex flex-col gap-0.5 text-faint">
               {lastDecision.rejected.map((rejection) => (
                 <li key={rejection.key}>
-                  {labelFor(rejection.key)} — {rejection.reason}
+                  {labelFor(rejection.key)} — {noteFor(rejection.reason)}
                 </li>
               ))}
             </ul>

@@ -97,6 +97,11 @@ type SummaryKind =
   | "read-web"
   | "search-docs"
   | "search-chats"
+  | "check-app"
+  | "cancel-run"
+  | "change-chat"
+  | "look-at-tests"
+  | "run-tests"
   | "search-accounts"
   | "read-account"
   | "read-calendar"
@@ -134,6 +139,22 @@ function summaryKind(call: ActivityCall): SummaryKind {
     case "search_chats":
     case "read_chat":
       return "search-chats";
+    case "list_runs":
+    case "read_run":
+    case "list_mcp_servers":
+    case "wait_for_run":
+    case "read_run_artifact":
+      return "check-app";
+    // Refused, failed or not needed any more, neither of them changed something.
+    case "cancel_run":
+      return call.result?.includes('"stop_requested":true') ? "cancel-run" : `tool:${name}`;
+    case "change_chat":
+      return call.result?.includes('"done":') ? "change-chat" : `tool:${name}`;
+    case "list_tests":
+    case "read_test_run":
+      return "look-at-tests";
+    case "run_tests":
+      return "run-tests";
     case "search_accounts":
       return "search-accounts";
     case "read_account_item":
@@ -190,6 +211,16 @@ function formatSummaryRun(kind: SummaryKind, count: number): string {
       return count === 1 ? translate("ActivityTimeline.searchedProjectDocs") : translate("ActivityTimeline.searchedProjectDocsTimes", { count });
     case "search-chats":
       return translate("ActivityTimeline.lookedIntoOlderChats");
+    case "check-app":
+      return translate("ActivityTimeline.checkedAppStatus");
+    case "cancel-run":
+      return translate("ActivityTimeline.askedRunStop");
+    case "change-chat":
+      return translate("ActivityTimeline.changedChat");
+    case "look-at-tests":
+      return translate("ActivityTimeline.lookedAtTests");
+    case "run-tests":
+      return translate("ActivityTimeline.ranTests");
     case "search-accounts":
       return translate("ActivityTimeline.searchedConnectedAccounts");
     case "read-calendar":
@@ -441,6 +472,8 @@ export function activityCallSubject(call: ActivityCall): string {
       return compactSubject(stringArg(args, "query") || translate("ActivityTimeline.latestChanges"));
     case "read_account_item":
       return compactSubject(stringArg(args, "account") || translate("ActivityTimeline.connectedAccount"));
+    case "change_chat":
+      return compactSubject([stringArg(args, "change"), stringArg(args, "title")].filter(Boolean).join(" "));
     case "read_calendar": {
       const days = [stringArg(args, "from"), stringArg(args, "to")].filter(Boolean).join(" to ");
       return compactSubject(stringArg(args, "query") || days || translate("ActivityTimeline.nextSevenDays"));
@@ -466,6 +499,16 @@ export function activityCallSubject(call: ActivityCall): string {
       );
     case "run_program":
       return translate("ActivityTimeline.boundedToolProgram");
+    case "list_tests":
+      return compactSubject(stringArg(args, "query") || path || translate("ActivityTimeline.allTests"));
+    case "run_tests": {
+      const ids = Array.isArray(args.ids) ? args.ids : [];
+      return ids.includes("all")
+        ? translate("ActivityTimeline.allTests")
+        : translate("ActivityTimeline.chosenTests", { count: ids.length });
+    }
+    case "read_test_run":
+      return compactSubject(stringArg(args, "run_id"));
     default: {
       for (const key of ["command", "path", "file", "filename", "url", "query", "model", "repo", "title"]) {
         const value = stringArg(args, key);
@@ -510,6 +553,23 @@ export function activityCallLabel(name: string): string {
       return translate("ActivityTimeline.searchOlderChats");
     case "read_chat":
       return translate("ActivityTimeline.readOlderChat");
+    case "list_runs":
+    case "read_run":
+    case "list_mcp_servers":
+      return translate("ActivityTimeline.checkAppStatus");
+    case "wait_for_run":
+      return translate("ActivityTimeline.waitForRun");
+    case "read_run_artifact":
+      return translate("ActivityTimeline.readRunArtifact");
+    case "cancel_run":
+      return translate("ActivityTimeline.stopRun");
+    case "change_chat":
+      return translate("ActivityTimeline.changeChat");
+    case "list_tests":
+    case "read_test_run":
+      return translate("ActivityTimeline.lookAtTests");
+    case "run_tests":
+      return translate("ActivityTimeline.runTests");
     case "search_accounts":
       return translate("ActivityTimeline.searchConnectedAccounts");
     case "read_account_item":
@@ -672,6 +732,23 @@ export function liveActivityLabel(name: string): string {
       return translate("ActivityTimeline.searchingOlderChats");
     case "read_chat":
       return translate("ActivityTimeline.readingOlderChat");
+    case "list_runs":
+    case "read_run":
+    case "list_mcp_servers":
+      return translate("ActivityTimeline.checkingAppStatus");
+    case "wait_for_run":
+      return translate("ActivityTimeline.waitingForRun");
+    case "read_run_artifact":
+      return translate("ActivityTimeline.readingRunArtifact");
+    case "cancel_run":
+      return translate("ActivityTimeline.stoppingRun");
+    case "change_chat":
+      return translate("ActivityTimeline.changingChat");
+    case "list_tests":
+    case "read_test_run":
+      return translate("ActivityTimeline.lookingAtTests");
+    case "run_tests":
+      return translate("ActivityTimeline.runningTests");
     case "search_accounts":
       return translate("ActivityTimeline.searchingConnectedAccounts");
     case "read_account_item":
@@ -684,6 +761,8 @@ export function liveActivityLabel(name: string): string {
       return translate("ActivityTimeline.generatingImage");
     case "run_program":
       return translate("ActivityTimeline.runningBoundedProgram");
+    case "load_model":
+      return translate("ActivityTimeline.loadingModel");
     default:
       return translate("ActivityTimeline.using", { name: humanizeToolName(name) });
   }

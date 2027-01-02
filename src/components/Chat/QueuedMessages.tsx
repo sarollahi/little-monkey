@@ -9,9 +9,10 @@ import { IconButton } from "../ui";
  * here until the user sends one: the turn before them was stopped, failed, or
  * asked something.
  */
-export function QueuedMessages({ sessionId, running, canEdit, onEdit }: {
+export function QueuedMessages({ sessionId, running, starting, canEdit, onEdit }: {
   sessionId: string;
   running: boolean;
+  starting?: boolean;
   /** Whether the composer is empty. Editing would overwrite what is in it. */
   canEdit: boolean;
   onEdit: (message: QueuedMessage) => void;
@@ -23,7 +24,7 @@ export function QueuedMessages({ sessionId, running, canEdit, onEdit }: {
   return (
     <section aria-label={t("QueuedMessages.heading")} className="mx-auto mb-2 max-w-3xl rounded-xl border border-border bg-surface px-3 py-2">
       <p role="status" className="mb-1 text-[11px] text-faint">
-        {running ? t("QueuedMessages.waiting") : t("QueuedMessages.paused")}
+        {starting ? t("ModelCard.statusStarting") : running ? t("QueuedMessages.waiting") : t("QueuedMessages.paused")}
       </p>
       <ul className="flex max-h-32 flex-col gap-0.5 overflow-y-auto">
         {queue.map((message) => (
@@ -40,6 +41,7 @@ export function QueuedMessages({ sessionId, running, canEdit, onEdit }: {
               variant="ghost"
               aria-label={running ? t("QueuedMessages.stopAndSend") : t("QueuedMessages.send")}
               title={running ? t("QueuedMessages.stopAndSend") : t("QueuedMessages.send")}
+              disabled={starting}
               onClick={() => sendQueuedNow(sessionId, message.id)}
             >
               <ArrowUp size={13} />

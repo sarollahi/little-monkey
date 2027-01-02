@@ -24,20 +24,27 @@ import { formatBytes, studioClient, type GenerationEntry } from "../../lib/studi
 import { CreatorHubPanel } from "./CreatorHubPanel";
 import {
   clampToolNumber,
+  isToolNoRoom,
   missingRequired,
+  shortToolVersion,
   toolDefaults,
+  toolFile,
   toolsClient,
   DEFAULT_STUDIO_TOOL_CATALOG_URL,
   type StudioTool,
+  type StudioToolOffer,
   type ToolInput,
   type ToolInputs,
   type ToolManifest,
+  type ToolNoRoom,
 } from "../../lib/studioTools";
 import {
   createM3OperationId,
   runtimeHubClient,
   type M3ComponentCatalogEntry,
+  type M3InstalledComponent,
 } from "../../lib/runtimeHubClient";
+import { formatDate } from "../../lib/format";
 import "../../lib/i18n/settingsTexts";
 
 interface Props {
@@ -49,8 +56,13 @@ interface Props {
 export function ToolPanel({ railSlot }: Props) {
   const { t } = useT();
   const [tools, setTools] = useState<StudioTool[]>([]);
-  const [available, setAvailable] = useState<M3ComponentCatalogEntry[]>([]);
+  const [available, setAvailable] = useState<StudioToolOffer[]>([]);
+  /** What the Runtime Hub has installed, or null while that is not known. */
+  const [components, setComponents] = useState<M3InstalledComponent[] | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
+  /** Counts up to start the selected tool again: after its update, and when it
+   *  did not start and is clicked once more. */
+  const [starts, setStarts] = useState(0);
   const [manifest, setManifest] = useState<ToolManifest | null>(null);
   const [values, setValues] = useState<ToolInputs>({});
   const [results, setResults] = useState<GenerationEntry[]>([]);
@@ -59,7 +71,7 @@ export function ToolPanel({ railSlot }: Props) {
   const [installing, setInstalling] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | ToolNoRoom | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -78,6 +90,41 @@ export function ToolPanel({ railSlot }: Props) {
     void refresh();
   }, [refresh]);
 
+  const loadComponents = useCallback(async () => {
+    const installed = await runtimeHubClient.componentInstalled().catch(() => null);
+    setComponents(installed);
+    return installed;
+  }, []);
+
+  useEffect(() => {
+    void loadComponents();
+  }, [loadComponents]);
+
+  const loadOffers = useCallback(async () => {
+    try {
+      setAvailable(await toolsClient.offers());
+    } catch {
+      setAvailable([]);
+    }
+  }, []);
+
+  /** Whether a tool failed for want of its file. Its row says so then, and what
+   *  to do about it. */
+  const lostItsFile = useCallback(
+    async (toolId: string) => {
+      const [library, installed] = await Promise.all([
+        toolsClient.list().catch(() => []),
+        loadComponents(),
+      ]);
+      const tool = library.find((candidate) => candidate.id === toolId);
+      const lost = !!tool && !!installed && toolFile(tool, installed).state !== "ready";
+      // The list of available tools called this version installed until now.
+      if (lost) void loadOffers();
+      return lost;
+    },
+    [loadComponents, loadOffers],
+  );
+
   // Refresh the publisher's signed Studio-tool catalog in the background. A
   // failure is not worth an error banner: offline users can still see tools
   // already imported or installed, and the catalog can be retried next launch.
@@ -90,15 +137,8 @@ export function ToolPanel({ railSlot }: Props) {
     } catch {
       // Catalog discovery is best-effort; install still verifies the artifact.
     }
-    try {
-      const entries = await runtimeHubClient.componentListRegistry({
-        operationId: createM3OperationId("studio-tools"),
-      });
-      setAvailable(entries.filter((entry) => entry.kind === "studio_tool"));
-    } catch {
-      setAvailable([]);
-    }
-  }, []);
+    await loadOffers();
+  }, [loadOffers]);
 
   useEffect(() => {
     void loadAvailable();
@@ -114,7 +154,8 @@ export function ToolPanel({ railSlot }: Props) {
     if (typeof picked !== "string") return;
     setError(null);
     try {
-      setAvailable(await toolsClient.importCatalog(picked));
+      await toolsClient.importCatalog(picked);
+      await loadOffers();
     } catch (cause) {
       setError(String(cause));
     }
@@ -148,7 +189,9 @@ export function ToolPanel({ railSlot }: Props) {
         // release buttons are offered at all.
         setRunningTools(await toolsClient.running());
       } catch (cause) {
-        if (!cancelled) setError(String(cause));
+        if (!(await lostItsFile(selectedId)) && !cancelled) {
+          setError(isToolNoRoom(cause) ? cause : String(cause));
+        }
       } finally {
         if (!cancelled) setStarting(false);
       }
@@ -156,10 +199,15 @@ export function ToolPanel({ railSlot }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+  }, [selectedId, starts, lostItsFile]);
+
+  const select = (toolId: string) => {
+    if (toolId === selectedId && !manifest && !starting) setStarts((count) => count + 1);
+    setSelectedId(toolId);
+  };
 
   const install = async (entry: M3ComponentCatalogEntry) => {
-    setInstalling(entry.componentId);
+    setInstalling(entry.downloadUrl);
     setError(null);
     try {
       const component = await runtimeHubClient.componentInstall({
@@ -168,7 +216,8 @@ export function ToolPanel({ railSlot }: Props) {
       });
       // The hub owns the bytes and their versions; the library entry only
       // points at whichever version is active, so an upgrade is the same call
-      // again with the new path.
+      // again with the new path. It waits for a run of the old version and
+      // then stops it.
       const active = component.versions.find(
         (version) => version.versionKey === component.activeVersionKey,
       );
@@ -182,7 +231,9 @@ export function ToolPanel({ railSlot }: Props) {
           managed: true,
         }),
       );
+      await Promise.all([loadComponents(), loadOffers()]);
       setSelectedId(component.componentId);
+      setStarts((count) => count + 1);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -219,6 +270,7 @@ export function ToolPanel({ railSlot }: Props) {
     try {
       setTools(await toolsClient.remove(toolId));
       if (selectedId === toolId) setSelectedId("");
+      await Promise.all([loadComponents(), loadOffers()]);
     } catch (cause) {
       setError(String(cause));
     }
@@ -274,13 +326,28 @@ export function ToolPanel({ railSlot }: Props) {
       }
       setPreviews(shown);
     } catch (cause) {
-      setError(String(cause));
+      if (!(await lostItsFile(selectedId))) {
+        setError(isToolNoRoom(cause) ? cause : String(cause));
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const installedIds = new Set(tools.map((tool) => tool.id));
+  const library = tools.map((tool) => {
+    const file = components && toolFile(tool, components);
+    return { tool, state: file?.state ?? "ready", reinstall: file?.reinstall };
+  });
+
+  const offerLabel = ({ entry, state }: StudioToolOffer) => {
+    const busyWithIt = installing === entry.downloadUrl;
+    if (state === "installed") return t("Studio.tools.installed");
+    if (state === "update") return busyWithIt ? t("Studio.tools.updating") : t("Studio.tools.update");
+    if (busyWithIt) return t("Studio.tools.installing");
+    return state === "reinstall"
+      ? t("RuntimeHubComponents.installAgain")
+      : t("Studio.tools.install");
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
@@ -291,7 +358,13 @@ export function ToolPanel({ railSlot }: Props) {
 
       {error && (
         <p className="mb-3 rounded border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-          {shownError(error)}
+          {isToolNoRoom(error)
+            ? t("Studio.tools.noRoom", {
+                tool: error.noRoom.tool,
+                folder: error.noRoom.folder,
+                free: formatBytes(error.noRoom.freeBytes),
+              })
+            : shownError(error)}
         </p>
       )}
 
@@ -306,7 +379,7 @@ export function ToolPanel({ railSlot }: Props) {
           <p className="text-xs text-faint">{t("Studio.tools.empty")}</p>
         ) : (
           <div className="grid gap-2">
-            {tools.map((tool) => (
+            {library.map(({ tool, state, reinstall }) => (
               <div
                 key={tool.id}
                 className={`flex items-center justify-between gap-2 rounded-lg border p-2.5 ${
@@ -316,7 +389,7 @@ export function ToolPanel({ railSlot }: Props) {
                 <button
                   type="button"
                   className="min-w-0 flex-1 text-left"
-                  onClick={() => setSelectedId(tool.id)}
+                  onClick={() => select(tool.id)}
                 >
                   <span className="flex items-center gap-2">
                     <span className="truncate text-xs font-medium">{tool.name}</span>
@@ -324,24 +397,53 @@ export function ToolPanel({ railSlot }: Props) {
                         difference between a digest-checked download and a
                         binary the user pointed at is worth explaining rather
                         than leaving to one word. */}
-                    <span
-                      title={
-                        tool.managed
-                          ? t("Studio.tools.managedHint")
-                          : t("Studio.tools.unmanagedHint")
-                      }
-                    >
-                      <StatusPill tone={tool.managed ? "success" : "warning"}>
-                        {tool.managed ? t("Studio.tools.managed") : t("Studio.tools.unmanaged")}
+                    {state !== "ready" ? (
+                      <StatusPill tone="danger">
+                        {state === "missing"
+                          ? t("RuntimeHubShared.fileMissing")
+                          : t("RuntimeHubShared.fileDamaged")}
                       </StatusPill>
-                    </span>
+                    ) : (
+                      <span
+                        title={
+                          tool.managed
+                            ? t("Studio.tools.managedHint")
+                            : t("Studio.tools.unmanagedHint")
+                        }
+                      >
+                        <StatusPill tone={tool.managed ? "success" : "warning"}>
+                          {tool.managed ? t("Studio.tools.managed") : t("Studio.tools.unmanaged")}
+                        </StatusPill>
+                      </span>
+                    )}
                   </span>
                   {tool.version && (
-                    <span className="mt-0.5 block text-[11px] text-faint">
-                      {t("Studio.tools.version", { version: tool.version })}
+                    <span
+                      className="mt-0.5 block text-[11px] text-faint"
+                      title={tool.version}
+                    >
+                      {t("Studio.tools.version", { version: shortToolVersion(tool.version) })}
+                    </span>
+                  )}
+                  {state !== "ready" && (
+                    <span className="mt-0.5 block text-[11px] text-danger">
+                      {state === "missing"
+                        ? t("Studio.tools.fileMissing")
+                        : t("Studio.tools.fileDamaged")}
                     </span>
                   )}
                 </button>
+                {reinstall && (
+                  <Button
+                    size="sm"
+                    disabled={installing !== null}
+                    onClick={() => void install(reinstall)}
+                  >
+                    {installing === reinstall.downloadUrl
+                      ? t("Studio.tools.installing")
+                      : t("RuntimeHubComponents.installAgain")}
+                  </Button>
+                )}
                 <IconButton
                   aria-label={t("Studio.tools.remove")}
                   title={t("Studio.tools.remove")}
@@ -366,33 +468,38 @@ export function ToolPanel({ railSlot }: Props) {
           <p className="text-xs text-faint">{t("Studio.tools.noneAvailable")}</p>
         ) : (
           <div className="grid gap-2">
-            {available.map((entry) => (
+            {available.map((offer) => (
               <div
-                key={`${entry.componentId}-${entry.version}`}
+                key={offer.entry.downloadUrl}
                 className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2.5"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-xs font-medium">{entry.displayName}</span>
-                  <span className="block text-[11px] text-faint">
-                    {entry.version} · {formatBytes(entry.sizeBytes)}
+                  <span className="block truncate text-xs font-medium">
+                    {offer.entry.displayName}
                   </span>
-                  {entry.compatibilityNote && (
+                  <span className="block text-[11px] text-faint" title={offer.entry.version}>
+                    {[
+                      shortToolVersion(offer.entry.version),
+                      formatDate(offer.publishedAtMs),
+                      formatBytes(offer.entry.sizeBytes),
+                      offer.publisher,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                  {offer.entry.compatibilityNote && (
                     <span className="block text-[11px] text-warning">
-                      {entry.compatibilityNote}
+                      {offer.entry.compatibilityNote}
                     </span>
                   )}
                 </span>
                 <Button
                   size="sm"
-                  variant="secondary"
-                  disabled={installing !== null}
-                  onClick={() => void install(entry)}
+                  variant={offer.state === "update" ? "primary" : "secondary"}
+                  disabled={installing !== null || offer.state === "installed"}
+                  onClick={() => void install(offer.entry)}
                 >
-                  {installing === entry.componentId
-                    ? t("Studio.tools.installing")
-                    : installedIds.has(entry.componentId)
-                      ? t("Studio.tools.installed")
-                      : t("Studio.tools.install")}
+                  {offerLabel(offer)}
                 </Button>
               </div>
             ))}

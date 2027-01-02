@@ -604,6 +604,14 @@ impl ModelTargetSnapshot {
         }
     }
 
+    pub fn label(&self) -> &str {
+        match self {
+            Self::ManagedLlama { label, .. }
+            | Self::Ollama { label, .. }
+            | Self::Provider { label, .. } => label,
+        }
+    }
+
     pub fn validate(&self) -> ProtocolValidationResult {
         match self {
             Self::ManagedLlama {
@@ -1395,6 +1403,15 @@ pub enum MutationKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum RecoveryKind {
+    /// Another configured model takes over.
+    AlternateTarget,
+    /// The same local model, once it is ready.
+    LocalReadiness,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RedactionState {
     Applied,
     NotNeeded,
@@ -1700,6 +1717,18 @@ pub enum RunEvent {
         changed_from_active: bool,
         reason: String,
     },
+    /// A model request failed before any of its answer arrived, and the run
+    /// asks again, once. Written before the second request goes out.
+    ///
+    /// `from` and `to` are labels as in `ModelTargetSnapshot`. The run's own
+    /// snapshot stays the target it began with, so this is where a reader
+    /// learns which model finished the work.
+    RecoveryAttempted {
+        kind: RecoveryKind,
+        from: String,
+        to: String,
+        reason: String,
+    },
     ToolStarted {
         tool_call_id: String,
     },
@@ -1931,6 +1960,13 @@ impl RunEvent {
                 // id and name are legitimately absent when nothing matched, and
                 // the chosen key is absent when the active target stands.
                 validate_text("event.task_class", task_class, MAX_LABEL_BYTES, false)?;
+                validate_text("event.reason", reason, MAX_EVENT_TEXT_BYTES, false)?;
+            }
+            Self::RecoveryAttempted {
+                from, to, reason, ..
+            } => {
+                validate_text("event.from", from, MAX_LABEL_BYTES, false)?;
+                validate_text("event.to", to, MAX_LABEL_BYTES, false)?;
                 validate_text("event.reason", reason, MAX_EVENT_TEXT_BYTES, false)?;
             }
             Self::ToolStarted { tool_call_id } => {
@@ -2655,6 +2691,15 @@ mod tests {
                     operation_sha256: digest(),
                     decision: PermissionDecision::AllowOnce,
                     decided_by: client(),
+                },
+            ),
+            (
+                "recovery_attempted",
+                RunEvent::RecoveryAttempted {
+                    kind: RecoveryKind::AlternateTarget,
+                    from: "OpenAI · gpt".to_string(),
+                    to: "OpenRouter · free".to_string(),
+                    reason: "503 Service Unavailable".to_string(),
                 },
             ),
             (

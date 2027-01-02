@@ -15,19 +15,66 @@
       <button id="newChat" data-text="newChat" hidden></button>
     </header>
     <p id="missing" data-text="missing" hidden></p>
+    <section id="tabSession">
+      <span id="sessionStatus" role="status"></span>
+      <button id="attach" type="button"></button>
+      <button id="detach" type="button" data-text="disconnectTab" hidden></button>
+      <ul id="tabs" hidden></ul>
+    </section>
     <main id="messages" tabindex="-1">
       <p id="empty" class="hint" data-text="panelEmpty"></p>
+      <button id="goOn" type="button" hidden></button>
     </main>
+    <section id="workflow" hidden>
+      <p id="recordingNow" role="status" data-text="recordingNow"></p>
+      <ol id="recorded"></ol>
+      <div class="buttons"><button id="stopRecording" type="button" class="primary" data-text="stopRecording"></button></div>
+      <form id="keep" hidden>
+        <label for="taskName" data-text="taskName"></label>
+        <input id="taskName" maxlength="60" autocomplete="off">
+        <label for="when" data-text="taskWhen"></label>
+        <div class="code">
+          <select id="when">
+            <option value="" data-text="whenAsked"></option>
+            <option value="daily" data-text="whenDaily"></option>
+            <option value="weekdays" data-text="whenWeekdays"></option>
+            <option value="weekly" data-text="whenWeekly"></option>
+          </select>
+          <input id="at" type="time" value="09:00" hidden>
+        </div>
+        <div class="buttons">
+          <button id="discard" type="button" data-text="discard"></button>
+          <button id="save" class="primary" data-text="saveTask"></button>
+        </div>
+      </form>
+    </section>
     <section id="asks" hidden>
-      <p data-text="asksInApp"></p>
+      <p id="question"></p>
+      <p id="asksInApp" class="hint" data-text="asksInApp"></p>
+      <div id="answers" class="buttons" hidden>
+        <button id="deny" type="button" data-text="deny"></button>
+        <button id="allowForRun" type="button" data-text="allowForAnswer"></button>
+        <button id="allowOnce" type="button" class="primary" data-text="allowOnce"></button>
+      </div>
       <div class="buttons"><button id="answerInApp" class="primary" data-text="openInApp"></button></div>
+      <form id="pair" hidden>
+        <label for="code" data-text="pairLabel"></label>
+        <span class="hint" data-text="pairHint"></span>
+        <div class="code"><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"><button data-text="pairButton"></button></div>
+      </form>
     </section>
     <form id="write">
       <p id="working" role="status" class="hint"></p>
+      <p id="saved" role="status" class="hint"></p>
       <p id="wrong" role="alert"></p>
       <label class="page"><input id="withPage" type="checkbox"><span id="pageText"></span></label>
       <textarea id="text" rows="3" autofocus></textarea>
+      <div class="choice" id="choice" hidden>
+        <select id="model"></select>
+        <select id="effort" hidden></select>
+      </div>
       <div class="buttons">
+        <button id="record" type="button" data-text="record" hidden></button>
         <button id="stop" type="button" data-text="stop" hidden></button>
         <button id="send" class="primary" data-text="send"></button>
       </div>

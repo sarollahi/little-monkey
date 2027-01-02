@@ -38,6 +38,7 @@ import ChatWindow from "./ChatWindow";
 import ChatSessionList from "./ChatSessionList";
 import { hasDraft } from "../../lib/composerDrafts";
 import { startQuickEntry } from "../../lib/quickEntry";
+import { useModelStore } from "../../store/modelStore";
 import { useMessageQueueStore } from "../../store/messageQueueStore";
 import { useSessionStore } from "../../store/sessionStore";
 
@@ -72,6 +73,39 @@ async function send(text: string) {
   fireEvent.change(box(), { target: { value: text } });
   await act(async () => { fireEvent.keyDown(box(), { key: "Enter" }); });
 }
+
+describe("sending while a local model loads", () => {
+  const initial = useModelStore.getState();
+  beforeEach(async () => {
+    useModelStore.setState({
+      activeProvider: "local", llamaStatus: "starting",
+      active: { id: "local", name: "Local", repo: "r", file: "f", size_gb: 1,
+        tool_calling: true, installed: true, path: "/local.gguf", is_external: false, kind: "chat" },
+    });
+    await open();
+  });
+  afterEach(() => { act(() => useModelStore.setState(initial)); });
+
+  it("accepts a prompt immediately and sends it once when ready", async () => {
+    await send("hello");
+    expect(queued()).toEqual(["hello"]);
+    expect(tauri.run).not.toHaveBeenCalled();
+    act(() => useModelStore.setState({ llamaStatus: "ready" }));
+    await waitFor(() => expect(tauri.run).toHaveBeenCalledTimes(1));
+    expect(queued()).toEqual([]);
+  });
+
+  it.each(["error", "provider"] as const)("pauses on %s and never forwards the draft", async (reason) => {
+    await send("local only");
+    await act(async () => {
+      if (reason === "error") useModelStore.setState({ llamaStatus: "error" });
+      else useModelStore.setState({ activeProvider: "provider" });
+      useModelStore.setState({ llamaStatus: "ready" });
+    });
+    expect(queued()).toEqual(["local only"]);
+    expect(tauri.run).not.toHaveBeenCalled();
+  });
+});
 
 describe("starting in a new worktree", () => {
   const invoked = vi.mocked(invoke);

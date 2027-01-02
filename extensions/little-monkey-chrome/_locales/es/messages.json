@@ -9,7 +9,7 @@
     "message": "Sin conexión"
   },
   "missing": {
-    "message": "No se encontró Little Monkey en este ordenador. Abre la aplicación y configura Chrome en Ajustes → Chrome."
+    "message": "No se encontró Little Monkey en este ordenador. Abre la aplicación y configura tu navegador en Ajustes → Extensión del navegador."
   },
   "wanted": {
     "message": "El agente pide usar $SITE$. Actuaría allí en tu nombre, con tu sesión iniciada.",
@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "Actúa allí en tu nombre, con tu sesión iniciada. La aplicación te sigue preguntando por sus pasos."
   },
+  "allowAll": {
+    "message": "Dejar que el agente use todos los sitios web"
+  },
+  "allowAllHint": {
+    "message": "Así ve qué páginas tienes abiertas, sin preguntar por cada sitio nuevo. La aplicación te sigue preguntando por sus pasos."
+  },
   "openPanel": {
     "message": "Abrir junto a la página"
   },
@@ -94,5 +100,285 @@
   },
   "pageChanged": {
     "message": "La página ha cambiado. Comprueba qué se envía y vuelve a enviar."
+  },
+  "connectTab": {
+    "message": "Conectar esta pestaña"
+  },
+  "disconnectTab": {
+    "message": "Desconectar"
+  },
+  "tabConnected": {
+    "message": "Conectada: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "La pestaña conectada se cerró o muestra un sitio que no has permitido."
+  },
+  "noTab": {
+    "message": "Ninguna pestaña conectada"
+  },
+  "connectHint": {
+    "message": "Para conectar una página web, haz clic primero en el icono de Little Monkey en ella."
+  },
+  "siteDeclined": {
+    "message": "La pestaña no se conectó porque no permitiste su sitio."
+  },
+  "panelHint": {
+    "message": "Allí el agente trabaja en esta pestaña y ve lo que cambia. La pregunta de abajo solo lleva el texto de la página."
+  },
+  "model": {
+    "message": "Modelo"
+  },
+  "onThisComputer": {
+    "message": "en este equipo"
+  },
+  "inTheCloud": {
+    "message": "en la nube"
+  },
+  "chooseModel": {
+    "message": "Elige un modelo"
+  },
+  "sameAsApp": {
+    "message": "El mismo que la app: $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "noModel": {
+    "message": "Aún no hay ningún modelo. Añade uno en Little Monkey."
+  },
+  "effort": {
+    "message": "Cuánto razona"
+  },
+  "effortDefault": {
+    "message": "Predeterminado"
+  },
+  "effortLow": {
+    "message": "Ligero"
+  },
+  "effortMedium": {
+    "message": "Medio"
+  },
+  "effortHigh": {
+    "message": "Alto"
+  },
+  "effortExtra": {
+    "message": "Muy alto"
+  },
+  "effortMost": {
+    "message": "Máximo"
+  },
+  "connectAlso": {
+    "message": "Conectar también esta pestaña"
+  },
+  "disconnectOne": {
+    "message": "Desconectar $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ pestañas conectadas",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepTabs": {
+    "message": "Mira las pestañas"
+  },
+  "stepOpen": {
+    "message": "Abre una página"
+  },
+  "stepRead": {
+    "message": "Lee la página"
+  },
+  "stepClick": {
+    "message": "Hace clic"
+  },
+  "stepType": {
+    "message": "Rellena un campo"
+  },
+  "stepScroll": {
+    "message": "Se desplaza"
+  },
+  "stepUpload": {
+    "message": "Envía archivos a la página"
+  },
+  "stepLook": {
+    "message": "Toma una imagen de la página"
+  },
+  "stepHover": {
+    "message": "Señala algo"
+  },
+  "stepDrag": {
+    "message": "Arrastra algo"
+  },
+  "stepPress": {
+    "message": "Pulsa una tecla"
+  },
+  "stepConsole": {
+    "message": "Lee la consola de la página"
+  },
+  "stepNetwork": {
+    "message": "Mira qué carga la página"
+  },
+  "stepRunning": {
+    "message": "En curso"
+  },
+  "stepDone": {
+    "message": "Hecho"
+  },
+  "stepFailed": {
+    "message": "No funcionó"
+  },
+  "deny": {
+    "message": "No permitir"
+  },
+  "allowForAnswer": {
+    "message": "Permitir en esta respuesta"
+  },
+  "allowOnce": {
+    "message": "Permitir una vez"
+  },
+  "pairLabel": {
+    "message": "Responder aquí a estas preguntas"
+  },
+  "pairHint": {
+    "message": "En Little Monkey, elige Ajustes → Extensión del navegador → Mostrar código y escribe aquí el código. Solo se hace una vez."
+  },
+  "pairButton": {
+    "message": "Vincular"
+  },
+  "pairFailed": {
+    "message": "No funcionó. Comprueba el código o muestra uno nuevo en Little Monkey."
+  },
+  "pairAgain": {
+    "message": "Little Monkey ya no reconoce este navegador. Vincúlalo de nuevo para responder aquí."
+  },
+  "goOn": {
+    "message": "Continuar con «$TITLE$»",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepDownload": {
+    "message": "Guarda un archivo en el proyecto"
+  },
+  "stepScreenshot": {
+    "message": "Guarda una imagen de la página en el proyecto"
+  },
+  "record": {
+    "message": "Grabar pasos"
+  },
+  "recordingNow": {
+    "message": "Haz ahora los pasos en la página. No se graban contraseñas ni números de tarjeta."
+  },
+  "stopRecording": {
+    "message": "Terminar"
+  },
+  "taskName": {
+    "message": "Nombre de la tarea"
+  },
+  "taskWhen": {
+    "message": "Cuándo la hace el agente"
+  },
+  "whenAsked": {
+    "message": "Cuando yo lo pida"
+  },
+  "whenDaily": {
+    "message": "Todos los días"
+  },
+  "whenWeekdays": {
+    "message": "De lunes a viernes"
+  },
+  "whenWeekly": {
+    "message": "Cada semana este día"
+  },
+  "discard": {
+    "message": "Descartar"
+  },
+  "saveTask": {
+    "message": "Guardar"
+  },
+  "saved": {
+    "message": "Guardada. Está en Little Monkey, entre tus tareas."
+  },
+  "savedOff": {
+    "message": "Guardada. Su programación está desactivada porque este navegador no está vinculado. Actívala en Little Monkey."
+  },
+  "dropStep": {
+    "message": "Quitar: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "Abrir $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "Hacer clic en «$NAME$»",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "Escribir «$TEXT$» en $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "Tú rellenas $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "Elegir «$TEXT$» en $NAME$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Pulsar Intro"
+  },
+  "aField": {
+    "message": "un campo"
+  },
+  "aList": {
+    "message": "una lista"
   }
 }

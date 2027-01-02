@@ -66,6 +66,10 @@ fn kind_of_step(tool: &str, kind: &str) -> String {
     format!("{tool}:{kind}")
 }
 
+/// These run code of any kind, whose reach is too large to allow all of it off the
+/// back of one yes. Same rule as the GUI's `NO_SESSION_REMEMBER`.
+const ASKED_EACH_TIME: [&str; 2] = ["run_shell", "run_tests"];
+
 /// A page can call its button anything, at any length.
 pub const MAX_QUESTION_CHARS: usize = 800;
 
@@ -363,15 +367,12 @@ impl TerminalPermissions {
             .await
     }
 
-    /// `run_shell` is never remembered for the session — its blast radius
-    /// (arbitrary shell execution) is too large to silently pre-authorize off the
-    /// back of a single approval. Same rule as the GUI's `NO_SESSION_REMEMBER`.
     fn is_allowed_for_run(&self, tool: &str, remembered: &str) -> bool {
-        tool != "run_shell" && self.session_allow.contains(remembered)
+        !ASKED_EACH_TIME.contains(&tool) && self.session_allow.contains(remembered)
     }
 
     fn allow_for_run(&mut self, tool: &str, remembered: &str) {
-        if tool != "run_shell" {
+        if !ASKED_EACH_TIME.contains(&tool) {
             self.session_allow.insert(remembered.to_string());
         }
     }
@@ -452,7 +453,7 @@ impl TerminalPermissions {
         } else {
             println!("\n--- Permission requested: {tool} ---\n{detail}\n");
         }
-        let remember_hint = if tool == "run_shell" {
+        let remember_hint = if ASKED_EACH_TIME.contains(&tool) {
             ""
         } else {
             " / [s]ession"
@@ -469,7 +470,7 @@ impl TerminalPermissions {
 
         let (result, decision) = match answer.as_str() {
             "y" | "yes" => (Ok(()), PermissionDecision::AllowOnce),
-            "s" | "session" if tool != "run_shell" => {
+            "s" | "session" if !ASKED_EACH_TIME.contains(&tool) => {
                 self.allow_for_run(tool, remembered);
                 (Ok(()), PermissionDecision::AllowForRun)
             }
@@ -926,8 +927,10 @@ mod tests {
         assert!(!permissions.is_allowed_for_run("chrome_browser", &act));
         assert!(!permissions.is_allowed_for_run("chrome_browser", "chrome_browser"));
 
-        permissions.allow_for_run("run_shell", "run_shell");
-        assert!(!permissions.is_allowed_for_run("run_shell", "run_shell"));
+        for tool in ["run_shell", "run_tests"] {
+            permissions.allow_for_run(tool, tool);
+            assert!(!permissions.is_allowed_for_run(tool, tool));
+        }
     }
 
     #[test]

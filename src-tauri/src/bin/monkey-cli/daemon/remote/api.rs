@@ -2180,7 +2180,7 @@ impl RemoteApi {
             .parent()
             .ok_or_else(|| internal("Daemon root has no app-data parent"))?
             .to_path_buf();
-        let service = little_monkey_lib::m4_runtime::production_workflow_service(&app_data)
+        let service = little_monkey_lib::m4_runtime::production_workflow_service(&app_data, Default::default())
             .map_err(internal)?;
         let definitions = service.list().map_err(internal)?;
         let last_runs = self
@@ -2227,7 +2227,7 @@ impl RemoteApi {
             .parent()
             .ok_or_else(|| internal("Daemon root has no app-data parent"))?
             .to_path_buf();
-        let service = little_monkey_lib::m4_runtime::production_workflow_service(&app_data)
+        let service = little_monkey_lib::m4_runtime::production_workflow_service(&app_data, Default::default())
             .map_err(internal)?;
         let definition = service
             .load(workflow_id)

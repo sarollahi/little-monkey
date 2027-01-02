@@ -25,6 +25,9 @@ use crate::context_cache::{
 use crate::m3_production::M3CatalogSourceConfig;
 use crate::m3_runtime_hub::M3ComponentKind;
 use crate::m3_runtime_hub::{
+    unusable_file_message, M3InstalledFileState, M3RemoveComponentVersionRequest,
+};
+use crate::m3_runtime_hub::{
     M3ActivateComponentVersionRequest, M3ActivateModelVersionRequest, M3ApiCaller,
     M3ApiDispatchRequest, M3ApiDispatchResponse, M3CancelInferenceRequest, M3CatalogMatch,
     M3CleanupReport, M3CompatibilityMatrixReport, M3ComponentCatalogEntry, M3ComponentHub,
@@ -1579,6 +1582,12 @@ pub async fn quantization_convert_installed_model(
         .ok_or_else(|| {
             format!("no installed version '{target_version_key}' for asset '{asset_id}'")
         })?;
+    if version.file_state != M3InstalledFileState::Ready {
+        return Err(unusable_file_message(
+            &model.display_name,
+            version.file_state,
+        ));
+    }
 
     let workbench = state.workbench.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1923,6 +1932,28 @@ pub async fn m3_component_activate_version(
         .activate_component_version(&request, &context)
         .await;
     finish(&state, &operation_id, result).await
+}
+
+/// Removes an installed version whose file is missing or damaged.
+///
+/// Studio's library names the file of a tool, so a tool whose file this was leaves
+/// the library as well.
+#[tauri::command]
+pub async fn m3_component_remove_version(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, M3CommandState>,
+    studio: tauri::State<'_, crate::AppState>,
+    operation_id: String,
+    timeout_ms: Option<u64>,
+    request: M3RemoveComponentVersionRequest,
+) -> Result<(), String> {
+    let context = state.begin_operation(&operation_id, timeout_ms)?;
+    let result = state
+        .component_hub
+        .remove_broken_component_version(&request, &context)
+        .await;
+    let artifact = finish(&state, &operation_id, result).await?;
+    crate::generation_commands::forget_studio_tool_at(&app, &studio, &artifact).await
 }
 
 // -------------------------------------------------------------------------

@@ -4,7 +4,9 @@
  * the budget is checked against.
  */
 import type { ContextSnapshotWire, ModelTargetSnapshotWire, RunRecord, UsageSnapshotWire } from "./runProtocol";
+import { modelTargetToRunWire } from "./durableRun";
 import { localModelTargetKey, ollamaModelTargetKey, providerModelTargetKey } from "./modelTargets";
+import { currentTargetInventory } from "./targetRouting";
 import { useModelStore } from "../store/modelStore";
 import { useSessionStore } from "../store/sessionStore";
 import { useUsageHistoryStore } from "../store/usageHistoryStore";
@@ -37,6 +39,15 @@ function billedModel(target: ModelTargetSnapshotWire): { key: string; label: str
   return { key: localModelTargetKey(id), label: name, metered: false };
 }
 
+/** The model that a run's record calls `name`. Its price is unknown once it is
+ * no longer set up. */
+function takeoverModel(name: string): ReturnType<typeof billedModel> {
+  const target = currentTargetInventory().targets
+    .map(modelTargetToRunWire)
+    .find(({ kind, label }) => kind === "provider" && label === name);
+  return target ? billedModel(target) : { key: name, label: name, metered: true };
+}
+
 /**
  * Adds what is new in `total`, which counts from the start of the run.
  *
@@ -44,7 +55,7 @@ function billedModel(target: ModelTargetSnapshotWire): { key: string; label: str
  * first event when the app restarts or its message is rebuilt, so a counter
  * kept next to the replay would charge it again.
  */
-export function recordRunUsage(sessionId: string, run: RunRecord, total: UsageSnapshotWire, atMs: number): void {
+export function recordRunUsage(sessionId: string, run: RunRecord, total: UsageSnapshotWire, atMs: number, takenOverBy?: string): void {
   const { run_id: runId, target, workspace } = run.spec;
   const costs = useCostControlStore.getState();
   let promptTokens = total.input_tokens;
@@ -59,7 +70,7 @@ export function recordRunUsage(sessionId: string, run: RunRecord, total: UsageSn
   if (promptTokens + completionTokens === 0) return;
 
   const usage = { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
-  const { key, label, metered } = billedModel(target);
+  const { key, label, metered } = takenOverBy ? takeoverModel(takenOverBy) : billedModel(target);
   costs.recordUsage({
     occurredAtMs: atMs,
     targetKey: key,

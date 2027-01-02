@@ -1984,7 +1984,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bind_for_falls_back_only_when_registration_mode_allows_it() {
+    async fn bind_for_takes_the_preferred_port_when_it_is_free() {
         let server_id = "port-fallback-probe";
         let base_url = "https://mcp.example.com/mcp";
         let expected = preferred_redirect_uri(server_id, base_url);
@@ -2025,11 +2025,12 @@ mod tests {
                 // commit.
                 Err(error) => {
                     eprintln!(
-                        "SKIPPED (the preferred-port assertion only): \
+                        "SKIPPED (the preferred-port assertion): \
                          127.0.0.1:{preferred_port} cannot be bound on this host ({error}) — it \
                          is either already in use or inside a reserved port range; on Windows, \
-                         check `netsh int ipv4 show excludedportrange tcp`. The \
-                         ephemeral-fallback and RequirePreferred assertions below still run."
+                         check `netsh int ipv4 show excludedportrange tcp`. \
+                         `bind_for_falls_back_only_when_registration_mode_allows_it` does not \
+                         need this port and still runs."
                     );
                     preferred_is_bindable = false;
                 }
@@ -2057,6 +2058,31 @@ mod tests {
                  free moments earlier — that is a preference bug, not a race"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn bind_for_falls_back_only_when_registration_mode_allows_it() {
+        let base_url = "https://mcp.example.com/mcp";
+
+        // Everything asserted here is about a port that is taken, so this test
+        // takes it itself and holds it to the end. A bind that failed a moment
+        // ago does not show that: another test may have held the port and let
+        // go of it since, and then `bind_for` is right to claim it. Which
+        // server id is used does not matter, so one whose port is in use or
+        // reserved on this host is passed over for the next.
+        let mut held = None;
+        for attempt in 0..64 {
+            let server_id = format!("port-held-probe-{attempt}");
+            let port = loopback_port_for(&server_id);
+            if let Ok(holder) = TcpListener::bind(("127.0.0.1", port)).await {
+                held = Some((server_id, holder));
+                break;
+            }
+        }
+        let (server_id, holder) =
+            held.expect("none of 64 ports spread over the dynamic range could be bound");
+        let server_id = server_id.as_str();
+        let expected = preferred_redirect_uri(server_id, base_url);
 
         // CIMD/DCR learns the URI used for this attempt, so falling back is
         // safe when no manual registration exists.
@@ -2071,7 +2097,7 @@ mod tests {
         assert!(fallback.redirect_uri.starts_with("http://127.0.0.1:"));
 
         // A manually registered client must not silently substitute an
-        // unregistered port. Keep the first listener alive to hold it.
+        // unregistered port.
         let error =
             LoopbackListener::bind_for(server_id, base_url, LoopbackPortPolicy::RequirePreferred)
                 .await
@@ -2082,6 +2108,7 @@ mod tests {
             error.contains("Close the process using that port"),
             "the error must tell the user how to recover: {error}"
         );
+        drop(holder);
     }
 
     #[tokio::test]

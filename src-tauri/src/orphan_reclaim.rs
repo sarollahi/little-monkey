@@ -498,11 +498,26 @@ pub fn reclaim_orphaned_native_trees(
         {
             continue;
         }
+        if record.kind != ProcessKind::BackgroundShell
+            && belongs_to_another_running_program(table, &record)
+        {
+            continue;
+        }
         if let Some(closed) = settle(table, &record, reason, now_ms) {
             uncertain.push(closed);
         }
     }
     Ok(uncertain)
+}
+
+/// Whether the resident runner or a `monkey` command runs this and is still there. It
+/// waits for the process and ends it itself.
+fn belongs_to_another_running_program(table: &ProcessTable<'_>, record: &ProcessRecord) -> bool {
+    match table.host(&record.process_id) {
+        Ok(host) => host.is_some_and(|host| host.pid != std::process::id() && host.is_running()),
+        // Left for the next start. What was ended by mistake does not come back.
+        Err(_) => true,
+    }
 }
 
 /// [`reclaim_orphaned_native_trees`] for one row, if it is still live.
@@ -815,6 +830,57 @@ mod tests {
         // have killed the test runner.
         let _ = reclaim(&record, &RecordedOwnership::none());
         assert!(crate::os_signal::process_is_alive(pid));
+    }
+
+    /// The resident runner and `monkey` run commands too, and the app can start meanwhile.
+    #[test]
+    fn a_command_is_only_ended_when_the_program_that_runs_it_is_gone() {
+        use crate::process_table::ProcessProjection;
+
+        let ledger = crate::run_ledger::RunLedger::open_in_memory().unwrap();
+        let table = ledger.process_table();
+        let mut program = sleeping_child();
+        let mut commands = Vec::new();
+        for kind in [
+            ProcessKind::ForegroundShell,
+            ProcessKind::VerifyCommand,
+            ProcessKind::HookCommand,
+            ProcessKind::SandboxRun,
+        ] {
+            let command = sleeping_child();
+            let row = ProcessProjection::new(kind, "command", ProcessState::Running)
+                .with_native_identity(ProcessIdentity::of(command.id()));
+            let (row, _) = table.reconcile(&row, 1).unwrap();
+            assert_eq!(
+                table.host(&row.process_id).unwrap(),
+                ProcessIdentity::of(std::process::id()),
+                "a row names the program that creates it"
+            );
+            table.set_host(
+                &row.process_id,
+                ProcessIdentity::of(program.id()).expect("the program runs"),
+            );
+            commands.push((command, row.process_id));
+        }
+        let ids: Vec<_> = commands.iter().map(|(_, id)| id.clone()).collect();
+        let live = || {
+            let rows = ids.iter().map(|id| table.get(id).unwrap().unwrap());
+            rows.filter(ProcessRecord::is_live).count()
+        };
+
+        reclaim_orphaned_native_trees(&table, "restart", 2).unwrap();
+        let left_alone = live();
+        // Ended before anything is checked, so that a failure leaves nothing behind.
+        program.kill().unwrap();
+        program.wait().unwrap();
+        reclaim_orphaned_native_trees(&table, "restart", 3).unwrap();
+        let live_without_it = live();
+        for (command, _) in &mut commands {
+            let _ = command.kill();
+            let _ = command.wait();
+        }
+        assert_eq!(left_alone, 4);
+        assert_eq!(live_without_it, 0);
     }
 
     // --- Durable supervised ownership -----------------------------------------

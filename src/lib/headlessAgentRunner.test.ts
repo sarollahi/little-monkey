@@ -15,10 +15,21 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./agentLoop', () => ({
   resolveTarget: (...args: unknown[]) => mocks.resolveTarget(...args),
-  snapshotForResolvedTarget: (...args: unknown[]) => mocks.snapshotForResolvedTarget(...args),
+}));
+
+vi.mock('./targetRouting', () => ({
+  assertRoutingSensitivity: () => {},
+  backgroundTarget: (target: unknown) => ({ target, decision: null }),
+  snapshotForBackgroundRun: (...args: unknown[]) => mocks.snapshotForResolvedTarget(...args),
+}));
+
+vi.mock('./localHold', () => ({
+  localModelOf: () => null,
+  withLocalModel: (_path: string | null, run: () => Promise<unknown>) => run(),
 }));
 
 vi.mock('../store/modelStore', () => ({
+  useModelStore: { getState: () => ({ active: null, servedLocal: {} }) },
   effortForTarget: (...args: unknown[]) => mocks.effortForTarget(...args),
 }));
 

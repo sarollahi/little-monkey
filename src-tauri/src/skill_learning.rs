@@ -970,14 +970,15 @@ impl RunEvidence {
         !self.changed_files.is_empty()
     }
 
-    /// The run ran a shell command, whose effects no checkpoint captures.
+    /// The run ran a shell command or the project's tests, whose effects no checkpoint
+    /// captures.
     ///
     /// Every outcome counts, not only success: a command that failed may
     /// still have written something before it did.
     pub fn used_shell(&self) -> bool {
         self.tool_calls
             .iter()
-            .any(|call| call.tool_name == "run_shell")
+            .any(|call| matches!(call.tool_name.as_str(), "run_shell" | "run_tests"))
     }
 
     /// How the run itself ended, from its own terminal event.
@@ -4817,15 +4818,23 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "search_docs",
     "search_chats",
     "read_chat",
+    "list_runs",
+    "read_run",
+    "wait_for_run",
+    "read_run_artifact",
+    "list_mcp_servers",
     "present_plan",
     "read_skill_resource",
     "skill",
+    "list_tests",
+    "read_test_run",
 ];
 
 /// Why a tool needs a human before a skill that names it can install itself.
 fn sensitive_capability(tool: &str) -> Option<&'static str> {
     match tool {
         "run_shell" => Some("runs shell commands"),
+        "run_tests" => Some("runs the project's code"),
         "write_file" | "edit_file" => Some("writes files"),
         "git_commit" => Some("mutates the repository"),
         "web_fetch" | "web_search" => Some("reaches the network"),

@@ -78,6 +78,12 @@ pub fn base_data_dir() -> Option<PathBuf> {
     Some(dirs::data_dir()?.join(APP_IDENTIFIER))
 }
 
+/// The app's cache directory, e.g. `~/.cache/com.littlemonkey.app` on Linux. It is
+/// the one Tauri reports, and all profiles share it.
+pub fn cache_dir() -> Option<PathBuf> {
+    Some(dirs::cache_dir()?.join(APP_IDENTIFIER))
+}
+
 /// The active profile's data directory (K23). Callers join their own file or
 /// subdirectory name onto this and create any subdirectory themselves — this
 /// function only resolves the shared prefix, exactly like every one of the

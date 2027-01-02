@@ -64,6 +64,7 @@ use crate::run_protocol::{
     PermissionPolicySnapshot, RootAccess, RootGrant, RunBudgets, RunEvent, RunKind, RunSpec,
     ToolPolicyDecision, UsageSnapshot, WorkspaceContext, RUN_PROTOCOL_SCHEMA_VERSION,
 };
+use crate::running_commands::{RunningCommand, APP_CLOSED};
 use crate::{permissions, workspace, AppState};
 
 const SANDBOX_RUNS_DIR: &str = "sandbox-runs";
@@ -1010,6 +1011,26 @@ fn insert_existing_read_root(
     }
 }
 
+/// What a program from Homebrew needs of `prefix`, where Homebrew installs to. Its
+/// PATH entries are mostly symlinks into Cellar/opt. Permit only
+/// executable/library/share roots, never the `etc` or `var` trees.
+///
+/// The one exception is the configuration of OpenSSL, as a file and not with the folder
+/// it is in, where private keys may be too. When it exists but cannot be read, Node ends
+/// before it runs anything. Each version of OpenSSL has a folder of its own.
+fn homebrew_read_roots(prefix: &Path) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = ["bin", "sbin", "Cellar", "opt", "lib", "share"]
+        .map(|child| prefix.join(child))
+        .into();
+    let etc = fs::read_dir(prefix.join("etc"));
+    for entry in etc.into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("openssl") {
+            roots.push(entry.path().join("openssl.cnf"));
+        }
+    }
+    roots
+}
+
 /// The read boundary for one platform, given that platform's system roots
 /// ([`MACOS_SYSTEM_READ_ROOTS`] or [`LINUX_SYSTEM_READ_ROOTS`]).
 ///
@@ -1039,13 +1060,9 @@ fn readable_roots(
         .collect();
     candidates.extend(path_entries.iter().cloned());
 
-    // Homebrew's PATH entries are mostly symlinks into Cellar/opt. Permit
-    // only executable/library/share roots, never its `etc` or `var` trees.
     for prefix in [Path::new("/opt/homebrew"), Path::new("/usr/local")] {
         if path_entries.iter().any(|entry| entry.starts_with(prefix)) {
-            for child in ["bin", "sbin", "Cellar", "opt", "lib", "share"] {
-                candidates.push(prefix.join(child));
-            }
+            candidates.extend(homebrew_read_roots(prefix));
         }
     }
 
@@ -1456,6 +1473,7 @@ pub async fn execute_in_sandbox(
     // `None` in `monkey-cli` and in this module's own tests, which have no
     // ledger: a missing row never refuses a run.
     mut execution: Option<crate::bounded_execution::BoundedExecution>,
+    running: &RunningCommand<'_>,
 ) -> io::Result<SandboxExecOutcome> {
     let sandbox_root = plain_canonical(sandbox_root)?;
     let workspace_dir = plain_canonical(workspace_dir)?;
@@ -1616,9 +1634,9 @@ pub async fn execute_in_sandbox(
         // Supervised, so the run gets what every other platform already had: the
         // identity the attach verified, the containment on the row, and a sample
         // on every tick rather than one final number.
-        let output = {
+        let (output, app_quits) = {
             let mut observer = execution.as_mut();
-            crate::sandbox_windows::run_confined_supervised(
+            let run = crate::sandbox_windows::run_confined_supervised(
                 container.as_ref(),
                 &job,
                 shell_command,
@@ -1638,9 +1656,27 @@ pub async fn execute_in_sandbox(
                         None => execution.running(controller),
                     }
                 },
-            )
-            .await
+            );
+            tokio::pin!(run);
+            let output = running.until_app_quits(&mut run).await;
+            match output {
+                Some(output) => (output, false),
+                None => {
+                    job.terminate();
+                    // Not dropped: a thread of it still waits for the process.
+                    (run.await, true)
+                }
+            }
         };
+        if app_quits {
+            if let Some(execution) = execution.take() {
+                execution.exited(
+                    crate::process_table::ProcessExit::cancelled(APP_CLOSED),
+                    None,
+                );
+            }
+            return Err(io::Error::other(APP_CLOSED));
+        }
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let output = match output {
             Ok(output) => output,
@@ -1853,18 +1889,29 @@ pub async fn execute_in_sandbox(
         };
 
         let observer = execution.as_ref();
-        let supervised = crate::resource_control::run_under_observed(
-            &mut controller,
-            capture,
-            // Every tick, so the panel shows what a running sandboxed command is
-            // holding rather than only what it held once it was over.
-            |sample| {
-                if let Some(execution) = observer {
-                    execution.sampled(sample);
-                }
-            },
-        )
-        .await;
+        let supervised = running
+            .until_app_quits(crate::resource_control::run_under_observed(
+                &mut controller,
+                capture,
+                // Every tick, so the panel shows what a running sandboxed command is
+                // holding rather than only what it held once it was over.
+                |sample| {
+                    if let Some(execution) = observer {
+                        execution.sampled(sample);
+                    }
+                },
+            ))
+            .await;
+        let Some(supervised) = supervised else {
+            let _ = controller.terminate_tree();
+            if let Some(execution) = execution.take() {
+                execution.exited(
+                    crate::process_table::ProcessExit::cancelled(APP_CLOSED),
+                    None,
+                );
+            }
+            return Err(io::Error::other(APP_CLOSED));
+        };
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let supervised = match supervised {
@@ -2402,6 +2449,7 @@ async fn run_sandboxed_body(
     .map_err(|error| error.to_string())?;
     execution.set_parent(crate::process_table::ProcessKind::WorkflowRun, run_id);
 
+    let running = state.running_commands.begin().await;
     let outcome = execute_in_sandbox(
         sandbox_root,
         workspace_dir,
@@ -2412,9 +2460,12 @@ async fn run_sandboxed_body(
         request.allow_network,
         &request.approved_env,
         Some(execution),
+        &running,
     )
-    .await
-    .map_err(|error| format!("Failed to execute the sandboxed command: {error}"))?;
+    .await;
+    running.finish().await;
+    let outcome =
+        outcome.map_err(|error| format!("Failed to execute the sandboxed command: {error}"))?;
 
     let store = crate::artifact_commands::store_for(app, state)?;
     let stdout_blob = store
@@ -3314,6 +3365,9 @@ mod tests {
             false,
             &[],
             None,
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("command executes");
@@ -3376,6 +3430,9 @@ mod tests {
                 )
                 .expect("the in-memory ledger admits the row"),
             ),
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("the sandbox launches");
@@ -3447,6 +3504,9 @@ mod tests {
                 false,
                 &[],
                 Some(execution),
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await;
         }
@@ -3454,6 +3514,62 @@ mod tests {
             !marker.exists(),
             "the sandboxed command executed even though its process row could not be created"
         );
+
+        let _ = fs::remove_dir_all(&sandbox_root);
+        let _ = fs::remove_dir_all(&real_workspace);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_app_ends_a_sandbox_run_with_its_children() {
+        let sandbox_root = temp_dir("sandbox-app-closed");
+        let workspace_dir = sandbox_root.join("workspace");
+        fs::create_dir_all(&workspace_dir).expect("create sandbox workspace");
+        let real_workspace = temp_dir("sandbox-app-closed-real");
+        let projector = crate::test_support::RecordingProjector::shared();
+        let commands = std::sync::Arc::new(crate::running_commands::RunningCommands::default());
+        let timeout = Duration::from_secs(60);
+        // `ping` needs the network, which this has not got on Windows.
+        let command = if cfg!(windows) {
+            "cmd /C for /L %i in (1,0,2) do @rem".to_string()
+        } else {
+            crate::running_commands::tests::command_with_children()
+        };
+        let execution = crate::bounded_execution::BoundedExecution::admit(
+            projector.clone(),
+            ProcessKind::SandboxRun,
+            Some(workspace_dir.to_string_lossy().into_owned()),
+            sandbox_run_limits(timeout).to_process_limits(),
+        )
+        .expect("the in-memory ledger admits the row");
+
+        let run = {
+            let (commands, sandbox_root, real_workspace) = (
+                commands.clone(),
+                sandbox_root.clone(),
+                real_workspace.clone(),
+            );
+            tokio::spawn(async move {
+                let running = commands.begin().await;
+                let _ = execute_in_sandbox(
+                    &sandbox_root,
+                    &workspace_dir,
+                    &real_workspace,
+                    &sandbox_root.join("run.sb"),
+                    &command,
+                    timeout,
+                    false,
+                    &[],
+                    Some(execution),
+                    &running,
+                )
+                .await;
+                running.finish().await;
+            })
+        };
+        crate::running_commands::tests::check_that_closing_the_app_ends(&commands, run, || {
+            projector.rows(ProcessKind::SandboxRun).pop()
+        })
+        .await;
 
         let _ = fs::remove_dir_all(&sandbox_root);
         let _ = fs::remove_dir_all(&real_workspace);
@@ -3490,6 +3606,9 @@ mod tests {
                 )
                 .expect("the in-memory ledger admits the row"),
             ),
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("the sandbox launches");
@@ -3540,6 +3659,9 @@ mod tests {
             false,
             &[],
             None,
+            &crate::running_commands::RunningCommands::default()
+                .begin()
+                .await,
         )
         .await
         .expect("the sandbox launches");
@@ -3677,6 +3799,9 @@ mod tests {
                 allow_network,
                 &[],
                 None,
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await
             .expect("the sandbox launches");
@@ -3861,6 +3986,38 @@ mod tests {
     }
 
     #[test]
+    fn of_homebrews_etc_only_the_configuration_of_openssl_is_readable() {
+        let prefix = temp_dir("homebrew");
+        for file in [
+            "etc/openssl@3/openssl.cnf",
+            "etc/openssl@4/openssl.cnf",
+            "etc/openssl@4/private/server.key",
+            "etc/my.cnf",
+        ] {
+            let file = prefix.join(file);
+            fs::create_dir_all(file.parent().unwrap()).expect("create a folder");
+            fs::write(file, "x").expect("write a file");
+        }
+
+        let etc = prefix.join("etc");
+        let mut opened: Vec<_> = homebrew_read_roots(&prefix)
+            .into_iter()
+            .filter(|root| etc.starts_with(root) || root.starts_with(&etc))
+            .collect();
+        opened.sort();
+        assert_eq!(
+            opened,
+            ["openssl@3", "openssl@4"].map(|version| etc.join(version).join("openssl.cnf"))
+        );
+
+        // No Homebrew, or one without OpenSSL.
+        fs::remove_dir_all(&prefix).expect("remove the fixture");
+        assert!(homebrew_read_roots(&prefix)
+            .iter()
+            .all(|root| !root.starts_with(&etc)));
+    }
+
+    #[test]
     fn live_shell_path_does_not_grant_an_arbitrary_ambient_directory() {
         let fixture = temp_dir("live-shell-path");
         let home = fixture.join("user-home");
@@ -4028,6 +4185,9 @@ mod tests {
                 allow_network,
                 &[],
                 None,
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await
             .expect("the sandbox launches");
@@ -4247,6 +4407,9 @@ mod tests {
                 allow_network,
                 &[],
                 None,
+                &crate::running_commands::RunningCommands::default()
+                    .begin()
+                    .await,
             )
             .await
             .expect("the sandbox launches");

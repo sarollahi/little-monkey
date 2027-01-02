@@ -280,15 +280,15 @@ jobs:
             - **Windows** — `-setup.exe` or `_en-US.msi` (`arm64` or `x64`)
             - **Linux** — `.AppImage`, `.deb`, or `.rpm` (`aarch64`/`arm64` or `amd64`/`x86_64`)
 
-            IDE clients are attached to this release as `little-monkey-vscode-1.0.0.vsix`
-            and `little-monkey-jetbrains-1.0.0.zip`.
+            IDE clients are attached to this release as `little-monkey-vscode-1.0.1.vsix`
+            and `little-monkey-jetbrains-1.0.1.zip`.
 
             The browser extension is attached as `little-monkey-chrome-<version>.zip`, for
             Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on
             macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which loads it
             only until it closes. To keep it, install it from Mozilla's store:
             https://addons.mozilla.org/firefox/addon/browser@little-monkey/
-            The app brings the same files along: **Settings → Chrome** sets them up. Safari has
+            The app brings the same files along: **Settings → Browser extension** sets them up. Safari has
             its extension from the app, so there is no download for it.
 
             Linux installers ship a detached signature. To check one:
@@ -414,7 +414,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           package-manager-cache: false
-          node-version: 20
+          node-version: 24
 
       # Its tests run with those of the app, which the release waits for.
       - name: Package browser extension
@@ -425,20 +425,20 @@ jobs:
         run: |
           npm test
           npx --yes @vscode/vsce@3.6.0 package --no-dependencies \
-            --out "$GITHUB_WORKSPACE/little-monkey-vscode-1.0.0.vsix"
+            --out "$GITHUB_WORKSPACE/little-monkey-vscode-1.0.1.vsix"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Test and package JetBrains plugin
         working-directory: extensions/little-monkey-jetbrains
         run: |
           gradle test buildPlugin --no-daemon
-          cp build/distributions/*.zip "$GITHUB_WORKSPACE/little-monkey-jetbrains-1.0.0.zip"
+          cp build/distributions/*.zip "$GITHUB_WORKSPACE/little-monkey-jetbrains-1.0.1.zip"
 
       - name: Attach extension packages
         env:
@@ -447,8 +447,8 @@ jobs:
           set -euo pipefail
           VERSION="$(jq -r .version src-tauri/tauri.conf.json)"
           gh release upload "$VERSION" \
-            little-monkey-vscode-1.0.0.vsix \
-            little-monkey-jetbrains-1.0.0.zip \
+            little-monkey-vscode-1.0.1.vsix \
+            little-monkey-jetbrains-1.0.1.zip \
             little-monkey-chrome-*.zip \
             little-monkey-firefox-*.zip \
             --clobber
@@ -470,8 +470,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            label: macOS
           - platform: ubuntu-22.04
             label: Linux
           - platform: windows-latest
@@ -635,39 +633,28 @@ jobs:
           fi
           "${attack[@]}"
 
-  # Whether an ordinary Safari takes the extension shows only with the signed and
-  # notarized app, so no pull request can show it. This clicks through Safari's
-  # settings, which another version of Safari may arrange differently: a failure is
-  # reported, and `publish` does not wait for it.
-  safari:
+  install-macos:
+    name: install smoke (macOS)
     needs: release
-    name: try the extension in Safari
-    runs-on: macos-latest
-    timeout-minutes: 20
+    uses: ./.github/workflows/macos-release-check.yml
     permissions:
-      # GitHub requires write access to discover and download draft releases.
       contents: write
+    with:
+      mode: install
+    secrets:
+      MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
 
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          package-manager-cache: false
-          node-version: 24
-
-      - name: Download this release's disk image
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          gh release download "$VERSION" --dir artifacts --pattern "*.dmg"
-
-      - name: Install the app and turn its extension on
-        run: node scripts/try-safari-extension.mjs --artifacts artifacts --confirm-disposable
+  # The Safari trial stays visible, but does not gate publication.
+  safari:
+    name: try the extension in Safari
+    needs: release
+    uses: ./.github/workflows/macos-release-check.yml
+    permissions:
+      contents: write
+    with:
+      mode: safari
+    secrets:
+      MACOS_HELPER_TOKEN: ${{ secrets.MACOS_HELPER_TOKEN }}
 
   # Publishing is what makes the release real: GitHub serves no draft assets,
   # so until this runs `/releases/latest/download/latest.json` 404s and no
@@ -677,7 +664,7 @@ jobs:
     # A platform missing its required clean-install artifact now fails closed.
     # Skipped optional upgrade or platform-unsupported legs stay visible, not passes.
     # Physical upgrades, code-signing and rollback still need manual evidence.
-    needs: [release, install-smoke, attack, ide-extensions]
+    needs: [release, install-smoke, install-macos, attack, ide-extensions]
     runs-on: ubuntu-22.04
 
     steps:

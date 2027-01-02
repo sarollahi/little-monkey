@@ -60,6 +60,7 @@ import {
 import { effortForTarget } from '../store/modelStore';
 import { primaryRoot, useWorkspaceStore, type WorkspaceRootInfo } from '../store/workspaceStore';
 import { resolveTarget } from './agentLoop';
+import { backgroundTarget } from './targetRouting';
 import { runHeadlessAgent } from './headlessAgentRunner';
 import type { ChatMessage, ToolCall } from './llamaClient';
 import type { McpToolRegistry } from './mcpTools';
@@ -537,7 +538,8 @@ export async function proposeFixForFinding(
  * currently active chat target — the same `attemptStream`-against-`target`
  * shape `agentLoop.ts` builds for `riskJudge.ts`'s `classifyToolCall`. */
 export async function defaultProposeFixCallModel(runId: string): Promise<ProposeFixCallModel> {
-  const target = await resolveTarget();
+  // The finding quotes the project, and the agent that follows it changes files.
+  const { target } = backgroundTarget(await resolveTarget(), { taskClasses: ['subagent_explore', 'subagent_code'] });
   const effort = effortForTarget(target);
   return (messages, signal) => attemptStream(target, messages, [], signal, effort, runId, undefined, false);
 }

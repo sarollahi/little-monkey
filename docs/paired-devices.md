@@ -131,10 +131,19 @@ monkey daemon remote pair-create --output invite.json --run <run-id> \
 own colours so a light theme cannot invert it. It carries the same one-time
 token and pins the same certificate by SHA-256 fingerprint; the PEM is left out
 because that is what makes it small enough to read from a screen. The same code
-appears in **Settings → Background agents → Remote handoff** the moment an
+appears in **Settings → Background and remote → Remote handoff** the moment an
 invitation is created, beside the short `littlemonkey://pair/…` string for
 anyone without a camera. The JSON invitation, paste, and file flows all still
 work, and an old invitation keeps pairing exactly as it did.
+
+A phone needs no file. `--output` is only for another computer, whose
+`pair-accept` reads one; with `--qr` it can be left out, and the one-time token
+is then never written to disk. The desktop shows the code at once and writes a
+file only when you ask for one.
+
+`--workspace-id` admits every run in a folder, by an id that is `workspace-` and
+the first 24 hexadecimal characters of the SHA-256 of the folder's canonical
+path. In the desktop, **Add folder** beside the field fills it in.
 
 The iOS and Android app reads both the short code and the JSON invitation. It
 takes the certificate from the connection and ends that connection, before it
@@ -142,7 +151,7 @@ sends the token, unless the SHA-256 is the one in the code. It refuses a code
 that stays valid for more than an hour, so keep `--expires-minutes` at 60 or
 less for it; the default is 15.
 
-`--json` prints the invitation path, the bootstrap URI, its byte count and the
+`--json` prints the invitation path (or `null`), the bootstrap URI, its byte count and the
 code as an SVG, which is what the desktop panel reads.
 
 A device may ask for less than its invitation offers, by naming what it wants in
@@ -534,7 +543,7 @@ answers with a key. Turning it off unsubscribes the browser *and* tells the
 runner to forget the address; leaving either half would keep a path open that
 the user believes is closed.
 
-The same settings are in **Settings → Background agents → Remote handoff**:
+The same settings are in **Settings → Background and remote → Remote handoff**:
 which backend is configured, whether it is on, whether a notification would put
 specifics on a lock screen, which devices registered an address, and a **Test
 push** per device.

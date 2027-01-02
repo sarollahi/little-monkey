@@ -42,6 +42,7 @@ struct PendingToolCall {
 pub struct SseParser {
     line_buffer: String,
     pending: HashMap<u64, PendingToolCall>,
+    answer_began: bool,
 }
 
 impl SseParser {
@@ -76,6 +77,12 @@ impl SseParser {
             self.flush_pending(&mut events);
         }
         events
+    }
+
+    /// Whether any text or any part of a tool call has arrived. The call itself
+    /// is only reported once it is complete.
+    pub fn answer_began(&self) -> bool {
+        self.answer_began
     }
 
     fn flush_pending(&mut self, events: &mut Vec<StreamEvent>) {
@@ -152,6 +159,7 @@ impl SseParser {
             .and_then(|c| c.as_str())
         {
             if !content.is_empty() {
+                self.answer_began = true;
                 events.push(StreamEvent::Delta(content.to_string()));
             }
         }
@@ -161,6 +169,7 @@ impl SseParser {
             .and_then(|t| t.as_array())
         {
             for fragment in tool_calls {
+                self.answer_began = true;
                 let index = fragment.get("index").and_then(|i| i.as_u64()).unwrap_or(0);
                 let entry = self.pending.entry(index).or_default();
                 if let Some(id) = fragment.get("id").and_then(|i| i.as_str()) {
@@ -270,6 +279,106 @@ fn tidy_recovered_content(text: &str) -> String {
     blank_runs.replace_all(&stripped, "\n\n").trim().to_string()
 }
 
+fn offered_names(tools: &[serde_json::Value]) -> Vec<String> {
+    tools
+        .iter()
+        .filter_map(|tool| {
+            tool.get("function")
+                .and_then(|function| function.get("name"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+/// Whether a text can be the beginning of a tool call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Beginning {
+    No,
+    Maybe,
+    Yes,
+}
+
+/// `text` without `token` in front, or what is known when it ends too early.
+fn after<'a>(text: &'a str, token: &str) -> Result<&'a str, Beginning> {
+    match text.strip_prefix(token) {
+        Some(rest) => Ok(rest),
+        None if token.starts_with(text) => Err(Beginning::Maybe),
+        None => Err(Beginning::No),
+    }
+}
+
+/// Reads as far as the name of the tool, in the order in which models write it.
+fn call_beginning(text: &str, offered: &[String]) -> Beginning {
+    let read = || -> Result<Beginning, Beginning> {
+        let inside = match text.chars().next() {
+            Some('`') => {
+                after(text, "```")?.trim_start_matches(|letter: char| letter.is_ascii_alphabetic())
+            }
+            Some('<') => after(text, "<tool_call>")?,
+            _ => text,
+        };
+        let mut rest = after(inside.trim_start(), "{")?;
+        for token in ["\"name\"", ":", "\""] {
+            rest = after(rest.trim_start(), token)?;
+        }
+        Ok(match rest.split_once('"') {
+            Some((name, _)) if offered.iter().any(|one| one == name) => Beginning::Yes,
+            None if offered.iter().any(|one| one.starts_with(rest)) => Beginning::Maybe,
+            _ => Beginning::No,
+        })
+    };
+    read().unwrap_or_else(|known| known)
+}
+
+/// Keeps a tool call that a model writes as text out of what the user sees while
+/// it is written. [`recover_text_tool_calls`] takes it out of the finished answer,
+/// but by then the chat has shown it.
+#[derive(Default)]
+pub struct CallFilter {
+    offered: Vec<String>,
+    held: String,
+    is_call: bool,
+}
+
+impl CallFilter {
+    pub fn new(tools: &[serde_json::Value]) -> Self {
+        Self {
+            offered: offered_names(tools),
+            ..Self::default()
+        }
+    }
+
+    /// The end of the answer that has not been shown, in bytes.
+    pub fn held(&self) -> usize {
+        self.held.len()
+    }
+
+    /// Whether what is held back is a call, as far as one can tell.
+    pub fn is_call(&self) -> bool {
+        self.is_call
+    }
+
+    /// Takes the next part of the answer and returns what can be shown now.
+    pub fn push(&mut self, text: &str) -> String {
+        self.held.push_str(text);
+        let mut shown = String::new();
+        while !self.is_call {
+            let start = self.held.find(['{', '`', '<']).unwrap_or(self.held.len());
+            shown.extend(self.held.drain(..start));
+            if self.held.is_empty() {
+                break;
+            }
+            match call_beginning(&self.held, &self.offered) {
+                Beginning::Yes => self.is_call = true,
+                Beginning::Maybe if !self.offered.is_empty() => break,
+                _ => shown.push(self.held.remove(0)),
+            }
+        }
+        shown
+    }
+}
+
 /// Recovers the tool calls a model wrote as prose instead of emitting on the
 /// wire, and returns the content with that JSON removed.
 ///
@@ -299,18 +408,10 @@ pub fn recover_text_tool_calls(
     content: &str,
     tools: &[serde_json::Value],
 ) -> (String, Vec<ToolCallEvent>) {
-    if tools.is_empty() || !content.contains('{') {
+    if !content.contains('{') {
         return (content.to_string(), Vec::new());
     }
-    let offered: Vec<String> = tools
-        .iter()
-        .filter_map(|tool| {
-            tool.get("function")
-                .and_then(|function| function.get("name"))
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string)
-        })
-        .collect();
+    let offered = offered_names(tools);
     if offered.is_empty() {
         return (content.to_string(), Vec::new());
     }
@@ -346,7 +447,7 @@ pub fn recover_text_tool_calls(
 
 #[cfg(test)]
 mod recovery_tests {
-    use super::{recover_text_tool_calls, ToolCallEvent};
+    use super::{recover_text_tool_calls, CallFilter, ToolCallEvent};
 
     fn tools(names: &[&str]) -> Vec<serde_json::Value> {
         names
@@ -438,6 +539,62 @@ mod recovery_tests {
         let (answer, calls) = recover_text_tool_calls(content, &[]);
         assert!(calls.is_empty());
         assert_eq!(answer, content);
+    }
+
+    /// What is shown of `content`, however it is cut up on its way.
+    fn shown(content: &str, names: &[&str]) -> (String, String) {
+        let mut results = Vec::new();
+        for size in [1, 3, 7, content.len()] {
+            let mut filter = CallFilter::new(&tools(names));
+            let letters: Vec<char> = content.chars().collect();
+            let shown: String = letters
+                .chunks(size)
+                .map(|part| filter.push(&part.iter().collect::<String>()))
+                .collect();
+            assert_eq!(content.len() - shown.len(), filter.held());
+            results.push((shown, filter.held.clone()));
+        }
+        results.dedup();
+        assert_eq!(results.len(), 1, "{results:?}");
+        results.remove(0)
+    }
+
+    #[test]
+    fn a_call_is_not_shown_while_it_is_written() {
+        for call in [
+            "```json\n{\n  \"name\": \"run_shell\",\n  \"arguments\": {}\n}\n```",
+            "{\"name\": \"run_shell\", \"arguments\": {}}",
+            "<tool_call>\n{\"name\":\"run_shell\",\"arguments\":{}}\n</tool_call>",
+        ] {
+            assert_eq!(
+                shown(call, &["run_shell"]),
+                (String::new(), call.to_string())
+            );
+            let answer = format!("Först `ls` i {{mappen}} — så här:\n\n{call}");
+            assert_eq!(
+                shown(&answer, &["run_shell"]),
+                (
+                    "Först `ls` i {mappen} — så här:\n\n".to_string(),
+                    call.to_string()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn everything_else_is_shown_as_it_comes() {
+        for content in [
+            "```json\n{\"name\": \"little-monkey\", \"version\": \"1\"}\n```\nDone.",
+            "```rust\nfn main() { println!(\"{}\", 1 < 2); }\n```\nSå `där` ✅ <b>",
+            "{\"name\": \"run_shell_later\", \"arguments\": {}} and more",
+        ] {
+            assert_eq!(
+                shown(content, &["run_shell"]),
+                (content.to_string(), String::new())
+            );
+        }
+        let call = "{\"name\": \"run_shell\", \"arguments\": {}}";
+        assert_eq!(shown(call, &[]), (call.to_string(), String::new()));
     }
 
     #[test]

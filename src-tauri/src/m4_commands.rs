@@ -24,6 +24,7 @@ use crate::package_ecosystem::{
     AdditionalRegistryRecord, InstalledPackageState, PermissionApproval, PortablePackageExport,
     RegistrySnapshot, SemanticVersion,
 };
+use crate::running_commands::RunningCommands;
 use crate::workflow_core::{
     LegacyRecipeV1, NodeRunRecord, ReconciliationDecision, ReplayPlan, WorkflowDefinition,
     WorkflowIr, WorkflowRunHistory, WorkflowRunRequest,
@@ -53,9 +54,13 @@ impl M4CommandState {
     }
 
     /// Builds the real filesystem/keychain/network/crypto/approval/daemon
-    /// adapters under the supplied Tauri app-data directory.
-    pub fn production(app_data_dir: &Path) -> Result<Self, String> {
-        let services = crate::m4_runtime::production_m4_services(app_data_dir)?;
+    /// adapters under the supplied Tauri app-data directory. Shell steps of workflows
+    /// take part in `running_commands`.
+    pub fn production(
+        app_data_dir: &Path,
+        running_commands: Arc<RunningCommands>,
+    ) -> Result<Self, String> {
+        let services = crate::m4_runtime::production_m4_services(app_data_dir, running_commands)?;
         Ok(Self {
             packages: services.packages,
             mcp_apps: services.mcp_apps,

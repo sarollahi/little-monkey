@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
 
@@ -88,10 +88,12 @@ jobs:
           FACE_SWAP_CODEFORMER_HOME: ${{ runner.temp }}/face-swap-assets/codeformer-source
           FACE_SWAP_CODEFORMER_MODEL: ${{ runner.temp }}/face-swap-assets/models/codeformer.pth
           FACE_SWAP_CODEFORMER_LICENSE_FILE: ${{ runner.temp }}/face-swap-assets/licenses/codeformer-license.txt
-          FACE_SWAP_VERSION: ghost-3_256-${{ github.sha }}-${{ matrix.target }}
           FACE_SWAP_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/download/face-swap-ghost-3_256-${{ github.sha }}/face-swap-ghost-3_256-${{ matrix.target }}${{ matrix.extension }}
         run: |
           export FACE_SWAP_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          # App 1.14.0 cannot install a version of more than 64 characters.
+          export FACE_SWAP_VERSION="ghost-3_256-${GITHUB_SHA::12}-${{ matrix.target }}"
           pnpm face-swap:package
           mkdir -p packaging/face-swap/publish
           cp "packaging/face-swap/dist/studio-tool-face-swap${{ matrix.extension }}" \
@@ -99,22 +101,14 @@ jobs:
           cp packaging/face-swap/face-swap-catalog.json \
             "packaging/face-swap/publish/$ASSET_NAME.catalog.json"
 
-      # The app asks for the manifest first, and the tool answers only once it has
-      # loaded its models. Without downloads, those have to be the bundled ones.
+      # Runs both restorers on drawn faces, because CodeFormer is loaded by the
+      # first run that asks for it. Without downloads, every model has to be the
+      # bundled one.
       - name: Try the tool before anyone gets it
         shell: bash
         env:
           FACE_SWAP_DISABLE_AUTO_DOWNLOAD: "1"
-        run: |
-          set -euo pipefail
-          "packaging/face-swap/publish/$ASSET_NAME" --port 9099 &
-          for _ in {1..60}; do
-            if curl --silent --output /dev/null http://127.0.0.1:9099/; then break; fi
-            sleep 5
-          done
-          curl --silent --show-error --fail-with-body http://127.0.0.1:9099/tool/v1/manifest \
-            | grep ghost-face-swap-local
-          kill "$!"
+        run: python scripts/try-face-swap-tool.py "packaging/face-swap/publish/$ASSET_NAME"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

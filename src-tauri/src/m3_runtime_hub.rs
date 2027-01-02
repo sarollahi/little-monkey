@@ -1270,7 +1270,8 @@ pub enum M3ModelFootprint {
 /// answer to the caller, and none of them is worth failing a submission over.
 pub fn installed_model_footprint(app_data_dir: &Path, model_id: &str) -> M3ModelFootprint {
     let root = app_data_dir.join(M3_HUB_DIRECTORY);
-    let Ok(state) = load_hub_state(&root.join("state"), &root.join("models")) else {
+    let models_root = root.join("models");
+    let Ok(state) = load_hub_state(&root.join("state"), &models_root) else {
         return M3ModelFootprint::Unknown;
     };
     for stored in &state.models {
@@ -1283,6 +1284,9 @@ pub fn installed_model_footprint(app_data_dir: &Path, model_id: &str) -> M3Model
         };
         if version.model.model_id != model_id {
             continue;
+        }
+        if usable_artifact(&models_root, version).is_none() {
+            return M3ModelFootprint::Unknown;
         }
         return M3ModelFootprint::Known {
             weights_bytes: version.model.size_bytes,
@@ -1335,11 +1339,16 @@ pub fn installed_model_artifact(app_data_dir: &Path, model_id: &str) -> Option<P
         if version.model.model_id != model_id {
             continue;
         }
-        let artifact = models_root.join(&version.artifact_relative_path);
-        ensure_descendant(&models_root, &artifact).ok()?;
-        return artifact.is_file().then_some(artifact);
+        return usable_artifact(&models_root, version);
     }
     None
+}
+
+fn usable_artifact(models_root: &Path, version: &M3StoredModelVersion) -> Option<PathBuf> {
+    let artifact = models_root.join(&version.artifact_relative_path);
+    ensure_descendant(models_root, &artifact).ok()?;
+    (installed_file_state(&artifact, version.model.size_bytes) == M3InstalledFileState::Ready)
+        .then_some(artifact)
 }
 
 /// Every model this machine has installed, as the placement plane advertises it
@@ -1354,7 +1363,8 @@ pub fn installed_model_artifact(app_data_dir: &Path, model_id: &str) -> Option<P
 #[must_use]
 pub fn installed_model_inventory(app_data_dir: &Path) -> Vec<crate::node_placement::NodeModel> {
     let root = app_data_dir.join(M3_HUB_DIRECTORY);
-    let Ok(state) = load_hub_state(&root.join("state"), &root.join("models")) else {
+    let models_root = root.join("models");
+    let Ok(state) = load_hub_state(&root.join("state"), &models_root) else {
         return Vec::new();
     };
     let mut models: Vec<crate::node_placement::NodeModel> = state
@@ -1365,6 +1375,7 @@ pub fn installed_model_inventory(app_data_dir: &Path) -> Vec<crate::node_placeme
                 .versions
                 .iter()
                 .find(|version| version.version_key == stored.active_version_key)?;
+            usable_artifact(&models_root, version)?;
             Some(crate::node_placement::NodeModel {
                 model_id: version.model.model_id.clone(),
                 display_name: version.model.display_name.clone(),
@@ -1380,6 +1391,43 @@ pub fn installed_model_inventory(app_data_dir: &Path) -> Vec<crate::node_placeme
     models
 }
 
+/// Whether the file of an installed version is still the one that was installed.
+///
+/// The hubs' own records are checked while they are read, and a damaged record is
+/// an error. The files are not part of that: people delete them to free space, and
+/// a restored backup or a virus scanner can leave them out. One of them being gone
+/// says nothing about the others, so it is a state of that version and not an error.
+///
+/// Only the presence, the kind and the size are looked at here. What starts a file
+/// checks its digest as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum M3InstalledFileState {
+    Ready,
+    Missing,
+    /// There is something, but not the file that was installed, or it cannot be read.
+    Damaged,
+}
+
+fn installed_file_state(artifact: &Path, size_bytes: u64) -> M3InstalledFileState {
+    match fs::symlink_metadata(artifact) {
+        Ok(metadata) if metadata.file_type().is_file() && metadata.len() == size_bytes => {
+            M3InstalledFileState::Ready
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => M3InstalledFileState::Missing,
+        _ => M3InstalledFileState::Damaged,
+    }
+}
+
+/// What a person is told who wants to use a version whose file is not ready.
+pub(crate) fn unusable_file_message(name: &str, state: M3InstalledFileState) -> String {
+    let problem = match state {
+        M3InstalledFileState::Missing => "missing",
+        M3InstalledFileState::Ready | M3InstalledFileState::Damaged => "damaged",
+    };
+    format!("The file of {name} is {problem}. Install it again or remove it.")
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct M3InstalledVersionView {
@@ -1388,6 +1436,7 @@ pub struct M3InstalledVersionView {
     pub sha256: String,
     pub size_bytes: u64,
     pub artifact_path: PathBuf,
+    pub file_state: M3InstalledFileState,
     pub installed_at_ms: u64,
     pub active: bool,
     pub license: M3ModelLicense,
@@ -1429,6 +1478,15 @@ pub struct M3InstalledModelView {
     pub required_accelerator: Option<String>,
     pub active_version_key: String,
     pub versions: Vec<M3InstalledVersionView>,
+}
+
+impl M3InstalledModelView {
+    /// The model is installed, but there is no file to load.
+    pub(crate) fn lacks_its_file(&self) -> bool {
+        self.versions
+            .iter()
+            .any(|version| version.active && version.file_state != M3InstalledFileState::Ready)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1863,6 +1921,7 @@ fn compatible_draft_models<'a>(
         .iter()
         .filter(|candidate| {
             candidate.asset_id != target.asset_id
+                && !candidate.lacks_its_file()
                 && candidate.runtime == M3RuntimeKind::LlamaCpp
                 && candidate.estimated_ram_bytes < target.estimated_ram_bytes
                 && ModelFamily::detect(
@@ -3117,6 +3176,9 @@ impl M3RuntimeHub {
 
         for model in &state.models {
             let asset_root = self.models_root.join(&model.asset_key);
+            if !asset_root.exists() {
+                continue;
+            }
             for entry in fs::read_dir(&asset_root)
                 .map_err(|source| io_at("list model staging paths", &asset_root, source))?
             {
@@ -3297,8 +3359,11 @@ impl M3RuntimeHub {
                             && version.model.sha256 == request.model.sha256
                     })
             }) {
-                verify_stored_model(existing, &self.models_root)?;
-                return stored_model_view(existing, &self.models_root);
+                // A file that is gone or is not the one that was installed is
+                // downloaded again, like one that was never there.
+                if verify_active_model(existing, &self.models_root).is_ok() {
+                    return stored_model_view(existing, &self.models_root);
+                }
             }
         }
 
@@ -3429,8 +3494,7 @@ impl M3RuntimeHub {
         let asset_root = self.models_root.join(&asset_key);
         ensure_private_directory(&asset_root)?;
         let final_root = asset_root.join(&version_key);
-        let newly_installed = if final_root.exists() {
-            verify_model_directory(&final_root, &request.model)?;
+        let newly_installed = if verify_model_directory(&final_root, &request.model).is_ok() {
             remove_owned_file(&partial_path)?;
             false
         } else {
@@ -3443,6 +3507,7 @@ impl M3RuntimeHub {
             let manifest_path = staging.join(MODEL_MANIFEST_FILE);
             atomic_write_private(&manifest_path, &canonical_json(&request.model)?)?;
             sync_directory(&staging)?;
+            discard_directory(&final_root)?;
             fs::rename(&staging, &final_root)
                 .map_err(|source| io_at("publish verified model", &final_root, source))?;
             sync_directory(&asset_root)?;
@@ -3460,6 +3525,12 @@ impl M3RuntimeHub {
             .models
             .iter()
             .position(|model| model.asset_id == asset_id);
+        let was_recorded = index.is_some_and(|index| {
+            state.models[index]
+                .versions
+                .iter()
+                .any(|version| version.version_key == version_key)
+        });
         let stored_version = M3StoredModelVersion {
             version_key: version_key.clone(),
             model: request.model.clone(),
@@ -3524,7 +3595,9 @@ impl M3RuntimeHub {
         let drivers = match reconciled {
             Ok(drivers) => drivers,
             Err(error) => {
-                if newly_installed {
+                // The record of a version that was only downloaded again stays as
+                // it is, and its file with it.
+                if newly_installed && !was_recorded {
                     let _ = remove_owned_directory(&final_root);
                 }
                 return Err(error);
@@ -3608,7 +3681,7 @@ impl M3RuntimeHub {
             .iter()
             .find(|version| version.version_key == stored.active_version_key)
             .ok_or_else(|| M3HubError::State("active model version is missing".to_string()))?;
-        self.ensure_model_not_running(&active.model.model_id, context)
+        self.ensure_model_not_running(&active.model, context)
             .await?;
         state.models[index].active_version_key = request.version_key.clone();
         let candidate_views = state_to_views(&state, &self.models_root)?;
@@ -3719,6 +3792,8 @@ impl M3RuntimeHub {
             return stored_model_view(&stored, &self.models_root);
         }
         let asset_root = self.models_root.join(&stored.asset_key);
+        // Only the active version stays, so that one has to be good.
+        verify_active_model(&stored, &self.models_root)?;
         verify_asset_root(&asset_root, &stored)?;
         let trash = self
             .models_root
@@ -3731,6 +3806,9 @@ impl M3RuntimeHub {
             .filter(|version| version.version_key != stored.active_version_key)
         {
             let source = asset_root.join(&version.version_key);
+            if !source.exists() {
+                continue;
+            }
             let destination = trash.join(&version.version_key);
             if let Err(source_error) = fs::rename(&source, &destination) {
                 restore_isolated_versions(&isolated, &asset_root);
@@ -3774,7 +3852,7 @@ impl M3RuntimeHub {
         if let Some(drivers) = drivers {
             *write_lock(&self.runtimes)? = drivers;
         }
-        remove_owned_directory(&trash)?;
+        discard_directory(&trash)?;
         sync_directory(&asset_root)?;
         sync_directory(&self.models_root)?;
         candidate_views
@@ -3813,13 +3891,15 @@ impl M3RuntimeHub {
             .iter()
             .find(|version| version.version_key == stored.active_version_key)
             .ok_or_else(|| M3HubError::State("active model version is missing".to_string()))?;
-        self.ensure_model_not_running(&active_model.model.model_id, context)
+        self.ensure_model_not_running(&active_model.model, context)
             .await?;
         let asset_root = self.models_root.join(&stored.asset_key);
         verify_asset_root(&asset_root, &stored)?;
         let trash = self.models_root.join(format!(".trash-{}", Uuid::new_v4()));
-        fs::rename(&asset_root, &trash)
-            .map_err(|source| io_at("isolate deleted model", &asset_root, source))?;
+        if asset_root.exists() {
+            fs::rename(&asset_root, &trash)
+                .map_err(|source| io_at("isolate deleted model", &asset_root, source))?;
+        }
         state.models.remove(index);
         let candidate_views = state_to_views(&state, &self.models_root)?;
         let reconciled = self.reconcile_candidate(&candidate_views, context).await;
@@ -3841,7 +3921,7 @@ impl M3RuntimeHub {
         if let Some(drivers) = drivers {
             *write_lock(&self.runtimes)? = drivers;
         }
-        remove_owned_directory(&trash)?;
+        discard_directory(&trash)?;
         sync_directory(&self.models_root)?;
         Ok(true)
     }
@@ -4594,13 +4674,17 @@ impl M3RuntimeHub {
         runtime_map(drivers).map(Some)
     }
 
+    /// Asks only the runtimes that can load this format. Another one cannot have the
+    /// model loaded, and an Ollama that is not running must not stand in the way.
     async fn ensure_model_not_running(
         &self,
-        model_id: &str,
+        model: &M3CatalogModel,
         context: &M3OperationContext,
     ) -> M3HubResult<()> {
+        let model_id = model.model_id.as_str();
         let runtimes = read_lock(&self.runtimes)?
             .values()
+            .filter(|runtime| runtime.descriptor().kind == model.runtime)
             .cloned()
             .collect::<Vec<_>>();
         for runtime in runtimes {
@@ -4640,12 +4724,22 @@ impl M3RuntimeHub {
             .iter()
             .find(|model| model.asset_id == asset_id)
             .ok_or_else(|| M3HubError::NotFound(format!("model {asset_id}")))?;
-        verify_stored_model(stored, &self.models_root)?;
         let active = stored
             .versions
             .iter()
             .find(|version| version.version_key == stored.active_version_key)
             .ok_or_else(|| M3HubError::State("active model version is missing".to_string()))?;
+        let file_state = installed_file_state(
+            &self.models_root.join(&active.artifact_relative_path),
+            active.model.size_bytes,
+        );
+        if file_state != M3InstalledFileState::Ready {
+            return Err(M3HubError::State(unusable_file_message(
+                &active.model.display_name,
+                file_state,
+            )));
+        }
+        verify_active_model(stored, &self.models_root)?;
         Ok(M3ResolvedModel {
             asset_id: stored.asset_id.clone(),
             model_id: active.model.model_id.clone(),
@@ -5784,6 +5878,7 @@ fn stored_model_view(
                 revision: version.model.revision.clone(),
                 sha256: version.model.sha256.clone(),
                 size_bytes: version.model.size_bytes,
+                file_state: installed_file_state(&artifact_path, version.model.size_bytes),
                 artifact_path,
                 installed_at_ms: version.installed_at_ms,
                 active: version.version_key == stored.active_version_key,
@@ -6118,20 +6213,15 @@ fn save_next_hub_state(state_root: &Path, state: &mut M3HubState, now_ms: u64) -
     Ok(())
 }
 
+/// Checks the record, not the files it names: see [`M3InstalledFileState`].
 fn validate_hub_state(state: &M3HubState, models_root: &Path) -> M3HubResult<()> {
     validate_hub_state_structure(state)?;
     for stored in &state.models {
         for version in &stored.versions {
-            let artifact = models_root.join(&version.artifact_relative_path);
-            ensure_descendant(models_root, &artifact)?;
-            let metadata = fs::symlink_metadata(&artifact)
-                .map_err(|source| io_at("inspect installed model", &artifact, source))?;
-            if !metadata.file_type().is_file() || metadata.len() != version.model.size_bytes {
-                return Err(M3HubError::State(format!(
-                    "installed model {} has missing or invalid payload metadata",
-                    stored.asset_id
-                )));
-            }
+            ensure_descendant(
+                models_root,
+                &models_root.join(&version.artifact_relative_path),
+            )?;
         }
     }
     Ok(())
@@ -6380,14 +6470,20 @@ fn link_or_copy_owned(source: &Path, destination: &Path) -> M3HubResult<()> {
         .map_err(|error| io_at("reuse verified model payload", destination, error))
 }
 
-fn verify_stored_model(stored: &M3StoredModel, models_root: &Path) -> M3HubResult<()> {
-    for version in &stored.versions {
-        let directory = models_root
+/// Checks the one version that is loaded. Another one that is damaged is no reason
+/// to refuse it.
+fn verify_active_model(stored: &M3StoredModel, models_root: &Path) -> M3HubResult<()> {
+    let active = stored
+        .versions
+        .iter()
+        .find(|version| version.version_key == stored.active_version_key)
+        .ok_or_else(|| M3HubError::State("active model version is missing".to_string()))?;
+    verify_model_directory(
+        &models_root
             .join(&stored.asset_key)
-            .join(&version.version_key);
-        verify_model_directory(&directory, &version.model)?;
-    }
-    Ok(())
+            .join(&active.version_key),
+        &active.model,
+    )
 }
 
 fn verify_model_directory(directory: &Path, expected: &M3CatalogModel) -> M3HubResult<()> {
@@ -6449,18 +6545,18 @@ fn verify_model_directory(directory: &Path, expected: &M3CatalogModel) -> M3HubR
     Ok(())
 }
 
+/// Checks that a model's directory holds its versions and nothing else, before any
+/// of them is removed. What is in a version is not checked: one that is damaged or
+/// gone must be possible to remove.
 fn verify_asset_root(root: &Path, stored: &M3StoredModel) -> M3HubResult<()> {
-    verify_stored_model(
-        stored,
-        root.parent()
-            .ok_or_else(|| invalid("assetRoot", "has no parent"))?,
-    )?;
+    if !root.exists() {
+        return Ok(());
+    }
     let expected = stored
         .versions
         .iter()
         .map(|version| version.version_key.as_str())
         .collect::<BTreeSet<_>>();
-    let mut observed = BTreeSet::new();
     for entry in fs::read_dir(root).map_err(|source| io_at("list asset root", root, source))? {
         let entry = entry.map_err(|source| io_at("read asset root entry", root, source))?;
         let metadata = fs::symlink_metadata(entry.path())
@@ -6475,12 +6571,6 @@ fn verify_asset_root(root: &Path, stored: &M3StoredModel) -> M3HubResult<()> {
                 "asset root contains an unexpected entry".to_string(),
             ));
         }
-        observed.insert(name);
-    }
-    if observed.len() != expected.len() {
-        return Err(M3HubError::State(
-            "asset root is missing a version directory".to_string(),
-        ));
     }
     Ok(())
 }
@@ -6542,11 +6632,14 @@ fn directory_size(root: &Path) -> M3HubResult<u64> {
             .map_err(|source| io_at("inspect managed storage entry", &path, source))?;
         let bytes = if metadata.file_type().is_dir() {
             directory_size(&path)?
-        } else if metadata.file_type().is_file() {
+        } else if metadata.file_type().is_file() || metadata.file_type().is_symlink() {
+            // A link counts with its own few bytes and is not followed. It is enough
+            // that its version cannot be used: as an error here, it would keep all
+            // others from being installed.
             metadata.len()
         } else {
             return Err(M3HubError::State(
-                "managed storage contains a symlink or special file".to_string(),
+                "managed storage contains a special file".to_string(),
             ));
         };
         total = total
@@ -6618,6 +6711,24 @@ fn remove_owned_directory(path: &Path) -> M3HubResult<()> {
     }
     verify_plain_tree(path)?;
     fs::remove_dir_all(path).map_err(|source| io_at("remove owned directory", path, source))
+}
+
+/// Removes what is left of a version, whatever it is, and does nothing if there is
+/// nothing.
+///
+/// [`remove_owned_directory`] refuses a tree that holds a link. Here that may be what
+/// is wrong with the version, for example after somebody moved a large file to another
+/// disk. The link is removed, never what it points to.
+fn discard_directory(path: &Path) -> M3HubResult<()> {
+    let removed = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(error) => Err(error),
+    };
+    match removed {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed.map_err(|source| io_at("remove installed version", path, source)),
+    }
 }
 
 fn restore_isolated_versions(isolated: &[(PathBuf, PathBuf)], asset_root: &Path) {
@@ -6866,7 +6977,7 @@ fn validate_search(query: &str, limit: usize) -> M3HubResult<()> {
     Ok(())
 }
 
-fn validate_identifier(value: &str, field: &str) -> M3HubResult<()> {
+pub(crate) fn validate_identifier(value: &str, field: &str) -> M3HubResult<()> {
     if value.is_empty()
         || value.len() > MAX_IDENTIFIER_BYTES
         || value.chars().any(char::is_control)
@@ -7117,6 +7228,9 @@ pub enum M3ComponentKind {
 /// never reports an update for a pinned component, no matter what the
 /// registry contains, until the operator explicitly installs a different
 /// version (which re-pins to that new version).
+///
+/// Studio offers the newest version of a tool whatever its channel is, see
+/// [`crate::studio_tools::versions`]. Nothing upgrades by itself there either.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum M3ComponentChannel {
@@ -7153,7 +7267,19 @@ pub struct M3ComponentCatalogEntry {
     pub metadata: BTreeMap<String, String>,
 }
 
+/// What the local registry stores as the date of an entry that has none.
+///
+/// Not the `0` such an entry arrives with: app versions up to 1.14.0 refuse that,
+/// and they read the registry while they start. Going back to one of them would
+/// leave an app that does not open.
+pub(crate) const COMPONENT_WITHOUT_DATE_MS: u64 = 1;
+
 impl M3ComponentCatalogEntry {
+    /// When this version was published, if its publisher said so.
+    pub(crate) fn published_at(&self) -> Option<u64> {
+        (self.published_at_ms > COMPONENT_WITHOUT_DATE_MS).then_some(self.published_at_ms)
+    }
+
     fn asset_key(&self) -> String {
         sha256_hex(self.component_id.as_bytes())
     }
@@ -7202,7 +7328,11 @@ impl M3ComponentCatalogEntry {
             ));
         }
         validate_download_url(&self.download_url, cfg!(test))?;
-        validate_timestamp(self.published_at_ms, "component.publishedAtMs")?;
+        // `0` is a catalog built without a date, such as the first two of Face
+        // Swap. That says nothing against the component, so it is not refused.
+        if self.published_at_ms != 0 {
+            validate_timestamp(self.published_at_ms, "component.publishedAtMs")?;
+        }
         if let Some(note) = &self.compatibility_note {
             validate_text(
                 note,
@@ -7540,6 +7670,14 @@ pub struct M3ActivateComponentVersionRequest {
     pub version_key: String,
 }
 
+/// Names a version whose file is missing or damaged, to remove it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct M3RemoveComponentVersionRequest {
+    pub component_id: String,
+    pub version_key: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct M3InstalledComponentVersionView {
@@ -7550,6 +7688,10 @@ pub struct M3InstalledComponentVersionView {
     pub size_bytes: u64,
     pub source_url: String,
     pub artifact_path: PathBuf,
+    pub file_state: M3InstalledFileState,
+    /// What to install to get this version back, unless its file is ready. The
+    /// registry need not list this version any more.
+    pub reinstall: Option<M3ComponentCatalogEntry>,
     pub installed_at_ms: u64,
     pub published_at_ms: u64,
     pub active: bool,
@@ -7599,6 +7741,10 @@ pub struct M3ComponentHub {
     clock: Arc<dyn M3Clock>,
     download: Arc<dyn M3DownloadTransport>,
     sources: RwLock<Vec<Arc<dyn M3ComponentSource>>>,
+    /// Files of the right size that failed their digest check since the app
+    /// started. Listing the components does not read the files, so without this
+    /// such a version would be shown as installed, with no way to replace it.
+    failed_digest: Mutex<BTreeSet<PathBuf>>,
     state_lock: Mutex<()>,
     mutation_lock: tokio::sync::Mutex<()>,
 }
@@ -7634,6 +7780,7 @@ impl M3ComponentHub {
             clock: dependencies.clock,
             download: dependencies.download,
             sources: RwLock::new(dependencies.sources),
+            failed_digest: Mutex::new(BTreeSet::new()),
             state_lock: Mutex::new(()),
             mutation_lock: tokio::sync::Mutex::new(()),
         })
@@ -7728,7 +7875,117 @@ impl M3ComponentHub {
     pub fn list_installed(&self) -> M3HubResult<Vec<M3InstalledComponentView>> {
         let _guard = lock(&self.state_lock)?;
         let state = load_component_state(&self.state_root, &self.blobs_root)?;
-        component_state_to_views(&state, &self.blobs_root)
+        component_state_to_views(&state, &self.blobs_root, &self.failed_digest)
+    }
+
+    fn file_state(&self, version: &M3StoredComponentVersion) -> M3HubResult<M3InstalledFileState> {
+        component_file_state(version, &self.blobs_root, &self.failed_digest)
+    }
+
+    fn view(&self, stored: &M3StoredComponent) -> M3HubResult<M3InstalledComponentView> {
+        stored_component_view(stored, &self.blobs_root, &self.failed_digest)
+    }
+
+    /// Checks the file at `artifact` in full, digest included, before something
+    /// starts it. This reads the whole file, so call it from a blocking thread.
+    ///
+    /// A file without a record is [`M3InstalledFileState::Damaged`]: there is
+    /// nothing to check it against.
+    pub fn check_component_file(
+        &self,
+        component_id: &str,
+        artifact: &Path,
+    ) -> M3HubResult<M3InstalledFileState> {
+        let version = {
+            let _guard = lock(&self.state_lock)?;
+            load_component_state(&self.state_root, &self.blobs_root)?
+                .components
+                .into_iter()
+                .filter(|component| component.component_id == component_id)
+                .flat_map(|component| component.versions)
+                .find(|version| self.blobs_root.join(&version.artifact_relative_path) == artifact)
+        };
+        let Some(version) = version else {
+            return Ok(if artifact.exists() {
+                M3InstalledFileState::Damaged
+            } else {
+                M3InstalledFileState::Missing
+            });
+        };
+        let state = installed_file_state(artifact, version.entry.size_bytes);
+        if state != M3InstalledFileState::Ready {
+            return Ok(state);
+        }
+        let digest = sha256_file(artifact, version.entry.size_bytes)?;
+        if constant_time_eq(digest.as_bytes(), version.entry.sha256.as_bytes()) {
+            lock(&self.failed_digest)?.remove(artifact);
+            Ok(M3InstalledFileState::Ready)
+        } else {
+            lock(&self.failed_digest)?.insert(artifact.to_path_buf());
+            Ok(M3InstalledFileState::Damaged)
+        }
+    }
+
+    /// Removes an installed version whose file is missing or damaged, and returns
+    /// where that file was.
+    ///
+    /// Another version becomes the active one if this was it, and the component is
+    /// gone with its last version. A version whose file is ready is refused.
+    pub async fn remove_broken_component_version(
+        &self,
+        request: &M3RemoveComponentVersionRequest,
+        context: &M3OperationContext,
+    ) -> M3HubResult<PathBuf> {
+        validate_identifier(&request.component_id, "componentId")?;
+        validate_sha256(&request.version_key, "versionKey")?;
+        context.preflight("remove component version")?;
+        let _mutation = self.mutation_lock.lock().await;
+        let mut state = {
+            let _guard = lock(&self.state_lock)?;
+            load_component_state(&self.state_root, &self.blobs_root)?
+        };
+        let index = state
+            .components
+            .iter()
+            .position(|component| component.component_id == request.component_id)
+            .ok_or_else(|| M3HubError::NotFound(request.component_id.clone()))?;
+        let stored = &mut state.components[index];
+        let removed = stored
+            .versions
+            .iter()
+            .position(|version| version.version_key == request.version_key)
+            .ok_or_else(|| M3HubError::NotFound(request.version_key.clone()))?;
+        if self.file_state(&stored.versions[removed])? == M3InstalledFileState::Ready {
+            return Err(M3HubError::Conflict(format!(
+                "the file of {} {} is in place, so this version is not removed",
+                stored.component_id, stored.versions[removed].entry.version
+            )));
+        }
+        let removed = stored.versions.remove(removed);
+        if stored.active_version_key == removed.version_key {
+            let mut latest = None;
+            for version in &stored.versions {
+                let ready = self.file_state(version)? == M3InstalledFileState::Ready;
+                latest = latest.max(Some((ready, version.installed_at_ms, &version.version_key)));
+            }
+            if let Some((_, _, version_key)) = latest {
+                stored.active_version_key = version_key.clone();
+            }
+        }
+        let asset_root = self.blobs_root.join(&stored.asset_key);
+        if stored.versions.is_empty() {
+            state.components.remove(index);
+        }
+        {
+            let _guard = lock(&self.state_lock)?;
+            save_next_component_state(&self.state_root, &mut state, self.clock.now_ms()?)?;
+        }
+        let artifact = self.blobs_root.join(&removed.artifact_relative_path);
+        lock(&self.failed_digest)?.remove(&artifact);
+        discard_directory(&asset_root.join(&removed.version_key))?;
+        // Only succeeds for the last version, which is the intention.
+        let _ = fs::remove_dir(&asset_root);
+        Ok(artifact)
     }
 
     /// Removes a newly committed version after a backend-owned post-download
@@ -7857,8 +8114,16 @@ impl M3ComponentHub {
                             && version.entry.sha256 == request.entry.sha256
                     })
             }) {
-                verify_stored_component(existing, &self.blobs_root)?;
-                return stored_component_view(existing, &self.blobs_root);
+                // A file that is gone or is not the one that was installed is
+                // downloaded again, like one that was never there.
+                if verify_stored_component(existing, &self.blobs_root).is_ok() {
+                    lock(&self.failed_digest)?.remove(
+                        &self
+                            .blobs_root
+                            .join(relative_component_payload(&asset_key, &version_key)),
+                    );
+                    return self.view(existing);
+                }
             }
         }
 
@@ -7956,8 +8221,7 @@ impl M3ComponentHub {
         let asset_root = self.blobs_root.join(&asset_key);
         ensure_private_directory(&asset_root)?;
         let final_root = asset_root.join(&version_key);
-        if final_root.exists() {
-            verify_component_directory(&final_root, &request.entry)?;
+        if verify_component_directory(&final_root, &request.entry).is_ok() {
             remove_owned_file(&partial_path)?;
         } else {
             let staging = asset_root.join(format!(".staging-{}", Uuid::new_v4()));
@@ -7969,10 +8233,12 @@ impl M3ComponentHub {
             let manifest_path = staging.join(COMPONENT_MANIFEST_FILE);
             atomic_write_private(&manifest_path, &canonical_json(&request.entry)?)?;
             sync_directory(&staging)?;
+            discard_directory(&final_root)?;
             fs::rename(&staging, &final_root)
                 .map_err(|source| io_at("publish verified component", &final_root, source))?;
             sync_directory(&asset_root)?;
         }
+        lock(&self.failed_digest)?.remove(&final_root.join(COMPONENT_PAYLOAD_FILE));
         remove_owned_file(&resume_path)?;
         precommit(&final_root.join(COMPONENT_PAYLOAD_FILE))?;
         let artifact_relative_path = relative_component_payload(&asset_key, &version_key);
@@ -8039,15 +8305,15 @@ impl M3ComponentHub {
         let pruned = prune_excess_component_versions(
             &mut state.components[component_index],
             &self.blobs_root,
+            &self.failed_digest,
         )?;
-        let candidate =
-            match stored_component_view(&state.components[component_index], &self.blobs_root) {
-                Ok(view) => view,
-                Err(error) => {
-                    restore_isolated_versions(&pruned, &prune_root);
-                    return Err(error);
-                }
-            };
+        let candidate = match self.view(&state.components[component_index]) {
+            Ok(view) => view,
+            Err(error) => {
+                restore_isolated_versions(&pruned, &prune_root);
+                return Err(error);
+            }
+        };
         let saved = {
             let _guard = lock(&self.state_lock)?;
             save_next_component_state(&self.state_root, &mut state, self.clock.now_ms()?)
@@ -8057,7 +8323,7 @@ impl M3ComponentHub {
             return Err(error);
         }
         for (isolated_path, _) in &pruned {
-            remove_owned_directory(isolated_path)?;
+            discard_directory(isolated_path)?;
         }
         sync_directory(&prune_root)?;
         Ok(candidate)
@@ -8099,10 +8365,10 @@ impl M3ComponentHub {
             &target.entry,
         )?;
         if stored.active_version_key == request.version_key {
-            return stored_component_view(&stored, &self.blobs_root);
+            return self.view(&stored);
         }
         state.components[index].active_version_key = request.version_key.clone();
-        let candidate = stored_component_view(&state.components[index], &self.blobs_root)?;
+        let candidate = self.view(&state.components[index])?;
         {
             let _guard = lock(&self.state_lock)?;
             save_next_component_state(&self.state_root, &mut state, self.clock.now_ms()?)?;
@@ -8114,16 +8380,22 @@ impl M3ComponentHub {
 fn prune_excess_component_versions(
     stored: &mut M3StoredComponent,
     blobs_root: &Path,
+    failed_digest: &Mutex<BTreeSet<PathBuf>>,
 ) -> M3HubResult<Vec<(PathBuf, PathBuf)>> {
     if stored.versions.len() <= MAX_COMPONENT_VERSIONS_KEPT {
         return Ok(Vec::new());
     }
     let asset_root = blobs_root.join(&stored.asset_key);
-    let mut ordered: Vec<(u64, String)> = stored
-        .versions
-        .iter()
-        .map(|version| (version.installed_at_ms, version.version_key.clone()))
-        .collect();
+    // The latest first, and behind all others those that nobody can go back to.
+    let mut ordered = Vec::with_capacity(stored.versions.len());
+    for version in &stored.versions {
+        let state = component_file_state(version, blobs_root, failed_digest)?;
+        let order = (
+            state == M3InstalledFileState::Ready,
+            version.installed_at_ms,
+        );
+        ordered.push((order, version.version_key.clone()));
+    }
     ordered.sort_by(|left, right| right.0.cmp(&left.0));
     let mut kept: BTreeSet<String> = BTreeSet::new();
     kept.insert(stored.active_version_key.clone());
@@ -8140,6 +8412,9 @@ fn prune_excess_component_versions(
         .filter(|version| !kept.contains(&version.version_key))
     {
         let source = asset_root.join(&version.version_key);
+        if !source.exists() {
+            continue;
+        }
         let destination = asset_root.join(format!(".trash-auto-{}", version.version_key));
         if let Err(source_error) = fs::rename(&source, &destination) {
             restore_isolated_versions(&isolated, &asset_root);
@@ -8242,20 +8517,15 @@ fn save_next_component_state(
     Ok(())
 }
 
+/// Checks the record, not the files it names: see [`M3InstalledFileState`].
 fn validate_component_hub_state(state: &M3ComponentHubState, blobs_root: &Path) -> M3HubResult<()> {
     validate_component_hub_state_structure(state)?;
     for stored in &state.components {
         for version in &stored.versions {
-            let artifact = blobs_root.join(&version.artifact_relative_path);
-            ensure_descendant(blobs_root, &artifact)?;
-            let metadata = fs::symlink_metadata(&artifact)
-                .map_err(|source| io_at("inspect installed component", &artifact, source))?;
-            if !metadata.file_type().is_file() || metadata.len() != version.entry.size_bytes {
-                return Err(M3HubError::State(format!(
-                    "installed component {} has missing or invalid payload metadata",
-                    stored.component_id
-                )));
-            }
+            ensure_descendant(
+                blobs_root,
+                &blobs_root.join(&version.artifact_relative_path),
+            )?;
         }
     }
     Ok(())
@@ -8337,14 +8607,28 @@ fn validate_component_hub_state_structure(state: &M3ComponentHubState) -> M3HubR
     Ok(())
 }
 
+fn component_file_state(
+    version: &M3StoredComponentVersion,
+    blobs_root: &Path,
+    failed_digest: &Mutex<BTreeSet<PathBuf>>,
+) -> M3HubResult<M3InstalledFileState> {
+    let artifact = blobs_root.join(&version.artifact_relative_path);
+    let state = installed_file_state(&artifact, version.entry.size_bytes);
+    if state == M3InstalledFileState::Ready && lock(failed_digest)?.contains(&artifact) {
+        return Ok(M3InstalledFileState::Damaged);
+    }
+    Ok(state)
+}
+
 fn component_state_to_views(
     state: &M3ComponentHubState,
     blobs_root: &Path,
+    failed_digest: &Mutex<BTreeSet<PathBuf>>,
 ) -> M3HubResult<Vec<M3InstalledComponentView>> {
     let mut output = state
         .components
         .iter()
-        .map(|component| stored_component_view(component, blobs_root))
+        .map(|component| stored_component_view(component, blobs_root, failed_digest))
         .collect::<M3HubResult<Vec<_>>>()?;
     output.sort_by(|left, right| left.component_id.cmp(&right.component_id));
     Ok(output)
@@ -8353,6 +8637,7 @@ fn component_state_to_views(
 fn stored_component_view(
     stored: &M3StoredComponent,
     blobs_root: &Path,
+    failed_digest: &Mutex<BTreeSet<PathBuf>>,
 ) -> M3HubResult<M3InstalledComponentView> {
     let active = stored
         .versions
@@ -8365,6 +8650,7 @@ fn stored_component_view(
         .map(|version| {
             let artifact_path = blobs_root.join(&version.artifact_relative_path);
             ensure_descendant(blobs_root, &artifact_path)?;
+            let file_state = component_file_state(version, blobs_root, failed_digest)?;
             Ok(M3InstalledComponentVersionView {
                 version_key: version.version_key.clone(),
                 version: version.entry.version.clone(),
@@ -8373,6 +8659,9 @@ fn stored_component_view(
                 size_bytes: version.entry.size_bytes,
                 source_url: version.entry.download_url.clone(),
                 artifact_path,
+                file_state,
+                reinstall: (file_state != M3InstalledFileState::Ready)
+                    .then(|| version.entry.clone()),
                 installed_at_ms: version.installed_at_ms,
                 published_at_ms: version.entry.published_at_ms,
                 active: version.version_key == stored.active_version_key,

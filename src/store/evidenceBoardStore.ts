@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 
 import {
@@ -18,7 +17,8 @@ import {
   type ModelTargetSnapshot,
 } from "../lib/modelTargets";
 import { registerRunCancellation } from "../lib/runCancellationRegistry";
-import { attemptStream, type ResolvedTarget } from "../lib/turnEngine";
+import { resolveSnapshot } from "../lib/targetRouting";
+import { attemptStream } from "../lib/turnEngine";
 import { useModelStore } from "./modelStore";
 import { usePermissionStore } from "./permissionStore";
 import { useSessionStore } from "./sessionStore";
@@ -133,12 +133,6 @@ function currentSourceText(board: EvidenceBoard): string {
   return board.sourceText;
 }
 
-interface LlamaStatusResult {
-  status: "stopped" | "starting" | "ready" | "error";
-  port: number;
-  model_path: string | null;
-}
-
 function activeModelTarget(sourceSessionId: string | null): ModelTargetSnapshot {
   const modelState = useModelStore.getState();
   if (sourceSessionId) {
@@ -160,22 +154,6 @@ function activeModelTarget(sourceSessionId: string | null): ModelTargetSnapshot 
   const target = findActiveModelTarget(inventory, modelState);
   if (!target) throw new Error("Select and connect a chat model before extracting claims.");
   return structuredClone(target);
-}
-
-/** Resolves a frozen model-target snapshot down to the transport shape
- * `attemptStream` needs — identical logic to `translation.ts`'s own
- * (unexported) `resolveTarget`, kept as its own small copy here for the
- * same reason `riskJudge.ts`/`subagent.ts` each keep their own: this module
- * must not import from `translation.ts`, and the shape is a handful of
- * lines, not worth threading through a shared export. */
-async function resolveTarget(target: ModelTargetSnapshot): Promise<ResolvedTarget> {
-  if (target.kind === "provider") return { kind: "provider", providerId: target.providerId, model: target.model };
-  if (target.kind === "ollama") return { kind: "ollama", baseUrl: target.baseUrl, model: target.model };
-  const status = await invoke<LlamaStatusResult>("llama_status");
-  if (status.status !== "ready" || status.model_path !== target.modelPath) {
-    throw new Error(`${target.displayName} is no longer loaded in the managed llama.cpp runtime.`);
-  }
-  return { kind: "local", baseUrl: `http://127.0.0.1:${status.port}`, modelLabel: target.displayName };
 }
 
 async function beginExtractionRun(runId: string, target: ModelTargetSnapshot, task: string): Promise<DurableRunRecorder | null> {
@@ -270,7 +248,7 @@ export const useEvidenceBoardStore = create<EvidenceBoardStore>((set, get) => ({
     try {
       const sourceText = currentSourceText(board);
       const target = activeModelTarget(board.sourceSessionId);
-      const resolved = await resolveTarget(target);
+      const resolved = await resolveSnapshot(target);
       recorder = await beginExtractionRun(runId, target, `Extract claims for board "${board.name}"`);
 
       const { claims: extracted, truncated } = await extractClaims(

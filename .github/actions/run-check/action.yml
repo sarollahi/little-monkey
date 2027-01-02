@@ -23,7 +23,7 @@ runs:
     - name: Accept only a known check
       # Without this, a misspelled name would skip every step below and pass.
       if: >-
-        !contains(fromJSON('["artifact-isolation", "cargo-lock",
+        !contains(fromJSON('["artifact-isolation", "browser-acceptance", "cargo-lock",
         "channel-secure-store", "computer-use-e2e", "computer-use-full-product",
         "computer-use-mixed-browser", "computer-use-remote-windows",
         "execution-target-contract", "execution-target-docker",
@@ -31,7 +31,7 @@ runs:
         "extension-host-runtime", "extension-sdk-guests", "graphics-cards",
         "hnsw-acceptance", "imessage-harness", "local-whisper", "lora-training",
         "lora-training-gguf",
-        "messaging-harnesses", "mlx-hardware", "rust-tests", "safari-extension", "sd-runtime", "sd-rust-compile",
+        "messaging-harnesses", "mlx-hardware", "release-macos", "rust-tests", "safari-extension", "sd-runtime", "sd-rust-compile",
         "service-email", "service-home-assistant", "service-matrix",
         "service-mattermost", "service-webchat", "wake-word-bundle",
         "wake-word-runtime", "whisper-bundle", "whisper-transcription"]'), inputs.check)
@@ -63,6 +63,11 @@ runs:
       uses: ./.github/actions/artifact-isolation
       with:
         target: ${{ steps.release.outputs.target }}
+        save-cache: ${{ inputs.save-cache }}
+
+    - if: inputs.check == 'browser-acceptance'
+      uses: ./.github/actions/browser-acceptance
+      with:
         save-cache: ${{ inputs.save-cache }}
 
     - if: inputs.check == 'cargo-lock'
@@ -159,6 +164,11 @@ runs:
 
     - if: inputs.check == 'mlx-hardware'
       uses: ./.github/actions/mlx-hardware
+
+    - if: inputs.check == 'release-macos'
+      uses: ./.github/actions/release-macos
+      with:
+        request: ${{ github.event.inputs.group }}
 
     - if: inputs.check == 'rust-tests'
       uses: ./.github/actions/rust-tests

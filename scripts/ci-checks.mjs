@@ -159,6 +159,19 @@ const SAFARI = [
   ".github/actions/safari-extension/**",
 ];
 
+/** The extension and both ends of its connection to the app. */
+const BROWSER_ACCEPTANCE = [
+  ...CARGO,
+  "extensions/little-monkey-chrome/**",
+  "scripts/browser-acceptance.mjs",
+  "scripts/lib/browserAcceptance/**",
+  "src-tauri/src/chrome_bridge.rs",
+  "src-tauri/src/helper_requests.rs",
+  "src-tauri/src/bin/monkey-cli/chrome_tool.rs",
+  "src/lib/browserPanel.ts",
+  ".github/actions/browser-acceptance/**",
+];
+
 const LINUX = "ubuntu-22.04";
 const WINDOWS = "windows-latest";
 const MAC = "macos-latest";
@@ -224,10 +237,14 @@ export const CHECKS = {
     ...on(LINUX, "messaging-harnesses", 60, MESSAGING_HARNESSES),
     ...on("macos-15", "imessage-harness", 30, IMESSAGE),
     ...on("macos-15", "safari-extension", 15, SAFARI),
+    // Chrome, Edge and Firefox, which share one build of the app's program.
+    ...on(LINUX, "browser-acceptance", 60, BROWSER_ACCEPTANCE),
     ...on("macos-15", "mlx-hardware", 50, MLX),
     ...on("macos-15", "lora-training", 90, LORA_TRAINING),
     ...on([LINUX, WINDOWS], "lora-training-gguf", 90, LORA_TRAINING_GGUF),
   ],
+  // Only release jobs have a signed disk image. Never select this for a PR.
+  "release-macos": on(MAC, "release-macos", 45, "always"),
   // `sd-runtime-qualification.yml`, which decides by itself when to run.
   "sd-qualification": [
     ...on([LINUX, WINDOWS, MAC], "sd-rust-compile", 45, "always"),

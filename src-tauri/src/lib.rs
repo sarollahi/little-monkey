@@ -32,7 +32,8 @@ pub mod browser_pane;
 // A chat turn in the resident runner reads and uses the page in that pane.
 pub mod agent_browser;
 mod page_picture;
-// The same in the user's own Chrome, through our extension.
+// The same in the user's own browser, through our extension.
+mod chrome_approvals;
 pub mod chrome_bridge;
 // How those turns reach the process that carries a step out.
 mod helper_requests;
@@ -134,6 +135,7 @@ pub mod diagnostics;
 // use the exact same identity, capability, transfer, and result validation.
 pub mod execution_target;
 pub mod workflow_core;
+pub mod workflow_shell;
 // Runtime/model hub service plus its thin desktop command layer. The hub
 // composes Ollama, managed llama.cpp, MLX, catalog/download, and API policy
 // through the shared adapter contracts.
@@ -210,6 +212,7 @@ pub mod mlx_runtime;
 // authenticated LAN policy shared by the API server and user-owned runners.
 mod artifact_commands;
 pub mod channels;
+pub mod chat_requests;
 pub mod chat_search;
 pub mod chat_template_lab;
 pub mod checkpoints;
@@ -314,6 +317,7 @@ pub mod config_revisions;
 mod login_path;
 mod sessions;
 pub mod session_mail;
+pub mod sqlite_start;
 pub mod skill_activation;
 mod skill_activation_commands;
 pub mod skill_learning;
@@ -328,6 +332,9 @@ pub mod background_shell;
 // The same for a turn in the resident runner, which ends with its answer: each
 // command gets a supervisor process of its own.
 pub mod runner_shell;
+// The JavaScript engine behind `run_program`: a model's short program that uses
+// other tools, kept away from everything else.
+pub mod program_runtime;
 // The process-table lifecycle every bounded agent-controlled execution shares:
 // the verify runner, the hook runner and the sandbox run, which were bounded by
 // a resource controller long before any of them had a row.
@@ -394,6 +401,7 @@ pub mod dev_servers;
 // directly, the same AppHandle-free-core reasoning as `web`/`rules`/`memory`
 // above.
 pub mod verify;
+pub mod test_list;
 // `pub` so `monkey-cli`'s `task.rs` (design doc slice 1) can call
 // `parse_recipe`/`render_recipe`/`discover_recipes`/`resolve_recipe`
 // directly, the same AppHandle-free-core reasoning as every other module
@@ -489,6 +497,7 @@ pub mod profiles;
 use crate::profiles::ProfileScopedPaths;
 pub mod profile_store;
 mod run_commands;
+pub mod running_commands;
 // `pub` so a future `monkey-cli` `task schedule` subcommand could reuse
 // `validate_cron_impl`/`next_occurrences_impl` directly, the same
 // AppHandle-free-core reasoning as every other module above — no such
@@ -595,6 +604,7 @@ pub struct AppState {
     /// speaking `studio_tools`' small HTTP contract.
     pub studio_tool: studio_tools::StudioToolState,
     pub llama: std::sync::Mutex<llama::LlamaState>,
+    pub chat_pool: llama::pool::ChatPool,
     /// The loopback OpenAI endpoint in front of the MLX runtime, when an MLX
     /// model is the active chat model. See `mlx_chat`.
     pub mlx_chat: mlx_chat::MlxChatState,
@@ -631,6 +641,8 @@ pub struct AppState {
     /// after the tool call returns, and what gives `shell_output`/`shell_kill`
     /// something to address later. Killed on app shutdown.
     pub background_shell: background_shell::BackgroundShellManager,
+    /// The commands that the app waits for. See `running_commands.rs`.
+    pub running_commands: std::sync::Arc<running_commands::RunningCommands>,
     pub permissions: permissions::PermissionState,
     /// Cancellation handles for in-flight `providers_stream_chat` requests,
     /// keyed by `request_id` — see `providers::providers_cancel_chat`.
@@ -883,6 +895,7 @@ impl Default for AppState {
             mlx_chat: Default::default(),
             studio_tool: Default::default(),
             llama: Default::default(),
+            chat_pool: Default::default(),
             embed_llama: std::sync::Mutex::new(llama::LlamaState::for_embeddings()),
             ollama: Default::default(),
             ollama_pulls: Default::default(),
@@ -890,6 +903,7 @@ impl Default for AppState {
             workspace_roots: Default::default(),
             terminal: Default::default(),
             background_shell: Default::default(),
+            running_commands: Default::default(),
             permissions: Default::default(),
             stream_cancels: Default::default(),
             checkpoints: Default::default(),
@@ -1012,8 +1026,12 @@ pub fn run() {
         .expect("failed to initialize the local runtime and API hub");
     let quantization_state = m3_production::build_quantization_command_state(&app_data_dir)
         .expect("failed to initialize the model conversion and quantization workbench");
-    let m4_state = m4_commands::M4CommandState::production(&app_data_dir)
-        .expect("failed to initialize packages, MCP Apps, and workflow services");
+    let app_state = AppState::default();
+    let m4_state = m4_commands::M4CommandState::production(
+        &app_data_dir,
+        app_state.running_commands.clone(),
+    )
+    .expect("failed to initialize packages, MCP Apps, and workflow services");
     let native_skills_state =
         native_skill_commands::NativeSkillsCommandState::production(&app_data_dir)
             .expect("failed to initialize the native SKILL.md runtime");
@@ -1148,7 +1166,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(global_shortcuts)
-        .manage(AppState::default())
+        .manage(app_state)
         .manage(tray::TrayState::default())
         .manage(m3_state)
         .manage(quantization_state)
@@ -1368,11 +1386,18 @@ pub fn run() {
                 process_commands::reap_desktop_processes_at_startup(&reap_app, reap_state.inner());
             }
 
+            // The same for Studio tools, which are in no process table. Not on
+            // this thread: there can be gigabytes to remove.
+            if let Ok(app_data) = app.profile_data_dir() {
+                std::thread::spawn(move || studio_tools::clean_up_left_behind(&app_data));
+            }
+
             // After the reap above, so that a turn which died with the previous
             // session is not mistaken for work.
             keep_awake::start(app.handle().clone());
             background_shell::follow_runner_shells(app.handle().clone());
             agent_browser::serve(app.handle().clone());
+            chat_requests::serve(app.handle().clone());
             if !full_product_e2e {
                 global_keys::reserve_at_startup(app.handle());
             }
@@ -1472,6 +1497,7 @@ pub fn run() {
             browser_pane::browser_pane_reload,
             browser_pane::browser_pane_favicon,
             agent_browser::browser_pane_answer_site,
+            chat_requests::chat_change_done,
             ios_simulator::ios_simulator_available,
             ios_simulator::ios_simulator_view,
             ios_simulator::ios_simulator_run,
@@ -1483,10 +1509,18 @@ pub fn run() {
             chrome_bridge::chrome_extension_set_control,
             chrome_bridge::chrome_extension_show_in_safari,
             chrome_bridge::chrome_panels_show,
+            chrome_bridge::chrome_bind_chat,
+            chrome_bridge::chrome_unbind_chat,
+            chrome_approvals::chrome_pairing_code,
+            chrome_approvals::chrome_paired_browsers,
+            chrome_approvals::chrome_unpair_browsers,
             chrome_bridge::chrome_extension_remove,
             cli_install::cli_install_status,
             cli_install::cli_install_set_enabled,
             llama::llama_start,
+            llama::llama_serve,
+            llama::llama_serving,
+            llama::local_models_hold,
             llama::llama_stop,
             llama::llama_status,
             graphics_cards::graphics_cards_status,
@@ -1788,6 +1822,8 @@ pub fn run() {
             verify::verify_get_config,
             verify::verify_set_config,
             verify::verify_run,
+            test_list::test_list_find,
+            test_list::test_list_run,
             stacks::stacks_list,
             stacks::stacks_create,
             stacks::stacks_delete,
@@ -1916,6 +1952,7 @@ pub fn run() {
             m3_commands::m3_component_check_updates,
             m3_commands::m3_component_install,
             m3_commands::m3_component_activate_version,
+            m3_commands::m3_component_remove_version,
             #[cfg(target_os = "macos")]
             m3_commands::m3_mlx_install,
             #[cfg(target_os = "macos")]
@@ -2174,6 +2211,7 @@ pub fn run() {
             daemon_commands::remote_host_configure,
             daemon_commands::remote_host_disable,
             daemon_commands::remote_pair_create,
+            daemon_commands::remote_workspace_id,
             daemon_commands::remote_pair_list,
             daemon_commands::remote_pair_revoke,
             daemon_commands::remote_pair_rotate,
@@ -2371,6 +2409,7 @@ pub fn run() {
             studio_parity::studio_workflow_run,
             generation_commands::studio_tools_running,
             generation_commands::studio_tool_import_catalog,
+            generation_commands::studio_tool_offers,
             m7_companion::m7_image_generate,
             m7_companion::m7_image_gallery,
             m7_companion::m7_image_data_url,
@@ -2483,6 +2522,16 @@ pub fn run() {
         // get to actually be killed before the process itself exits.
         if let tauri::RunEvent::Exit = event {
             sessions::finish_pending_save();
+            // These first, and waited for last: they end while everything else does.
+            let studio_tools = app_handle
+                .state::<AppState>()
+                .studio_tool
+                .end_all_for_quit();
+            let vdn_worker = studio_vdn::end_for_quit();
+            app_handle
+                .state::<AppState>()
+                .running_commands
+                .end_all_for_quit();
             let _ = tauri::async_runtime::block_on(server::shutdown_unified_server(app_handle));
             let _ = executable_extensions::close_all_sessions();
             let _ = executable_extensions::cancel_all();
@@ -2514,6 +2563,12 @@ pub fn run() {
             state.background_shell.kill_all();
             tauri::async_runtime::block_on(mcp::disconnect_all(state.inner()));
             llama::stop_all_blocking(state.inner());
+            state.running_commands.wait_for_all_to_end();
+            vdn_worker.wait();
+            studio_tools.wait();
+            // Last: a Studio job that loses its engine is marked as failed, and the
+            // next one starts a new engine.
+            state.generation_engine.end_for_quit();
         }
     });
 }
@@ -2657,6 +2712,23 @@ mod tests {
              function and call it directly.",
             unregistered.len(),
             unregistered.join("\n  "),
+        );
+    }
+
+    /// The handler needs a running app, so this reads it. What the call does is
+    /// tested in `generation.rs`.
+    #[test]
+    fn the_studio_engine_is_ended_last_when_the_app_quits() {
+        let handler = include_str!("lib.rs")
+            .split_once("if let tauri::RunEvent::Exit = event {")
+            .expect("run() handles RunEvent::Exit")
+            .1
+            .split_once("\n        }\n")
+            .expect("the handler is closed at its opening indentation")
+            .0;
+        assert_eq!(
+            handler.lines().last().map(str::trim),
+            Some("state.generation_engine.end_for_quit();")
         );
     }
 }

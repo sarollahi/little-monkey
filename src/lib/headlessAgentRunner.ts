@@ -9,7 +9,8 @@
 import { effortForTarget } from '../store/modelStore';
 import { usePermissionStore } from '../store/permissionStore';
 import { useWorkspaceStore } from '../store/workspaceStore';
-import { resolveTarget, snapshotForResolvedTarget } from './agentLoop';
+import { resolveTarget } from './agentLoop';
+import { estimateHistoryTokens } from './contextTrimmer';
 import { beginDurableRun, type DurableRunRecorder } from './durableRun';
 import { toolResultOutcome } from './toolOutcome';
 import type { ChatMessage, ToolCall } from './llamaClient';
@@ -21,9 +22,13 @@ import {
   executeToolCall,
   isToolCallAllowed,
   stringifyToolError,
+  type AttemptResult,
   type SkillToolContext,
 } from './turnEngine';
 import { applyAllowedToolsRestriction } from './allowedTools';
+import { RecoverableTarget } from './targetRecovery';
+import { localModelOf, withLocalModel } from './localHold';
+import { backgroundTarget, snapshotForBackgroundRun } from './targetRouting';
 import { FileReadCoverage } from './fileReadCoverage';
 import { protectToolResult } from './untrustedContent';
 import { isVisionCapableProviderModel } from './visionModels';
@@ -80,6 +85,9 @@ export interface RunHeadlessAgentParams {
    * text-only model to guess at pixels. */
   requireVision?: boolean;
   maxIterations: number;
+  /** For a run whose result says something about the model that ran it: it
+   * fails with that model instead of going on with another. */
+  sameModelOnly?: boolean;
   /** Optional wall clock ceiling; aborts in-flight model and tools. */
   maxWallTimeMs?: number;
   /** Durable usage accounting before a model can execute tool calls. */
@@ -170,7 +178,11 @@ function workspaceRootViolation(
  * failures are returned as a typed result; callers never need a second error
  * path alongside the normal outcome handling.
  */
-export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<HeadlessAgentResult> {
+export function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<HeadlessAgentResult> {
+  return withLocalModel(localModelOf(), () => runAgent(params));
+}
+
+async function runAgent(params: RunHeadlessAgentParams): Promise<HeadlessAgentResult> {
   const { runId } = params;
   const budgetController = new AbortController();
   const budgetTimer = params.maxWallTimeMs && params.maxWallTimeMs > 0
@@ -200,9 +212,14 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
   };
 
   try {
-    const target = await resolveTarget();
-    const effort = effortForTarget(target);
     const toolProfile = params.toolProfile ?? 'code';
+    const taskClass = toolProfile === 'explore' ? 'subagent_explore' : 'subagent_code';
+    const sendsPictures = Array.isArray(params.userContent) && params.userContent.some((part) => part.type === 'image_url');
+    const { target, decision } = backgroundTarget(await resolveTarget(), {
+      taskClasses: [taskClass],
+      requiresVision: params.requireVision || sendsPictures,
+      sameModelOnly: params.sameModelOnly,
+    });
     const restrictedTools = applyAllowedToolsRestriction(
       toolsForProfile(toolProfile),
       params.allowedTools?.length ? new Set(params.allowedTools) : null,
@@ -212,7 +229,7 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
     const mcpRegistry = emptyMcpRegistry();
     let messages: ChatMessage[] = [{ role: 'user', content: params.userContent ?? params.userMessage }];
 
-    const targetSnapshot = snapshotForResolvedTarget(target);
+    const targetSnapshot = snapshotForBackgroundRun(target);
     const visionCapable = target.kind === 'provider'
       ? isVisionCapableProviderModel(target.providerId, target.model)
       : targetSnapshot?.capabilities?.vision?.state === 'yes';
@@ -236,6 +253,23 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
           workspaceAccess: toolProfile === 'explore' ? 'read_only' : 'read_write',
         }).catch(() => null)
       : null;
+    if (decision) recorder?.recordRoutingDecision(decision);
+    const model = new RecoverableTarget(target, {
+      requireVision: sendsPictures,
+      sameModelOnly: params.sameModelOnly,
+      taskClass,
+      signal,
+      onRecovery: (recovery) => recorder?.recordRecovery(recovery),
+    });
+    const countUsage = async (usageId: string, { promptTokens, completionTokens }: NonNullable<AttemptResult['usage']>) => {
+      if (![promptTokens, completionTokens].every((tokens) => Number.isFinite(tokens) && tokens >= 0)) {
+        throw new Error('Invalid provider token usage; cannot enforce frozen budget.');
+      }
+      await params.onUsage?.(usageId, promptTokens, completionTokens);
+      recorder?.recordUsage(promptTokens, completionTokens);
+      evidence.promptTokens += promptTokens;
+      evidence.completionTokens += completionTokens;
+    };
 
     for (let iteration = 0; iteration < params.maxIterations; iteration++) {
       if (signal.aborted) return finish(budgetController.signal.aborted ? 'error' : 'cancelled', budgetController.signal.aborted ? 'Agent wall-time budget exhausted.' : CANCELLED_SUMMARY);
@@ -246,23 +280,27 @@ export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<
         { role: 'system', content: params.systemPrompt },
         ...messages,
       ];
-      const attempt = await attemptStream(target, wireHistory, tools, signal, effort, runId);
+      // One answer of the Privacy Firewall covers both requests.
+      const privacy = { cache: new Map() };
+      const attempt = await model.request(
+        (to) => attemptStream(to, wireHistory, tools, signal, effortForTarget(to), runId, undefined, true, undefined, undefined, true, privacy),
+        async (failed, sent) => {
+          const usageId = `${runId}-${iteration}-failed`;
+          if (failed.usage) await countUsage(usageId, failed.usage);
+          // A provider may bill a request that it never answered, and does not
+          // say so. Under a frozen budget it counts as all that was sent.
+          else if (sent) await params.onUsage?.(usageId, estimateHistoryTokens(wireHistory), 0);
+          await params.beforeModelRequest?.();
+        },
+      );
 
-      if (attempt.usage) {
-        const inputTokens = attempt.usage.promptTokens;
-        const outputTokens = attempt.usage.completionTokens;
-        if (!Number.isFinite(inputTokens) || !Number.isFinite(outputTokens) || inputTokens < 0 || outputTokens < 0) {
-          return finish('error', 'Invalid provider token usage; cannot enforce frozen budget.');
-        }
-        if (params.onUsage) await params.onUsage(`${runId}-${iteration}`, inputTokens, outputTokens);
-        recorder?.recordUsage(inputTokens, outputTokens);
-        evidence.promptTokens += inputTokens;
-        evidence.completionTokens += outputTokens;
-      } else if (params.onUsage) {
-        return finish('error', 'Provider supplied no token usage; cannot enforce frozen budget.');
-      }
+      if (attempt.usage) await countUsage(`${runId}-${iteration}`, attempt.usage);
       if (budgetController.signal.aborted) return finish('error', 'Agent wall-time budget exhausted.');
       if (attempt.streamError !== null) return finish('error', attempt.streamError);
+      if (signal.aborted && !attempt.content && attempt.toolCalls.length === 0) return finish('cancelled', CANCELLED_SUMMARY);
+      if (params.onUsage && !attempt.usage) {
+        return finish('error', 'Provider supplied no token usage; cannot enforce frozen budget.');
+      }
 
       if (attempt.toolCalls.length === 0) {
         if (attempt.content) recorder?.recordModelOutput(`${runId}:${iteration}`, attempt.content);

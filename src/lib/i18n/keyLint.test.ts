@@ -29,9 +29,10 @@ const SCAN_EXTENSIONS = new Set([".ts", ".tsx"]);
 // "references itself".
 const SKIP_DIRS = new Set(["node_modules", "dist", "locales"]);
 // This file's own doc comments above contain example `t("Foo.bar")`/
-// `` t(`Foo.bar.${x}`) `` snippets that match the scanner's own regexes —
-// skip scanning the lint tool itself, not just the code it checks.
-const SELF_PATH = path.resolve(__dirname, "keyLint.test.ts");
+// `` t(`Foo.bar.${x}`) `` snippets that match the scanner's own regexes, and
+// placeholderValues.test.ts has samples of such calls — skip scanning the lint
+// tools themselves, not just the code they check.
+const LINT_TOOLS = new Set(["keyLint.test.ts", "placeholderValues.test.ts"].map((name) => path.resolve(__dirname, name)));
 
 function walk(dir: string, files: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -39,7 +40,7 @@ function walk(dir: string, files: string[] = []): string[] {
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
       walk(full, files);
-    } else if (SCAN_EXTENSIONS.has(path.extname(entry.name)) && full !== SELF_PATH) {
+    } else if (SCAN_EXTENSIONS.has(path.extname(entry.name)) && !LINT_TOOLS.has(full)) {
       files.push(full);
     }
   }

@@ -73,8 +73,15 @@ The values above are placeholders and must not be copied literally. The tool
 also accepts `FACE_SWAP_MODEL` for a local GHOST 3_256 model path.
 
 After the published catalog refreshes, open **Studio → Tools** and click **Install**
-on Face Swap. You do not need to add a binary manually. **Add your own binary**
-and **Import catalog** remain available for offline/self-hosted installs:
+on Face Swap. You do not need to add a binary manually. Later versions are offered
+there as an **Update**. **Add your own binary**
+and **Import catalog** remain available for offline/self-hosted installs.
+
+The published tool unpacks itself at every start, which takes about 2.8 GB until it
+is stopped: on Linux in `~/.cache/com.littlemonkey.app`, on macOS and Windows in the
+system's temporary folder. Without that room it does not start, and Studio says so.
+
+The path of the local launcher:
 
 ```text
 studio-tools/face-swap/studio-tool-face-swap
@@ -90,8 +97,10 @@ license. Here, “source” means the CodeFormer program checkout — not the in
 image. When the user selects CodeFormer in Studio, its optional PyTorch
 dependencies, official source checkout, and trained checkpoint (`codeformer.pth`)
 are downloaded and installed automatically into the same private environment.
-The source and checkpoint are pinned and SHA-256 verified. To use separately
-licensed/custom files instead, provide:
+The source and checkpoint are pinned and SHA-256 verified. The tool imports the
+restoration network alone from that source, so PyTorch and torchvision are all it
+adds to the environment; the training side of the source is never loaded. To use
+separately licensed/custom files instead, provide:
 
 ```sh
 export FACE_SWAP_CODEFORMER_HOME=/absolute/path/to/pinned/CodeFormer
@@ -114,6 +123,7 @@ export FACE_SWAP_MODEL_LICENSE_FILE=/absolute/path/to/model-license.txt
 export FACE_SWAP_PYTHON=/absolute/path/to/python-with-face-swap-dependencies
 export FACE_SWAP_DOWNLOAD_URL=https://downloads.example.com/face-swap-ghost-3-256
 export FACE_SWAP_SIGNING_KEY="$(cat /secure/path/to/ed25519-private-key.pem)"
+export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
 pnpm face-swap:package
 ```
 
@@ -130,11 +140,23 @@ embedded models, signs the catalog with the pinned release key, and writes the
 executable to `packaging/face-swap/dist/`. The production workflow publishes
 platform binaries plus a rolling signed catalog; Studio refreshes that catalog
 automatically after the app release contains the signed-key verifier.
+`SOURCE_DATE_EPOCH` is the publication date in the catalog. The builder needs it
+together with `FACE_SWAP_DOWNLOAD_URL`, because app 1.14.0 refuses a catalog
+without a date.
 
 The published builds run on the processor on every system. The Linux build
 installs the CPU build of PyTorch for that reason: the default one carries CUDA,
 which the tool cannot use without the GPU build of ONNX Runtime, and with it the
 file is over the 2 GiB that GitHub allows for a release file.
+
+Before anything is published, the workflow swaps two drawn faces with each build,
+with and without CodeFormer. The same check works on a build of your own and on the
+launcher, with a Python that has OpenCV; the second argument is a folder for the
+images:
+
+```sh
+python scripts/try-face-swap-tool.py studio-tools/face-swap/studio-tool-face-swap images
+```
 
 References: [GHOST](https://github.com/ai-forever/ghost), [FaceFusion GHOST
 definitions](https://github.com/facefusion/facefusion/blob/master/facefusion/processors/modules/face_swapper/core.py),

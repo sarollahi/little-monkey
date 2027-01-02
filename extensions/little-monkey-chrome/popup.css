@@ -25,3 +25,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .site { display: flex; align-items: flex-start; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .site input { margin-top: 3px; accent-color: var(--accent); }
+/* In a window of its own. */
+.asks body { width: auto; max-width: 400px; margin: 0 auto; }

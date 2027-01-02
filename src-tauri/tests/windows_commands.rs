@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use little_monkey_lib::process_table::ProcessLimits;
 use little_monkey_lib::windows_commands;
-use little_monkey_lib::workspace_shell::{self, FoldersAbove, ShellOutput};
+use little_monkey_lib::workspace_shell::{self, ConfinedProgram, FoldersAbove, ShellOutput};
 
 /// What Vite 7, esbuild and most other tools do: talk to a child over a pipe, and
 /// start another one without its output.
@@ -107,6 +107,51 @@ impl Drop for Project {
     }
 }
 
+/// A program of the app gets its arguments as they are, though `cmd` is in between.
+async fn arguments_arrive(workspace: &Path) {
+    let mut program = ConfinedProgram::new(workspace, workspace).unwrap();
+    let node = std::env::split_paths(&program.search_path())
+        .map(|folder| folder.join("node.exe"))
+        .find(|path| path.is_file())
+        .unwrap();
+    let report = program.folder().join("report.json");
+    let args: Vec<std::ffi::OsString> = [
+        "-e",
+        "require('fs').writeFileSync(process.argv[1], JSON.stringify([process.env.KIND, ...process.argv.slice(2)]))",
+        report.to_str().unwrap(),
+        "--pattern=^(?:adds|it's \"quoted\" & done)$",
+        "%PATH% ^ ! > made.txt | more",
+        "ends with \\",
+        "",
+    ]
+    .map(Into::into)
+    .into();
+    let output = program
+        .run(
+            node.as_os_str(),
+            &args,
+            &[("KIND", "a value".into())],
+            Duration::from_secs(60),
+            None,
+            ProcessLimits::default(),
+        )
+        .await
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.exit_code, Some(0), "{said}");
+    let arrived: Vec<String> =
+        serde_json::from_str(&std::fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(arrived[0], "a value");
+    assert_eq!(
+        arrived[1..],
+        args[3..]
+            .iter()
+            .map(|arg| arg.to_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    );
+    assert!(!workspace.join("made.txt").exists());
+}
+
 /// Puts `C:\` back as it was, whatever happens in between, and takes away the copy of
 /// `monkey-cli` that does it.
 struct Allowed(PathBuf);
@@ -181,6 +226,7 @@ async fn node_npm_and_git_work_and_everything_else_stays_closed() {
         ]
     );
     assert_eq!(project.says("node paths.js").await, "real true true true");
+    arguments_arrive(&project.workspace).await;
     // More at once than there are pipes waiting.
     let many = "node -e \"for(let i=0;i<30;i++)require('child_process').spawn('cmd',['/c','echo a>nul 2>nul && echo k'],{stdio:['ignore','inherit','inherit']})\"";
     let said = project.says(many).await;

@@ -6,6 +6,8 @@
 //! `permission.rs` — since there's no window here to emit a
 //! `permission://request` event to.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::time::{Duration, SystemTime};
 
 use globset::GlobBuilder;
@@ -56,6 +58,43 @@ pub fn read_file(state: &AppState, args: &serde_json::Value) -> Result<String, S
         line_argument(args, "end_line")?,
     )?;
     file_tools::read_for_agent(&resolved, path, range)
+}
+
+/// The same for a program (`run_program`), which works on the text itself: no
+/// line numbers and nothing left out. A file or range over `max_bytes` is an
+/// error, because half of it would look like all of it.
+pub fn read_plain(
+    state: &AppState,
+    args: &serde_json::Value,
+    max_bytes: usize,
+) -> Result<String, String> {
+    let path = args["path"].as_str().unwrap_or_default();
+    let (resolved, _) = workspace::resolve_path_and_root(state, path)?;
+    if !resolved.is_file() {
+        return Err(format!("'{path}' is not a file"));
+    }
+    let range = file_tools::LineRange::from_args(
+        line_argument(args, "start_line")?,
+        line_argument(args, "end_line")?,
+    )?;
+    let size = resolved
+        .metadata()
+        .map_err(|error| format!("Failed to read '{path}': {error}"))?
+        .len();
+    if size > file_tools::READ_MAX_FILE_BYTES {
+        return Err(format!(
+            "'{path}' is too large to read ({size} bytes; the limit is {}). Use grep to find the part you need.",
+            file_tools::READ_MAX_FILE_BYTES
+        ));
+    }
+    let text = file_tools::read_raw(&resolved, path, range)?;
+    if text.len() > max_bytes {
+        return Err(format!(
+            "'{path}' has {} bytes here; a program can take {max_bytes} at once. Read it in parts with start_line and end_line, or use grep.",
+            text.len()
+        ));
+    }
+    Ok(text)
 }
 
 /// A line number that is present but unusable is an error, not a silent read of
@@ -355,7 +394,7 @@ pub async fn run_shell(
         }
     };
 
-    let output = little_monkey_lib::workspace_shell::run_to_output(
+    let command = Box::pin(little_monkey_lib::workspace_shell::run_to_output(
         &workspace_root,
         &cwd_path,
         command,
@@ -367,9 +406,8 @@ pub async fn run_shell(
         // are what apply — the same bounds the desktop tool runs under, which is
         // the point of both clients sharing this entry point.
         little_monkey_lib::process_table::ProcessLimits::default(),
-    )
-    .await
-    .map_err(|error| {
+    ));
+    let output = until_we_end(state, command).await.map_err(|error| {
         if error.kind() == std::io::ErrorKind::TimedOut {
             format!(
                 "Command timed out after {} seconds",
@@ -391,6 +429,23 @@ pub async fn run_shell(
     }))
 }
 
+/// What a confined command gives. It has a process group of its own, so a signal that ends
+/// this process, as when a turn is stopped, does not reach it. Where somebody listens for
+/// those (`end_steps_on_signals`), the command ends first and its caller gets no answer.
+/// It comes on the heap, because each step that hands it on would take its size of the stack.
+pub(crate) async fn until_we_end<T>(
+    state: &AppState,
+    command: Pin<Box<impl Future<Output = T>>>,
+) -> T {
+    let running = state.running_commands.begin().await;
+    let output = running.until_app_quits(command).await;
+    running.finish().await;
+    match output {
+        Some(output) => output,
+        None => std::future::pending().await,
+    }
+}
+
 /// Records this CLI shell on the same process table the desktop writes to.
 ///
 /// Both clients already share the enforcement — `run_to_output` is one entry
@@ -406,7 +461,7 @@ pub async fn run_shell(
 /// Fail-soft throughout, and deliberately without creating a ledger that does not
 /// exist: a shell must not fail because bookkeeping could not be written, and a
 /// read-only tool invocation must not leave a database behind as a side effect.
-fn record_foreground_shell(
+pub(crate) fn record_foreground_shell(
     cwd: &std::path::Path,
     output: &little_monkey_lib::workspace_shell::ShellOutput,
 ) {

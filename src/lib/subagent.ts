@@ -633,7 +633,17 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
    * `ChatSession.subagentRunMeta` alongside the transcript, so the
    * Background-tasks drawer and `SubagentRow` keep tokens/timing/status
    * after a restart wipes the transient store. */
-  const finish = (status: 'done' | 'error' | 'cancelled', result: string): string => {
+  const requiredBackgroundJobs = new Set<string>();
+  const finish = async (status: 'done' | 'error' | 'cancelled', result: string): Promise<string> => {
+    // Only reclaim jobs started by this run, never explicitly persistent jobs.
+    if (status !== 'done') {
+      await Promise.allSettled([...requiredBackgroundJobs].map(id =>
+        executeToolCall(
+          { id: crypto.randomUUID(), type: 'function', function: { name: 'shell_kill', arguments: JSON.stringify({ id }) } },
+          parentCheckpointId, runId ?? taskId, emptyMcpRegistry(), undefined,
+        )
+      ));
+    }
     for (const childId of team.children(taskId)) cancelSubagentRun(childId);
     team.finish(taskId);
     activeSubagentControllers.delete(taskId);
@@ -781,6 +791,7 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
     // to signal "explicitly override the def" separately from "inherited".
     const childEffort = resolvedProfile.kind === 'custom' ? (resolvedProfile.def.effort ?? effort) : effort;
     const mcpRegistry = emptyMcpRegistry();
+
     // Resolved once, up front — not re-checked every iteration — for the
     // same "never split-brain mid-run" reason `target` itself is passed down
     // rather than re-resolved (see `RunSubagentTaskParams.target`'s doc
@@ -868,6 +879,25 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
 
       if (attempt.toolCalls.length === 0) {
         if (signal.aborted && attempt.content.length === 0) return finish('cancelled', CANCELLED_TOOL_RESULT);
+        const deadline = Date.now() + 120_000;
+        for (const id of requiredBackgroundJobs) {
+          while (true) {
+            if (signal.aborted) return finish('cancelled', CANCELLED_TOOL_RESULT);
+            if (Date.now() >= deadline) return finish('error', stringifyToolError(new Error(`Background job completion timed out: ${id}`)));
+            const result = await executeToolCall(
+              { id: crypto.randomUUID(), type: 'function', function: { name: 'shell_output', arguments: JSON.stringify({ id, drain: false }) } },
+              parentCheckpointId, runId ?? taskId, mcpRegistry, signal,
+            );
+            if (signal.aborted) return finish('cancelled', CANCELLED_TOOL_RESULT);
+            const state = JSON.parse(result) as { status?: string; exit_code?: number };
+            if (state.status === 'exited' && state.exit_code === 0) {
+              requiredBackgroundJobs.delete(id);
+              break;
+            }
+            if (state.status !== 'running') return finish('error', stringifyToolError(new Error(`Required background job ${id} did not succeed: ${state.status ?? 'unknown'}`)));
+            await new Promise<void>(resolve => setTimeout(resolve, 250));
+          }
+        }
         const finalMessage: ChatMessage = { role: 'assistant', content: attempt.content };
         messages = [...messages, finalMessage];
         useSubagentStore.getState().appendMessage(storeKey, finalMessage);
@@ -1005,6 +1035,15 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
           const path = toolCallPathArg(toolCall);
           if (path) await params.liveBus.observeReadDurable(storeKey, path);
         }
+        if (!aborted && allowed && toolCall.function.name === 'run_shell') {
+          try {
+            const args = JSON.parse(toolCall.function.arguments || '{}') as { run_in_background?: boolean; persistent?: boolean };
+            if (args.run_in_background === true && args.persistent !== true) {
+              const job = JSON.parse(resultContent) as { id?: string };
+              if (typeof job.id === 'string') requiredBackgroundJobs.add(job.id);
+            }
+          } catch { /* Invalid tool arguments/results are reported by the tool itself. */ }
+        }
         const toolMessage: ChatMessage = {
           role: 'tool',
           tool_call_id: toolCall.id,
@@ -1062,6 +1101,6 @@ async function runSubagentTaskLoop(params: RunSubagentTaskParams): Promise<strin
       )
     );
   } catch (err) {
-    return finish('error', stringifyToolError(err));
+    return finish(signal.aborted ? 'cancelled' : 'error', signal.aborted ? CANCELLED_TOOL_RESULT : stringifyToolError(err));
   }
 }

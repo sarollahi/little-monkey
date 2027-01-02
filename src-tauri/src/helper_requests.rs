@@ -18,6 +18,8 @@ const HELPER_FILE: &str = "helper.json";
 const REQUEST: &str = ".request.json";
 const ANSWER: &str = ".answer.json";
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(200);
+/// How often a request looks whether anybody is still there to answer it.
+const LOOK_AFTER_HELPER: Duration = Duration::from_secs(1);
 
 pub(crate) type Answer = Result<serde_json::Value, String>;
 
@@ -54,6 +56,7 @@ pub(crate) fn request(
     atomic_write_private(&request, &bytes, true)?;
 
     let deadline = Instant::now() + timeout;
+    let mut looked = Instant::now();
     let result = loop {
         if let Ok(bytes) = fs::read(&answer) {
             break serde_json::from_slice::<Answer>(&bytes)
@@ -62,6 +65,14 @@ pub(crate) fn request(
         }
         if Instant::now() >= deadline {
             break Err(format!("{helper} did not answer"));
+        }
+        // Nobody will answer any more. Whether the action was carried out is not
+        // known, so it is not repeated here.
+        if looked.elapsed() >= LOOK_AFTER_HELPER {
+            looked = Instant::now();
+            if helper_since(directory).is_none() && !answer.is_file() {
+                break Err(format!("{helper} closed the connection. The step may have happened, so look before you try it again"));
+            }
         }
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -179,6 +190,25 @@ mod tests {
         );
         assert!(answer(&directory, "../x", &Ok(serde_json::Value::Null)).is_err());
         let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_request_does_not_wait_for_a_helper_that_is_gone() {
+        let directory = std::env::temp_dir().join(format!("lm-helper-{}", uuid::Uuid::new_v4()));
+        open(&directory).unwrap();
+        let gone = std::thread::spawn({
+            let directory = directory.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(300));
+                fs::remove_file(directory.join(HELPER_FILE)).unwrap();
+            }
+        });
+        let begun = Instant::now();
+        let answered = request(&directory, &"read", Duration::from_secs(60), "Chrome");
+        assert!(answered.unwrap_err().contains("closed the connection"));
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        gone.join().unwrap();
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]

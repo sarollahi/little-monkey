@@ -15,6 +15,7 @@ export const SAFARI_RULE =
 
 const pass = (reason) => ({ outcome: OUTCOME.Pass, reason });
 const fail = (reason) => ({ outcome: OUTCOME.Fail, reason });
+const skip = (reason) => ({ outcome: OUTCOME.Skip, reason });
 
 /** What the settings show, once `holds` is true of it, or what they showed last. */
 async function seen(system, { settleMs, stepMs }, holds) {
@@ -63,6 +64,9 @@ export async function trySafari(system, { report, patience = {} }) {
   const on = await leg("turn on", async () => {
     const question = await system.turnOn();
     if (question?.password) return fail(`Safari asks for a password: ${question.text}`);
+    // Safari protects this box from programs that click for the user, and notices it
+    // on some Macs and not on others. That says nothing about the extension.
+    if (/interfered with clicking/i.test(question?.text)) return skip("Safari took no click from a program, so turn it on by hand, and look whether it is still on after a restart");
     const row = await seen(system, times, ({ on }) => on);
     return row?.on ? pass("it is on, and Safari asked for no password") : fail(`it stays off${question ? `: ${question.text}` : ""}`);
   });

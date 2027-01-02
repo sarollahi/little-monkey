@@ -48,20 +48,26 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
+
+mod tool_tree;
+pub(crate) mod versions;
+pub use tool_tree::clean_up_left_behind;
+pub(crate) use tool_tree::is_tool_folder;
+use tool_tree::{unpack_root, ToolTree, END_LIMIT, FORCE_LIMIT, QUIT_LIMIT};
 
 /// The only manifest shape this build understands. A tool declaring anything
 /// else is refused rather than guessed at — a misread input list would render
 /// a form that silently drops what the user typed.
 pub const TOOL_MANIFEST_SCHEMA_VERSION: u32 = 1;
 
-/// How long a tool gets to answer `/tool/v1/manifest` after launch. Generous
-/// because a tool loads its own model — a face-swap ONNX is a few hundred
-/// megabytes — but far short of the engine's 300s, since nothing here loads
-/// diffusion weights.
-const READY_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a tool gets to answer `/tool/v1/manifest` after launch. As long as
+/// the engine, because a tool loads its own model and a one-file tool first
+/// unpacks itself onto a disk: the first start of Face Swap took 110 seconds from
+/// an SSD.
+const READY_TIMEOUT: Duration = Duration::from_secs(300);
 /// Manifests are a page of JSON. Anything larger is a tool trying to make the
 /// app buffer for it.
 const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
@@ -226,12 +232,11 @@ pub fn validate_tool(tool: &StudioTool) -> Result<(), String> {
     if !Path::new(&tool.path).is_absolute() {
         return Err("A tool needs an absolute path to its executable".to_string());
     }
+    // The hub's own rule, because a managed tool gets here after its download.
+    // A stricter one refused every published version of Face Swap at that point.
     if let Some(version) = &tool.version {
-        if !is_identifier(version, 64) {
-            return Err(
-                "A tool version must be letters, digits, dots, dashes or underscores".to_string(),
-            );
-        }
+        crate::m3_runtime_hub::validate_identifier(version, "tool.version")
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -535,9 +540,54 @@ fn tool_data_dir(app_data_dir: &Path, tool_id: &str) -> Result<PathBuf, String> 
     Ok(directory)
 }
 
+/// Why a tool is not ready.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StartError {
+    /// There is not enough room for what the tool unpacks. Studio says that in
+    /// the language of the app. How much room it needs is known only to the tool.
+    #[serde(rename_all = "camelCase")]
+    NoRoom {
+        tool: String,
+        folder: PathBuf,
+        /// What was free there when the tool was started.
+        free_bytes: u64,
+    },
+    /// Anything else, as a sentence.
+    #[serde(untagged)]
+    Other(String),
+}
+
+impl From<String> for StartError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+/// Whether a one-file program says that it could not write what it unpacks. On a
+/// disk that works, that means there is no room left.
+///
+/// The words are those of PyInstaller's starter. Its return code -1 is a failed
+/// write and nothing else; damaged data has other codes.
+fn ran_out_of_room(output: &str) -> bool {
+    const NOT_WRITTEN: [&str; 4] = [
+        "decompression resulted in return code -1!",
+        "failed to write data chunk!",
+        "No space left on device",
+        "Disk quota exceeded",
+    ];
+    output.contains("Failed to extract ") && NOT_WRITTEN.iter().any(|text| output.contains(text))
+}
+
+/// How long the last words of a tool that has ended may take to arrive.
+const LAST_WORDS_LIMIT: Duration = Duration::from_secs(1);
+
 /// Keeps the last [`MAX_STDERR_TAIL`] bytes of a tool's output so a launch
 /// failure reports the tool's own words rather than a bare exit code.
-fn drain_output(stream: impl Read + Send + 'static, tail: Arc<Mutex<String>>) {
+fn drain_output(
+    stream: impl Read + Send + 'static,
+    tail: Arc<Mutex<String>>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
             if let Ok(mut buffer) = tail.lock() {
@@ -554,7 +604,7 @@ fn drain_output(stream: impl Read + Send + 'static, tail: Arc<Mutex<String>>) {
                 }
             }
         }
-    });
+    })
 }
 
 /// How many tool sidecars may be resident at once.
@@ -573,10 +623,15 @@ const MAX_RESIDENT_TOOLS: usize = 3;
 #[derive(Default)]
 pub struct StudioToolState {
     running: Mutex<HashMap<String, ToolProcess>>,
+    /// One lock per tool that keeps its version and its process together: shared
+    /// while the tool starts or runs, exclusive while its version is replaced.
+    /// Without it an update would end a run halfway, or the old version could
+    /// start again between being stopped and being replaced.
+    versions: Mutex<HashMap<String, Arc<tokio::sync::RwLock<()>>>>,
 }
 
 struct ToolProcess {
-    child: Child,
+    tree: ToolTree,
     port: u16,
     manifest: Option<ToolManifest>,
     stderr_tail: Arc<Mutex<String>>,
@@ -589,10 +644,38 @@ impl ToolProcess {
     fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
+}
 
-    fn kill(mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+/// Ends all of them at once. Waits on threads that may block, since a tool can
+/// take seconds to end and its folder is several gigabytes.
+async fn end_all(processes: impl IntoIterator<Item = ToolProcess>) -> Result<(), String> {
+    let endings: Vec<_> = processes
+        .into_iter()
+        .map(|process| tokio::task::spawn_blocking(move || process.tree.end(END_LIMIT)))
+        .collect();
+    let mut outcome = Ok(());
+    for ending in endings {
+        let ended = ending.await.map_err(|error| error.to_string());
+        outcome = outcome.and(ended.and_then(|ended| ended));
+    }
+    outcome
+}
+
+/// The tools that are ending because the app quits.
+pub struct EndingTools {
+    ended: mpsc::Receiver<()>,
+    deadline: Instant,
+}
+
+impl EndingTools {
+    /// Waits until they have ended. What is not done in time, such as removing a
+    /// large folder, is done when the app starts again.
+    pub fn wait(self) {
+        while self
+            .ended
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .is_ok()
+        {}
     }
 }
 
@@ -605,6 +688,30 @@ impl StudioToolState {
             .unwrap_or_default()
     }
 
+    fn version_lock(&self, tool_id: &str) -> Result<Arc<tokio::sync::RwLock<()>>, String> {
+        let mut versions = self.versions.lock().map_err(|error| error.to_string())?;
+        Ok(Arc::clone(versions.entry(tool_id.to_string()).or_default()))
+    }
+
+    /// Held while a tool starts or runs: its version stays what it is meanwhile.
+    pub async fn keep_version(
+        &self,
+        tool_id: &str,
+    ) -> Result<tokio::sync::OwnedRwLockReadGuard<()>, String> {
+        Ok(self.version_lock(tool_id)?.read_owned().await)
+    }
+
+    /// Lets a run finish, then stops the tool. It cannot start again while the
+    /// guard is held, which is the time to put another version in its place.
+    pub async fn stop_to_replace(
+        &self,
+        tool_id: &str,
+    ) -> Result<tokio::sync::OwnedRwLockWriteGuard<()>, String> {
+        let replacing = self.version_lock(tool_id)?.write_owned().await;
+        self.stop(tool_id).await?;
+        Ok(replacing)
+    }
+
     pub fn base_url(&self, tool_id: &str) -> Option<String> {
         self.running
             .lock()
@@ -612,33 +719,43 @@ impl StudioToolState {
             .and_then(|state| state.get(tool_id).map(ToolProcess::base_url))
     }
 
-    /// Stops one tool. Stopping one that is not running is not an error — the
-    /// caller wanted it gone, and it is.
-    pub fn stop(&self, tool_id: &str) -> Result<(), String> {
+    /// Stops one tool and everything it started. Stopping one that is not running
+    /// is not an error — the caller wanted it gone, and it is.
+    pub async fn stop(&self, tool_id: &str) -> Result<(), String> {
         let process = self
             .running
             .lock()
             .map_err(|error| error.to_string())?
             .remove(tool_id);
-        if let Some(process) = process {
-            process.kill();
-        }
-        Ok(())
+        end_all(process).await
     }
 
-    /// Stops every tool. Used on shutdown, and by the UI's "release memory".
-    pub fn stop_all(&self) -> Result<(), String> {
-        let processes: Vec<ToolProcess> = self
+    /// Stops every tool: the UI's "release memory".
+    pub async fn stop_all(&self) -> Result<(), String> {
+        let processes = std::mem::take(&mut *self.running.lock().map_err(|e| e.to_string())?);
+        end_all(processes.into_values()).await
+    }
+
+    /// Starts to end every tool because the app quits, and returns at once, so
+    /// that the rest of the app can end meanwhile.
+    pub fn end_all_for_quit(&self) -> EndingTools {
+        let processes = self
             .running
             .lock()
-            .map_err(|error| error.to_string())?
-            .drain()
-            .map(|(_, process)| process)
-            .collect();
-        for process in processes {
-            process.kill();
+            .map(|mut running| std::mem::take(&mut *running))
+            .unwrap_or_default();
+        let (done, ended) = mpsc::channel();
+        for process in processes.into_values() {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                let _ = process.tree.end(QUIT_LIMIT);
+                let _ = done.send(());
+            });
         }
-        Ok(())
+        EndingTools {
+            ended,
+            deadline: Instant::now() + QUIT_LIMIT + FORCE_LIMIT,
+        }
     }
 
     /// `Some(message)` when that tool's child is already gone, carrying its own
@@ -648,7 +765,7 @@ impl StudioToolState {
         let Some(process) = state.get_mut(tool_id) else {
             return Ok(Some("The tool is not running".to_string()));
         };
-        let outcome = match process.child.try_wait() {
+        let outcome = match process.tree.child.try_wait() {
             Ok(Some(status)) => format!("The tool exited early ({status})"),
             Ok(None) => return Ok(None),
             Err(error) => format!("The tool is unreachable: {error}"),
@@ -665,8 +782,19 @@ impl StudioToolState {
         }))
     }
 
+    /// Whether the next call is answered by a process that runs already, so that
+    /// the tool's file is not started.
+    pub fn is_warm(&self, tool_id: &str) -> bool {
+        matches!(self.child_exited(tool_id), Ok(None))
+            && self.running.lock().is_ok_and(|running| {
+                running
+                    .get(tool_id)
+                    .is_some_and(|process| process.manifest.is_some())
+            })
+    }
+
     /// Drops the least recently used tools until there is room for one more.
-    fn evict_to_fit(&self) -> Result<(), String> {
+    async fn evict_to_fit(&self) -> Result<(), String> {
         loop {
             let victim = {
                 let state = self.running.lock().map_err(|error| error.to_string())?;
@@ -679,7 +807,7 @@ impl StudioToolState {
                     .map(|(id, _)| id.clone())
             };
             match victim {
-                Some(id) => self.stop(&id)?,
+                Some(id) => self.stop(&id).await?,
                 None => return Ok(()),
             }
         }
@@ -692,7 +820,7 @@ impl StudioToolState {
         tool: &StudioTool,
         app_data_dir: &Path,
         client: &reqwest::Client,
-    ) -> Result<(String, ToolManifest), String> {
+    ) -> Result<(String, ToolManifest), StartError> {
         // A warm tool answers from its cached manifest. Touched here so that
         // reusing it also protects it from eviction.
         if self.child_exited(&tool.id)?.is_none() {
@@ -712,45 +840,49 @@ impl StudioToolState {
         }
         // Either it died or it never finished starting; either way this id gets
         // a fresh process rather than a second one beside the old.
-        self.stop(&tool.id)?;
-        self.evict_to_fit()?;
+        self.stop(&tool.id).await?;
+        self.evict_to_fit().await?;
 
         let binary = PathBuf::from(&tool.path);
         if !binary.is_file() {
-            return Err(format!(
+            return Err(StartError::Other(format!(
                 "{} is not installed at {}",
                 tool.name,
                 binary.display()
-            ));
+            )));
         }
         ensure_executable(&binary)?;
         let data_dir = tool_data_dir(app_data_dir, &tool.id)?;
 
         let port = free_port()?;
         let base_url = format!("http://127.0.0.1:{port}");
-        let mut child = Command::new(&binary)
+        let mut command = Command::new(&binary);
+        command
             .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .env(TOOL_DATA_DIR_ENV, &data_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("Failed to start {}: {error}", tool.name))?;
+            .stderr(Stdio::piped());
+        let not_started = |error| format!("Failed to start {}: {error}", tool.name);
+        let unpack_root = unpack_root().map_err(not_started)?;
+        let free_bytes = crate::storage_usage::free_bytes(&unpack_root);
+        let mut tree = ToolTree::spawn(command, app_data_dir, &unpack_root).map_err(not_started)?;
         let tail = Arc::new(Mutex::new(String::new()));
+        let mut readers = Vec::new();
         // Both streams, for the engine's reason: a piped stream nobody reads
         // fills its buffer and blocks the child.
-        if let Some(stream) = child.stdout.take() {
-            drain_output(stream, Arc::clone(&tail));
+        if let Some(stream) = tree.child.stdout.take() {
+            readers.push(drain_output(stream, Arc::clone(&tail)));
         }
-        if let Some(stream) = child.stderr.take() {
-            drain_output(stream, Arc::clone(&tail));
+        if let Some(stream) = tree.child.stderr.take() {
+            readers.push(drain_output(stream, Arc::clone(&tail)));
         }
         {
             let mut state = self.running.lock().map_err(|error| error.to_string())?;
             state.insert(
                 tool.id.clone(),
                 ToolProcess {
-                    child,
+                    tree,
                     port,
                     manifest: None,
                     stderr_tail: tail,
@@ -763,9 +895,23 @@ impl StudioToolState {
         let deadline = Instant::now() + READY_TIMEOUT;
         let mut last_error = String::new();
         while Instant::now() < deadline {
-            if let Some(failure) = self.child_exited(&tool.id)? {
-                self.stop(&tool.id)?;
-                return Err(failure);
+            if self.child_exited(&tool.id)?.is_some() {
+                // What it said last can be read only after it has ended.
+                let limit = Instant::now() + LAST_WORDS_LIMIT;
+                while !readers.iter().all(|reader| reader.is_finished()) && Instant::now() < limit {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let failure = self.child_exited(&tool.id)?.unwrap_or_default();
+                self.stop(&tool.id).await?;
+                eprintln!("little-monkey: {} did not start: {failure}", tool.name);
+                return Err(match free_bytes {
+                    Some(free_bytes) if ran_out_of_room(&failure) => StartError::NoRoom {
+                        tool: tool.name.clone(),
+                        folder: unpack_root,
+                        free_bytes,
+                    },
+                    _ => StartError::Other(failure),
+                });
             }
             if let Ok(response) = crate::egress::send(client.get(&endpoint)).await {
                 if response.status().is_success() {
@@ -774,8 +920,8 @@ impl StudioToolState {
                     let manifest = match read_manifest(response).await {
                         Ok(manifest) => manifest,
                         Err(error) => {
-                            self.stop(&tool.id)?;
-                            return Err(error);
+                            self.stop(&tool.id).await?;
+                            return Err(error.into());
                         }
                     };
                     if let Ok(mut state) = self.running.lock() {
@@ -789,12 +935,12 @@ impl StudioToolState {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        self.stop(&tool.id)?;
-        Err(if last_error.is_empty() {
+        self.stop(&tool.id).await?;
+        Err(StartError::Other(if last_error.is_empty() {
             format!("{} did not start in time", tool.name)
         } else {
             last_error
-        })
+        }))
     }
 
     /// Runs `inputs` against an already-ready tool.
@@ -841,7 +987,7 @@ impl StudioToolState {
 
 impl Drop for StudioToolState {
     fn drop(&mut self) {
-        let _ = self.stop_all();
+        self.end_all_for_quit().wait();
     }
 }
 
@@ -1122,7 +1268,7 @@ mod tests {
         let error = state.run(&base_url, &client, &failing).await.unwrap_err();
         assert!(error.contains("on purpose"), "{error}");
 
-        state.stop("echo").unwrap();
+        state.stop("echo").await.unwrap();
         assert!(state.running_tools().is_empty());
     }
 
@@ -1186,10 +1332,128 @@ mod tests {
             "b was the least recently used"
         );
 
-        state.stop("a").unwrap();
+        state.stop("a").await.unwrap();
         assert!(!state.running_tools().contains(&"a".to_string()));
-        state.stop_all().unwrap();
+        state.stop_all().await.unwrap();
         assert!(state.running_tools().is_empty());
+    }
+
+    /// An update must not end a run halfway, and the old program must be gone
+    /// before the new version takes its place: a warm tool answers for whatever
+    /// its id points at.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_version_is_replaced_after_the_run_and_with_the_tool_stopped() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("examples/studio-tool-echo.mjs");
+        if Command::new("node")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_err()
+        {
+            eprintln!("skipping: no node on this host");
+            return;
+        }
+        let tool = StudioTool {
+            id: "echo".to_string(),
+            name: "Echo".to_string(),
+            path: example.to_string_lossy().to_string(),
+            version: None,
+            managed: true,
+        };
+        let state = StudioToolState::default();
+        let run = state.keep_version("echo").await.unwrap();
+        state
+            .ensure_ready(&tool, &test_app_data_dir(), &test_client())
+            .await
+            .unwrap();
+
+        let mut replacing = Box::pin(state.stop_to_replace("echo"));
+        let soon = Duration::from_millis(200);
+        assert!(tokio::time::timeout(soon, &mut replacing).await.is_err());
+        assert_eq!(state.running_tools(), vec!["echo".to_string()]);
+
+        drop(run);
+        let replacing = replacing.await.unwrap();
+        assert!(state.running_tools().is_empty());
+        // Neither a run nor a start gets in before the new version is in place,
+        // and other tools are not held up.
+        assert!(tokio::time::timeout(soon, state.keep_version("echo"))
+            .await
+            .is_err());
+        state.keep_version("another").await.unwrap();
+        drop(replacing);
+        state.keep_version("echo").await.unwrap();
+    }
+
+    /// What the starter of a one-file program says, word for word.
+    const NO_ROOM: &str = "[PYI-4242:ERROR] Failed to extract torch/lib/libtorch_cpu.so: \
+         decompression resulted in return code -1!";
+
+    #[test]
+    fn a_failed_write_is_told_from_damaged_data() {
+        assert!(ran_out_of_room(NO_ROOM));
+        assert!(ran_out_of_room(
+            "[PYI-7:ERROR] Failed to extract a.bin: failed to write data chunk!\n\
+             fwrite: No space left on device"
+        ));
+        assert!(ran_out_of_room(
+            "[PYI-7:ERROR] Failed to extract a.bin: failed to open target file!\n\
+             fopen: No space left on device"
+        ));
+        assert!(!ran_out_of_room(&NO_ROOM.replace("-1!", "-3!")));
+        assert!(!ran_out_of_room(
+            "[PYI-7:ERROR] Failed to extract a.bin: failed to open target file!\n\
+             fopen: Permission denied"
+        ));
+        // Not while it unpacked, so it may be another disk that is full.
+        assert!(!ran_out_of_room(
+            "OSError: [Errno 28] No space left on device"
+        ));
+    }
+
+    /// A tool that cannot unpack itself says so with its last words. They can be
+    /// read only after it has ended, here a good deal later.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_tool_without_room_to_unpack_says_where_the_room_is_missing() {
+        let app_data_dir = test_app_data_dir();
+        fs::create_dir_all(&app_data_dir).unwrap();
+        let path = app_data_dir.join("one-file-tool");
+        let start = async |words: &str| {
+            let script = format!("#!/bin/sh\n(sleep 0.3; echo '{words}' >&2) &\nexit 255\n");
+            fs::write(&path, script).unwrap();
+            let tool = StudioTool {
+                id: "face-swap".to_string(),
+                name: "Face Swap".to_string(),
+                path: path.to_string_lossy().to_string(),
+                version: None,
+                managed: true,
+            };
+            let state = StudioToolState::default();
+            let error = state
+                .ensure_ready(&tool, &app_data_dir, &test_client())
+                .await
+                .unwrap_err();
+            assert!(state.running_tools().is_empty());
+            serde_json::to_value(error).unwrap()
+        };
+
+        let error = start(NO_ROOM).await;
+        let no_room = &error["noRoom"];
+        assert_eq!(no_room["tool"], "Face Swap", "{error}");
+        assert_eq!(no_room["folder"], serde_json::json!(unpack_root().unwrap()));
+        assert!(no_room["freeBytes"].as_u64().is_some_and(|free| free > 0));
+
+        // Anything else stays the sentence it was.
+        let error = start(&NO_ROOM.replace("-1!", "-3!")).await;
+        let error = error.as_str().unwrap();
+        assert!(error.contains("return code -3!"), "{error}");
+        fs::remove_dir_all(&app_data_dir).unwrap();
     }
 
     /// A tool that is not there must fail with the path, and must not leave a
@@ -1208,6 +1472,9 @@ mod tests {
             .ensure_ready(&tool, &test_app_data_dir(), &test_client())
             .await
             .unwrap_err();
+        let StartError::Other(error) = error else {
+            panic!("{error:?}");
+        };
         assert!(error.contains("/nonexistent/studio-tool-ghost"), "{error}");
         assert!(state.running_tools().is_empty());
     }

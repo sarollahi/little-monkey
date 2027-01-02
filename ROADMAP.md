@@ -124,40 +124,40 @@ sessions and messages, saved-workflow launch, capture upload, and device
 self-revocation — each behind its own explicit pairing capability, so a
 runner-only pairing can never reach them. Recently viewed runs, timelines,
 chats and artifacts stay readable without the node, labelled with their age;
-queued work waits for a tap when the node is back.
+queued work waits for a tap when the node is back. The signed Android app is
+[a download](https://github.com/AA-Box/little-monkey-mobile/releases/latest).
 
 **Remaining:**
 
 - **Push delivery.** Requires an operator-selected push provider and a
   node-side notification bridge. Local foreground notifications work today.
 - **Store release.** Physical-device pairing, background notification
-  behavior, per-OS pinned transport, signing, and store submission remain
-  release gates needing real devices and publisher credentials.
+  behavior, per-OS pinned transport, and store submission remain release gates
+  needing real devices and publisher credentials.
 
-## 6. Fine-tuning, adapters, and distillation *(built on Apple Silicon)*
+## 6. Fine-tuning, adapters, and distillation *(training built, distillation not)*
 
 **Acceptance:** a local LoRA/QLoRA run against an installed base model with
 dataset provenance, reproducible hyperparameters, a resource preflight that
 refuses to start a run this machine cannot finish, and an adapter that then
 loads through the normal runtime contract.
 
-**Shipped — Runtime Hub → Training.** `mlx_lm` out of the signed MLX runtime
-trains an installed MLX model on files and on the chats a person ticks, in the
-macOS sandbox and without a network. The check before the start marks every number
-as measured or estimated. A run records the digests of its data, model and
-adapter, all settings, the seed and the versions, and can be repeated from that
-record. The adapter goes through the MLX runtime contract and is switched on and
-off for its model.
+**Shipped — Runtime Hub → Training.** It trains an installed model on files and
+on the chats a person ticks. On Macs with Apple Silicon, `mlx_lm` out of the
+signed MLX runtime trains MLX models. On Windows and Linux with a 64-bit Intel or
+AMD processor, a program of this app on top of PyTorch trains GGUF models, and
+`llama.cpp` loads the adapter. The check before the start marks every number as
+measured or estimated. A run records the digests of its data, model and adapter,
+all settings, the seed and the versions, and can be repeated from that record. An
+adapter is switched on and off for its model.
 
 **Remaining:**
 
-- An MLX runtime package whose service loads adapters. The service in this
-  repository does, the published package does not yet.
-- A run through the window on a person's own Mac, with a model of several
-  gigabytes. Only very small runs on a hosted Mac have been made.
-- Windows, Linux and Intel Macs. No trainer has been verified there, and
-  adapters for GGUF models are missing with it: `llama.cpp` could load one
-  through `--lora`, but the app cannot make one.
+- A run through the window on a person's own computer, with a model of several
+  gigabytes. Only very small runs on hosted computers have been made.
+- A run on a real NVIDIA card. The checks have no computer with one. AMD and
+  Intel cards are not used at all.
+- Intel Macs, and Windows and Linux on ARM. There is no trainer for them.
 - Distillation. Nothing of it exists.
 
 ## 7. Multi-GPU orchestration *(built, not yet tried on two real cards)*
@@ -196,9 +196,10 @@ release penetration test. Accessibility is audited in CI over every screen in a
 real browser, and [docs/accessibility.md](docs/accessibility.md) says what that
 does not cover. All ten non-English languages have their own text for every
 key, and a build with one missing fails, as does one with a text written straight
-into a component. Still open there: error details, the notes a run keeps in its
-record, and everything the native core and the command line report are in English
-everywhere; and no native speaker has read the translations through yet.
+into a component. The notes in a run's record stay English there and are shown in
+the chosen language. Still open: error details, and everything the native core and
+the command line report are in English everywhere; and no native speaker has read
+the translations through yet.
 
 Every release is also installed the way a user does it before it is published, with
 apt, the Windows setup and the macOS disk image: over the previous release, started

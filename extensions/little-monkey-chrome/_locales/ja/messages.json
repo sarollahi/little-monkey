@@ -9,7 +9,7 @@
     "message": "未接続"
   },
   "missing": {
-    "message": "このコンピューターに Little Monkey が見つかりません。アプリを開き、設定 → Chrome で Chrome を設定してください。"
+    "message": "このコンピューターに Little Monkey が見つかりません。アプリを開き、設定 → ブラウザ拡張機能 でブラウザを設定してください。"
   },
   "wanted": {
     "message": "エージェントが $SITE$ の使用を求めています。サインイン済みのあなたとして操作します。",
@@ -54,6 +54,12 @@
   "siteHint": {
     "message": "サインイン済みのあなたとして操作します。操作の確認は引き続きアプリで行われます。"
   },
+  "allowAll": {
+    "message": "エージェントにすべてのウェブサイトの使用を許可"
+  },
+  "allowAllHint": {
+    "message": "新しいサイトごとの確認なしに、開いているページがわかるようになります。操作の確認は引き続きアプリで行われます。"
+  },
   "openPanel": {
     "message": "ページの横に開く"
   },
@@ -94,5 +100,285 @@
   },
   "pageChanged": {
     "message": "ページが変わりました。一緒に送る内容を確認して、もう一度送信してください。"
+  },
+  "connectTab": {
+    "message": "このタブを接続"
+  },
+  "disconnectTab": {
+    "message": "切断"
+  },
+  "tabConnected": {
+    "message": "接続中: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabLost": {
+    "message": "接続したタブが閉じられたか、許可していないサイトを表示しています。"
+  },
+  "noTab": {
+    "message": "接続中のタブはありません"
+  },
+  "connectHint": {
+    "message": "ウェブページを接続するには、先にそのページで Little Monkey のアイコンをクリックしてください。"
+  },
+  "siteDeclined": {
+    "message": "サイトが許可されなかったため、タブは接続されませんでした。"
+  },
+  "panelHint": {
+    "message": "そこではエージェントがこのタブで作業し、変化も確認します。下の質問ではページのテキストだけが送られます。"
+  },
+  "model": {
+    "message": "モデル"
+  },
+  "onThisComputer": {
+    "message": "このコンピューター上"
+  },
+  "inTheCloud": {
+    "message": "クラウド上"
+  },
+  "chooseModel": {
+    "message": "モデルを選択"
+  },
+  "sameAsApp": {
+    "message": "アプリと同じ: $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "noModel": {
+    "message": "モデルがまだありません。Little Monkey で追加してください。"
+  },
+  "effort": {
+    "message": "思考の長さ"
+  },
+  "effortDefault": {
+    "message": "標準"
+  },
+  "effortLow": {
+    "message": "軽め"
+  },
+  "effortMedium": {
+    "message": "中"
+  },
+  "effortHigh": {
+    "message": "高"
+  },
+  "effortExtra": {
+    "message": "かなり高"
+  },
+  "effortMost": {
+    "message": "最大"
+  },
+  "connectAlso": {
+    "message": "このタブも接続"
+  },
+  "disconnectOne": {
+    "message": "$PAGE$ を切断",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabsConnected": {
+    "message": "$COUNT$ 個のタブを接続中",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepTabs": {
+    "message": "タブを確認"
+  },
+  "stepOpen": {
+    "message": "ページを開く"
+  },
+  "stepRead": {
+    "message": "ページを読む"
+  },
+  "stepClick": {
+    "message": "クリック"
+  },
+  "stepType": {
+    "message": "欄に入力"
+  },
+  "stepScroll": {
+    "message": "スクロール"
+  },
+  "stepUpload": {
+    "message": "ページにファイルを送る"
+  },
+  "stepLook": {
+    "message": "ページの画像を撮る"
+  },
+  "stepHover": {
+    "message": "要素を指す"
+  },
+  "stepDrag": {
+    "message": "ドラッグ"
+  },
+  "stepPress": {
+    "message": "キーを押す"
+  },
+  "stepConsole": {
+    "message": "ページのコンソールを読む"
+  },
+  "stepNetwork": {
+    "message": "ページの読み込みを確認"
+  },
+  "stepRunning": {
+    "message": "実行中"
+  },
+  "stepDone": {
+    "message": "完了"
+  },
+  "stepFailed": {
+    "message": "失敗"
+  },
+  "deny": {
+    "message": "許可しない"
+  },
+  "allowForAnswer": {
+    "message": "この回答の間は許可"
+  },
+  "allowOnce": {
+    "message": "一度だけ許可"
+  },
+  "pairLabel": {
+    "message": "このような質問にここで答える"
+  },
+  "pairHint": {
+    "message": "Little Monkey の「設定」→「ブラウザ拡張機能」→「コードを表示」を選び、コードをここに入力してください。一度だけで済みます。"
+  },
+  "pairButton": {
+    "message": "ペアリング"
+  },
+  "pairFailed": {
+    "message": "うまくいきませんでした。コードを確認するか、Little Monkey で新しいコードを表示してください。"
+  },
+  "pairAgain": {
+    "message": "Little Monkey はこのブラウザーを認識しなくなりました。ここで答えるには、もう一度ペアリングしてください。"
+  },
+  "goOn": {
+    "message": "「$TITLE$」を続ける",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "stepDownload": {
+    "message": "プロジェクトにファイルを保存"
+  },
+  "stepScreenshot": {
+    "message": "プロジェクトにページの画像を保存"
+  },
+  "record": {
+    "message": "手順を記録"
+  },
+  "recordingNow": {
+    "message": "ページで手順を実行してください。パスワードとカード番号は記録されません。"
+  },
+  "stopRecording": {
+    "message": "完了"
+  },
+  "taskName": {
+    "message": "タスクの名前"
+  },
+  "taskWhen": {
+    "message": "エージェントが行う時"
+  },
+  "whenAsked": {
+    "message": "依頼した時"
+  },
+  "whenDaily": {
+    "message": "毎日"
+  },
+  "whenWeekdays": {
+    "message": "月曜から金曜"
+  },
+  "whenWeekly": {
+    "message": "毎週この曜日"
+  },
+  "discard": {
+    "message": "破棄"
+  },
+  "saveTask": {
+    "message": "保存"
+  },
+  "saved": {
+    "message": "保存しました。Little Monkey のタスクにあります。"
+  },
+  "savedOff": {
+    "message": "保存しました。このブラウザーはペアリングされていないため、スケジュールはオフです。Little Monkey でオンにしてください。"
+  },
+  "dropStep": {
+    "message": "除外: $STEP$",
+    "placeholders": {
+      "step": {
+        "content": "$1"
+      }
+    }
+  },
+  "didOpen": {
+    "message": "$PAGE$ を開く",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "didClick": {
+    "message": "「$NAME$」をクリック",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didType": {
+    "message": "$NAME$ に「$TEXT$」と入力",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didSecret": {
+    "message": "$NAME$ は自分で入力",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "didChoose": {
+    "message": "$NAME$ で「$TEXT$」を選択",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      }
+    }
+  },
+  "didEnter": {
+    "message": "Enter を押す"
+  },
+  "aField": {
+    "message": "入力欄"
+  },
+  "aList": {
+    "message": "リスト"
   }
 }

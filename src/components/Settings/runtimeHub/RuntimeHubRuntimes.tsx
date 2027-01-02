@@ -2,20 +2,21 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { lazy } from "../../../app/lazy";
 import { Activity, FileText, Gauge, Play, RefreshCw, Save, Square, Wrench, X } from "lucide-react";
 import { Button, StatusPill } from "../../ui";
-import type {
-  AdvancedSettingCapability,
-  ContextCacheView,
-  EffectiveContextResolution,
-  HardwareSnapshot,
-  KeepAlive,
-  M3DraftModelCandidate,
-  M3InstalledModel,
-  M3RuntimeCapability,
-  M3RuntimeKind,
-  OffloadPlan,
-  OffloadPlanInput,
-  RunningModel,
-  SettingValue,
+import {
+  activeFileState,
+  type AdvancedSettingCapability,
+  type ContextCacheView,
+  type EffectiveContextResolution,
+  type HardwareSnapshot,
+  type KeepAlive,
+  type M3DraftModelCandidate,
+  type M3InstalledModel,
+  type M3RuntimeCapability,
+  type M3RuntimeKind,
+  type OffloadPlan,
+  type OffloadPlanInput,
+  type RunningModel,
+  type SettingValue,
 } from "../../../lib/runtimeHubClient";
 import { useRuntimeHubStore, type RuntimeDetail } from "../../../store/runtimeHubStore";
 import { translate, useT } from "../../../lib/i18n";
@@ -539,7 +540,9 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
   const settingCapabilities = useRuntimeHubStore((state) => state.settingCapabilities[runtimeId]);
   const resolveSettingCapabilities = useRuntimeHubStore((state) => state.resolveSettingCapabilities);
 
-  const compatibleModels = installedModels.filter((model) => model.runtime === runtime.descriptor.kind);
+  const compatibleModels = installedModels.filter(
+    (model) => model.runtime === runtime.descriptor.kind && activeFileState(model) === "ready",
+  );
   const [assetId, setAssetId] = useState(compatibleModels[0]?.assetId ?? "");
   const [replaceExisting, setReplaceExisting] = useState(false);
   const [keepAliveMode, setKeepAliveMode] = useState<"duration" | "forever">("duration");
@@ -670,7 +673,7 @@ function RuntimeCard({ runtime }: { runtime: M3RuntimeCapability }) {
         </div>
         <div className="rounded-md bg-surface-2 p-3">
           <p className="text-xs text-muted">{t("RuntimeHubRuntimes.inventory")}</p>
-          <p className="mt-1 text-sm font-medium text-foreground">{t("RuntimeHubRuntimes.models", { count: inventory.length })}</p>
+          <p className="mt-1 text-sm font-medium text-foreground">{inventory.length === 1 ? t("RuntimeHubRuntimes.modelsOne") : t("RuntimeHubRuntimes.models", { count: inventory.length })}</p>
         </div>
         <div className="rounded-md bg-surface-2 p-3">
           <p className="text-xs text-muted">{t("RuntimeHubRuntimes.lastChecked")}</p>

@@ -9,6 +9,8 @@ use little_monkey_lib::egress;
 use little_monkey_lib::providers::Utf8ChunkAccumulator;
 use serde::{Deserialize, Serialize};
 
+use crate::chat::FailedAt;
+
 /// Default daemon address, matching Ollama's own default bind.
 const DEFAULT_HOST: &str = "http://127.0.0.1:11434";
 
@@ -61,7 +63,7 @@ fn api(path: &str) -> String {
 
 #[derive(Debug, Deserialize)]
 pub struct VersionResp {
-    #[allow(dead_code)] // no CLI consumer yet; kept for API completeness
+    #[allow(dead_code)] // only asked to see whether Ollama answers
     pub version: String,
 }
 
@@ -285,7 +287,6 @@ async fn get_json<T: serde::de::DeserializeOwned>(
         .map_err(|e| format!("Failed to parse {what} response: {e}"))
 }
 
-#[allow(dead_code)] // no CLI consumer yet; kept for API completeness
 pub async fn version(client: &reqwest::Client) -> Result<VersionResp, String> {
     get_json(client, "/api/version", "version").await
 }
@@ -388,17 +389,25 @@ pub async fn create(
 
 /// Streams one native chat turn, invoking `on_event` for each content /
 /// thinking delta, complete tool call, and the final metrics line. An
-/// `{"error": ...}` line (or non-2xx response) becomes an `Err`.
+/// `{"error": ...}` line (or non-2xx response) becomes an `Err`. `at` is changed
+/// if the daemon did not take the request.
 pub async fn chat_stream(
     client: &reqwest::Client,
     req: &NativeChatReq,
+    at: &mut FailedAt,
     mut on_event: impl FnMut(ChatEvent) -> Result<(), String>,
 ) -> Result<(), String> {
     // Metered, still streamed: `stream_ndjson` below reads the same response
     // frame by frame.
     let response = egress::send(client.post(api("/api/chat")).json(req))
         .await
-        .map_err(|e| format!("Failed to reach Ollama: {e}"))?;
+        .map_err(|e| {
+            *at = FailedAt::sending(&e);
+            format!("Failed to reach Ollama: {e}")
+        })?;
+    if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+        *at = FailedAt::NotUp;
+    }
     let response = check_status(response, "chat").await?;
     stream_ndjson(response, |line| {
         let mut callback_error = None;

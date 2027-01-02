@@ -2,9 +2,9 @@
   "name": "little-monkey",
   "displayName": "Little Monkey",
   "description": "ACP coding agent and explicit local FIM completions for Little Monkey.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "little-monkey",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.95.0"
   },
@@ -19,6 +19,11 @@
     "onStartupFinished"
   ],
   "main": "./src/extension.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sarollahi/little-monkey.git",
+    "directory": "extensions/little-monkey-vscode"
+  },
   "scripts": {
     "test": "node --test test/*.test.js",
     "benchmark:completions": "node scripts/benchmark-completions.js"

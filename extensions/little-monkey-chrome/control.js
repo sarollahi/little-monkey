@@ -8,11 +8,8 @@
  * everywhere else, and nothing here happens without it.
  */
 import { coveredParts, targetAt } from "./page.js";
+import { drawPicture } from "./picture.js";
 
-/** Models scale larger pictures down themselves, and charge for the pixels. */
-const LONGEST_SIDE = 1280;
-/** In base64. The picture goes along with every later request of the turn. */
-const MAX_PICTURE = 2000000;
 const ANSWER_TIMEOUT = 8000;
 /** Chrome shows a bar while this is in use, so it ends soon after the last step. */
 const IDLE = 30000;
@@ -58,7 +55,7 @@ export async function send(tab, method, params = {}) {
 /** `idle`: how long to stay after this step, if nothing else wants it longer. */
 export async function attach(tab, idle = IDLE) {
   if (!chrome.debugger) {
-    throw new Error("This is turned off, as are pictures, mouse and keyboard. The user can turn them on in Little Monkey under Settings → Chrome, but not for Firefox or Safari.");
+    throw new Error("This is turned off, as are pictures, mouse and keyboard. The user can turn them on in Little Monkey under Settings → Browser extension, but not for Firefox or Safari.");
   }
   if (Date.now() < refusedUntil) {
     throw new Error("The user stopped pictures, mouse and keyboard in Chrome. Go on without them, or ask the user.");
@@ -103,35 +100,12 @@ export async function takePicture(tab) {
   const after = await allowed(tab, coveredParts, []);
   if (after.document !== before.document) throw new Error("The page changed while the picture was taken. Try again.");
   const covered = [...before.result.parts, ...after.result.parts];
-  let shrink = Math.min(1, LONGEST_SIDE / Math.max(width, height));
-  let picture = await draw(data, before.result, covered, shrink);
-  while (picture.length > MAX_PICTURE && shrink > 0.2) {
-    shrink *= 0.75;
-    picture = await draw(data, before.result, covered, shrink);
-  }
+  const { picture, shrink } = await drawPicture(data, before.result, covered);
   pictures.set(tab, { document: before.document, scrolled: after.result.scrolled, shrink });
   return {
     picture,
     picture_size: { width: Math.round(width * shrink), height: Math.round(height * shrink) },
   };
-}
-
-async function draw(data, { width, height, whole }, covered, shrink) {
-  const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-  const canvas = new OffscreenCanvas(Math.max(1, Math.round(width * shrink)), Math.max(1, Math.round(height * shrink)));
-  const pen = canvas.getContext("2d");
-  // A picture has as many pixels as the screen, and includes the scroll bar.
-  const dense = image.width / whole;
-  pen.drawImage(image, 0, 0, width * dense, height * dense, 0, 0, canvas.width, canvas.height);
-  image.close();
-  pen.fillStyle = "#808080";
-  for (const part of covered) {
-    pen.fillRect(Math.floor(part.x * shrink) - 1, Math.floor(part.y * shrink) - 1, Math.ceil(part.width * shrink) + 2, Math.ceil(part.height * shrink) + 2);
-  }
-  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-  let text = "";
-  for (let start = 0; start < bytes.length; start += 32768) text += String.fromCharCode(...bytes.subarray(start, start + 32768));
-  return btoa(text);
 }
 
 // ------------------------------------------------------------------- a target

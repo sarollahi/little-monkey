@@ -480,7 +480,10 @@ pub struct RemoteHostConfigureRequest {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RemotePairRequest {
-    pub output: String,
+    /// Absent when the code on the screen is all that is needed. The one-time
+    /// token is then never written to disk.
+    #[serde(default)]
+    pub output: Option<String>,
     pub expires_minutes: u64,
     pub actions: Vec<String>,
     pub run_ids: Vec<String>,
@@ -1657,14 +1660,24 @@ pub async fn remote_host_disable() -> Result<String, String> {
 /// anything in that gap makes the command invisible to it.
 #[tauri::command]
 pub async fn remote_pair_create(request: RemotePairRequest) -> Result<Value, String> {
-    validate_output_path(&request.output)?;
+    if let Some(output) = &request.output {
+        validate_output_path(output)?;
+    }
     validate_remote_pair_request(&request)?;
+    parse_json(&command(remote_pair_create_args(request)?).await?)
+}
+
+/// The argv for `pair-create`. The flag names are a contract with the CLI's
+/// `RemotePairCreateArgs`, which this crate cannot import, so
+/// `the_desktop_argv_carries_every_scope` over there parses this exact shape.
+///
+/// `--workspace-id`, never `--workspace`: the latter is the CLI's global path
+/// flag. Clap accepts it here without a word and the scope is simply gone.
+fn remote_pair_create_args(request: RemotePairRequest) -> Result<Vec<String>, String> {
     let mut args = vec![
         "daemon".into(),
         "remote".into(),
         "pair-create".into(),
-        "--output".into(),
-        request.output,
         "--expires-minutes".into(),
         request.expires_minutes.to_string(),
         "--max-artifact-bytes".into(),
@@ -1672,6 +1685,9 @@ pub async fn remote_pair_create(request: RemotePairRequest) -> Result<Value, Str
         "--qr".into(),
         "--json".into(),
     ];
+    if let Some(output) = request.output {
+        args.extend(["--output".into(), output]);
+    }
     for action in request.actions {
         args.extend(["--action".into(), action]);
     }
@@ -1681,7 +1697,7 @@ pub async fn remote_pair_create(request: RemotePairRequest) -> Result<Value, Str
     }
     for workspace in request.workspace_ids {
         validate_id("workspace id", &workspace)?;
-        args.extend(["--workspace".into(), workspace]);
+        args.extend(["--workspace-id".into(), workspace]);
     }
     for capability in request.mobile_capabilities {
         args.extend(["--mobile".into(), capability]);
@@ -1689,7 +1705,26 @@ pub async fn remote_pair_create(request: RemotePairRequest) -> Result<Value, Str
     for capability in request.device_capabilities {
         args.extend(["--device".into(), capability]);
     }
-    parse_json(&command(args).await?)
+    Ok(args)
+}
+
+/// The id under which runs in a folder are scoped, as `monkey task` derives it
+/// (`autonomous_workspace`). An invitation names workspaces by this id, and
+/// nobody can be expected to know it: the panel lets the operator choose the
+/// folder instead. Reads nothing in the folder and grants nothing by itself.
+#[tauri::command]
+pub async fn remote_workspace_id(path: String) -> Result<String, String> {
+    let canonical = Path::new(&path)
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve folder '{path}': {error}"))?;
+    if !canonical.is_dir() {
+        return Err(format!("'{path}' is not a folder"));
+    }
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(canonical.to_string_lossy().as_bytes())
+    );
+    Ok(format!("workspace-{}", &digest[..24]))
 }
 
 // --- Push, as the operator's own configuration ------------------------------
@@ -3149,9 +3184,75 @@ mod tests {
     }
 
     #[test]
+    fn a_pairing_passes_its_workspaces_as_scopes() {
+        let request = RemotePairRequest {
+            output: Some("/tmp/invite.json".to_string()),
+            expires_minutes: 15,
+            actions: vec!["view-runs".to_string()],
+            run_ids: vec!["run-1".to_string()],
+            workspace_ids: vec!["workspace-a".to_string(), "workspace-b".to_string()],
+            max_artifact_bytes: 1024,
+            mobile_capabilities: vec!["chat".to_string()],
+            device_capabilities: vec!["camera_capture".to_string()],
+        };
+        let code_only = remote_pair_create_args(RemotePairRequest {
+            output: None,
+            ..request.clone()
+        })
+        .expect("a valid request");
+        assert!(!code_only.iter().any(|arg| arg == "--output"));
+        assert!(code_only.iter().any(|arg| arg == "--qr"));
+        let args = remote_pair_create_args(request).expect("a valid request");
+        let given = |flag: &str| {
+            args.windows(2)
+                .filter(|pair| pair[0] == flag)
+                .map(|pair| pair[1].as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(given("--output"), ["/tmp/invite.json"]);
+        assert_eq!(given("--workspace-id"), ["workspace-a", "workspace-b"]);
+        assert_eq!(given("--run"), ["run-1"]);
+        assert_eq!(given("--mobile"), ["chat"]);
+        assert_eq!(given("--device"), ["camera_capture"]);
+        // The CLI's global path flag: accepted anywhere, and no scope.
+        assert!(!args.iter().any(|arg| arg == "--workspace"));
+    }
+
+    #[tokio::test]
+    async fn a_folder_has_the_id_that_its_runs_are_scoped_by() {
+        let folder = std::env::temp_dir().join(format!("lm-pair-folder-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).expect("temporary folder");
+        let canonical = folder.canonicalize().expect("canonical path");
+        let expected = format!(
+            "workspace-{}",
+            &format!(
+                "{:x}",
+                Sha256::digest(canonical.to_string_lossy().as_bytes())
+            )[..24]
+        );
+        // However the folder is spelled, its runs name the canonical path.
+        for spelling in [folder.clone(), folder.join(".")] {
+            let id = remote_workspace_id(spelling.to_string_lossy().into_owned()).await;
+            assert_eq!(id.as_deref(), Ok(expected.as_str()));
+        }
+        assert!(validate_id("workspace id", &expected).is_ok());
+
+        let file = folder.join("file.txt");
+        std::fs::write(&file, "x").expect("write");
+        assert!(remote_workspace_id(file.to_string_lossy().into_owned())
+            .await
+            .is_err());
+        let missing = folder.join("missing");
+        assert!(remote_workspace_id(missing.to_string_lossy().into_owned())
+            .await
+            .is_err());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn remote_pairing_is_bounded_before_cli_dispatch() {
         let valid = RemotePairRequest {
-            output: "/tmp/pair.json".to_string(),
+            output: Some("/tmp/pair.json".to_string()),
             expires_minutes: 15,
             actions: vec!["view-runs".to_string(), "read-artifacts".to_string()],
             run_ids: vec!["run-one".to_string()],

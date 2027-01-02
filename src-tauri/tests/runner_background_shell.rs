@@ -19,16 +19,31 @@ use little_monkey_lib::{app_paths, orphan_reclaim, process_table::ProcessKind};
 /// Set in the process that plays the turn, to the workspace it works in.
 const TURN: &str = "LM_TEST_RUNNER_SHELL_TURN";
 const NAME: &str = "a_background_command_outlives_its_turn_until_it_is_stopped";
+/// Why a command that is tied to its turn ends.
+const TIED_END: &str = "what started this command has ended";
 /// Prints once a second, like a server, from a child of the shell.
 const SERVER: &str = "echo ready; sh -c 'while :; do echo tick; sleep 1; done'";
 
 fn start(workspace: &Path, command: &str) -> Result<RunnerShell, String> {
-    run(workspace, command, false)
+    run(workspace, command, false, false)
 }
 
-fn run(workspace: &Path, command: &str, listens: bool) -> Result<RunnerShell, String> {
+fn run(
+    workspace: &Path,
+    command: &str,
+    listens: bool,
+    ends_with_caller: bool,
+) -> Result<RunnerShell, String> {
     let program = Path::new(env!("CARGO_BIN_EXE_monkey-cli"));
-    runner_shell::start(&data_dir(), program, command, workspace, workspace, listens)
+    runner_shell::start(
+        &data_dir(),
+        program,
+        command,
+        workspace,
+        workspace,
+        listens,
+        ends_with_caller,
+    )
 }
 
 fn data_dir() -> PathBuf {
@@ -63,6 +78,10 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
             Ok(task) => println!("STARTED {}", task.id),
             Err(error) => println!("REFUSED {error}"),
         }
+        // What a subagent of the turn starts.
+        if let Ok(task) = run(Path::new(&workspace), SERVER, false, true) {
+            println!("TIED {}", task.id);
+        }
         return;
     }
 
@@ -87,17 +106,28 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
         eprintln!("skipped: this machine cannot confine a shell");
         return;
     }
-    let id = said
-        .split_whitespace()
-        .skip_while(|word| !word.ends_with("STARTED"))
-        .nth(1)
-        .unwrap_or_else(|| {
-            panic!(
-                "the turn started nothing: {said}\n{}",
-                String::from_utf8_lossy(&turn.stderr)
-            )
-        })
-        .to_string();
+    let id_after = |word: &str| {
+        said.split_whitespace()
+            .skip_while(|said| !said.ends_with(word))
+            .nth(1)
+            .unwrap_or_else(|| {
+                panic!(
+                    "the turn started nothing: {said}\n{}",
+                    String::from_utf8_lossy(&turn.stderr)
+                )
+            })
+            .to_string()
+    };
+    let id = id_after("STARTED");
+
+    // What is tied to the turn ends after it, and nobody has to stop it.
+    let tied = id_after("TIED");
+    wait_for("the tied command to end", || {
+        !runner_shell::get(&data, &tied).unwrap().is_running()
+    });
+    let tied = runner_shell::get(&data, &tied).unwrap();
+    assert_eq!(tied.status, BackgroundShellStatus::Killed);
+    assert_eq!(tied.reason.as_deref(), Some(TIED_END));
 
     // The turn is over, and the command prints on.
     let task = runner_shell::get(&data, &id).unwrap();
@@ -153,7 +183,7 @@ fn a_background_command_outlives_its_turn_until_it_is_stopped() {
     // A dev server can be reached, if it was started as one.
     std::fs::write(workspace.join("index.html"), "from the server").unwrap();
     const PAGE: &str = "exec python3 -u -m http.server --bind 127.0.0.1 0 2>&1";
-    let server = run(&workspace, PAGE, true).unwrap();
+    let server = run(&workspace, PAGE, true, false).unwrap();
     let mut said = String::new();
     wait_for("the server's address", || {
         said += &runner_shell::unread_output(&data, &server).unwrap().text;

@@ -26,6 +26,7 @@ use crate::artifact_store::ArtifactStore;
 use crate::generation::{
     self, EngineCommand, GenerationEngineKind, GenerationModelSpec, GenerationRequest, JobProgress,
 };
+use crate::m3_runtime_hub::{unusable_file_message, M3InstalledFileState};
 use crate::managed_runtime::{self, STABLE_DIFFUSION};
 use crate::profiles::ProfileScopedPaths;
 use crate::studio_tools;
@@ -1772,9 +1773,14 @@ pub fn studio_tools(app: AppHandle) -> Result<Vec<studio_tools::StudioTool>, Str
 /// Replacing rather than refusing is what makes an upgrade work: installing a
 /// newer version of a managed tool through the component hub yields the same
 /// `componentId` at a new artifact path, and the caller adds it again.
+///
+/// The version it replaces is stopped first. A tool stays warm between runs, and
+/// the old program would go on answering for the new one. A run that has begun
+/// is finished before that.
 #[tauri::command]
-pub fn studio_tool_add(
+pub async fn studio_tool_add(
     app: AppHandle,
+    state: tauri::State<'_, AppState>,
     tool: studio_tools::StudioTool,
 ) -> Result<Vec<studio_tools::StudioTool>, String> {
     studio_tools::validate_tool(&tool)?;
@@ -1784,6 +1790,7 @@ pub fn studio_tool_add(
     if !Path::new(&tool.path).is_file() {
         return Err(format!("There is no file at {}", tool.path));
     }
+    let _replacing = state.studio_tool.stop_to_replace(&tool.id).await?;
     let mut tools: Vec<studio_tools::StudioTool> = read_state(&app, TOOLS_FILE)?;
     if let Some(existing) = tools.iter_mut().find(|entry| entry.id == tool.id) {
         *existing = tool;
@@ -1797,19 +1804,55 @@ pub fn studio_tool_add(
     Ok(tools)
 }
 
+/// Removes a tool from the library.
+///
+/// The Runtime Hub keeps a downloaded file, so that adding the tool again needs no
+/// download. Of a version whose file is missing or damaged there is nothing to keep,
+/// so that leaves the hub too.
 #[tauri::command]
-pub fn studio_tool_remove(
+pub async fn studio_tool_remove(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
     tool_id: String,
 ) -> Result<Vec<studio_tools::StudioTool>, String> {
-    let mut tools: Vec<studio_tools::StudioTool> = read_state(&app, TOOLS_FILE)?;
+    let tools: Vec<studio_tools::StudioTool> = read_state(&app, TOOLS_FILE)?;
+    if let Some(tool) = tools.iter().find(|tool| tool.id == tool_id && tool.managed) {
+        studio_tools::versions::remove_broken_version(&m3.component_hub, tool)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    remove_from_library(&app, &state, &tool_id).await
+}
+
+async fn remove_from_library(
+    app: &AppHandle,
+    state: &AppState,
+    tool_id: &str,
+) -> Result<Vec<studio_tools::StudioTool>, String> {
+    let mut tools: Vec<studio_tools::StudioTool> = read_state(app, TOOLS_FILE)?;
     tools.retain(|tool| tool.id != tool_id);
-    write_state(&app, TOOLS_FILE, &tools)?;
+    write_state(app, TOOLS_FILE, &tools)?;
     // A removed tool must not keep running: its process outlives the library
     // entry otherwise, holding its model in memory with no way to reach it.
-    state.studio_tool.stop(&tool_id)?;
+    state.studio_tool.stop(tool_id).await?;
     Ok(tools)
+}
+
+/// For Settings, which removes the version of a component and not a tool.
+pub(crate) async fn forget_studio_tool_at(
+    app: &AppHandle,
+    state: &AppState,
+    artifact: &Path,
+) -> Result<(), String> {
+    let tools: Vec<studio_tools::StudioTool> = read_state(app, TOOLS_FILE)?;
+    for tool in tools
+        .iter()
+        .filter(|tool| Path::new(&tool.path) == artifact)
+    {
+        remove_from_library(app, state, &tool.id).await?;
+    }
+    Ok(())
 }
 
 fn find_tool(app: &AppHandle, tool_id: &str) -> Result<studio_tools::StudioTool, String> {
@@ -1829,6 +1872,30 @@ fn tool_client(timeout: Duration) -> Result<reqwest::Client, String> {
         .map_err(|error| error.to_string())
 }
 
+/// Refuses to start a downloaded tool whose file is not the one that was installed.
+///
+/// A file that the user picked has no digest it could be held against.
+async fn check_tool_file(
+    m3: &crate::m3_commands::M3CommandState,
+    state: &AppState,
+    tool: &studio_tools::StudioTool,
+) -> Result<(), String> {
+    if !tool.managed || state.studio_tool.is_warm(&tool.id) {
+        return Ok(());
+    }
+    let hub = Arc::clone(&m3.component_hub);
+    let (id, path) = (tool.id.clone(), PathBuf::from(&tool.path));
+    let file_state =
+        tauri::async_runtime::spawn_blocking(move || hub.check_component_file(&id, &path))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+    match file_state {
+        M3InstalledFileState::Ready => Ok(()),
+        broken => Err(unusable_file_message(&tool.name, broken)),
+    }
+}
+
 fn studio_tool_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.profile_data_dir()
         .map_err(|error| format!("Failed to resolve the Studio tool data directory: {error}"))
@@ -1842,9 +1909,12 @@ fn studio_tool_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
 pub async fn studio_tool_manifest(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
     tool_id: String,
-) -> Result<studio_tools::ToolManifest, String> {
+) -> Result<studio_tools::ToolManifest, studio_tools::StartError> {
+    let _starting = state.studio_tool.keep_version(&tool_id).await?;
     let tool = find_tool(&app, &tool_id)?;
+    check_tool_file(&m3, &state, &tool).await?;
     let app_data_dir = studio_tool_app_data_dir(&app)?;
     let client = tool_client(Duration::from_secs(30))?;
     let (_, manifest) = state
@@ -1863,10 +1933,13 @@ pub async fn studio_tool_manifest(
 pub async fn studio_tool_run(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
     tool_id: String,
     inputs: std::collections::BTreeMap<String, serde_json::Value>,
-) -> Result<Vec<GenerationEntry>, String> {
+) -> Result<Vec<GenerationEntry>, studio_tools::StartError> {
+    let _running = state.studio_tool.keep_version(&tool_id).await?;
     let tool = find_tool(&app, &tool_id)?;
+    check_tool_file(&m3, &state, &tool).await?;
     let app_data_dir = studio_tool_app_data_dir(&app)?;
     let client = tool_client(Duration::from_secs(30))?;
     let (base_url, manifest) = state
@@ -1937,6 +2010,29 @@ pub async fn studio_tool_run(
     Ok(entries)
 }
 
+/// What the list of available tools shows: one row per tool, for its newest
+/// version, and whether that is a first install or an update.
+#[tauri::command]
+pub async fn studio_tool_offers(
+    app: AppHandle,
+    m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
+) -> Result<Vec<studio_tools::versions::StudioToolOffer>, String> {
+    let context = crate::m3_runtime_hub::M3OperationContext::new(10_000);
+    let entries = m3
+        .component_hub
+        .list_registry(&context)
+        .await
+        .map_err(|error| error.to_string())?;
+    let installed = m3
+        .component_hub
+        .list_installed()
+        .map_err(|error| error.to_string())?;
+    let library: Vec<studio_tools::StudioTool> = read_state(&app, TOOLS_FILE)?;
+    Ok(studio_tools::versions::offers(
+        entries, &library, &installed,
+    ))
+}
+
 /// Imports a published tool catalog into the component registry.
 ///
 /// The one-click Install beside each Available tool has always worked; what was
@@ -1956,8 +2052,8 @@ pub async fn studio_tool_run(
 pub fn studio_tool_import_catalog(
     m3: tauri::State<'_, crate::m3_commands::M3CommandState>,
     path: String,
-) -> Result<Vec<crate::m3_runtime_hub::M3ComponentCatalogEntry>, String> {
-    use crate::m3_runtime_hub::{M3ComponentCatalogEntry, M3ComponentKind};
+) -> Result<(), String> {
+    use crate::m3_runtime_hub::M3ComponentCatalogEntry;
 
     let metadata = std::fs::metadata(&path).map_err(|error| format!("{path}: {error}"))?;
     if !metadata.is_file() || metadata.len() > MAX_STATE_BYTES {
@@ -1974,25 +2070,15 @@ pub fn studio_tool_import_catalog(
         })
         .map_err(|error| format!("This is not a tool catalog this app can read: {error}"))?;
 
-    let held = crate::m3_production::component_registry_entries(m3.component_hub.root())
-        .map_err(|error| error.to_string())?;
-    let merged = merge_tool_catalog(held, imported)?;
-    let stored =
-        crate::m3_production::replace_component_registry_entries(&m3.component_hub, merged)
-            .map_err(|error| error.to_string())?;
-    Ok(stored
-        .into_iter()
-        .filter(|entry| entry.kind == M3ComponentKind::StudioTool)
-        .collect())
+    // The same adoption as a fetched catalog, so that an update that arrives in a
+    // file replaces the version before it as well.
+    crate::m3_commands::m3_component_merge_registry_entries(m3, only_tools(imported)?)?;
+    Ok(())
 }
 
-/// Folds an imported catalog into what the registry already holds.
-///
-/// Pure so the two rules that matter are testable without a hub: nothing but a
-/// `studio_tool` survives the import, and existing entries are merged rather
-/// than replaced.
-fn merge_tool_catalog(
-    mut held: Vec<crate::m3_runtime_hub::M3ComponentCatalogEntry>,
+/// The entries an import may take. Pure so the rule is testable without a hub:
+/// nothing but a `studio_tool` gets through.
+fn only_tools(
     imported: Vec<crate::m3_runtime_hub::M3ComponentCatalogEntry>,
 ) -> Result<Vec<crate::m3_runtime_hub::M3ComponentCatalogEntry>, String> {
     use crate::m3_runtime_hub::M3ComponentKind;
@@ -2004,18 +2090,7 @@ fn merge_tool_catalog(
     if tools.is_empty() {
         return Err("That catalog contains no Studio tools".to_string());
     }
-    // Keyed on id *and* version so a re-import updates in place rather than
-    // duplicating every entry, and so two versions of one tool coexist.
-    for entry in tools {
-        match held
-            .iter_mut()
-            .find(|held| held.component_id == entry.component_id && held.version == entry.version)
-        {
-            Some(held) => *held = entry,
-            None => held.push(entry),
-        }
-    }
-    Ok(held)
+    Ok(tools)
 }
 
 /// Which tools are resident, so the UI can offer to release only those.
@@ -2029,19 +2104,19 @@ pub fn studio_tools_running(state: tauri::State<'_, AppState>) -> Result<Vec<Str
 /// `tool_id` releases one; omitting it releases every resident tool, which is
 /// what the user means by "release memory" when several are warm.
 #[tauri::command]
-pub fn studio_tool_stop(
+pub async fn studio_tool_stop(
     state: tauri::State<'_, AppState>,
     tool_id: Option<String>,
 ) -> Result<(), String> {
     match tool_id {
-        Some(tool_id) => state.studio_tool.stop(&tool_id),
-        None => state.studio_tool.stop_all(),
+        Some(tool_id) => state.studio_tool.stop(&tool_id).await,
+        None => state.studio_tool.stop_all().await,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{binary_starts, merge_tool_catalog, Uuid};
+    use super::{binary_starts, only_tools, Uuid};
     #[cfg(unix)]
     use super::{Duration, SystemTime};
     #[cfg(target_os = "macos")]
@@ -2072,61 +2147,23 @@ mod tests {
     /// those would turn importing a tool list into repointing the engine.
     #[test]
     fn importing_a_catalog_takes_only_studio_tools() {
-        let held = vec![entry(
-            "llama-cpp-server",
-            "1.0.0",
-            M3ComponentKind::LlamaCppServer,
-        )];
         let imported = vec![
             entry("face-swap", "1.0.0", M3ComponentKind::StudioTool),
-            // The smuggled one: same id as the installed runtime, so a blind
+            // The smuggled one: with the id of an installed runtime, so a blind
             // merge would overwrite where llama.cpp is fetched from.
             entry("llama-cpp-server", "1.0.0", M3ComponentKind::LlamaCppServer),
         ];
-        let merged = merge_tool_catalog(held, imported).unwrap();
-        assert_eq!(merged.len(), 2);
-        assert_eq!(
-            merged
-                .iter()
-                .filter(|held| held.kind == M3ComponentKind::LlamaCppServer)
-                .count(),
-            1,
-            "the runtime entry must be the one already held"
-        );
-        assert!(merged.iter().any(|held| held.component_id == "face-swap"));
+        let taken = only_tools(imported).unwrap();
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].component_id, "face-swap");
     }
 
     #[test]
     fn a_catalog_with_no_tools_is_refused_rather_than_silently_doing_nothing() {
         let imported = vec![entry("cuda", "1.0.0", M3ComponentKind::CudaSupport)];
-        assert!(merge_tool_catalog(Vec::new(), imported)
+        assert!(only_tools(imported)
             .unwrap_err()
             .contains("no Studio tools"));
-    }
-
-    /// Importing a second publisher's catalog must not drop the first's.
-    #[test]
-    fn importing_merges_rather_than_replaces_and_updates_in_place() {
-        let held = vec![entry("face-swap", "1.0.0", M3ComponentKind::StudioTool)];
-        let merged = merge_tool_catalog(
-            held,
-            vec![
-                // Same id and version: an update, not a duplicate.
-                entry("face-swap", "1.0.0", M3ComponentKind::StudioTool),
-                // Same id, new version: both are keepable.
-                entry("face-swap", "2.0.0", M3ComponentKind::StudioTool),
-                entry("upscaler", "1.0.0", M3ComponentKind::StudioTool),
-            ],
-        )
-        .unwrap();
-        assert_eq!(merged.len(), 3);
-        assert_eq!(
-            merged
-                .iter()
-                .filter(|e| e.component_id == "face-swap")
-                .count(),
-            2
-        );
     }
 
     /// The whole point of the probe: a file that is present but cannot be

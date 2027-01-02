@@ -4585,8 +4585,8 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     }
     let mut file =
         File::open(path).map_err(|error| format!("Failed to open {}: {error}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 1024 * 1024];
+    let mut hasher = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buffer = vec![0_u8; 1024 * 1024];
     loop {
         let read = file
             .read(&mut buffer)
@@ -4596,7 +4596,12 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    use std::fmt::Write as _;
+    let mut hex = String::with_capacity(64);
+    for byte in hasher.finish().as_ref() {
+        write!(&mut hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    Ok(hex)
 }
 
 async fn sha256_file_async(path: PathBuf) -> Result<String, String> {
@@ -6551,6 +6556,18 @@ mod tests {
             .recv_timeout(Duration::from_secs(2))
             .expect("the competing installer should proceed after lock release");
         competing.join().unwrap();
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn file_checksum_includes_partial_final_chunk() {
+        let directory = test_dir("checksum-chunks");
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("model.gguf");
+        let bytes = vec![42_u8; 1024 * 1024 + 1];
+        fs::write(&path, &bytes).unwrap();
+        let expected = format!("{:x}", Sha256::digest(&bytes));
+        assert_eq!(sha256_file(&path).unwrap(), expected);
         let _ = fs::remove_dir_all(directory);
     }
 

@@ -68,6 +68,14 @@ pub fn remove_refused(history: &mut [Value], error: &str) -> bool {
     removed
 }
 
+/// Whether the message has any picture, the user's own included.
+pub fn shows_any(message: &Value) -> bool {
+    message["images"].is_array()
+        || message["content"]
+            .as_array()
+            .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"))
+}
+
 /// Whether the message has a picture of [`attach`], and not one of the user's.
 fn has_picture(message: &Value) -> bool {
     if message["role"] == "tool" {

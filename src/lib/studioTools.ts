@@ -15,6 +15,12 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 
+import type {
+  M3ComponentCatalogEntry,
+  M3InstalledComponent,
+  M3InstalledFileState,
+} from "./runtimeHubClient";
+
 /** Rolling catalog published by the face-swap package workflow. */
 export const DEFAULT_STUDIO_TOOL_CATALOG_URL =
   "https://github.com/sarollahi/little-monkey/releases/download/face-swap-catalog/face-swap-catalog.json";
@@ -66,6 +72,67 @@ export interface StudioTool {
    *  against a declared SHA-256. False is a binary the user pointed at
    *  themselves — allowed, and labelled so the two are never confused. */
   managed: boolean;
+}
+
+/** One row of the list of available tools: a tool's newest version, and what
+ *  taking it would be. The backend decides both, see
+ *  `src-tauri/src/studio_tools/versions.rs`. */
+export interface StudioToolOffer {
+  entry: M3ComponentCatalogEntry;
+  state: "install" | "update" | "installed" | "reinstall";
+  /** When this version was published, if its publisher said so. */
+  publishedAtMs: number | null;
+  /** Only set when several publishers offer this tool. */
+  publisher: string | null;
+}
+
+/** The state of a tool's file, and what would install the tool again. */
+export interface ToolFile {
+  state: M3InstalledFileState;
+  reinstall: M3ComponentCatalogEntry | null;
+}
+
+/**
+ * The file of a tool, as the Runtime Hub sees it.
+ *
+ * The hub knows nothing about a binary of the user's own. A downloaded tool that
+ * it no longer lists has lost its file with its record.
+ */
+export function toolFile(tool: StudioTool, installed: M3InstalledComponent[]): ToolFile {
+  if (!tool.managed) return { state: "ready", reinstall: null };
+  const version = installed
+    .find((component) => component.componentId === tool.id)
+    ?.versions.find((candidate) => candidate.artifactPath === tool.path);
+  return { state: version?.fileState ?? "missing", reinstall: version?.reinstall ?? null };
+}
+
+/**
+ * A version as a person can read it.
+ *
+ * Face Swap names its versions after the commit and the system they were built
+ * for. The system is always this one, and the start of a commit is enough to
+ * tell two versions apart. Any other version is shown as it is.
+ */
+export function shortToolVersion(version: string): string {
+  return version
+    .replace(/-(linux|macos|windows)-(x86_64|aarch64)$/, "")
+    .replace(/[0-9a-f]{40}/, (commit) => commit.slice(0, 8));
+}
+
+/** Why a tool did not start: there is not enough room for what it unpacks.
+ *  Mirrors `StartError::NoRoom` in `src-tauri/src/studio_tools.rs`; every other
+ *  failure is a sentence. */
+export interface ToolNoRoom {
+  noRoom: {
+    tool: string;
+    folder: string;
+    /** What was free there when the tool was started. */
+    freeBytes: number;
+  };
+}
+
+export function isToolNoRoom(cause: unknown): cause is ToolNoRoom {
+  return typeof cause === "object" && cause !== null && "noRoom" in cause;
 }
 
 export type ToolInputValue = string | number | boolean;
@@ -164,9 +231,7 @@ export const toolsClient = {
   stop: (toolId?: string) => invoke<void>("studio_tool_stop", { toolId: toolId ?? null }),
   /** Merges a published catalog's `studio_tool` entries into the component
    *  registry, which is what puts them behind the one-click Install. */
-  importCatalog: (path: string) =>
-    invoke<import("./runtimeHubClient").M3ComponentCatalogEntry[]>(
-      "studio_tool_import_catalog",
-      { path },
-    ),
+  importCatalog: (path: string) => invoke<void>("studio_tool_import_catalog", { path }),
+  /** What can be installed or updated, from the catalogs adopted so far. */
+  offers: () => invoke<StudioToolOffer[]>("studio_tool_offers"),
 };

@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import { NOT_ON_ANOTHER_COMPUTER } from "./remoteWorkspace";
 import { resolveLoadedLocalEndpoint } from "./targetRouting";
+import { holdUntil } from "./localHold";
 
 import {
   MENTION_NOTE_PREFIX,
@@ -1328,7 +1329,7 @@ export async function startCrew(
     mutationProposals: [],
   };
   const sessionId = useSessionStore.getState().createCrewSession(sourceSessionId, run);
-  const done = executeCrewRun(sessionId);
+  const done = holdUntil(executeCrewRun(sessionId));
   return { sessionId, runId: run.id, done };
 }
 
@@ -1384,7 +1385,7 @@ export function retryCrewRun(sessionId: string): Promise<void> {
     mutationProposals: [],
     budget: { ...run.budget, limitReason: null },
   });
-  return executeCrewRun(sessionId);
+  return holdUntil(executeCrewRun(sessionId));
 }
 
 export function crewActorPlainOutput(actor: CrewActorRun): string {
