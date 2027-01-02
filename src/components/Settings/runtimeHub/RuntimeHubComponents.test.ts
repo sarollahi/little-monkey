@@ -45,6 +45,8 @@ function installedComponent(overrides: Partial<M3InstalledComponent> = {}): M3In
         sizeBytes: 1024,
         sourceUrl: "https://components.example.test/llama-server",
         artifactPath: "/tmp/component.bin",
+        fileState: "ready",
+        reinstall: null,
         installedAtMs: 1_000,
         publishedAtMs: 1_000,
         active: true,
@@ -71,6 +73,13 @@ describe("Runtime Hub component registry actions", () => {
       describeRegistryAction(registryEntry({ version: "b4200", sha256: "c".repeat(64) }), [installed]),
     ).toBe("update");
     expect(describeRegistryAction(registryEntry({ sha256: "c".repeat(64) }), [installed])).toBe("update");
+  });
+
+  it.each(["missing", "damaged"] as const)("offers a version again whose file is %s", (fileState) => {
+    const [version] = installedComponent().versions;
+    const installed = installedComponent({ versions: [{ ...version, fileState }] });
+    expect(describeRegistryAction(registryEntry(), [installed])).toBe("reinstall");
+    expect(describeRegistryAction(registryEntry({ version: "b4200" }), [installed])).toBe("update");
   });
 
   it("does not confuse unrelated component ids", () => {

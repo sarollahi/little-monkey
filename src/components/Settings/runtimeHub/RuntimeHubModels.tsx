@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArchiveRestore, Download, Eraser, ExternalLink, GitCompareArrows, RefreshCw, Search, ShieldCheck, Trash2, X } from "lucide-react";
 import { Button, StatusPill, Phrase } from "../../ui";
 import {
+  activeFileState,
   gateCapabilities,
   type AcceleratorKind,
   type CapabilityArea,
@@ -24,6 +25,7 @@ import {
   CONTROL_CLASS,
   ErrorNotice,
   Field,
+  FileStatePill,
   formatBytes,
   formatDate,
   labelize,
@@ -113,7 +115,8 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
   const assetId = assetIdFor(match);
   const installed = installedModels.find((model) => model.assetId === assetId);
   const activeVersion = installed?.versions.find((version) => version.active);
-  const alreadyCurrent = activeVersion?.revision === match.model.revision && activeVersion.sha256 === match.model.sha256;
+  const sameVersion = activeVersion?.revision === match.model.revision && activeVersion.sha256 === match.model.sha256;
+  const alreadyCurrent = sameVersion && activeVersion.fileState === "ready";
   const operationKey = installed ? `update:${assetId}` : `download:${assetId}`;
   const currentProgress = progress[assetId];
   const percent = currentProgress?.totalBytes
@@ -242,7 +245,11 @@ function CatalogCard({ match }: { match: M3CatalogMatch }) {
             disabled={!accepted || match.fit.rating === "incompatible"}
             onClick={() => void updateModel(assetId, match).catch(() => {})}
           >
-            <RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubModels.update")}
+            {sameVersion ? (
+              <><Download size={15} aria-hidden="true" /> {t("RuntimeHubModels.download3")}</>
+            ) : (
+              <><RefreshCw size={15} aria-hidden="true" /> {t("RuntimeHubModels.update")}</>
+            )}
           </BusyButton>
         ) : (
           <BusyButton
@@ -428,6 +435,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
   const expected = `DELETE ${model.assetId}`;
   const expectedPrune = `PRUNE ${model.assetId}`;
   const active = model.versions.find((version) => version.active);
+  const fileState = activeFileState(model);
 
   function findUpdates() {
     setCatalogQuery(model.modelId);
@@ -441,8 +449,19 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
           <h4 className="break-words text-sm font-semibold text-foreground">{model.displayName}</h4>
           <p className="mt-1 break-all font-mono text-xs text-muted">{model.assetId}</p>
         </div>
-        <StatusPill tone="success">{t("RuntimeHubModels.verified")}</StatusPill>
+        {fileState === "ready" ? (
+          <StatusPill tone="success">{t("RuntimeHubModels.verified")}</StatusPill>
+        ) : (
+          <FileStatePill state={fileState} />
+        )}
       </div>
+      {fileState !== "ready" && (
+        <p className="mt-3 text-xs leading-5 text-danger">
+          {t(fileState === "missing" ? "RuntimeHubModels.fileMissing" : "RuntimeHubModels.fileDamaged", {
+            findUpdates: t("RuntimeHubModels.findUpdates"),
+          })}
+        </p>
+      )}
       <div className="mt-3 grid gap-2 text-xs text-muted sm:grid-cols-2">
         <span>{t(model.versions.length === 1 ? "RuntimeHubModels.installedVersion" : "RuntimeHubModels.installedVersions", { count: model.versions.length })}</span>
         <span>{t("RuntimeHubModels.active", { sizeBytes: formatBytes(active?.sizeBytes) })}</span>
@@ -463,6 +482,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-xs font-medium text-foreground">{t("RuntimeHubModels.revision", { revision: version.revision })}</p>
                     {version.active && <StatusPill tone="success">{t("RuntimeHubModels.active2")}</StatusPill>}
+                    {version.fileState !== "ready" && <FileStatePill state={version.fileState} />}
                   </div>
                   <p className="mt-1 break-all font-mono text-[11px] text-muted">
                     {version.versionKey.slice(0, 16)}… · {formatBytes(version.sizeBytes)} · {formatDate(version.installedAtMs)}
@@ -477,7 +497,7 @@ function InstalledCard({ model }: { model: M3InstalledModel }) {
                       .join(" · ")}
                   </p>
                 </div>
-                {!version.active && (
+                {!version.active && version.fileState === "ready" && (
                   <BusyButton
                     type="button"
                     busy={busyState[`activate-version:${model.assetId}`]}

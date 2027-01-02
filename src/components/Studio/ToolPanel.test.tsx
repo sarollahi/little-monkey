@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 import type { StudioTool, StudioToolOffer } from "../../lib/studioTools";
 import { loadLocaleTranslations } from "../../lib/i18n";
+import type { M3InstalledFileState } from "../../lib/runtimeHubClient";
 import { useLocaleStore } from "../../store/localeStore";
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   importCatalog: vi.fn(),
   syncCatalog: vi.fn(),
   install: vi.fn(),
+  installed: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => "/picked/catalog.json") }));
@@ -41,6 +43,7 @@ vi.mock("../../lib/runtimeHubClient", async (importOriginal) => {
       ...original.runtimeHubClient,
       componentSyncCatalog: mocks.syncCatalog,
       componentInstall: mocks.install,
+      componentInstalled: mocks.installed,
     },
   };
 });
@@ -85,12 +88,27 @@ const tool = (version: string): StudioTool => ({
   managed: true,
 });
 
+/** What the Runtime Hub says about the file of `tool(version)`. */
+const inHub = (version: string, fileState: M3InstalledFileState) => [
+  {
+    componentId: ID,
+    versions: [
+      {
+        artifactPath: `/components/${version}`,
+        fileState,
+        reinstall: fileState === "ready" ? null : { ...offer("install").entry, version },
+      },
+    ],
+  },
+];
+
 const button = (name: string) => screen.findByRole<HTMLButtonElement>("button", { name });
 
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.list.mockResolvedValue([]);
   mocks.running.mockResolvedValue([]);
+  mocks.installed.mockResolvedValue(inHub(NEW, "ready"));
   mocks.syncCatalog.mockResolvedValue([]);
   mocks.manifest.mockResolvedValue({ schemaVersion: 1, id: ID, name: "Face Swap", inputs: [] });
 });
@@ -197,6 +215,85 @@ describe("updating a tool", () => {
     await screen.findByText(/the download stopped/);
     expect((await button("Update")).disabled).toBe(false);
     expect(mocks.add).not.toHaveBeenCalled();
+  });
+});
+
+describe("a tool whose file is missing or damaged", () => {
+  it("says so, and installs the same version again", async () => {
+    mocks.list.mockResolvedValue([tool(OLD)]);
+    mocks.installed.mockResolvedValueOnce(inHub(OLD, "missing"));
+    mocks.installed.mockResolvedValue(inHub(OLD, "ready"));
+    // Without a catalog, and so without an offer for it.
+    mocks.offers.mockResolvedValue([]);
+    mocks.install.mockResolvedValue({
+      componentId: ID,
+      displayName: "Face Swap (GHOST 3_256)",
+      activeVersionKey: "old",
+      versions: [{ versionKey: "old", version: OLD, artifactPath: `/components/${OLD}` }],
+    });
+    mocks.add.mockResolvedValue([tool(OLD)]);
+    render(<ToolPanel railSlot={null} />);
+
+    await screen.findByText("File missing");
+    await screen.findByText(/The file of this tool is gone, so it cannot start/);
+    expect(screen.queryByText("Verified")).toBeNull();
+
+    fireEvent.click(await button("Install again"));
+    await screen.findByText("Verified");
+    expect(mocks.install.mock.calls[0][0].request.entry.version).toBe(OLD);
+    expect(screen.queryByText("File missing")).toBeNull();
+    await waitFor(() => expect(mocks.manifest).toHaveBeenCalledTimes(1));
+  });
+
+  it("is removed like any other, and can be installed from the list then", async () => {
+    mocks.list.mockResolvedValue([tool(NEW)]);
+    mocks.installed.mockResolvedValueOnce(inHub(NEW, "damaged")).mockResolvedValue([]);
+    mocks.offers.mockResolvedValueOnce([]).mockResolvedValue([offer("install")]);
+    mocks.remove.mockResolvedValue([]);
+    render(<ToolPanel railSlot={null} />);
+    await screen.findByText("File damaged");
+    fireEvent.click(await button("Remove this tool"));
+    await button("Install");
+    expect(mocks.remove).toHaveBeenCalledWith(ID);
+  });
+
+  it("is offered again in the list of available tools", async () => {
+    mocks.offers.mockResolvedValue([offer("reinstall")]);
+    render(<ToolPanel railSlot={null} />);
+    expect((await button("Install again")).disabled).toBe(false);
+  });
+
+  it("keeps saying so when installing it again fails", async () => {
+    mocks.list.mockResolvedValue([tool(NEW)]);
+    mocks.installed.mockResolvedValue(inHub(NEW, "missing"));
+    mocks.offers.mockResolvedValue([]);
+    mocks.install.mockRejectedValue("the download stopped");
+    render(<ToolPanel railSlot={null} />);
+    fireEvent.click(await button("Install again"));
+    await screen.findByText(/the download stopped/);
+    screen.getByText("File missing");
+    expect((await button("Install again")).disabled).toBe(false);
+  });
+
+  // The whole file is only read before a start, so that is where damage that
+  // leaves the size alone is found.
+  it("says what the start found out, in the language of the app", async () => {
+    await loadLocaleTranslations("de-DE");
+    useLocaleStore.setState({ locale: "de-DE" });
+    mocks.list.mockResolvedValue([tool(NEW)]);
+    mocks.installed.mockResolvedValueOnce(inHub(NEW, "ready"));
+    mocks.installed.mockResolvedValue(inHub(NEW, "damaged"));
+    mocks.offers.mockResolvedValueOnce([offer("installed")]);
+    mocks.offers.mockResolvedValue([offer("reinstall")]);
+    mocks.manifest.mockRejectedValue("The file of Face Swap is damaged. Install it again or remove it.");
+    render(<ToolPanel railSlot={null} />);
+    const row = (await screen.findByText("Verifiziert")).closest("button");
+    fireEvent.click(row!);
+    await screen.findByText("Datei beschädigt");
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Neu installieren" })).toHaveLength(2),
+    );
+    expect(screen.queryByText(/is damaged/)).toBeNull();
   });
 });
 

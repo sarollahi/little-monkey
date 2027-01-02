@@ -127,7 +127,7 @@ impl ModelCatalogSource for M3RuntimeCatalogSource {
             .map_err(|_| CatalogSourceError::Unavailable)?;
         for model in installed
             .into_iter()
-            .filter(|model| model.runtime == descriptor.kind)
+            .filter(|model| model.runtime == descriptor.kind && !model.lacks_its_file())
         {
             models
                 .entry(model.model_id.clone())

@@ -782,6 +782,17 @@ impl StudioToolState {
         }))
     }
 
+    /// Whether the next call is answered by a process that runs already, so that
+    /// the tool's file is not started.
+    pub fn is_warm(&self, tool_id: &str) -> bool {
+        matches!(self.child_exited(tool_id), Ok(None))
+            && self.running.lock().is_ok_and(|running| {
+                running
+                    .get(tool_id)
+                    .is_some_and(|process| process.manifest.is_some())
+            })
+    }
+
     /// Drops the least recently used tools until there is room for one more.
     async fn evict_to_fit(&self) -> Result<(), String> {
         loop {
