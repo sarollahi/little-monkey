@@ -110,6 +110,18 @@ describe("comparison persistence migration", () => {
     ]);
   });
 
+  it("keeps the choice of a chat over a restart, and a chat without one stays without", async () => {
+    const { modelTarget: _none, ...old } = makeSession("old", {});
+    invokeMock.mockImplementationOnce(async () => JSON.stringify({
+      sessions: [makeSession("own", { modelTarget: { ...providerTarget("chosen"), effort: "high" } as ModelTargetSnapshot }), old],
+      activeSessionId: "old", groups: [],
+    }));
+    await hydrateSessions();
+    const [own, without] = useSessionStore.getState().sessions;
+    expect(own.modelTarget).toMatchObject({ kind: "provider", model: "chosen", effort: "high" });
+    expect(without.modelTarget).toBeNull();
+  });
+
   it("preserves a pre-durable provider target using a non-routable migration marker", async () => {
     const legacy = providerTarget("legacy-model") as ModelTargetSnapshot & {
       endpoint?: string;
