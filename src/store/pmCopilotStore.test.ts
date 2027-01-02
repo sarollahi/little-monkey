@@ -88,7 +88,7 @@ describe("pmCopilotStore", () => {
     expect(state.plan).toEqual(PLAN);
     expect(state.modelLabel).toBe("Test Provider · test-model");
     expect(state.generatedAtMs).not.toBeNull();
-    expect(api.generatePmPlan).toHaveBeenCalledWith(state.draftId, "Export data as CSV");
+    expect(api.generatePmPlan).toHaveBeenCalledWith(state.draftId, "Export data as CSV", null);
   });
 
   it("surfaces a generation error without touching any previous plan", async () => {
@@ -187,7 +187,7 @@ describe("pmCopilotStore", () => {
     usePmCopilotStore.setState({ plan: PLAN, savedPath: "docs/product/an-older-goal.md", saveStatus: "saved" });
     const originalDraftId = usePmCopilotStore.getState().draftId;
 
-    await usePmCopilotStore.getState().startFromGoal("Export data as CSV");
+    await usePmCopilotStore.getState().startFromGoal("Export data as CSV", "chat");
 
     const state = usePmCopilotStore.getState();
     expect(state.draftId).not.toBe(originalDraftId);
@@ -196,13 +196,13 @@ describe("pmCopilotStore", () => {
     expect(state.savedPath).toBeNull();
     expect(state.saveStatus).toBe("idle");
     expect(state.status).toBe("ready");
-    expect(api.generatePmPlan).toHaveBeenCalledWith(state.draftId, "Export data as CSV");
+    expect(api.generatePmPlan).toHaveBeenCalledWith(state.draftId, "Export data as CSV", "chat");
   });
 
   it("startFromGoal() records a generation failure instead of throwing, so the caller can report it", async () => {
     api.generatePmPlan.mockRejectedValue(new Error("Select and connect a chat model before generating a plan."));
 
-    await expect(usePmCopilotStore.getState().startFromGoal("Export data as CSV")).resolves.toBeUndefined();
+    await expect(usePmCopilotStore.getState().startFromGoal("Export data as CSV", "chat")).resolves.toBeUndefined();
 
     const state = usePmCopilotStore.getState();
     expect(state.status).toBe("error");

@@ -38,8 +38,8 @@ export function failedBeforeContent(attempt: AttemptResult): boolean {
 }
 
 /**
- * Builds the cloud-provider failover/vision-switch chain: the currently
- * active provider target first (if it qualifies), then every other
+ * Builds the cloud-provider failover/vision-switch chain: the provider target of
+ * the chat and then the one selected in the app (if they qualify), then every other
  * has-key provider with a cached model list, each represented by its
  * `lastModelForProvider` pick (or first cached model) — filtered to a
  * vision-capable model of that provider when `requireVision` is set.
@@ -49,14 +49,16 @@ export function failedBeforeContent(attempt: AttemptResult): boolean {
  * *primary* target, and still participates in vision-switch search — see
  * `findVisionCandidate` in `agentLoop.ts` — just not in this error-driven chain).
  */
-export function buildFailoverChain(requireVision: boolean): ResolvedTarget[] {
+export function buildFailoverChain(requireVision: boolean, current: ResolvedTarget | null = null): ResolvedTarget[] {
   const state = useModelStore.getState();
   const chain: ResolvedTarget[] = [];
 
-  if (state.activeProvider === 'provider' && state.activeProviderId && state.activeProviderModel) {
-    if (!requireVision || isVisionCapableProviderModel(state.activeProviderId, state.activeProviderModel)) {
-      chain.push({ kind: 'provider', providerId: state.activeProviderId, model: state.activeProviderModel });
-    }
+  const selected: ResolvedTarget | null = state.activeProvider === 'provider' && state.activeProviderId && state.activeProviderModel
+    ? { kind: 'provider', providerId: state.activeProviderId, model: state.activeProviderModel }
+    : null;
+  for (const first of [current, selected]) {
+    if (first?.kind !== 'provider' || chain.some((c) => c.kind === 'provider' && c.providerId === first.providerId)) continue;
+    if (!requireVision || isVisionCapableProviderModel(first.providerId, first.model)) chain.push(first);
   }
 
   for (const provider of state.providers) {
@@ -96,7 +98,7 @@ export function attemptSequence({ primary, policySequence, requireVision, failov
   if (primary.kind !== 'provider') return [primary];
   return [
     primary,
-    ...buildFailoverChain(requireVision).filter(
+    ...buildFailoverChain(requireVision, primary).filter(
       (candidate) =>
         !(
           candidate.kind === 'provider'
@@ -296,7 +298,10 @@ export class RecoverableTarget {
 
   private localStatus() {
     if (!this.local) return null;
-    const { active, llamaStatus } = useModelStore.getState();
+    const { active, llamaStatus, servedLocal } = useModelStore.getState();
+    // The model of a chat, which runs next to the one selected in the app.
+    const served = servedLocal[this.local.path];
+    if (served && active?.path !== this.local.path) return served.status;
     // Without a selection, the model is one that Runtime Hub holds ready.
     if (!active) return 'ready';
     return active.path === this.local.path ? llamaStatus : 'replaced';

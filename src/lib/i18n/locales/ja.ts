@@ -996,7 +996,7 @@ const translated: Record<string, string> = {
   "EffortSelector.levelHigh": "高",
   "EffortSelector.levelExtra": "超高",
   "EffortSelector.levelMax": "最大",
-  "EffortSelector.effortDescription": "このモデルにのみ適用されます。エフォートを高くするほど応答はより丁寧になりますが、時間がかかり、利用上限の消費も早くなります。デフォルトではプロバイダーに選択を委ねます。",
+  "EffortSelector.effortDescription": "このチャットのこのモデルに適用されます。エフォートを高くするほど応答はより丁寧になりますが、時間がかかり、利用上限の消費も早くなります。デフォルトではプロバイダーに選択を委ねます。",
   "EffortSelector.fasterLabel": "高速",
   "EffortSelector.smarterLabel": "高精度",
   "EffortSelector.effortLevelAriaLabel": "エフォートレベル",

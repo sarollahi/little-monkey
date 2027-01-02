@@ -25,6 +25,7 @@
  * left as a clearly-labeled follow-up rather than speculatively built now.
  */
 import { resolveTarget } from './agentLoop';
+import { holdUntil, localModelOf } from './localHold';
 import { attemptStream, describeUsageTarget, type ResolvedTarget } from './turnEngine';
 import type { ChatMessage } from './llamaClient';
 import { useUsageHistoryStore } from '../store/usageHistoryStore';
@@ -399,6 +400,6 @@ export function startDebate(question: string): string {
     completedAt: null,
   }));
   useDebateStore.getState().create(id, normalized, initialPositions);
-  void runDebate(id);
+  void holdUntil(runDebate(id), localModelOf());
   return id;
 }

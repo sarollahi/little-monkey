@@ -1,7 +1,7 @@
 /**
  * The models that a chat can use, for places outside this window that cannot
- * read the stores, such as the panel in the user's browser. It is the choice of
- * the model picker, which all chats share.
+ * read the stores, such as the panel in the user's browser. It is what the model
+ * picker of that chat shows.
  */
 import { DEFAULT_PROVIDER_MODEL_FILTER, useSettingsStore } from "../store/settingsStore";
 import { providerIsConnected, useModelStore, type EffortLevel } from "../store/modelStore";
@@ -11,8 +11,10 @@ import {
   localModelTargetKey,
   ollamaModelTargetKey,
   providerModelTargetKey,
+  type ModelTargetSnapshot,
 } from "./modelTargets";
-import { visibleProviderModelsForProvider } from "./providerModelSelection";
+import { visibleProviderModels } from "./providerModelSelection";
+import { appModelKey, localModelState, type ModelChoice } from "./sessionModel";
 
 export interface ChatModel {
   key: string;
@@ -26,69 +28,74 @@ export interface ChatModel {
 
 export interface ChatModelChoice {
   models: ChatModel[];
-  /** The chosen one, or null while there is none. */
+  /** The one that answers in this chat, or null if it is not there. */
   model: string | null;
   /** It is loading, and an answer waits for it. */
   loading: boolean;
   /** How long it may think, where it can be told. */
   efforts: readonly EffortLevel[];
   effort: EffortLevel | null;
+  /** The chat has its own choice. Without one it follows the app. */
+  own: boolean;
+  /** The app's model, which the chat can go back to. */
+  app: Pick<ChatModel, "name" | "where"> | null;
 }
 
 /** Some providers offer hundreds, and a browser takes no message of any size. */
 const MOST_MODELS = 300;
 
-function models(): (ChatModel & { choose: () => unknown })[] {
+function models(own: ModelTargetSnapshot | null): (ChatModel & { choice: ModelChoice })[] {
   const state = useModelStore.getState();
   const filters = useSettingsStore.getState().providerModelFilters;
+  // The app's model and the chat's are there, also where the user has hidden most.
+  const inUse = [
+    ...(own?.kind === "provider" ? [own.model] : []),
+    ...(state.activeProvider === "provider" && state.activeProviderModel ? [state.activeProviderModel] : []),
+  ];
   return [
     ...state.installed.filter(({ kind }) => kind === "chat").map((model) => ({
-      key: localModelTargetKey(model.id), name: model.name, where: "local" as const, group: "", choose: () => state.selectLocal(model),
+      key: localModelTargetKey(model.id), name: model.name, where: "local" as const, group: "", choice: { kind: "local" as const, model },
     })),
     ...state.ollamaModels.map(({ name, is_cloud }) => ({
-      key: ollamaModelTargetKey(name), name, where: is_cloud ? "cloud" as const : "local" as const, group: "Ollama", choose: () => state.useOllamaModel(name),
+      key: ollamaModelTargetKey(name), name, where: is_cloud ? "cloud" as const : "local" as const, group: "Ollama", choice: { kind: "ollama" as const, model: name },
     })),
-    ...state.providers.filter(providerIsConnected).flatMap(({ id, label }) =>
-      visibleProviderModelsForProvider(id, state.providerModels[id] ?? [], filters[id] ?? DEFAULT_PROVIDER_MODEL_FILTER, state).map((model) => ({
-        key: providerModelTargetKey(id, model.id), name: model.id, where: "cloud" as const, group: label, choose: () => state.useProviderModel(id, model.id),
-      }))),
+    ...state.providers.filter(providerIsConnected).flatMap(({ id, label }) => {
+      const filter = filters[id] ?? DEFAULT_PROVIDER_MODEL_FILTER;
+      const shown = { ...filter, selectedModelIds: [...filter.selectedModelIds, ...inUse] };
+      return visibleProviderModels(state.providerModels[id] ?? [], shown).map((model) => ({
+        key: providerModelTargetKey(id, model.id), name: model.id, where: "cloud" as const, group: label, choice: { kind: "provider" as const, providerId: id, model: model.id },
+      }));
+    }),
   ];
 }
 
-function chosenKey(): string | null {
-  const { activeProvider, active, activeOllamaModel, activeProviderId, activeProviderModel } = useModelStore.getState();
-  if (activeProvider === "local") return active && localModelTargetKey(active.id);
-  if (activeProvider === "ollama") return activeOllamaModel && ollamaModelTargetKey(activeOllamaModel);
-  return activeProviderId && activeProviderModel ? providerModelTargetKey(activeProviderId, activeProviderModel) : null;
-}
-
-export function chatModelChoice(): ChatModelChoice {
-  const { activeProvider, activeProviderId, activeProviderModel, effortByTarget, llamaStatus } = useModelStore.getState();
-  const model = chosenKey();
-  const all = models();
-  const provider = activeProvider === "provider" ? activeProviderId : null;
-  const efforts = (provider && effortLevelsForProvider(provider)) || [];
-  // The chosen one has to be there, however long the list is.
+/** `own` is the chat's own model, or null for a chat that follows the app. */
+export function chatModelChoice(own: ModelTargetSnapshot | null): ChatModelChoice {
+  const state = useModelStore.getState();
+  const model = own?.key ?? appModelKey(state);
+  const all = models(own);
+  const provider = own ? own.kind === "provider" && { id: own.providerId, model: own.model }
+    : state.activeProvider === "provider" && state.activeProviderId && state.activeProviderModel && { id: state.activeProviderId, model: state.activeProviderModel };
+  const efforts = (provider && effortLevelsForProvider(provider.id)) || [];
+  const effort = !provider || !efforts.length ? null
+    : own ? own.effort : effortForProviderModel(state.effortByTarget, provider.id, provider.model);
+  const localPath = own ? own.kind === "local" && own.modelPath : state.activeProvider === "local" && state.active?.path;
+  const ofApp = all.find(({ key }) => key === appModelKey(state));
   const shown = all.filter(({ key }, at) => at < MOST_MODELS || key === model);
   return {
     models: shown.map(({ key, name, where, group }) => ({ key, name, where, group })),
     model: shown.some(({ key }) => key === model) ? model : null,
-    loading: activeProvider === "local" && llamaStatus === "starting",
+    loading: Boolean(localPath) && localModelState(localPath as string, state).status === "starting",
     efforts,
-    effort: provider && activeProviderModel && efforts.length ? effortForProviderModel(effortByTarget, provider, activeProviderModel) ?? null : null,
+    effort: effort ?? null,
+    own: own !== null,
+    app: ofApp ? { name: ofApp.name, where: ofApp.where } : null,
   };
 }
 
-/** Chooses one of the models that {@link chatModelChoice} names. */
-export async function chooseChatModel(key: string): Promise<void> {
-  const model = models().find((candidate) => candidate.key === key);
+/** The choice that {@link chatModelChoice} names with `key`. */
+export function choiceForKey(key: string, own: ModelTargetSnapshot | null): ModelChoice {
+  const model = models(own).find((candidate) => candidate.key === key);
   if (!model) throw new Error("This model is not available any more");
-  if (key !== chosenKey()) await model.choose();
-}
-
-/** Sets how long the chosen model may think; null leaves it to the model. */
-export function chooseChatEffort(effort: string | null): void {
-  const { model, efforts } = chatModelChoice();
-  const level = efforts.find((candidate) => candidate === effort) ?? null;
-  if (model && efforts.length && (effort === null || level)) useModelStore.getState().setEffortForTarget(model, level);
+  return model.choice;
 }

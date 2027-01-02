@@ -1,20 +1,22 @@
 /**
  * "Run now" for a saved recipe (design doc: docs/roadmap/p3-scheduled-automation.md,
  * slice 2) — the desktop-app equivalent of `monkey-cli task run`. Creates a
- * tagged session, applies the recipe's target, and calls `runAgentTurn`
+ * tagged session with the recipe's target as its model, and calls `runAgentTurn`
  * unchanged: checkpoints, Stop, and the permission modal all come free since
  * this is an ordinary turn, not a special code path.
  */
 import { invoke } from "@tauri-apps/api/core";
 
-import { useModelStore } from "../store/modelStore";
 import { useSessionStore } from "../store/sessionStore";
 import { VALID_PERMISSION_MODES, type PermissionMode } from "../store/permissionStore";
 import type { Recipe } from "../store/recipeStore";
 import { formatRecipeNotice, runAgentTurn } from "./agentLoop";
+import type { ModelTargetSnapshot } from "./modelTargets";
+import { findModel } from "./sessionModel";
 
 /**
- * Applies a recipe's `target` as the app's active chat target — the GUI
+ * Looks up a recipe's `target`, which the run's own chat then has as its model.
+ * The model selected in the app and those of other chats stay — the GUI
  * equivalent of `monkey-cli task run`'s `resolve_chat_target`. Supports
  * `provider` and `ollama` targets, the same two the desktop app's
  * `ModelSwitcher` can select. A `local_url` target (an arbitrary
@@ -23,19 +25,15 @@ import { formatRecipeNotice, runAgentTurn } from "./agentLoop";
  * caller-supplied URL — rejected here with a message pointing at `monkey-cli
  * task run` instead of silently running against the wrong server.
  */
-function applyRecipeTarget(recipe: Recipe): void {
+async function recipeModel(recipe: Recipe): Promise<ModelTargetSnapshot> {
   const target = recipe.target;
   if (target.provider) {
     if (!target.model) {
       throw new Error(`Recipe '${recipe.name}' target has 'provider' but no 'model'.`);
     }
-    useModelStore.getState().useProviderModel(target.provider, target.model);
-    return;
+    return findModel({ kind: "provider", providerId: target.provider, model: target.model });
   }
-  if (target.ollama) {
-    useModelStore.getState().useOllamaModel(target.ollama);
-    return;
-  }
+  if (target.ollama) return findModel({ kind: "ollama", model: target.ollama });
   if (target.local_url) {
     throw new Error(
       `Recipe '${recipe.name}' targets a custom local URL (${target.local_url}), which the desktop app has no equivalent for — run it with \`monkey task run ${recipe.name}\` instead.`,
@@ -120,7 +118,7 @@ export async function runRecipeNow(
     overrides: paramOverrides,
   });
 
-  applyRecipeTarget(recipe);
+  const model = await recipeModel(recipe);
 
   const turnId = crypto.randomUUID();
   await invoke("set_permission_mode_for_turn", { turnId, mode });
@@ -128,6 +126,7 @@ export async function runRecipeNow(
   useSessionStore.getState().newSession();
   const sessionId = useSessionStore.getState().activeSessionId;
   useSessionStore.getState().renameSession(sessionId, recipe.name);
+  useSessionStore.getState().setSessionModelTarget(sessionId, model);
   useSessionStore.getState().addMessage(sessionId, {
     role: "system",
     content: formatRecipeNotice({ name: recipe.name, ...(localAppId ? { localAppId } : {}) }),

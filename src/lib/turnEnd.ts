@@ -19,6 +19,11 @@ export function noteTurnTarget(sessionId: string, target: ResolvedTarget): void 
   answeredBy.set(sessionId, target);
 }
 
+/** The model that answers, or has just answered, in this chat. */
+export function turnTarget(sessionId: string): ResolvedTarget | null {
+  return answeredBy.get(sessionId) ?? null;
+}
+
 const waiting = new Set<string>();
 const waitingListeners = new Set<(sessionId: string) => void>();
 

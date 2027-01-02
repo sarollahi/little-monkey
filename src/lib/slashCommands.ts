@@ -29,7 +29,7 @@ export const BUILT_IN_SLASH_COMMANDS: readonly BuiltInSlashCommand[] = [
   { command: "tools", get name() { return translate("SlashCommands.tools"); }, get description() { return translate("SlashCommands.listToolsCurrentlyAvailableModel"); }, usage: "/tools" },
   { command: "skills", get name() { return translate("SlashCommands.skills"); }, get description() { return translate("SlashCommands.listEnabledSkillsTheirInvocation"); }, usage: "/skills" },
   { command: "plugins", get name() { return translate("SlashCommands.plugins"); }, get description() { return translate("SlashCommands.listInstalledDeclarativePluginsHealth"); }, usage: "/plugins" },
-  { command: "model", get name() { return translate("SlashCommands.model"); }, get description() { return translate("SlashCommands.showSwitchActiveModel"); }, usage: "/model [provider:model-or-name]" },
+  { command: "model", get name() { return translate("SlashCommands.model"); }, get description() { return translate("SlashCommands.showSwitchActiveModel"); }, usage: "/model [provider:model-or-name | default]" },
   { command: "new", get name() { return translate("SlashCommands.newChat"); }, get description() { return translate("SlashCommands.startFreshChatWithoutContacting"); }, usage: "/new" },
   { command: "clear", get name() { return translate("SlashCommands.clearChat"); }, get description() { return translate("SlashCommands.emptyChatKeepFolderSettings"); }, usage: "/clear" },
   { command: "compact", get name() { return translate("SlashCommands.compact"); }, get description() { return translate("SlashCommands.compactOlderCompleteTurnsNow"); }, usage: "/compact" },

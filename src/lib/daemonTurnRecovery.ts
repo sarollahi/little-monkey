@@ -24,12 +24,14 @@ import {
 } from './daemonDesktopTurn';
 import { durableAssistantIndex, latestRecoverableTurns, newestTurnPerSession, runsOfTurn } from './durableSessionRecovery';
 import { recoverableDesktopTurns } from './ingressClient';
+import { tellLocalHolds } from './localHold';
 import { wasRemoved } from './removedRuns';
 
 /** Reattach from the daemon's authoritative ingress+run records, not only from
  * the old window's localStorage. This also works when a second desktop client
  * has never seen the first client's local cursor. Discovery does not execute. */
 export function recoverDaemonDesktopTurns(): () => void {
+  void tellLocalHolds();
   // Per-recovery-lifetime terminal dedupe. Completed runs are discoverable
   // after an app crash, but an open window must not rewatch one every poll.
   const observedTerminals = new Set<string>();

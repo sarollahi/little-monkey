@@ -168,6 +168,12 @@ const CLASSIFIED: &[(&str, Class, &str)] = &[
         "the bundled llama.cpp server, supervised by its own health and restart policy",
     ),
     (
+        "llama/pool.rs",
+        Class::ResourceInfrastructure,
+        "spawns only under `cfg(test)`: a `sleep` with a fixed time stands in for a loaded \
+         model server. The servers it keeps are started in `llama.rs`",
+    ),
+    (
         "graphics_cards.rs",
         Class::HostUtility,
         "asks the bundled llama.cpp server for its list of graphics cards, with one fixed \

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauri = vi.hoisted(() => ({
   hear: null as null | ((event: { payload: unknown }) => void),
@@ -163,38 +163,126 @@ it("keeps a message whose tab is gone, instead of having it answered without the
   expect(shown()).toMatchObject({ messages: [{ role: "user", text: "What is here?" }], failed: expect.stringContaining("disconnected") });
 });
 
-it("lets the panel choose the model, before there is a chat", async () => {
-  const model = (id: string) => ({ id, name: id, path: `/${id}.gguf`, kind: "chat" }) as never;
-  const selectLocal = vi.fn(async (chosen: { id: string }) => {
-    useModelStore.setState({ activeProvider: "local", active: chosen as never, llamaStatus: "starting" });
+describe("the model of a panel", () => {
+  const model = (id: string) => ({ id, name: id, path: `/${id}.gguf`, kind: "chat", installed: true, size_gb: 1 }) as never;
+  const serveLocal = vi.fn(async ({ path }: { path: string }) => {
+    useModelStore.setState({ servedLocal: { [path]: { status: "starting", error: null } } as never });
   });
-  useModelStore.setState({
-    installed: [model("qwen"), { ...model("embedder") as object, kind: "embedding" } as never], active: null, activeProvider: "provider",
-    activeProviderId: "openai", activeProviderModel: "gpt", effortByTarget: {}, selectLocal: selectLocal as never,
-    providers: [{ id: "openai", label: "OpenAI", has_key: true }, { id: "none", label: "No key", has_key: false }] as never,
-    providerModels: { openai: [{ id: "gpt" }], none: [{ id: "secret" }] } as never,
+  type Choice = { models: { key: string }[]; model: string | null; loading: boolean; effort: string | null; efforts: string[]; own: boolean; app: { name: string; where: string } | null };
+  const choice = (panel = "p") => (last()[panel] as { choice: Choice }).choice;
+  const appModel = () => {
+    const { activeProvider, activeProviderId, activeProviderModel, active, effortByTarget } = useModelStore.getState();
+    return { activeProvider, activeProviderId, activeProviderModel, active, effortByTarget };
+  };
+  const ownOf = (chat: string) => store().sessions.find(({ id }) => id === chat)!.modelTarget;
+
+  beforeEach(() => {
+    useModelStore.setState({
+      installed: [model("qwen"), { ...model("embedder") as object, kind: "embedding" } as never], active: null, activeProvider: "provider",
+      activeProviderId: "openai", activeProviderModel: "gpt", effortByTarget: {}, servedLocal: {}, serveLocal: serveLocal as never,
+      providers: [{ id: "openai", label: "OpenAI", has_key: true }, { id: "none", label: "No key", has_key: false }] as never,
+      providerModels: { openai: [{ id: "gpt" }, { id: "mini" }], none: [{ id: "secret" }] } as never,
+    });
   });
-  await step({ op: "open", chat: null });
-  const choice = () => shown()!.choice as { models: { key: string }[]; model: string; loading: boolean; effort: string | null; efforts: string[] };
-  expect(shown()).toMatchObject({ chat: null, messages: [] });
-  expect(choice()).toMatchObject({ model: "provider:openai:gpt", effort: null, efforts: ["low", "medium", "high"] });
-  expect(choice().models.map(({ key }) => key)).toEqual(["local:qwen", "provider:openai:gpt"]);
 
-  await step({ op: "effort", choice: "high" });
-  expect(choice().effort).toBe("high");
-  await step({ op: "effort", choice: "max" });
-  expect(choice().effort).toBe("high");
+  it("is chosen before there is a chat, and the chat that begins has it", async () => {
+    const before = appModel();
+    await step({ op: "open", chat: null });
+    expect(shown()).toMatchObject({ chat: null, messages: [] });
+    expect(choice()).toMatchObject({ model: "provider:openai:gpt", effort: null, efforts: ["low", "medium", "high"], own: false, app: { name: "gpt", where: "cloud" } });
+    expect(choice().models.map(({ key }) => key)).toEqual(["local:qwen", "provider:openai:gpt", "provider:openai:mini"]);
 
-  await step({ op: "model", choice: "local:qwen" });
-  expect(choice()).toMatchObject({ model: "local:qwen", loading: true, efforts: [] });
-  // What is written now waits for that model.
-  await step({ op: "send", text: "Hi" });
-  const chat = shown()!.chat as string;
-  expect(useMessageQueueStore.getState().queues[chat][0].localModelPath).toBe("/qwen.gguf");
+    await step({ op: "effort", choice: "high" });
+    expect(choice()).toMatchObject({ effort: "high", own: true });
+    await step({ op: "effort", choice: "max" });
+    expect(choice().effort).toBe("high");
 
-  await step({ op: "model", chat, choice: "provider:none:secret" });
-  expect(shown()!.failed).toContain("not available");
-  expect(choice().model).toBe("local:qwen");
+    await step({ op: "model", choice: "local:qwen" });
+    expect(choice()).toMatchObject({ model: "local:qwen", loading: true, efforts: [], own: true });
+    await step({ op: "send", text: "Hi" });
+    const chat = shown()!.chat as string;
+    expect(ownOf(chat)).toMatchObject({ kind: "local", modelPath: "/qwen.gguf" });
+    // Its turn loads that model. Only the app's own one is waited for here.
+    expect(useMessageQueueStore.getState().queues[chat][0].localModelPath).toBeUndefined();
+
+    await step({ op: "model", chat, choice: "provider:none:secret" });
+    expect(shown()!.failed).toContain("not available");
+    expect(choice().model).toBe("local:qwen");
+    expect(appModel()).toEqual(before);
+  });
+
+  it("is that of its own chat, and two panels do not move each other", async () => {
+    store().addMessage(store().activeSessionId, { role: "user", content: "mine" });
+    const before = appModel();
+    await step({ panel: "a", op: "send", text: "One" });
+    await step({ panel: "b", op: "send", text: "Two" });
+    const [one, two] = [last().a, last().b].map((view) => (view as { chat: string }).chat);
+    expect(one).not.toBe(two);
+
+    await step({ panel: "a", op: "model", chat: one, choice: "provider:openai:mini" });
+    await step({ panel: "a", op: "effort", chat: one, choice: "low" });
+    expect(choice("a")).toMatchObject({ model: "provider:openai:mini", effort: "low", own: true });
+    expect(choice("b")).toMatchObject({ model: "provider:openai:gpt", effort: null, own: false });
+
+    await step({ panel: "b", op: "model", chat: two, choice: "local:qwen" });
+    expect(choice("a").model).toBe("provider:openai:mini");
+    expect(choice("b")).toMatchObject({ model: "local:qwen", loading: true });
+    expect(choice("a").loading).toBe(false);
+    expect([ownOf(one), ownOf(two)]).toMatchObject([{ model: "mini", effort: "low" }, { modelPath: "/qwen.gguf" }]);
+    expect(appModel()).toEqual(before);
+    expect(ownOf(store().activeSessionId)).toBeFalsy();
+
+    // Both show the same chat now, as the app's own window may too.
+    await step({ panel: "b", op: "open", chat: one });
+    expect(choice("b")).toEqual(choice("a"));
+  });
+
+  it("leaves an empty chat here that has a model already", async () => {
+    const here = store().activeSessionId;
+    await step({ op: "open", chat: null });
+    await step({ op: "model", choice: "provider:openai:mini" });
+    await step({ op: "send", text: "Hi" });
+    const chat = shown()!.chat as string;
+    useSessionStore.setState({ activeSessionId: chat });
+    expect(store().sessions.some(({ id }) => id === here)).toBe(false);
+    await step({ panel: "b", op: "send", text: "Hello" });
+    expect(store().activeSessionId).toBe(chat);
+    expect(ownOf(chat)).toMatchObject({ model: "mini" });
+  });
+
+  it("follows the app again, and then moves with it", async () => {
+    await step({ op: "send", text: "Hi" });
+    const chat = shown()!.chat as string;
+    await step({ op: "model", chat, choice: "provider:openai:mini" });
+    await step({ op: "model", chat, choice: null });
+    expect(ownOf(chat)).toBeNull();
+    expect(choice()).toMatchObject({ model: "provider:openai:gpt", own: false });
+    await act(async () => {
+      useModelStore.setState({ activeProviderModel: "mini" });
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(choice()).toMatchObject({ model: "provider:openai:mini", own: false, app: { name: "mini", where: "cloud" } });
+  });
+
+  it("says when it was removed, instead of showing another one", async () => {
+    await step({ op: "send", text: "Hi" });
+    const chat = shown()!.chat as string;
+    await step({ op: "model", chat, choice: "local:qwen" });
+    await act(async () => {
+      useModelStore.setState({ installed: [model("other")] });
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(choice()).toMatchObject({ model: null, own: true });
+    expect(shown()!.failed).toContain("qwen");
+  });
+
+  it("is forgotten with the panel, and the next chat follows the app", async () => {
+    await step({ op: "open", chat: null });
+    await step({ op: "model", choice: "provider:openai:mini" });
+    await step({ op: "close" });
+    await step({ op: "open", chat: null });
+    expect(choice()).toMatchObject({ model: "provider:openai:gpt", own: false });
+  });
 });
 
 it("shows what the agent does between its words, and never what came of it", async () => {

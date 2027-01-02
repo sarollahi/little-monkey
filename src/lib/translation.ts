@@ -1,4 +1,4 @@
-import { resolveLoadedLocalEndpoint } from "./targetRouting";
+import { resolveSnapshot } from "./targetRouting";
 
 import { beginDurableRun, defaultRunBudgets, type DurableRunRecorder } from "./durableRun";
 import { textContent, type ChatMessage } from "./llamaClient";
@@ -119,17 +119,6 @@ function selectedTarget(sessionId: string): ModelTargetSnapshot {
   return structuredClone(target);
 }
 
-async function resolveTarget(target: ModelTargetSnapshot): Promise<ResolvedTarget> {
-  if (target.kind === "provider") {
-    return { kind: "provider", providerId: target.providerId, model: target.model };
-  }
-  if (target.kind === "ollama") {
-    return { kind: "ollama", baseUrl: target.baseUrl, model: target.model };
-  }
-  const baseUrl = await resolveLoadedLocalEndpoint(target.modelPath, target.displayName);
-  return { kind: "local", baseUrl, modelLabel: target.displayName };
-}
-
 function sourceText(message: ChatMessage): string {
   const text = textContent(message.content);
   if (!text.trim()) throw new Error("This message has no text to translate.");
@@ -231,7 +220,7 @@ export async function translateMessage(sessionId: string, messageIndex: number, 
   const originalContent = structuredClone(message.content);
   const text = sourceText(message);
   const target = selectedTarget(sessionId);
-  const resolved = await resolveTarget(target);
+  const resolved = await resolveSnapshot(target);
   const controller = new AbortController();
   const runId = `translation-${crypto.randomUUID()}`;
   activeControllers.set(key, controller);
@@ -280,7 +269,7 @@ export async function translateThread(sessionId: string, requestedLocale: string
   }
 
   const target = selectedTarget(sessionId);
-  const resolved = await resolveTarget(target);
+  const resolved = await resolveSnapshot(target);
   const controller = new AbortController();
   const runId = `translation-${crypto.randomUUID()}`;
   activeControllers.set(key, controller);

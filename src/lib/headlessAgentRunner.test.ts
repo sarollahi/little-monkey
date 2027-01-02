@@ -23,8 +23,13 @@ vi.mock('./targetRouting', () => ({
   snapshotForBackgroundRun: (...args: unknown[]) => mocks.snapshotForResolvedTarget(...args),
 }));
 
+vi.mock('./localHold', () => ({
+  localModelOf: () => null,
+  withLocalModel: (_path: string | null, run: () => Promise<unknown>) => run(),
+}));
+
 vi.mock('../store/modelStore', () => ({
-  useModelStore: { getState: () => ({ active: null }) },
+  useModelStore: { getState: () => ({ active: null, servedLocal: {} }) },
   effortForTarget: (...args: unknown[]) => mocks.effortForTarget(...args),
 }));
 

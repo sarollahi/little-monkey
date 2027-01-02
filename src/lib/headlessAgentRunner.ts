@@ -27,6 +27,7 @@ import {
 } from './turnEngine';
 import { applyAllowedToolsRestriction } from './allowedTools';
 import { RecoverableTarget } from './targetRecovery';
+import { localModelOf, withLocalModel } from './localHold';
 import { backgroundTarget, snapshotForBackgroundRun } from './targetRouting';
 import { FileReadCoverage } from './fileReadCoverage';
 import { protectToolResult } from './untrustedContent';
@@ -177,7 +178,11 @@ function workspaceRootViolation(
  * failures are returned as a typed result; callers never need a second error
  * path alongside the normal outcome handling.
  */
-export async function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<HeadlessAgentResult> {
+export function runHeadlessAgent(params: RunHeadlessAgentParams): Promise<HeadlessAgentResult> {
+  return withLocalModel(localModelOf(), () => runAgent(params));
+}
+
+async function runAgent(params: RunHeadlessAgentParams): Promise<HeadlessAgentResult> {
   const { runId } = params;
   const budgetController = new AbortController();
   const budgetTimer = params.maxWallTimeMs && params.maxWallTimeMs > 0

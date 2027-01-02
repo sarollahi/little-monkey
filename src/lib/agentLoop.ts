@@ -43,6 +43,8 @@ import { mcpToolDefs } from './mcpTools';
 import { accountToolDefs } from './accountTools';
 import { executableExtensionToolDefs } from './executableExtensionTools';
 import { isVisionCapableLocalModel, isVisionCapableOllamaModel, isVisionCapableProviderModel } from './visionModels';
+import { chatEffort, installedModel, ownModelOf } from './sessionModel';
+import { holdLocalModel, localModelOf, releaseLocalModel, withLocalModel } from './localHold';
 import {
   applyContextCompaction,
   estimateHistoryTokens,
@@ -92,7 +94,7 @@ import { isBtwNotice } from './slashCommands';
 import { sessionMessages, useSessionStore } from '../store/sessionStore';
 import { groupInstructions } from './groupProject';
 import { syncSessionMailbox, syncSessionMailboxAtSafePoint } from './sessionCollaboration';
-import { effortForTarget, useModelStore } from '../store/modelStore';
+import { useModelStore } from '../store/modelStore';
 import { useUsageStore } from '../store/usageStore';
 import { useUsageHistoryStore } from '../store/usageHistoryStore';
 import { useTurnStatusStore } from '../store/turnStatusStore';
@@ -128,7 +130,8 @@ import { useArtifactStore } from '../store/artifactStore';
 // `subagent.ts` can route without importing this one — see `targetRouting.ts`.
 // Re-exported below because ~70 modules already read them through here.
 import {
-  applyTargetSwitch,
+  chatModelSwitch,
+  contextLimitFor,
   describeMissingTargetSnapshot,
   mayRunSubagents,
   resolveTarget,
@@ -155,7 +158,7 @@ import { daemonCancel, deviceActionAvailable } from './daemonClient';
 import { noteFor } from './i18n/runNotes';
 import { requestRunCancellation } from './runProtocol';
 import { registerRunCancellation } from './runCancellationRegistry';
-import { announceTurnEnd, noteTurnTarget, noteTurnWaiting } from './turnEnd';
+import { announceTurnEnd, noteTurnTarget, noteTurnWaiting, turnTarget } from './turnEnd';
 import {
   buildDaemonDesktopRecipe,
   daemonDesktopRoute,
@@ -1232,7 +1235,26 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
   if (sessionState.runningTurns[sessionId]) {
     throw new Error("Stop the active turn before compacting this chat.");
   }
-  return compactTranscript(sessionId, 100);
+  return withLocalModel(localModelOf(sessionId), () => compactTranscript(sessionId, 100));
+}
+
+/** The window of the model that this chat runs on. A local model of its own says
+ * it only once it is loaded, which the turn needs anyway. */
+async function chatContextLimit(sessionId: string): Promise<number | null> {
+  return ownModelOf(sessionId) ? contextLimitFor(await resolveChatTarget(sessionId)) : useUsageStore.getState().contextLimit;
+}
+
+/** `resolveTarget` for a turn, which says so while it loads a local model. The
+ * model may be another one than when the turn was accepted a moment ago. */
+async function resolveChatTarget(sessionId: string, turnId?: string): Promise<ResolvedTarget> {
+  if (turnId) await holdLocalModel(turnId, localModelOf(sessionId));
+  if (ownModelOf(sessionId)?.kind !== 'local') return resolveTarget(sessionId);
+  useTurnStatusStore.getState().setActivity(sessionId, 'load_model');
+  try {
+    return await resolveTarget(sessionId);
+  } finally {
+    useTurnStatusStore.getState().setActivity(sessionId, '');
+  }
 }
 
 /** Compacts a transcript that is over the user's threshold before a resident
@@ -1242,9 +1264,9 @@ export async function compactSessionNow(sessionId: string): Promise<{ changed: b
 async function compactTranscriptBeforeTurn(sessionId: string, signal: AbortSignal): Promise<void> {
   const settings = useSettingsStore.getState();
   if (!settings.contextTrimEnabled) return;
-  const { contextLimit } = useUsageStore.getState();
-  if (!shouldTrim(sessionMessages(sessionId), contextLimit, settings.contextTrimThreshold)) return;
   try {
+    const contextLimit = await chatContextLimit(sessionId);
+    if (!shouldTrim(sessionMessages(sessionId), contextLimit, settings.contextTrimThreshold)) return;
     await compactTranscript(sessionId, settings.contextTrimThreshold, signal);
   } catch (error) {
     // The turn can still run; the runner compacts its own copy.
@@ -1266,17 +1288,17 @@ async function compactTranscript(
   const privacyWireCache: PrivacyWireCache = new Map();
   // Summarization is its own K9 task class: it is bulk, throwaway work that a
   // user may well want on a cheaper or local model than the conversation
-  // itself. It offers no tools and never carries an image. Not applied to the
-  // global active target — compacting a chat must not change what the next
-  // real turn runs on.
-  let target = routeFromActive(await resolveTarget(), {
+  // itself. It offers no tools and never carries an image. Not kept for the
+  // chat — compacting it must not change what the next real turn runs on.
+  const chatTarget = await resolveChatTarget(sessionId);
+  let target = routeFromActive(chatTarget, {
     taskClass: 'summarize',
     requiresVision: false,
     requiresTools: false,
   }).target;
   const result = await applyContextCompaction(history, {
     strategy: settings.contextTrimStrategy,
-    contextLimit: useUsageStore.getState().contextLimit,
+    contextLimit: contextLimitFor(chatTarget),
     thresholdPercent,
     sendForSummary: async (dropped) => {
       let summaryMessages: ChatMessage[] = [
@@ -1305,7 +1327,7 @@ async function compactTranscript(
             throw new Error('Privacy Firewall requested local summarization, but no genuinely local Ollama model is configured.');
           }
           target = local;
-          applyTargetSwitch(local);
+          chatModelSwitch(sessionId)(local);
           useSessionStore.getState().addMessage(sessionId, {
             role: 'system',
             content: `${PRIVACY_NOTE_PREFIX} Switched manual compaction to ${targetLabel(local)} before protected history could leave the machine.`,
@@ -1325,7 +1347,7 @@ async function compactTranscript(
         summaryMessages,
         [],
         signal,
-        effortForTarget(target),
+        chatEffort(sessionId, target),
         sessionId,
         undefined,
         true,
@@ -1380,18 +1402,27 @@ function stripImagesForTextOnlyTarget(messages: ChatMessage[], target: ResolvedT
   });
 }
 
-/** Whether the currently active target satisfies `requireVision` (always `true` when vision isn't required). Local llama.cpp vision capability is delegated to `visionModels.ts`'s single source of truth. */
-function activeTargetSatisfiesVision(requireVision: boolean): boolean {
+/** Whether the model of this chat satisfies `requireVision` (always `true` when vision isn't required). Local llama.cpp vision capability is delegated to `visionModels.ts`'s single source of truth. */
+function chatModelSatisfiesVision(sessionId: string, requireVision: boolean): boolean {
   if (!requireVision) return true;
+  const own = ownModelOf(sessionId);
   const state = useModelStore.getState();
+  const ollama = (tag: string | null) => {
+    const model = state.ollamaModels.find((m) => m.name === tag);
+    return model ? isVisionCapableOllamaModel(model) : false;
+  };
+  if (own?.kind === 'provider') return isVisionCapableProviderModel(own.providerId, own.model);
+  if (own?.kind === 'ollama') return ollama(own.model);
+  if (own) {
+    // Not loaded yet, perhaps. What is installed says whether it will see pictures.
+    const model = installedModel(own);
+    return model?.capabilities?.image_input === true && model.components?.projector?.missing !== true;
+  }
   if (state.activeProvider === 'provider') {
     if (!state.activeProviderId || !state.activeProviderModel) return false;
     return isVisionCapableProviderModel(state.activeProviderId, state.activeProviderModel);
   }
-  if (state.activeProvider === 'ollama') {
-    const model = state.ollamaModels.find((m) => m.name === state.activeOllamaModel);
-    return model ? isVisionCapableOllamaModel(model) : false;
-  }
+  if (state.activeProvider === 'ollama') return ollama(state.activeOllamaModel);
   return isVisionCapableLocalModel();
 }
 
@@ -1418,8 +1449,11 @@ function findLocalOnlyTarget(): ResolvedTarget | null {
 }
 
 /** Searches every configured target (cloud providers first, then Ollama) for one that can see images, for the pre-turn vision auto-switch. Returns `null` if nothing qualifies. */
-function findVisionCandidate(): ResolvedTarget | null {
-  const chain = buildFailoverChain(true);
+function findVisionCandidate(sessionId: string): ResolvedTarget | null {
+  const own = ownModelOf(sessionId);
+  const chain = buildFailoverChain(true, own?.kind === 'provider'
+    ? { kind: 'provider', providerId: own.providerId, model: own.model }
+    : null);
   if (chain.length > 0) return chain[0];
 
   const visionOllama = useModelStore.getState().ollamaModels.find(isVisionCapableOllamaModel);
@@ -1750,6 +1784,7 @@ export async function runAgentTurn(
   }
   turnControllers.set(sessionId, controller);
   registerDurableController(turnId, controller, sessionId);
+  await holdLocalModel(turnId, localModelOf(sessionId));
   // Resume persisted local peer notices BEFORE this turn begins streaming.
   // A failed read does not discard durable SQLite messages or block chat.
   try { await syncSessionMailbox(sessionId); }
@@ -1908,6 +1943,9 @@ export async function runAgentTurn(
     // cancellation, with bounded metadata rather than prompt/transcript.
     fireObservedHooks('Stop',{session_id:sessionId,
       args:{turn_id:turnId,outcome:controller.signal.aborted?'cancelled':turnError?'error':'done'}});
+    // What the user wrote goes to the model it was written to, not to one that
+    // was picked since.
+    const answeredWith = turnTarget(sessionId);
     announceTurnEnd(sessionId, controller.signal.aborted ? 'cancelled' : turnError ? 'error' : 'done');
     // A normal completed conversation (including daemon-backed chats) is
     // eligible for memory capture ONLY after explicit operator opt-in.
@@ -1919,7 +1957,7 @@ export async function runAgentTurn(
         typeof userText === 'string' && userText.trim()) {
       try {
         await useRulesStore.getState().refresh();
-        const target = await resolveTarget();
+        const target = answeredWith ?? await resolveTarget(sessionId);
         const workspace = useSessionStore.getState().sessions.find(entry => entry.id === sessionId)?.workspacePath ?? null;
         const active = primaryRoot(useWorkspaceStore.getState().roots)?.path ?? null;
         if (workspace === active) {
@@ -1946,7 +1984,7 @@ export async function runAgentTurn(
                   recordRequest(target.providerId);
                 }
                 const reflection = await attemptStream(
-                  target, permittedMessages, [], reflectionController.signal, effortForTarget(target),
+                  target, permittedMessages, [], reflectionController.signal, chatEffort(sessionId, target),
                   sessionId, undefined, false,
                 );
                 if (reflection.usage)
@@ -1970,6 +2008,7 @@ export async function runAgentTurn(
         console.warn('Automatic memory capture failed:', error);
       }
     }
+    releaseLocalModel(turnId);
     if (processId) {
       const outcome = exitStatusFor({
         aborted: controller.signal.aborted,
@@ -2193,20 +2232,27 @@ async function runDaemonAgentTurn(
   if (signal.aborted) throw new DOMException('Turn cancelled', 'AbortError');
 
   const settings = useSettingsStore.getState();
-  if (!activeTargetSatisfiesVision(images.length > 0) && settings.autoVisionSwitchEnabled) {
-    const candidate = findVisionCandidate();
-    if (candidate) applyTargetSwitch(candidate);
+  const keepForChat = chatModelSwitch(sessionId);
+  const forPictures = settings.autoVisionSwitchEnabled && !chatModelSatisfiesVision(sessionId, images.length > 0)
+    ? findVisionCandidate(sessionId)
+    : null;
+  if (forPictures) {
+    keepForChat(forPictures);
+    store.addMessage(sessionId, {
+      role: 'system',
+      content: `${SWITCH_NOTE_PREFIX} Switched to ${targetLabel(forPictures)} — it can see images.`,
+    });
   }
   // Same K9 dispatch policy as the local turn path, and in the same position:
   // after the vision auto-switch, before the Privacy Firewall gate below.
-  const routed = routeFromActive(await resolveTarget(), {
+  const routed = routeFromActive(forPictures ?? await resolveChatTarget(sessionId, turnId), {
     taskClass: 'chat',
     requiresVision: images.length > 0,
     requiresTools: true,
   });
   let resolvedTarget = routed.target;
   if (routed.decision.changedFromActive) {
-    applyTargetSwitch(resolvedTarget);
+    keepForChat(resolvedTarget);
     store.addMessage(sessionId, {
       role: 'system',
       content: `${ROUTING_NOTE_PREFIX} ${routed.decision.reason}`,
@@ -2302,7 +2348,7 @@ async function runDaemonAgentTurn(
       if (!targetSnapshot) {
         throw new Error('The Privacy Firewall local fallback could not be frozen for the resident runner.');
       }
-      applyTargetSwitch(local);
+      keepForChat(local);
       targetHistory = stripImagesForTextOnlyTarget(history, local);
       store.addMessage(sessionId, {
         role: 'system',
@@ -2364,6 +2410,7 @@ async function runDaemonAgentTurn(
     })),
   ];
   const mode = usePermissionStore.getState().mode;
+  const effort = chatEffort(sessionId, resolvedTarget) ?? null;
   const recipe = await buildDaemonDesktopRecipe({
     sessionId,
     turnId,
@@ -2398,7 +2445,7 @@ async function runDaemonAgentTurn(
       // The runner accepts whole percentages from 10; the setting goes to 1.
       threshold_percent: Math.min(100, Math.max(10, Math.round(settings.contextTrimThreshold))),
       summarize: settings.contextTrimStrategy === 'summarize',
-      limit_tokens: useUsageStore.getState().contextLimit || null,
+      limit_tokens: contextLimitFor(resolvedTarget) || null,
     },
     checkpoint: {
       anchor_index: anchorIndex,
@@ -2413,7 +2460,7 @@ async function runDaemonAgentTurn(
     chatSearchEnabled: settings.chatSearchEnabled && interactive,
     picturesEnabled: resolvedTargetSupportsVision(resolvedTarget),
     pageCheckEnabled: settings.pageCheckEnabled,
-    effort: effortForTarget(resolvedTarget) ?? null,
+    effort,
     mcpServers: useMcpStore.getState().servers,
     attachedStackIds,
     attachedStackNames: attachedStacks.map((stack) => stack.name),
@@ -2466,6 +2513,7 @@ async function runDaemonAgentTurn(
     lastSequence: 0,
     output: '',
     source: origin,
+    ...(resolvedTarget.kind === 'local' && resolvedTarget.modelPath ? { localModelPath: resolvedTarget.modelPath } : {}),
   };
   saveActiveDaemonTurn(link);
   const controller = turnControllers.get(sessionId);
@@ -2509,6 +2557,7 @@ export function observeRecoveredDesktopTurn(
   recoveredObserverRuns.set(link.sessionId, link.runId);
   useSessionStore.getState().markTurnRunning(link.sessionId, true);
   registerDurableController(link.runId, controller, link.sessionId);
+  void holdLocalModel(link.runId, link.localModelPath);
   void attachDaemonTurnToChat(link, controller, true)
     .then((terminal) => { if (terminal) onTerminal?.(); })
     .catch((error) => console.warn('Durable session observer disconnected:', error))
@@ -2521,6 +2570,7 @@ export function observeRecoveredDesktopTurn(
       cancellationDisposers.get(controller)?.forEach((dispose) => dispose());
       cancellationDisposers.delete(controller);
       externallyRequestedCancellations.delete(link.runId);
+      releaseLocalModel(link.runId);
       onSettled?.();
     });
   return controller;
@@ -2819,11 +2869,14 @@ async function runAgentTurnBody(
   const privacyWireCache: PrivacyWireCache = new Map();
   const surfacedRateLimitWarnings = new Set<string>();
 
-  if (!activeTargetSatisfiesVision(requireVision)) {
+  const keepForChat = chatModelSwitch(sessionId);
+  let forPictures: ResolvedTarget | null = null;
+  if (!chatModelSatisfiesVision(sessionId, requireVision)) {
     if (settings.autoVisionSwitchEnabled) {
-      const candidate = findVisionCandidate();
+      const candidate = findVisionCandidate(sessionId);
       if (candidate) {
-        applyTargetSwitch(candidate);
+        forPictures = candidate;
+        keepForChat(candidate);
         addMessage({ role: 'system', content: `${SWITCH_NOTE_PREFIX} Switched to ${targetLabel(candidate)} — it can see images.` });
       } else {
         addMessage({
@@ -2850,14 +2903,14 @@ async function runAgentTurnBody(
   // sees the target the user would actually have run) and before the Privacy
   // Firewall gate below (so the firewall still owns the final say over a
   // routed target, including its own switch-to-local).
-  const routed = await routeTarget({
+  const routed = routeFromActive(forPictures ?? await resolveChatTarget(sessionId, turnId), {
     taskClass: 'chat',
     requiresVision: requireVision,
     requiresTools: true,
   });
   let primaryTarget = routed.target;
   if (routed.decision.changedFromActive) {
-    applyTargetSwitch(primaryTarget);
+    keepForChat(primaryTarget);
     addMessage({ role: 'system', content: `${ROUTING_NOTE_PREFIX} ${routed.decision.reason}` });
   }
 
@@ -2920,7 +2973,7 @@ async function runAgentTurnBody(
         content: `${PRIVACY_NOTE_PREFIX} Switched to ${targetLabel(local)} — this turn's content was blocked from leaving the machine.`,
       });
       primaryTarget = local;
-      applyTargetSwitch(local);
+      keepForChat(local);
     } else {
       // Seed the turn-scoped wire cache with the decision the user just made
       // (or the automatic allow/redact result). Every provider round-trip
@@ -2961,7 +3014,7 @@ async function runAgentTurnBody(
 
   // Per-model, so it must track the target: re-resolved below whenever a
   // failover switch changes `target` mid-turn.
-  let effort = effortForTarget(primaryTarget);
+  let effort = chatEffort(sessionId, primaryTarget);
 
   // Read once per turn — not re-derived on every
   // tool-calling round trip, so a mode switch mid-turn (possible via the
@@ -3001,7 +3054,7 @@ async function runAgentTurnBody(
     console.error('Failed to start durable run', error);
     return null;
   });
-  // Recorded here rather than at the `routeTarget` call above, because the run
+  // Recorded here rather than where the target was routed above, because the run
   // it belongs to did not exist yet up there. The *what* — the frozen
   // `ModelTargetSnapshot` — was written by `startDurableRecorder` a line ago;
   // this is the *why*, which K9's entry named as the half missing from the
@@ -3047,10 +3100,10 @@ async function runAgentTurnBody(
       .catch((error) => console.error('Failed to close cloud durable run after privacy switch', error));
     primaryTarget = local;
     target = local;
-    effort = effortForTarget(local);
+    effort = chatEffort(sessionId, local);
     sequence = [local];
     sequenceIndex = 0;
-    applyTargetSwitch(local);
+    keepForChat(local);
     addMessage({
       role: 'system',
       content: `${PRIVACY_NOTE_PREFIX} Switched to ${targetLabel(local)} before protected outbound content could leave the machine.`,
@@ -3654,7 +3707,7 @@ async function runAgentTurnBody(
 
     // What the history may use is the window less what every request carries
     // anyway: the system prompt, the tool schemas, and room for the reply.
-    const { contextLimit } = useUsageStore.getState();
+    const contextLimit = contextLimitFor(target);
     const replyReserve = contextLimit ? Math.min(8192, Math.max(256, Math.floor(contextLimit / 8))) : 0;
     const fixedTokens = estimateHistoryTokens([systemMessage])
       + Math.ceil(JSON.stringify(toolsForTurn).length / 4) + replyReserve;
@@ -3765,7 +3818,7 @@ async function runAgentTurnBody(
           toolsForTurn,
           signal,
           // The Privacy Firewall may have moved the retry to another model.
-          effortForTarget(target),
+          chatEffort(sessionId, target),
           sessionId,
           (content) => updateLastMessage({ content }),
           true,
@@ -3839,7 +3892,7 @@ async function runAgentTurnBody(
         .catch((error) => console.error('Failed to close failed-over durable run', error));
       sequenceIndex += 1;
       target = sequence[sequenceIndex];
-      effort = effortForTarget(target);
+      effort = chatEffort(sessionId, target);
       durable.recorder = await startDurableRecorder(
         target,
         `${turnId}-failover-${sequenceIndex}`,
@@ -3851,7 +3904,7 @@ async function runAgentTurnBody(
         const controller = turnControllers.get(sessionId);
         if (controller) registerDurableController(durable.recorder.runId, controller, sessionId);
       }
-      applyTargetSwitch(target);
+      keepForChat(target);
       removeLastMessage();
       addMessage({
         role: 'system',

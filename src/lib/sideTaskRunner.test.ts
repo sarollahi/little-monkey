@@ -77,6 +77,8 @@ describe("runSideTask / termination", () => {
     await runSideTask(record.id);
 
     expect(resolveTargetMock).toHaveBeenCalledTimes(1);
+    // The model of the chat that it was started in.
+    expect(resolveTargetMock).toHaveBeenCalledWith("session-1");
     const task = useSideTaskStore.getState().tasks[record.id];
     expect(task.modelLabel).toBe("Local model");
     expect(task.status).toBe("completed");

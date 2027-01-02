@@ -142,6 +142,14 @@
   "chooseModel": {
     "message": "मॉडल चुनें"
   },
+  "sameAsApp": {
+    "message": "ऐप जैसा ही: $MODEL$",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
   "noModel": {
     "message": "अभी कोई मॉडल नहीं है। Little Monkey में एक जोड़ें।"
   },
