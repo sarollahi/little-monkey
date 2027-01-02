@@ -276,7 +276,7 @@ export class Firefox extends Tabs {
     return until("the extension's question about a site", async () => {
       for (const id of await this.pagesOf("popup.html")) {
         const page = new Page(this, id);
-        if (await page.evaluate(() => document.querySelector("#wanted")?.checkVisibility())) return page;
+        if (await page.run({ code: "Boolean(document.querySelector('#wanted')?.checkVisibility())" }, 2_000)) return page;
       }
       return null;
     });
