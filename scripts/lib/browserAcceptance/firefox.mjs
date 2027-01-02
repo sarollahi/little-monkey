@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
-import { Tabs } from "./tabs.mjs";
+import { Tabs, placeOf } from "./tabs.mjs";
 import { sleep, until } from "./wait.mjs";
 
 const PROGRAMS = ["/usr/lib/firefox/firefox", "/opt/firefox/firefox", "/usr/bin/firefox"];
@@ -128,13 +128,7 @@ class Page {
 
   /** A press with the mouse: only that lets an extension ask for a permission. */
   async press(selector) {
-    const press = await until(`a place to press on ${selector}`, () => this.evaluate((wanted) => {
-      const element = document.querySelector(wanted);
-      if (!element || element.disabled || !element.checkVisibility()) return null;
-      element.scrollIntoView({ block: "center" });
-      const { left, top, width, height } = element.getBoundingClientRect();
-      return width && height ? { x: left + Math.min(width / 2, 60), y: top + height / 2 } : null;
-    }, selector));
+    const press = await placeOf(this, selector);
     await this.run({ press });
   }
 

@@ -66,7 +66,7 @@ export const SCENARIOS = [
     id: "whole-turn",
     area: "connection",
     needs: "hands",
-    title: "A message in the panel reaches the model, a step of the model reaches the page, and the answer comes back",
+    title: "A message in the panel reaches the model, a step of the model reaches the page after a yes and not after a no, and the answer comes back",
     async run(stage) {
       const { browser, site, model, window } = stage;
       await window.open();
@@ -82,6 +82,13 @@ export const SCENARIOS = [
       const { messages } = await chat.shown();
       assert.deepEqual(messages, ["apple", "Done with apple"]);
       assert.ok(window.asked.length > 0, "The runner read the page without asking");
+
+      window.decide = () => "deny";
+      model.on("banana", { action: "click", element: 1 });
+      const [denied] = await chat.ask("banana");
+      assert.ok(denied.error, "A click that the user refused was carried out");
+      assert.match(window.asked.at(-1).question, /Press here/, "The question does not say what would be pressed");
+      assert.equal(site.presses(ONE), 0, "The page was pressed after a no");
     },
   },
   {
@@ -130,7 +137,8 @@ export const SCENARIOS = [
       assert.equal(site.visits(TWO), 0, "The site was visited without a yes");
       const again = await browser.question();
       await again.press("#allowWanted");
-      await browser.answerBrowser("allow");
+      const asked = await browser.answerBrowser("allow");
+      assert.match(asked.join(" "), /two\.localhost/, "The browser did not say for which site");
       const page = done(await second.step, "Opening the site after both yes");
       assert.ok(page.text.includes(wordOf(TWO, "/b")));
       assert.equal(site.visits(TWO), 1);

@@ -1,3 +1,16 @@
+import { until } from "./wait.mjs";
+
+/** Where to press on the part of `page` that `selector` names, once it is there. */
+export function placeOf(page, selector) {
+  return until(`a place to press on ${selector}`, () => page.evaluate((wanted) => {
+    const element = document.querySelector(wanted);
+    if (!element || element.disabled || !element.checkVisibility()) return null;
+    element.scrollIntoView({ block: "center" });
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return width && height ? { x: left + Math.min(width / 2, 60), y: top + height / 2 } : null;
+  }, selector));
+}
+
 /**
  * What every browser does the same way: opening and looking up tabs by the
  * numbers that the extension uses. It happens from `desk`, an empty page of the

@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { Desktop, missingForQuestions } from "./desktop.mjs";
-import { Tabs } from "./tabs.mjs";
+import { Tabs, placeOf } from "./tabs.mjs";
 import { sleep, until } from "./wait.mjs";
 
 const BROWSERS = {
@@ -48,13 +48,7 @@ class Page {
 
   /** A press with the mouse: only that lets an extension ask for a permission. */
   async press(selector) {
-    const { x, y } = await until(`a place to press on ${selector}`, () => this.evaluate((wanted) => {
-      const element = document.querySelector(wanted);
-      if (!element || element.disabled || !element.checkVisibility()) return null;
-      element.scrollIntoView({ block: "center" });
-      const { left, top, width, height } = element.getBoundingClientRect();
-      return width && height ? { x: left + Math.min(width / 2, 60), y: top + height / 2 } : null;
-    }, selector));
+    const { x, y } = await placeOf(this, selector);
     for (const type of ["mousePressed", "mouseReleased"]) {
       await this.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     }

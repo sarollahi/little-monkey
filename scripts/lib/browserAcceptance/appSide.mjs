@@ -100,12 +100,6 @@ export class AppSide {
     }));
   }
 
-  async version() {
-    const { code, stdout, stderr } = await once(this.program, ["--version"], { env: this.env });
-    if (code !== 0) throw new Error(`${this.program} does not run here: ${stderr.trim() || code}`);
-    return stdout.trim();
-  }
-
   /** Puts the extension where the app does, and returns the folder. */
   stageExtension(browser) {
     const folder = join(this.directory, browser === "firefox" ? "firefox" : "extension");
@@ -192,7 +186,7 @@ export class AppSide {
    * `decide` answers what the runner asks the user, in the words of `monkey
    * daemon approve`.
    */
-  async turn({ chat, text, history = [], model, decide, onEvent = () => {} }) {
+  async turn({ chat, text, history = [], model, decide }) {
     this.refuseWhenOver();
     const turn = randomUUID();
     const recipe = desktopRecipe({ chat, turn, text, history, model });
@@ -217,7 +211,6 @@ export class AppSide {
       for (const line of failed ? [] : lines.split("\n").filter(Boolean)) {
         const { sequence, event: { type, payload } } = JSON.parse(line);
         seen = sequence;
-        onEvent(type, payload);
         if (type !== "permission_requested") continue;
         const question = { run, request: payload.request_id, operation: payload.operation_sha256, question: payload.detail };
         void Promise.resolve(decide(question)).then(async (decision) => {

@@ -41,7 +41,7 @@ They are written once, in `scripts/lib/browserAcceptance/scenarios.mjs`.
 | Scenario | What has to hold |
 | --- | --- |
 | `connects` | The extension starts the app's program by itself, and a step reaches this browser. |
-| `whole-turn` | A message in the panel reaches the model, a step of the model reaches the page after a yes, and the answer comes back. |
+| `whole-turn` | A message in the panel reaches the model, a step of the model reaches the page after a yes and not after a no, and the answer comes back. |
 | `hidden` | A page of a site that nobody allowed is not listed, read or pressed. |
 | `asked` | A site is opened only after a yes to the extension's question and to the browser's own. A no to either is a no. |
 | `one-site` | Allowing one site allows no other. |

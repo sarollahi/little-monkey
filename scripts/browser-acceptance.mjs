@@ -19,6 +19,8 @@ import { SCENARIOS } from "./lib/browserAcceptance/scenarios.mjs";
 import { Stage } from "./lib/browserAcceptance/stage.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+/** What a report does not tell. */
+const FOLDERS = [ROOT, tmpdir(), homedir()];
 const DRIVERS = {
   chrome: { driver: Chromium, find: () => findChromium("chrome") },
   edge: { driver: Chromium, find: () => findChromium("edge") },
@@ -71,12 +73,18 @@ async function tryScenario(scenario, { driver, found, program, keep }) {
     await stage.end({ keep: Boolean(folder) }).catch((problem) => { error ??= problem; });
     if (folder) console.log(`The folder of ${scenario.id} is ${folder}`);
   }
-  return error ? result(OUTCOME.Failed, shortReason(error, [stage?.home, ROOT, tmpdir(), homedir()])) : result(OUTCOME.Passed);
+  return error ? result(OUTCOME.Failed, shortReason(error, [stage?.home, ...FOLDERS])) : result(OUTCOME.Passed);
 }
 
 async function tryBrowser(browser, scenarios, { program, keep, disposable, slots }) {
   const { driver, find } = DRIVERS[browser];
-  const found = await find({ disposable });
+  let found;
+  try {
+    found = await find({ disposable });
+  } catch (error) {
+    // It is here and does not even tell its version.
+    return { browser, version: null, outcome: OUTCOME.Failed, reason: shortReason(error, FOLDERS), scenarios: [] };
+  }
   if (found.missing) return { browser, version: null, outcome: OUTCOME.Missing, reason: found.missing, scenarios: [] };
   if (found.untested) {
     const skipped = scenarios.map(({ id }) => ({ id, outcome: OUTCOME.Skipped, reason: found.untested, seconds: 0 }));

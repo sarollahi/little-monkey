@@ -44,7 +44,6 @@ class Chat {
         wrong: text("wrong"),
         missing: visible("missing"),
         connected: visible("detach"),
-        status: text("sessionStatus"),
       };
     });
   }
@@ -98,26 +97,23 @@ export class Stage {
   }
 
   /** Handed to scenarios on its own too, so it keeps its `this`. */
-  isAllowed = (host) => {
-    return this.browser.desk.evaluate((name) => chrome.permissions.contains({ origins: [`http://${name}/*`] }), host);
-  };
+  isAllowed = (host) => this.browser.desk.evaluate((name) => chrome.permissions.contains({ origins: [`http://${name}/*`] }), host);
 
   /** Allows or withdraws a site, or all of them, in the popup, as the user does. */
   async change(tab, box, allow, host) {
     const popup = await this.browser.popup(tab);
     await until(`the box ${box}`, async () => (await popup.evaluate((selector) => document.querySelector(selector).checked, box)) === !allow);
     await popup.press(box);
-    const asked = allow ? await this.browser.answerBrowser("allow") : null;
-    await until(`${allow ? "the permission" : "its end"}`, async () => (await this.isAllowed(host)) === allow);
+    if (allow) await this.browser.answerBrowser("allow");
+    await until(allow ? "the permission" : "the end of the permission", async () => (await this.isAllowed(host)) === allow);
     await popup.close();
-    return asked;
   }
 
-  /** Opens the panel beside `tab` and connects the two. */
-  async chatBeside(tab, { allowed = false } = {}) {
+  /** Opens the panel beside `tab` and connects the two, which allows the site too. */
+  async chatBeside(tab) {
     const page = await this.browser.panel(tab);
     await page.press("#attach");
-    if (!allowed) await this.browser.answerBrowser("allow");
+    await this.browser.answerBrowser("allow");
     const chat = new Chat(this, page, tab);
     await until("the connection of the tab to the chat", async () => (await chat.shown()).connected);
     return chat;

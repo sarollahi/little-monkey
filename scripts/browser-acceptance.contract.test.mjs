@@ -67,6 +67,8 @@ test("one failure fails the run, whatever else passed", () => {
   const { result, problems } = verdict([tried("chrome", passed("a"), passed("b")), tried("firefox", failed("a"), passed("b"))]);
   assert.equal(EXIT_CODE[result], 1);
   assert.deepEqual(problems, ["Firefox failed: a"]);
+  const broken = { browser: "edge", version: null, outcome: OUTCOME.Failed, reason: "it does not start", scenarios: [] };
+  assert.deepEqual(verdict([tried("chrome", passed("a")), broken]), { result: OUTCOME.Failed, problems: ["Edge failed: it does not start"] });
 });
 
 test("the report names every outcome with its reason", () => {
