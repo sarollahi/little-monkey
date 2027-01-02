@@ -43,11 +43,19 @@ const choiceIn = (chat) => chat.page.evaluate(() => {
  * system, not by the page, so nobody can press a line of it from here. The event
  * is the one that a choice causes.
  */
-const pick = (chat, id, value) => chat.page.evaluate((name, wanted) => {
+const change = (chat, id, value) => chat.page.evaluate((name, wanted) => {
   const list = document.getElementById(name);
   list.value = wanted;
   list.dispatchEvent(new Event("change", { bubbles: true }));
 }, id, value);
+
+/** The same, and waits for the app: the list shows the new line by itself. */
+async function pick(chat, id, value) {
+  const { window } = chat.stage;
+  const before = window.heard(id).length;
+  await change(chat, id, value);
+  await until(`the choice of a ${id} in the app`, () => window.heard(id).length > before);
+}
 
 /** For an app that has one choice for all its chats: the other tab's chat has it
  * too. `own-model` and `app-model` are for one that keeps a model for each. */
@@ -55,7 +63,7 @@ async function otherTabsModel(stage, { first, picked }) {
   const { browser, site, model } = stage;
   const other = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
   await until("the same model beside the other tab", async () => (await choiceIn(other)).model === picked);
-  await other.ask("cherry");
+  await other.ask("grape");
   assert.equal(model.requests.at(-1).model, picked);
   assert.equal((await choiceIn(first)).model, picked);
 }
@@ -250,6 +258,27 @@ export const SCENARIOS = [
       assert.equal(model.requests.at(-1).model, "second");
       assert.deepEqual(window.heard("model").map(({ choice: key }) => key), ["provider:openai:third", "ollama:second"]);
       if (!window.panels.ownModels) await otherTabsModel(stage, { first: chat, picked: "second" });
+    },
+  },
+  {
+    id: "first-message",
+    area: "model",
+    needs: "hands",
+    title: "A first message that is sent right after a choice goes to the chosen model, and its chat stays in the panel",
+    async run(stage) {
+      const { browser, site, model, window } = stage;
+      await window.open();
+      const chat = await stage.chatBeside(await browser.open(site.url(ONE, "/a")));
+      await until("the list of models", async () => (await choiceIn(chat)).model !== undefined);
+      // The app takes two steps that arrive together in any order.
+      for (const [word, name] of [["apple", "second"], ["banana", "first"], ["cherry", "second"]]) {
+        await change(chat, "model", `ollama:${name}`);
+        await chat.ask(word);
+        assert.deepEqual(model.askedFor(word), [name], "The message overtook the choice of its model");
+        await chat.page.press("#newChat");
+        await until("the end of the chat in the panel", async () => (await chat.shown()).messages.length === 0);
+      }
+      assert.equal(window.panels.chats.size, 3);
     },
   },
   {

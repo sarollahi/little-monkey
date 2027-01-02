@@ -7,11 +7,14 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { ANSWER, REQUEST, read, write } from "./helperFiles.mjs";
 import { sleep, until } from "./wait.mjs";
+
+/** POLL_INTERVAL in helper_requests.rs. */
+const POLL_INTERVAL = 200;
 
 /** What the app offers in a run, as `chatModelChoice` in chatModels.ts tells it. The
  * test of this file has the app itself make this list. */
@@ -233,8 +236,13 @@ export class AppWindow {
   async serve() {
     let told = "{}";
     while (this.running) {
-      for (const name of readdirSync(this.questions).filter((one) => one.endsWith(REQUEST))) {
-        const path = join(this.questions, name);
+      // The app takes what has arrived since the last time in the order of the folder,
+      // where the names are random. This is the worst that can be: the newest first.
+      const waiting = readdirSync(this.questions).filter((name) => name.endsWith(REQUEST))
+        .map((name) => ({ name, path: join(this.questions, name) }))
+        .map((one) => ({ ...one, written: statSync(one.path, { bigint: true }).mtimeNs }))
+        .sort((one, other) => (one.written < other.written ? 1 : -1));
+      for (const { name, path } of waiting) {
         const step = JSON.parse(readFileSync(path, "utf8"));
         rmSync(path);
         this.steps.push(step);
@@ -247,7 +255,7 @@ export class AppWindow {
         if (views === "{}") rmSync(this.shown, { force: true });
         else write(this.shown, views);
       }
-      await sleep(50);
+      await sleep(POLL_INTERVAL);
     }
   }
 

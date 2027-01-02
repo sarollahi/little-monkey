@@ -48,6 +48,7 @@ They are written once, in `scripts/lib/browserAcceptance/scenarios.mjs`.
 | `withdrawn` | A permission that is taken back is gone at once, with the connection still open. |
 | `every-website` | **Let the agent use every website** is off at first, covers every site after one question, and none once it is off again. |
 | `model-choice` | The panel shows the app's models in their groups, and the one that is picked answers the next message. |
+| `first-message` | A first message that is sent right after a choice goes to the chosen model, and its chat stays in the panel. |
 | `own-model` | Two tabs in two windows have two models that answer at the same time. Neither changes the other or the app's. |
 | `app-model` | A chat without a choice follows the app to another model. One with its own does so only after it is set back. |
 | `two-chats` | Two tabs have two chats. Each acts in its own tab, whichever is in front, also at the same time. |
