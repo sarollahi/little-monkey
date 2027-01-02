@@ -349,24 +349,32 @@ async fn what_could_not_run_is_never_zero_failures() {
 
 #[test]
 fn a_yes_is_about_what_is_going_to_run() {
+    // Windows has no quotes in the names of files.
+    let folder = if cfg!(windows) {
+        "we\u{202e}b 'x'"
+    } else {
+        "we\u{202e}b \"x\""
+    };
     let project = Project::new(&[
         ("package.json", r#"{"scripts":{"test":"vitest"}}"#),
         ("a.test.js", "it('a', () => {}); it('b', () => {});"),
         ("b.test.js", "it('a', () => {});"),
         (
-            "we\u{202e}b \"x\"/package.json",
+            &format!("{folder}/package.json"),
             r#"{"scripts":{"test":"jest"}}"#,
         ),
-        ("we\u{202e}b \"x\"/c.test.js", "it('a', () => {});"),
+        (&format!("{folder}/c.test.js"), "it('a', () => {});"),
     ]);
     let known = for_agents::look(&project.path);
     let asked = |ids: &[String]| question(&orders(&known, ids).unwrap());
     let all = asked(&["all".to_string()]);
     assert!(all.contains("Vitest: all 3, in 2 files"), "{all}");
-    assert!(
-        all.contains(r#"Jest in "we\u{202e}b \"x\"": 1 from"#) || all.contains("Jest in"),
-        "{all}"
-    );
+    let quoted = if cfg!(windows) {
+        r#"Jest in "we\u{202e}b 'x'": all 1, in 1 files"#
+    } else {
+        r#"Jest in "we\u{202e}b \"x\"": all 1, in 1 files"#
+    };
+    assert!(all.contains(quoted), "{all}");
     assert!(!all.contains('\u{202e}'), "{all}");
     let file = for_agents::file_id(&known.list.groups[0], &known.list.groups[0].files[0]);
     let one = asked(&[file]);
