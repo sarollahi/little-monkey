@@ -312,7 +312,8 @@ fn manager(data_dir: &Path) -> Result<NativeSkillManager, String> {
 }
 
 fn external_package_skills(data_dir: &Path) -> Result<Vec<ExternalSignedSkill>, String> {
-    let state = little_monkey_lib::m4_commands::M4CommandState::production(data_dir)?;
+    let state =
+        little_monkey_lib::m4_commands::M4CommandState::production(data_dir, Default::default())?;
     state
         .packages
         .active_skills()
