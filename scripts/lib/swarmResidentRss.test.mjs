@@ -21,3 +21,12 @@ test('Windows process tree RSS accepts JSON process inventory with parent refere
   assert.equal(parseWindowsTreeRss('{malformed',101),null);
   assert.equal(parseWindowsTreeRss(value,0),null);
 });
+test('Windows process tree RSS leaves out an older process whose parent number was reused',()=>{
+  const value=JSON.stringify([
+    {ProcessId:101,ParentProcessId:1,WorkingSetSize:2000,Started:500},
+    {ProcessId:102,ParentProcessId:101,WorkingSetSize:3000,Started:510},
+    {ProcessId:103,ParentProcessId:101,WorkingSetSize:999999,Started:100},
+    {ProcessId:104,ParentProcessId:101,WorkingSetSize:1000,Started:null},
+  ]);
+  assert.equal(parseWindowsTreeRss(value,101),6000);
+});
