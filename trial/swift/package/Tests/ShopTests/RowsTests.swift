@@ -46,3 +46,11 @@ struct RowsTests {
 }
 
 @Test func `counts "any" words, too`() {}
+
+@Suite struct Named {
+    @Test func `fails on "any" other words`() {
+        #expect(1 == 2) // FAILS HERE
+    }
+
+    @Test func comesAfterThat() {}
+}

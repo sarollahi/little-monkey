@@ -1,9 +1,31 @@
 name: Trial of the test tools
-description: Why does Cypress not start in a job on Windows? Only on a branch for the trial.
+description: Runs small projects with real test tools. Only on a branch for the trial.
 
 runs:
   using: composite
   steps:
+    - name: Set the build environment
+      shell: bash
+      run: |
+        {
+          echo "CARGO_PROFILE_DEV_DEBUG=0"
+          echo "CARGO_PROFILE_TEST_DEBUG=0"
+          echo 'TAURI_CONFIG={"bundle":{"externalBin":null}}'
+          echo "LM_OUT=$RUNNER_TEMP/trial"
+        } >> "$GITHUB_ENV"
+        mkdir -p "$RUNNER_TEMP/trial"
+
+    - name: Linux libraries and disk space
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+        sudo docker image prune --all --force
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf build-essential
+
+    - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
       with:
         node-version: 24
@@ -11,37 +33,103 @@ runs:
 
     - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
 
-    - name: Get ready
-      shell: bash
-      run: |
-        cargo build --manifest-path trial/probe/Cargo.toml
-        cd trial/browser && npm install --no-audit --no-fund && npx playwright install chromium && npx cypress install && npx cypress verify
+    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      with:
+        workspaces: src-tauri
+        key: ${{ runner.os == 'Linux' && 'ubuntu-22.04' || runner.os == 'Windows' && 'windows-latest' || 'macos-latest' }}-portable-cxxabi0
+        save-if: "false"
 
-    - name: Try each limit
+    - name: Build the test program
       shell: bash
       run: |
-        unset CI GITHUB_ACTIONS
-        probe=trial/probe/target/debug/probe.exe
-        try() {
-          echo "=== $1: limits $2, desktop $3"
-          for script in cypress window; do
-            timeout 120 "$probe" "$2" "$3" node "trial/probe/$script.cjs" > out.txt 2> err.txt
-            echo "code $?"; grep -a RESULT out.txt || { tail -c 1500 out.txt; tail -c 1500 err.txt; }
-          done
-        }
-        echo "=== without a job"; node trial/probe/cypress.cjs < /dev/null 2>&1 | grep -a RESULT
-        try "nothing but the end of the tree" 2000 0
-        # As the app has it: processes 8, memory 200, crashes 400, the end of the tree 2000.
-        try "all limits, none for the desktop" 2608 0
-        try "all limits" 2608 ff
-        try "only those of the desktop" 2000 ff
-        try "handles" 2000 1
-        try "reading the clipboard" 2000 2
-        try "writing the clipboard" 2000 4
-        try "system parameters" 2000 8
-        try "display settings" 2000 10
-        try "global atoms" 2000 20
-        try "desktop" 2000 40
-        try "exit of Windows" 2000 80
-        echo "=== what Cypress says with all limits"
-        DEBUG='cypress:cli*' ELECTRON_ENABLE_LOGGING=1 timeout 120 "$probe" 2608 ff node trial/probe/cypress.cjs < /dev/null 2>&1 | tail -c 5000
+        set -euo pipefail
+        pnpm install --frozen-lockfile
+        pnpm stage:cli:placeholder
+        pnpm stage:sherpa-runtime
+        mkdir -p dist
+        [ -e dist/index.html ] || echo '<!doctype html><html lang="en"><title>stub</title></html>' > dist/index.html
+        cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/build.json"
+        program="$(grep -F '"executable":"' "$RUNNER_TEMP/build.json" | tail -1 | jq -r .executable)"
+        [ "$RUNNER_OS" != Windows ] || program="$(cygpath -u "$program")"
+        test -f "$program"
+        echo "LM_PROGRAM=$program" >> "$GITHUB_ENV"
+        cat > "$RUNNER_TEMP/trial.sh" <<'END'
+        # trial.sh <name> <project> [singles]
+        [ "$RUNNER_OS" != Windows ] || PATH="$(cygpath -u "$GITHUB_WORKSPACE")/src-tauri/target/debug:$(dirname "$LM_PROGRAM"):$PATH"
+        export LM_TRIAL_OUT="$LM_OUT/$1" LM_TRIAL_PROJECT="$GITHUB_WORKSPACE/trial/$2"
+        [ -z "${3:-}" ] || export LM_TRIAL_SINGLES=1
+        mkdir -p "$LM_TRIAL_OUT"
+        echo "=== TRIAL $1"
+        # As on the computer of a user.
+        env -u CI -u GITHUB_ACTIONS "$LM_PROGRAM" test_list::tests::trial::real_projects --exact --ignored --nocapture 2>&1 | tee "$LM_OUT/$1.txt"
+        END
+
+
+    - name: Playwright and Cypress without anything installed
+      if: runner.os != 'macOS'
+      shell: bash
+      run: bash "$RUNNER_TEMP/trial.sh" browser-no-packages browser
+
+    - name: Playwright and Cypress without their browsers
+      if: ${{ !cancelled() && runner.os != 'macOS' }}
+      shell: bash
+      run: |
+        # Linux itself lets no unknown browser have a sandbox.
+        [ "$RUNNER_OS" = Windows ] || rm -r trial/browser/sandboxed
+        (cd trial/browser && CYPRESS_INSTALL_BINARY=0 npm install --no-audit --no-fund && npm ls --depth=0)
+        bash "$RUNNER_TEMP/trial.sh" browser-no-browser browser
+
+    - name: Playwright and Cypress
+      if: ${{ !cancelled() && runner.os != 'macOS' }}
+      shell: bash
+      run: |
+        (cd trial/browser && npx playwright install --with-deps chromium && npx cypress install && npx cypress verify)
+        bash "$RUNNER_TEMP/trial.sh" browser browser singles
+
+    - name: Gradle
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        gradle --version
+        for project in jvm android jvm-broken; do
+          (cd "trial/$project" && gradle wrapper --no-daemon -q && ls gradle/wrapper)
+        done
+        singles=singles
+        [ "$RUNNER_OS" = Linux ] || singles=
+        bash "$RUNNER_TEMP/trial.sh" jvm jvm "$singles"
+        bash "$RUNNER_TEMP/trial.sh" gradle-plain plain singles
+        # Older ones, each with its own program in the project.
+        for version in 7.6.4 8.14.3; do
+          cp -r trial/plain "trial/plain-$version"
+          (cd "trial/plain-$version" && gradle wrapper --gradle-version "$version" --no-daemon -q && cat gradle/wrapper/gradle-wrapper.properties)
+          bash "$RUNNER_TEMP/trial.sh" "gradle-$version" "plain-$version" singles
+        done
+        bash "$RUNNER_TEMP/trial.sh" jvm-broken jvm-broken
+        bash "$RUNNER_TEMP/trial.sh" android android "$singles"
+
+    - name: Swift packages
+      if: ${{ !cancelled() && runner.os != 'Windows' }}
+      shell: bash
+      run: |
+        swift --version
+        bash "$RUNNER_TEMP/trial.sh" swift swift/package singles
+        bash "$RUNNER_TEMP/trial.sh" swift-broken swift/broken
+
+    - name: Xcode
+      if: ${{ !cancelled() && runner.os == 'macOS' }}
+      shell: bash
+      run: |
+        xcodebuild -version
+        brew install xcodegen
+        for project in mac phone broken; do (cd "trial/xcode/$project" && xcodegen generate && find . -name '*.xcscheme'); done
+        bash "$RUNNER_TEMP/trial.sh" xcode-broken xcode/broken
+        bash "$RUNNER_TEMP/trial.sh" xcode-mac xcode/mac singles
+        bash "$RUNNER_TEMP/trial.sh" xcode-phone xcode/phone singles
+
+    - name: Keep what came out
+      if: ${{ always() }}
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: trial-${{ runner.os }}
+        path: ${{ runner.temp }}/trial
+        include-hidden-files: true

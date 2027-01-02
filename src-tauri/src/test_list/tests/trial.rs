@@ -174,11 +174,15 @@ async fn real_projects() {
         for file in &group.files {
             let path = &file.path;
             one(&root, &group.id, Some(vec![choose(path, None)]), path).await;
-            for test in &file.tests {
+            for (index, test) in file.tests.iter().enumerate() {
                 let name: Vec<&str> = test.name.iter().map(String::as_str).collect();
-                let chosen = vec![choose(path, Some(&[name.as_slice()]))];
-                let what = format!("{path} > {}", name.join(" > "));
-                one(&root, &group.id, Some(chosen), &what).await;
+                // Gradle can have kept what came out the first time.
+                let times = if group.tool == Tool::Gradle && index == 0 { 2 } else { 1 };
+                for _ in 0..times {
+                    let chosen = vec![choose(path, Some(&[name.as_slice()]))];
+                    let what = format!("{path} > {}", name.join(" > "));
+                    one(&root, &group.id, Some(chosen), &what).await;
+                }
             }
         }
     }
