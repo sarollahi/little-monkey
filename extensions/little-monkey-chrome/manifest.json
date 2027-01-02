@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Little Monkey",
   "description": "__MSG_description__",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "default_locale": "en",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsF1aGjUwHPgmNHDfL87NF+35Oc/xGtp22lQ2p+zb8kvBiMWpEejTlT5Jky7QlG5he9/g9kg5XuNhp3l7/cT4wsddhNDWwotsYjtJiySsqxZX9pv2NeS7zeZIUggW0SOTIjigiWDWt6kjuAjGDxb0QE3k9W4YNPwu7NIWi8EKWFCUwvZGzWJN4AgNTNwuNfJspml6tCfIP4LC/I37tjruw2DlvHObnc59cWWB0wZzD9/zi2aXOxoeLj0XfCj1A72iEtLl9L5QE/v9qTKfMNoWu3tE3TJPqiXjM5bjIrMfj0tewCIftsA5i8sqU7eqRR6x8l7JP4xRKBhxD60/jMV3hwIDAQAB",

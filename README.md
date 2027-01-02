@@ -105,7 +105,7 @@ Release bundles are designed to ship a pinned, checksum-verified `llama.cpp` run
 
 On a Mac, Little Monkey needs Apple Silicon. Intel Macs are no longer supported; 1.13.0 is the last version that runs on them.
 
-Release assets also include the versioned IDE clients: `little-monkey-vscode-1.0.0.vsix` for VS Code and `little-monkey-jetbrains-1.0.0.zip` for JetBrains IDEs. Install them from the release page; marketplace publishing is not automatic.
+Release assets also include the versioned IDE clients: `little-monkey-vscode-1.0.1.vsix` for VS Code and `little-monkey-jetbrains-1.0.1.zip` for JetBrains IDEs. Install them from the release page; marketplace publishing is not automatic.
 
 The browser extension is there too, as `little-monkey-chrome-<version>.zip`, for Google Chrome, Chromium, Brave, Microsoft Edge, Vivaldi and Opera, and for Arc on macOS, and as `little-monkey-firefox-<version>.zip` for Firefox, which keeps only the one from [Mozilla's store](https://addons.mozilla.org/firefox/addon/browser@little-monkey/). Safari has its extension from the Mac app. The app brings the same files along, so **Settings → Browser extension** is the shorter way; see [Setup](docs/setup.md#browser-extension-releases).
 
