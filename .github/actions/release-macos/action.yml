@@ -39,3 +39,18 @@ runs:
       if: env.MODE == 'safari'
       shell: bash
       run: node scripts/try-safari-extension.mjs --artifacts artifacts --confirm-disposable
+    # Only with the signed app does an ordinary Safari run the extension. 3 means
+    # that nothing was tried, because Safari took no click that turns it on.
+    - name: Try the extension at work with the installed app
+      if: env.MODE == 'safari'
+      shell: bash
+      run: |
+        node scripts/browser-acceptance.mjs --browsers safari --confirm-disposable \
+          --app "/Applications/Little Monkey.app/Contents/MacOS/monkey-cli" \
+          --report "$RUNNER_TEMP/browser-acceptance-safari.json" || [ $? -eq 3 ]
+    - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      if: always() && env.MODE == 'safari'
+      with:
+        name: browser-acceptance-safari
+        path: ${{ runner.temp }}/browser-acceptance-safari.json
+        if-no-files-found: ignore

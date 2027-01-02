@@ -34,6 +34,26 @@ const git = (...args) => {
   }
 };
 
+/** Lets as many go at the same time as the computer can carry. */
+class Slots {
+  constructor(free) {
+    this.free = free;
+    this.waiting = [];
+  }
+
+  async take(work) {
+    if (this.free > 0) this.free -= 1;
+    else await new Promise((go) => this.waiting.push(go));
+    try {
+      return await work();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.free += 1;
+    }
+  }
+}
+
 async function tryScenario(scenario, { driver, found, program, keep }) {
   const started = Date.now();
   const result = (outcome, reason) => ({ id: scenario.id, outcome, ...(reason ? { reason } : {}), seconds: Math.round((Date.now() - started) / 100) / 10 });
@@ -54,7 +74,7 @@ async function tryScenario(scenario, { driver, found, program, keep }) {
   return error ? result(OUTCOME.Failed, shortReason(error, [stage?.home, ROOT, tmpdir(), homedir()])) : result(OUTCOME.Passed);
 }
 
-async function tryBrowser(browser, scenarios, { program, keep, disposable, jobs }) {
+async function tryBrowser(browser, scenarios, { program, keep, disposable, slots }) {
   const { driver, find } = DRIVERS[browser];
   const found = await find({ disposable });
   if (found.missing) return { browser, version: null, outcome: OUTCOME.Missing, reason: found.missing, scenarios: [] };
@@ -63,16 +83,16 @@ async function tryBrowser(browser, scenarios, { program, keep, disposable, jobs 
     return { browser, version: found.version, outcome: outcomeOf(skipped), scenarios: skipped };
   }
   const results = [];
-  const waiting = scenarios.map((scenario, at) => ({ scenario, at }));
-  const work = async () => {
-    for (let next = waiting.shift(); next; next = waiting.shift()) {
-      const result = await tryScenario(next.scenario, { driver, found, program, keep });
-      results[next.at] = result;
+  for (const [at, scenario] of scenarios.entries()) {
+    results.push(slots.take(async () => {
+      const result = await tryScenario(scenario, { driver, found, program, keep });
       console.log(`${result.outcome.padEnd(8)} ${browser} ${result.id} (${result.seconds} s)${result.reason ? `: ${result.reason}` : ""}`);
-    }
-  };
-  await Promise.all(Array.from({ length: driver.oneAtATime ? 1 : jobs }, work));
-  return { browser, version: found.version, outcome: outcomeOf(results), scenarios: results };
+      return result;
+    }));
+    if (driver.oneAtATime) await results[at];
+  }
+  const done = await Promise.all(results);
+  return { browser, version: found.version, outcome: outcomeOf(done), scenarios: done };
 }
 
 async function main() {
@@ -86,7 +106,8 @@ async function main() {
   const version = execFileSync(program, ["--version"], { encoding: "utf8", timeout: 60_000 }).trim();
   const scenarios = SCENARIOS.filter(({ id }) => options.scenarios.includes(id));
   const started = new Date();
-  const browsers = await Promise.all(options.browsers.map((browser) => tryBrowser(browser, scenarios, { ...options, program })));
+  const slots = new Slots(options.jobs);
+  const browsers = await Promise.all(options.browsers.map((browser) => tryBrowser(browser, scenarios, { ...options, program, slots })));
   const problems = problemsOf(browsers, options.require);
   const result = resultOf(browsers, problems);
   const report = {

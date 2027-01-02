@@ -66,12 +66,19 @@ It also holds the browser extension inside the app against Safari's own rule for
 extensions from outside the App Store: signed with a Developer ID and notarized.
 The job **try the extension in Safari** then installs the disk image, turns the
 extension on in an ordinary Safari and looks whether it is still on after Safari
-was closed. Publishing does not wait for that job, so read its result. It does
-not try the extension at work with the installed app.
+was closed. Publishing does not wait for that job, so read its result.
+
+After that it tries the extension at work with the installed app, as far as a
+program can do that in Safari: it connects, it hides a page that nobody allowed, and
+it starts the app's program again after it ended. Everything that needs a person is
+reported as `SKIPPED`, see [Browser acceptance](browser-acceptance.md#browsers). This
+part was written without a Mac at hand and came after 1.14.0, so look closely at its
+first result.
 
 Safari does not always take a click from a program there. The job then reports
 `SKIPPED turn on` and passes, and somebody has to turn the extension on by hand
-and look at it again after a restart of Safari. In the release of 1.14.0 every
+and look at it again after a restart of Safari. Nothing is tried with the app then,
+and the evidence `browser-acceptance-safari` says so. In the release of 1.14.0 every
 step passed.
 
 Windows Authenticode signing, SmartScreen reputation and actual installer

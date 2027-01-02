@@ -219,12 +219,12 @@ export const SCENARIOS = [
         list.dispatchEvent(new Event("change", { bubbles: true }));
       }, id, value);
       await until("the list of models", async () => (await choice()).model === "first");
-      assert.deepEqual((await choice()).groups, [["Ollama · on this computer", ["first", "second"]], ["Far away · in the cloud", ["third"]]]);
+      assert.deepEqual((await choice()).groups, [["Ollama · on this computer", ["first", "second"]], ["OpenAI · in the cloud", ["third"]]]);
 
       await chat.ask("apple");
       assert.equal(model.requests.at(-1).model, "first");
 
-      await pick("model", "provider:far:third");
+      await pick("model", "provider:openai:third");
       await until("the levels of effort", async () => (await choice()).efforts?.join() === ",low,medium,high");
       await pick("effort", "high");
       await until("the effort in the app", () => window.panels.effort === "high");
@@ -237,7 +237,7 @@ export const SCENARIOS = [
       });
       await chat.ask("banana");
       assert.equal(model.requests.at(-1).model, "second");
-      assert.deepEqual(window.heard("model").map(({ choice: key }) => key), ["provider:far:third", "ollama:second"]);
+      assert.deepEqual(window.heard("model").map(({ choice: key }) => key), ["provider:openai:third", "ollama:second"]);
       await otherTabsModel(stage, { first: chat, picked: "second" });
     },
   },

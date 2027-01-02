@@ -92,6 +92,8 @@ jobs:
         run: pnpm test:native-auth:contract
       - name: CI helper contract (local HTTP server and Git repositories, no real runs)
         run: pnpm test:ci-helper:contract
+      - name: Browser acceptance contract (its own rules, no browsers)
+        run: pnpm test:browser-acceptance:contract
       - name: Real-evidence preflight contract (no fabricated evidence)
         run: pnpm test:real-agent-exports:contract
 

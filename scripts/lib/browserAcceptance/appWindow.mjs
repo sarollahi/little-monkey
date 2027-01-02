@@ -13,12 +13,20 @@ import { join } from "node:path";
 import { ANSWER, REQUEST, read, write } from "./helperFiles.mjs";
 import { sleep, until } from "./wait.mjs";
 
+/** What the app offers in a run, as `chatModelChoice` in chatModels.ts tells it. The
+ * test of this file has the app itself make this list. */
+export const MODELS = [
+  { key: "ollama:first", name: "first", where: "local", group: "Ollama" },
+  { key: "ollama:second", name: "second", where: "local", group: "Ollama" },
+  { key: "provider:openai:third", name: "third", where: "cloud", group: "OpenAI", efforts: ["low", "medium", "high"] },
+];
+
 /** What the panels show, and what a step in one of them changes. No files and no
  * programs, so that a test can hold it against the app's own code. */
 export class Panels {
   /**
-   * `models` are those of {@link file://../../../src/lib/chatModels.ts}, each with
-   * `efforts` where it can be told how long to think. `bind` connects a chat to a
+   * `models` are like {@link MODELS}: with `efforts` where the model can be told how
+   * long to think. `bind` connects a chat to a
    * tab or throws, `unbind` ends that, and `send` has a chat answered.
    */
   constructor({ models, bind, unbind, send }) {

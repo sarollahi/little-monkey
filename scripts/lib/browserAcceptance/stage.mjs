@@ -8,16 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { AppSide } from "./appSide.mjs";
-import { AppWindow } from "./appWindow.mjs";
+import { AppWindow, MODELS } from "./appWindow.mjs";
 import { startModel, startSite } from "./fixtures.mjs";
 import { until } from "./wait.mjs";
-
-/** The keys are those of `modelTargets.ts`; the extension only hands them back. */
-export const MODELS = [
-  { key: "ollama:first", name: "first", where: "local", group: "Ollama" },
-  { key: "ollama:second", name: "second", where: "local", group: "Ollama" },
-  { key: "provider:far:third", name: "third", where: "cloud", group: "Far away", efforts: ["low", "medium", "high"] },
-];
 
 /** The chat in the panel beside a page. */
 class Chat {

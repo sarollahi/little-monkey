@@ -13,7 +13,7 @@ export const USAGE = `Usage: node scripts/browser-acceptance.mjs [options]
   --browsers <names>     ${BROWSERS.join(", ")} (default: all)
   --scenarios <names>    only these (default: all; --list shows them)
   --require <names>      browsers that have to be here, and of which something has to pass
-  --jobs <number>        scenarios at the same time in each browser, 1 to 8 (default: 2)
+  --jobs <number>        scenarios at the same time, 1 to 8 (default: 3)
   --report <file>        writes the evidence there, as JSON
   --keep                 leaves the folders of failed scenarios behind, to look into
   --confirm-disposable   for Safari: this computer is thrown away afterwards
@@ -40,7 +40,7 @@ function number(option, value, most) {
 
 /** `scenarios`: the ids of all there are. */
 export function parseArguments(argv, scenarios) {
-  const options = { app: null, browsers: BROWSERS, scenarios, require: [], jobs: 2, report: null, keep: false, disposable: false, list: false };
+  const options = { app: null, browsers: BROWSERS, scenarios, require: [], jobs: 3, report: null, keep: false, disposable: false, list: false };
   for (let at = 0; at < argv.length; at += 1) {
     const option = argv[at];
     const value = () => {
