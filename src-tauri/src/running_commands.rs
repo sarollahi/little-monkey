@@ -1,12 +1,13 @@
 //! The commands that the app runs and waits for, and their end when the app is closed:
-//! verification, shell commands of an agent, runs in a disposable copy, hooks, and the
-//! runs of the Tests panel.
+//! verification, shell commands of an agent, runs in a disposable copy, hooks, the runs of
+//! the Tests panel, and the shell steps of workflows.
 //!
 //! The app holds their time limits and is the only reader of their output. One that went
 //! on without it would have neither until the next start of the app finds it.
 //!
 //! Commands that are meant to go on belong to the resident runner. It is a program of its
-//! own with its own [`crate::AppState`], so nothing here reaches them.
+//! own with its own [`crate::AppState`], so nothing here reaches them. Nor the steps of
+//! `monkey workflow`, which has a list of its own and ends them when a signal ends it.
 
 use std::future::Future;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -20,14 +21,36 @@ const QUIT_LIMIT: Duration = Duration::from_secs(5);
 /// Why a command ended, for its row in the process table.
 pub const APP_CLOSED: &str = "The app was closed while this was running";
 
-#[derive(Default)]
+/// The same for a command of `monkey workflow`.
+const MONKEY_ENDED: &str = "monkey was ended while this was running";
+
 pub struct RunningCommands {
+    why_ended: &'static str,
     count: Mutex<usize>,
     ended: Condvar,
     app_quits: CancellationToken,
 }
 
+impl Default for RunningCommands {
+    fn default() -> Self {
+        Self {
+            why_ended: APP_CLOSED,
+            count: Mutex::default(),
+            ended: Condvar::new(),
+            app_quits: CancellationToken::new(),
+        }
+    }
+}
+
 impl RunningCommands {
+    /// The list of a command-line program, which ends by a signal and not by being closed.
+    pub fn of_monkey() -> Self {
+        Self {
+            why_ended: MONKEY_ENDED,
+            ..Self::default()
+        }
+    }
+
     fn count(&self) -> MutexGuard<'_, usize> {
         self.count.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -68,6 +91,11 @@ pub struct RunningCommand<'a> {
 }
 
 impl RunningCommand<'_> {
+    /// Why the command ends when the app quits, for its row in the process table.
+    pub fn why_ended(&self) -> &'static str {
+        self.commands.why_ended
+    }
+
     /// Returns when the app quits. The command then has to end its processes.
     pub async fn app_quits(&self) {
         self.commands.app_quits.cancelled().await;

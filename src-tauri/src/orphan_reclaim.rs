@@ -498,11 +498,31 @@ pub fn reclaim_orphaned_native_trees(
         {
             continue;
         }
+        // Nor this: the workflow run that it is a step of goes on in another program.
+        if runs_in_a_live_workflow(table, &record) {
+            continue;
+        }
         if let Some(closed) = settle(table, &record, reason, now_ms) {
             uncertain.push(closed);
         }
     }
     Ok(uncertain)
+}
+
+/// Whether this row is a step of a workflow run whose program is still there. `monkey
+/// workflow` runs them too, and the app can start meanwhile.
+fn runs_in_a_live_workflow(table: &ProcessTable<'_>, record: &ProcessRecord) -> bool {
+    let Some(parent) = record.parent_process_id.as_deref() else {
+        return false;
+    };
+    table.get(parent).ok().flatten().is_some_and(|run| {
+        run.kind == ProcessKind::WorkflowRun
+            && run.is_live()
+            && run
+                .native_pid
+                .and_then(|host| u32::try_from(host).ok())
+                .is_some_and(crate::os_signal::process_is_alive)
+    })
 }
 
 /// [`reclaim_orphaned_native_trees`] for one row, if it is still live.
@@ -815,6 +835,36 @@ mod tests {
         // have killed the test runner.
         let _ = reclaim(&record, &RecordedOwnership::none());
         assert!(crate::os_signal::process_is_alive(pid));
+    }
+
+    /// `monkey workflow` runs shell steps too, and the app can start meanwhile.
+    #[test]
+    fn a_step_of_a_workflow_that_goes_on_in_another_program_is_left_alone() {
+        use crate::process_table::ProcessProjection;
+
+        let ledger = crate::run_ledger::RunLedger::open_in_memory().unwrap();
+        let table = ledger.process_table();
+        let mut run =
+            ProcessProjection::new(ProcessKind::WorkflowRun, "run", ProcessState::Running);
+        run.native_pid = Some(i64::from(std::process::id()));
+        table.reconcile(&run, 1).unwrap();
+        let step =
+            ProcessProjection::new(ProcessKind::ForegroundShell, "step", ProcessState::Running)
+                .with_parent(ProcessKind::WorkflowRun, "run");
+        table.reconcile(&step, 1).unwrap();
+        let is_live = || {
+            let row = table.find_by_external_id(ProcessKind::ForegroundShell, "step");
+            row.unwrap().unwrap().is_live()
+        };
+
+        reclaim_orphaned_native_trees(&table, "restart", 2).unwrap();
+        assert!(is_live());
+
+        // That program is gone, and nobody closed its run.
+        run.native_pid = Some(4_242_424);
+        table.reconcile(&run, 3).unwrap();
+        reclaim_orphaned_native_trees(&table, "restart", 4).unwrap();
+        assert!(!is_live());
     }
 
     // --- Durable supervised ownership -----------------------------------------

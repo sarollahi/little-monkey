@@ -254,6 +254,28 @@ impl BoundedExecution {
         Self::admit_as(projector, kind, external_id, workspace, limits)
     }
 
+    /// [`Self::admit`] for a part of other work, whose row is already there.
+    ///
+    /// Named here and not with [`Self::set_parent`], because the process table takes the
+    /// parent from the write that creates the row.
+    pub fn admit_child(
+        projector: Arc<dyn ProcessProjector>,
+        kind: ProcessKind,
+        parent: (ProcessKind, String),
+        workspace: Option<String>,
+        limits: ProcessLimits,
+    ) -> Result<Self, AdmissionFailure> {
+        let external_id = format!("{}-{}", kind.tag(), uuid::Uuid::new_v4());
+        Self::admit_row(
+            projector,
+            kind,
+            external_id,
+            Some(parent),
+            workspace,
+            limits,
+        )
+    }
+
     /// [`Self::admit`] for an execution that already has an id of its own, which
     /// must never have been used before.
     pub fn admit_as(
@@ -263,11 +285,22 @@ impl BoundedExecution {
         workspace: Option<String>,
         limits: ProcessLimits,
     ) -> Result<Self, AdmissionFailure> {
+        Self::admit_row(projector, kind, external_id, None, workspace, limits)
+    }
+
+    fn admit_row(
+        projector: Arc<dyn ProcessProjector>,
+        kind: ProcessKind,
+        external_id: String,
+        parent: Option<(ProcessKind, String)>,
+        workspace: Option<String>,
+        limits: ProcessLimits,
+    ) -> Result<Self, AdmissionFailure> {
         let mut execution = BoundedExecution {
             projector,
             kind,
             external_id,
-            parent: None,
+            parent,
             workspace,
             limits,
             identity: None,

@@ -135,6 +135,7 @@ pub mod diagnostics;
 // use the exact same identity, capability, transfer, and result validation.
 pub mod execution_target;
 pub mod workflow_core;
+pub mod workflow_shell;
 // Runtime/model hub service plus its thin desktop command layer. The hub
 // composes Ollama, managed llama.cpp, MLX, catalog/download, and API policy
 // through the shared adapter contracts.
@@ -641,7 +642,7 @@ pub struct AppState {
     /// something to address later. Killed on app shutdown.
     pub background_shell: background_shell::BackgroundShellManager,
     /// The commands that the app waits for. See `running_commands.rs`.
-    pub running_commands: running_commands::RunningCommands,
+    pub running_commands: std::sync::Arc<running_commands::RunningCommands>,
     pub permissions: permissions::PermissionState,
     /// Cancellation handles for in-flight `providers_stream_chat` requests,
     /// keyed by `request_id` — see `providers::providers_cancel_chat`.
@@ -1025,8 +1026,12 @@ pub fn run() {
         .expect("failed to initialize the local runtime and API hub");
     let quantization_state = m3_production::build_quantization_command_state(&app_data_dir)
         .expect("failed to initialize the model conversion and quantization workbench");
-    let m4_state = m4_commands::M4CommandState::production(&app_data_dir)
-        .expect("failed to initialize packages, MCP Apps, and workflow services");
+    let app_state = AppState::default();
+    let m4_state = m4_commands::M4CommandState::production(
+        &app_data_dir,
+        app_state.running_commands.clone(),
+    )
+    .expect("failed to initialize packages, MCP Apps, and workflow services");
     let native_skills_state =
         native_skill_commands::NativeSkillsCommandState::production(&app_data_dir)
             .expect("failed to initialize the native SKILL.md runtime");
@@ -1161,7 +1166,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(global_shortcuts)
-        .manage(AppState::default())
+        .manage(app_state)
         .manage(tray::TrayState::default())
         .manage(m3_state)
         .manage(quantization_state)

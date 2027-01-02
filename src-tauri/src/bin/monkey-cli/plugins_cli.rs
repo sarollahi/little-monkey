@@ -98,7 +98,7 @@ struct PluginHealthReport<'a> {
 }
 
 pub fn run(action: &PluginsCmd, data_dir: &Path) -> Result<(), String> {
-    let state = M4CommandState::production(data_dir)?;
+    let state = M4CommandState::production(data_dir, Default::default())?;
     let plugins = state.plugin_runtime()?;
     match action {
         PluginsCmd::List { json } => print_list(&plugins, *json),

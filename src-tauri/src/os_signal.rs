@@ -51,17 +51,17 @@ pub fn process_is_alive(pid: u32) -> bool {
 #[cfg(windows)]
 pub fn process_is_alive(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
 
     if pid == 0 {
         return false;
     }
     // Safe: opens a handle by id and touches no memory this owns. A null handle
     // means the process could not be opened, which for a nonexistent pid is the
-    // answer we want.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    // answer we want. `SYNCHRONIZE` is the right that the wait below needs; without
+    // it the wait fails, and every process would count as gone.
+    let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
     if handle.is_null() {
         return false;
     }
@@ -294,6 +294,45 @@ pub(crate) fn wait_until_stopped(pid: u32, stopped: bool) {
     }
 }
 
+#[cfg(test)]
+mod liveness_tests {
+    use super::*;
+    use std::process::Stdio;
+
+    #[test]
+    fn liveness_distinguishes_a_running_child_from_a_reaped_one() {
+        let (program, arguments): (_, &[&str]) = if cfg!(windows) {
+            ("ping", &["-n", "31", "127.0.0.1"])
+        } else {
+            ("sleep", &["30"])
+        };
+        let mut child = Command::new(program)
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("the program starts");
+        let pid = child.id();
+        assert!(process_is_alive(pid), "a running child reported as gone");
+
+        child.kill().expect("kill succeeds");
+        // The wait matters. On Unix, a child that its parent has not reaped is a zombie,
+        // which still exists. On Windows, `child` keeps the process there after it too, so
+        // it must be recognized as ended.
+        child.wait().expect("child is reaped");
+        assert!(!process_is_alive(pid), "a reaped child reported as alive");
+    }
+
+    #[test]
+    fn liveness_reports_this_process_and_refuses_a_non_process_id() {
+        assert!(process_is_alive(std::process::id()));
+        // 0 means "our own process group" to `kill(2)`, so it is not a question
+        // about one process and must not answer as though it were.
+        assert!(!process_is_alive(0));
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -362,35 +401,6 @@ mod tests {
         // 0 means "our own process group" to `killpg`, so a caller that lost track
         // of its pgid must not be able to terminate this app.
         assert!(terminate_process_group(0).is_err());
-    }
-
-    #[test]
-    fn liveness_distinguishes_a_running_child_from_a_reaped_one() {
-        let mut child = Command::new("sleep")
-            .arg("30")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("sleep spawns");
-        let pid = child.id();
-        sleep(Duration::from_millis(50));
-        assert!(process_is_alive(pid), "a running child reported as gone");
-
-        child.kill().expect("kill succeeds");
-        // The wait matters: between `kill` and the parent reaping it, the child
-        // is a zombie — which still *exists*, so `kill(pid, 0)` succeeds and this
-        // correctly reports it alive. Only after the wait is the pid free.
-        child.wait().expect("child is reaped");
-        assert!(!process_is_alive(pid), "a reaped child reported as alive");
-    }
-
-    #[test]
-    fn liveness_reports_this_process_and_refuses_a_non_process_id() {
-        assert!(process_is_alive(std::process::id()));
-        // 0 means "our own process group" to `kill(2)`, so it is not a question
-        // about one process and must not answer as though it were.
-        assert!(!process_is_alive(0));
     }
 
     #[test]
