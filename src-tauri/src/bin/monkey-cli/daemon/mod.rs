@@ -4368,7 +4368,9 @@ mod tests {
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&app_data).unwrap();
-        let services = little_monkey_lib::m4_runtime::production_m4_services(&app_data).unwrap();
+        let services =
+            little_monkey_lib::m4_runtime::production_m4_services(&app_data, Default::default())
+                .unwrap();
         let mut definition = workflow_core_fixtures()
             .into_iter()
             .find(|fixture| fixture.fixture_id == "parallel-transform")

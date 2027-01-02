@@ -4,9 +4,11 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::Subcommand;
 use little_monkey_lib::m4_services::WorkflowService;
+use little_monkey_lib::running_commands::RunningCommands;
 use little_monkey_lib::workflow_core::{
     SecretBinding, WorkflowDefinition, WorkflowRunRequest, WorkflowTrigger, WorkflowValue,
 };
@@ -173,9 +175,14 @@ fn execute(service: &WorkflowService, command: &WorkflowCmd) -> Result<Value, St
 }
 
 pub(crate) fn run(command: &WorkflowCmd, app_data_dir: &Path) -> Result<(), String> {
-    let service = little_monkey_lib::m4_runtime::production_workflow_service(app_data_dir)?;
-    if matches!(command, WorkflowCmd::Run { .. } | WorkflowCmd::Replay { .. }) {
-        little_monkey_lib::workflow_shell::end_steps_on_signals()?;
+    let steps = Arc::new(RunningCommands::of_monkey());
+    let service =
+        little_monkey_lib::m4_runtime::production_workflow_service(app_data_dir, steps.clone())?;
+    if matches!(
+        command,
+        WorkflowCmd::Run { .. } | WorkflowCmd::Replay { .. }
+    ) {
+        little_monkey_lib::workflow_shell::end_steps_on_signals(steps)?;
     }
     let value = execute(&service, command)?;
     println!(
@@ -189,7 +196,6 @@ pub(crate) fn run(command: &WorkflowCmd, app_data_dir: &Path) -> Result<(), Stri
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-    use std::sync::Arc;
 
     use little_monkey_lib::m4_runtime::SystemWorkflowClock;
     use little_monkey_lib::workflow_core::{

@@ -7,11 +7,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::{Child, Command};
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -21,13 +20,10 @@ use crate::resource_control::{
     run_under_observed, AttachFailure, EffectiveLimits, LimitBreach, LimitLayer, LimitSource,
     ResourceController, Supervised,
 };
+use crate::running_commands::{RunningCommand, RunningCommands};
 
 /// How much of each output stream goes into the run's record.
 const OUTPUT_KEPT: u64 = 512 * 1024;
-
-/// How long a program that was told to end waits for its steps to end.
-#[cfg(any(unix, test))]
-const END_LIMIT: Duration = Duration::from_secs(5);
 
 pub(crate) struct ShellStep<'a> {
     pub run_id: &'a str,
@@ -49,89 +45,32 @@ pub(crate) enum StepEnd {
     Limit(LimitBreach),
 }
 
-/// The steps that run in this program.
-struct Host {
-    steps: watch::Sender<usize>,
-    ends: CancellationToken,
-}
-
-static HOST: LazyLock<Host> = LazyLock::new(Host::default);
-
-impl Default for Host {
-    fn default() -> Self {
-        Self {
-            steps: watch::Sender::new(0),
-            ends: CancellationToken::new(),
-        }
-    }
-}
-
-impl Host {
-    /// Counts a step in, before it starts. Never returns while the program ends, so none
-    /// starts then.
-    async fn begin(&self) -> RunningStep<'_> {
-        self.steps.send_modify(|steps| *steps += 1);
-        let step = RunningStep(self);
-        if self.ends.is_cancelled() {
-            drop(step);
-            return std::future::pending().await;
-        }
-        step
-    }
-
-    /// Ends every step, and returns when their processes are gone.
-    #[cfg(any(unix, test))]
-    async fn end(&self) {
-        self.ends.cancel();
-        let mut steps = self.steps.subscribe();
-        let gone = steps.wait_for(|steps| *steps == 0);
-        let _ = tokio::time::timeout(END_LIMIT, gone).await;
-    }
-}
-
-/// One step, from before its start until its processes are gone.
-struct RunningStep<'a>(&'a Host);
-
-impl Drop for RunningStep<'_> {
-    fn drop(&mut self) {
-        self.0.steps.send_modify(|steps| *steps -= 1);
-    }
-}
-
 /// Runs a step to its end. Not for a thread that belongs to an async runtime.
+///
+/// Never returns while the program that runs the workflow ends: the run would save that the
+/// step failed, although it was only interrupted.
 pub(crate) fn run(
     step: &ShellStep<'_>,
     projector: Arc<dyn ProcessProjector>,
+    running_commands: &RunningCommands,
     cancel: &CancellationToken,
 ) -> Result<StepEnd, String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("start workflow shell: {error}"))?
-        .block_on(run_in(&HOST, step, projector, cancel))
-}
-
-async fn run_in(
-    host: &Host,
-    step: &ShellStep<'_>,
-    projector: Arc<dyn ProcessProjector>,
-    cancel: &CancellationToken,
-) -> Result<StepEnd, String> {
-    let running = host.begin().await;
-    let end = supervise(host, step, projector, cancel).await;
-    drop(running);
-    if host.ends.is_cancelled() {
-        // No answer: the run would save that the step failed, although it was only
-        // interrupted. This program is about to end.
-        return std::future::pending().await;
-    }
-    end
+        .block_on(async {
+            let running = running_commands.begin().await;
+            let end = supervise(step, projector, &running, cancel).await;
+            running.finish().await;
+            end
+        })
 }
 
 async fn supervise(
-    host: &Host,
     step: &ShellStep<'_>,
     projector: Arc<dyn ProcessProjector>,
+    running: &RunningCommand<'_>,
     cancel: &CancellationToken,
 ) -> Result<StepEnd, String> {
     let mut command = shell(step.profile, step.command)?;
@@ -174,7 +113,7 @@ async fn supervise(
             execution.sampled(sample);
         }) => Ok(ended),
         _ = cancel.cancelled() => Err("the workflow run was cancelled"),
-        _ = host.ends.cancelled() => Err("the program that ran the workflow was ended"),
+        _ = running.app_quits() => Err(running.why_ended()),
     };
     // After an ordinary end too: what the shell left in the background is part of the step.
     if let Err(error) = controller.terminate_tree() {
@@ -328,26 +267,30 @@ impl Drop for OutputFile {
     }
 }
 
-/// Ends the steps before a signal ends this program. Each has a process group of its own,
-/// so Ctrl+C in a terminal, for one, does not reach it.
+/// Ends `steps` before a signal ends this program. Each has a process group of its own, so
+/// Ctrl+C in a terminal, for one, does not reach it.
 ///
 /// On Windows there is nothing to do: a step's job ends with the program that holds it.
-pub fn end_steps_on_signals() -> Result<(), String> {
+pub fn end_steps_on_signals(steps: Arc<RunningCommands>) -> Result<(), String> {
     #[cfg(unix)]
-    signals::listen().map_err(|error| format!("listen for signals: {error}"))?;
+    signals::listen(steps).map_err(|error| format!("listen for signals: {error}"))?;
+    #[cfg(not(unix))]
+    drop(steps);
     Ok(())
 }
 
 #[cfg(unix)]
 mod signals {
     use std::io;
-    use std::sync::mpsc;
+    use std::sync::{mpsc, Arc};
     use std::task::Poll;
 
     use tokio::signal::unix::{signal, Signal, SignalKind};
 
+    use crate::running_commands::RunningCommands;
+
     /// On a thread of its own, because a workflow can keep every other one busy.
-    pub(super) fn listen() -> io::Result<()> {
+    pub(super) fn listen(steps: Arc<RunningCommands>) -> io::Result<()> {
         let (ready, is_ready) = mpsc::channel();
         std::thread::Builder::new()
             .name("workflow-signals".to_string())
@@ -356,7 +299,7 @@ mod signals {
                     .enable_all()
                     .build();
                 match runtime {
-                    Ok(runtime) => runtime.block_on(wait_for_one(&ready)),
+                    Ok(runtime) => runtime.block_on(wait_for_one(&ready, &steps)),
                     Err(error) => drop(ready.send(Err(error))),
                 }
             })?;
@@ -365,7 +308,7 @@ mod signals {
             .unwrap_or_else(|_| Err(io::Error::other("the listener ended")))
     }
 
-    async fn wait_for_one(ready: &mpsc::Sender<io::Result<()>>) {
+    async fn wait_for_one(ready: &mpsc::Sender<io::Result<()>>, steps: &RunningCommands) {
         let mut signals = match ending_signals() {
             Ok(signals) => signals,
             Err(error) => return drop(ready.send(Err(error))),
@@ -380,7 +323,8 @@ mod signals {
             Poll::Pending
         })
         .await;
-        super::HOST.end().await;
+        steps.end_all_for_quit();
+        steps.wait_for_all_to_end();
         // Safe: the default action of each of these signals ends the program.
         unsafe {
             libc::signal(number, libc::SIG_DFL);
@@ -522,6 +466,18 @@ pub(crate) mod tests {
         }
     }
 
+    fn run_alone(
+        step: &ShellStep<'_>,
+        projector: Arc<dyn ProcessProjector>,
+    ) -> Result<StepEnd, String> {
+        run(
+            step,
+            projector,
+            &RunningCommands::default(),
+            &CancellationToken::new(),
+        )
+    }
+
     impl Drop for Directory {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
@@ -531,10 +487,10 @@ pub(crate) mod tests {
     #[test]
     fn a_step_that_ends_takes_what_it_left_in_the_background_with_it() {
         let directory = Directory::new();
-        let cancel = CancellationToken::new();
         let step = directory.step(LEAVES_A_PROGRAM);
+        let projector = directory.projector();
         let (end, programs) = std::thread::scope(|scope| {
-            let running = scope.spawn(|| run(&step, directory.projector(), &cancel));
+            let running = scope.spawn(|| run_alone(&step, projector));
             let programs = wait_for_programs(&directory.0, 2);
             fs::write(directory.0.join("go"), "").unwrap();
             (running.join().unwrap().unwrap(), programs)
@@ -549,7 +505,9 @@ pub(crate) mod tests {
             panic!("{end:?}");
         };
         assert!(status.success(), "{status}");
-        assert_eq!((stdout.trim(), stderr.trim()), ("out", "err"));
+        // On Windows, the program in the background writes there too.
+        assert!(stdout.trim_end().ends_with("out"), "{stdout}");
+        assert_eq!(stderr.trim(), "err");
         let exit = rows(&directory.database()).remove(0).exit.unwrap();
         assert_eq!(exit.status, process_table::ExitStatus::Succeeded);
         let hidden = fs::read_dir(&directory.0)
@@ -569,7 +527,7 @@ pub(crate) mod tests {
         let directory = Directory::new();
         for _ in 0..20 {
             let step = directory.step("sleep 30 & echo $!");
-            let end = run(&step, directory.projector(), &CancellationToken::new()).unwrap();
+            let end = run_alone(&step, directory.projector()).unwrap();
             let StepEnd::Exited { stdout, .. } = end else {
                 panic!("{end:?}");
             };
@@ -578,41 +536,12 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_program_that_ends_takes_its_steps_with_it_and_gives_no_answer() {
-        let directory = Directory::new();
-        let host = Host::default();
-        let step = directory.step(TWO_PROGRAMS);
-        let cancel = CancellationToken::new();
-        let answer = run_in(&host, &step, directory.projector(), &cancel);
-        let end = async {
-            let path = directory.0.clone();
-            let programs = tokio::task::spawn_blocking(move || wait_for_programs(&path, 3));
-            let programs = programs.await.unwrap();
-            let asked = Instant::now();
-            host.end().await;
-            assert!(asked.elapsed() < END_LIMIT, "it did not end by itself");
-            check_that_none_is_left(&programs);
-        };
-        tokio::select! {
-            answer = answer => panic!("it got an answer: {answer:?}"),
-            _ = end => {}
-        }
-        let exit = rows(&directory.database()).remove(0).exit.unwrap();
-        assert_eq!(exit.status, process_table::ExitStatus::Cancelled);
-
-        let late = run_in(&host, &step, directory.projector(), &cancel);
-        let late = tokio::time::timeout(Duration::from_millis(200), late).await;
-        assert!(late.is_err(), "a step began while the program ends");
-        assert_eq!(rows(&directory.database()).len(), 1);
-    }
-
     #[test]
     fn a_step_is_not_run_without_a_row() {
         let directory = Directory::new();
         let step = directory.step("echo ran > ran");
         let projector = crate::test_support::FailingProjector::shared();
-        assert!(run(&step, projector, &CancellationToken::new()).is_err());
+        assert!(run_alone(&step, projector).is_err());
         assert!(!directory.0.join("ran").exists());
     }
 }

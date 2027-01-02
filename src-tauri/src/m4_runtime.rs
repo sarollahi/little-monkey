@@ -44,6 +44,7 @@ use crate::process_table::{
 };
 use crate::run_commands::DATABASE_FILE;
 use crate::run_scope::{RunScope, Unattributed};
+use crate::running_commands::RunningCommands;
 use crate::workflow_core::{
     ArtifactReference, DaemonCapability, EffectClass, FailureClass, LegacyRecipeV1,
     NodeAdapterResult, NodeExecutionRequest, ResourceUsage, SecretBinding,
@@ -995,17 +996,20 @@ pub struct ProductionWorkflowNodeExecutor {
     mcp_config_path: PathBuf,
     mcp_gate: Arc<Mutex<()>>,
     projector: Arc<dyn ProcessProjector>,
+    running_commands: Arc<RunningCommands>,
 }
 
 impl ProductionWorkflowNodeExecutor {
     pub fn new(
         app_data_dir: &Path,
         approvals: Arc<dyn WorkflowHumanApprovalBroker>,
+        running_commands: Arc<RunningCommands>,
     ) -> Result<Self, String> {
         Self::new_with_browser(
             app_data_dir,
             approvals,
             Arc::new(BrowserWorkflowAdapter::production(app_data_dir)?),
+            running_commands,
         )
     }
 
@@ -1013,6 +1017,7 @@ impl ProductionWorkflowNodeExecutor {
         app_data_dir: &Path,
         approvals: Arc<dyn WorkflowHumanApprovalBroker>,
         browser: Arc<BrowserWorkflowAdapter>,
+        running_commands: Arc<RunningCommands>,
     ) -> Result<Self, String> {
         let workspace_root = app_data_dir.join("m4/workflow-files-v1");
         let artifact_root = app_data_dir.join("m4/workflow-artifacts-v1");
@@ -1040,6 +1045,7 @@ impl ProductionWorkflowNodeExecutor {
             projector: Arc::new(LedgerProcessProjector::new(
                 app_data_dir.join(DATABASE_FILE),
             )),
+            running_commands,
         })
     }
 
@@ -1744,7 +1750,12 @@ impl ProductionWorkflowNodeExecutor {
             ),
         };
         Ok(
-            match workflow_shell::run(&step, self.projector.clone(), cancel)? {
+            match workflow_shell::run(
+                &step,
+                self.projector.clone(),
+                &self.running_commands,
+                cancel,
+            )? {
                 StepEnd::Exited {
                     status,
                     stdout,
@@ -2209,6 +2220,7 @@ pub fn refresh_production_workflow_capabilities(
 
 fn production_workflow_service_with_browser(
     app_data_dir: &Path,
+    running_commands: Arc<RunningCommands>,
 ) -> Result<(Arc<WorkflowService>, Arc<BrowserWorkflowAdapter>), String> {
     ensure_private_directory(app_data_dir)?;
     let approvals: Arc<dyn WorkflowHumanApprovalBroker> =
@@ -2218,6 +2230,7 @@ fn production_workflow_service_with_browser(
         app_data_dir,
         approvals.clone(),
         browser.clone(),
+        running_commands,
     )?);
     let registrar = Arc::new(FilesystemWorkflowTriggerRegistrar::new(app_data_dir)?);
     let service = WorkflowService::new_with_approval_broker(
@@ -2253,11 +2266,21 @@ fn production_workflow_service_with_browser(
     Ok((service, browser))
 }
 
-pub fn production_workflow_service(app_data_dir: &Path) -> Result<Arc<WorkflowService>, String> {
-    production_workflow_service_with_browser(app_data_dir).map(|(service, _)| service)
+/// `running_commands` is the list of the program that runs the workflows: whoever ends it
+/// ends their shell steps.
+pub fn production_workflow_service(
+    app_data_dir: &Path,
+    running_commands: Arc<RunningCommands>,
+) -> Result<Arc<WorkflowService>, String> {
+    production_workflow_service_with_browser(app_data_dir, running_commands)
+        .map(|(service, _)| service)
 }
 
-pub fn production_m4_services(app_data_dir: &Path) -> Result<ProductionM4Services, String> {
+/// See [`production_workflow_service`] for `running_commands`.
+pub fn production_m4_services(
+    app_data_dir: &Path,
+    running_commands: Arc<RunningCommands>,
+) -> Result<ProductionM4Services, String> {
     ensure_private_directory(app_data_dir)?;
     let (trust_store, _, _) = signed_first_party_catalog().map_err(|e| e.to_string())?;
     let app_version =
@@ -2308,7 +2331,8 @@ pub fn production_m4_services(app_data_dir: &Path) -> Result<ProductionM4Service
         )
         .map_err(|error| error.to_string())?,
     );
-    let (workflows, workflow_browser) = production_workflow_service_with_browser(app_data_dir)?;
+    let (workflows, workflow_browser) =
+        production_workflow_service_with_browser(app_data_dir, running_commands)?;
     Ok(ProductionM4Services {
         packages,
         mcp_apps,
@@ -2328,7 +2352,7 @@ pub fn run_daemon_workflow_delivery(
     trigger: WorkflowTrigger,
     payload_json: Value,
 ) -> Result<WorkflowRunHistory, String> {
-    let service = production_workflow_service(app_data_dir)?;
+    let service = production_workflow_service(app_data_dir, Arc::default())?;
     let definition = service.load(workflow_id).map_err(|e| e.to_string())?;
     let ir = service.validate(&definition).map_err(|e| e.to_string())?;
     if ir.definition_sha256 != expected_definition_sha256 {
@@ -2404,6 +2428,7 @@ mod tests {
     use crate::mcp_app_core::{HostActionKind, OAuthSecurityProvider};
     use crate::process_table::{ExitStatus, ProcessExit};
     use crate::workflow_core::{workflow_core_fixtures, WorkflowRunStatus, WorkflowTrigger};
+    use crate::workflow_shell::tests as shell;
     use std::time::Instant;
 
     struct TempDirectory(PathBuf);
@@ -2556,6 +2581,7 @@ mod tests {
         let executor = ProductionWorkflowNodeExecutor::new(
             &directory.0,
             Arc::new(InMemoryWorkflowApprovalBroker::default()),
+            Arc::default(),
         )
         .unwrap();
         let stage = DeliveryMutation::Stage {
@@ -2742,18 +2768,17 @@ mod tests {
         assert!(!registrar.read("workflow-1").unwrap().unwrap().enabled);
     }
 
-    /// Runs a shell step that starts two long programs, one of them in the background.
-    /// Calls `once_started` when both run, and then expects an answer and nothing left.
-    fn end_of_a_shell_step(
+    /// What runs a shell step that starts two long programs, one of them in the background,
+    /// and the request for it.
+    fn a_shell_step(
+        directory: &TempDirectory,
         limit: Duration,
-        once_started: impl FnOnce(&CancellationToken),
-    ) -> (NodeAdapterResult, ProcessExit) {
-        use crate::workflow_shell::tests as shell;
-
-        let directory = TempDirectory::new("shell-step");
+        running_commands: Arc<RunningCommands>,
+    ) -> (ProductionWorkflowNodeExecutor, NodeExecutionRequest) {
         let executor = ProductionWorkflowNodeExecutor::new(
             &directory.0,
             Arc::new(InMemoryWorkflowApprovalBroker::default()),
+            running_commands,
         )
         .expect("executor");
         let mut node = workflow_core_fixtures().remove(0).workflow.nodes.remove(0);
@@ -2773,6 +2798,17 @@ mod tests {
             deadline_unix_ms: system_now_unix_ms() + limit.as_millis() as u64,
             idempotency_key: None,
         };
+        (executor, request)
+    }
+
+    /// Calls `once_started` when the two programs of a shell step run, and then expects an
+    /// answer and nothing left.
+    fn end_of_a_shell_step(
+        limit: Duration,
+        once_started: impl FnOnce(&CancellationToken),
+    ) -> (NodeAdapterResult, ProcessExit) {
+        let directory = TempDirectory::new("shell-step");
+        let (executor, request) = a_shell_step(&directory, limit, Arc::default());
         let cancel = CancellationToken::new();
         let begun = Instant::now();
         let answer = std::thread::scope(|scope| {
@@ -2786,6 +2822,27 @@ mod tests {
         assert!(begun.elapsed() < Duration::from_secs(28), "it waited");
         let row = shell::rows(&directory.0.join(DATABASE_FILE)).remove(0);
         (answer, row.exit.expect("the row is closed"))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_the_app_ends_a_shell_step_with_its_children() {
+        let directory = TempDirectory::new("shell-step-quit");
+        let commands = Arc::new(RunningCommands::default());
+        let (executor, request) =
+            a_shell_step(&directory, Duration::from_secs(60), commands.clone());
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        // A thread of its own, like every step of a workflow has. This one never ends.
+        std::thread::spawn(move || {
+            let _ = answer.send(executor.execute(request, &CancellationToken::new()));
+        });
+        let run = tokio::spawn(async move {
+            let _ = answered.await;
+        });
+        let database = directory.0.join(DATABASE_FILE);
+        crate::running_commands::tests::check_that_closing_the_app_ends(&commands, run, || {
+            shell::rows(&database).pop()
+        })
+        .await;
     }
 
     #[test]
@@ -2822,7 +2879,8 @@ mod tests {
     #[test]
     fn daemon_delivery_runs_persists_and_is_idempotent() {
         let directory = TempDirectory::new("delivery");
-        let service = production_workflow_service(&directory.0).expect("workflow service");
+        let service =
+            production_workflow_service(&directory.0, Arc::default()).expect("workflow service");
         let mut definition = workflow_core_fixtures()
             .into_iter()
             .find(|fixture| fixture.fixture_id == "parallel-transform")

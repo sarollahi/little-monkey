@@ -124,7 +124,7 @@ fn a_shell_step_ends_with_the_command_that_runs_it() {
 
     let workflow = workflow();
     let id = workflow.workflow_id.as_str();
-    let service = m4_runtime::production_workflow_service(&data).unwrap();
+    let service = m4_runtime::production_workflow_service(&data, Default::default()).unwrap();
     service.create(workflow.clone()).unwrap();
     let approval = service
         .prepare_human_approval(id, "first", "approve", "Allow fixture mutation?")
