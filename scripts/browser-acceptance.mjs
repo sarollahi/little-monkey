@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+/**
+ * Tries the browser extension in the browsers that are really installed here, with
+ * the real program of the app at the other end. See docs/browser-acceptance.md.
+ *
+ *     node scripts/browser-acceptance.mjs --browsers chrome,firefox --require chrome
+ */
+import { execFileSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Chromium, findChromium } from "./lib/browserAcceptance/chromium.mjs";
+import { Firefox, findFirefox } from "./lib/browserAcceptance/firefox.mjs";
+import { OUTCOME, USAGE, UsageError, markdownReport, outcomeOf, parseArguments, problemsOf, shortReason, textReport } from "./lib/browserAcceptance/results.mjs";
+import { Safari, findSafari } from "./lib/browserAcceptance/safari.mjs";
+import { SCENARIOS } from "./lib/browserAcceptance/scenarios.mjs";
+import { Stage } from "./lib/browserAcceptance/stage.mjs";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const DRIVERS = {
+  chrome: { driver: Chromium, find: () => findChromium("chrome") },
+  edge: { driver: Chromium, find: () => findChromium("edge") },
+  firefox: { driver: Firefox, find: () => findFirefox() },
+  safari: { driver: Safari, find: (options) => findSafari(options) },
+};
+
+const git = (...args) => {
+  try {
+    return execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
+  } catch {
+    return null;
+  }
+};
+
+async function tryScenario(scenario, { driver, found, program, keep }) {
+  const started = Date.now();
+  const result = (outcome, reason) => ({ id: scenario.id, outcome, ...(reason ? { reason } : {}), seconds: Math.round((Date.now() - started) / 100) / 10 });
+  if (scenario.needs === "hands" && driver.withoutHands) return result(OUTCOME.Skipped, driver.withoutHands);
+  let stage, error;
+  try {
+    stage = await Stage.start({ driver, found, program });
+    await scenario.run(stage);
+  } catch (problem) {
+    error = problem;
+  }
+  if (stage) {
+    const folder = keep && error ? stage.home : null;
+    // A browser that does not end is a fault of the run, not of the extension.
+    await stage.end({ keep: Boolean(folder) }).catch((problem) => { error ??= problem; });
+    if (folder) console.log(`The folder of ${scenario.id} is ${folder}`);
+  }
+  return error ? result(OUTCOME.Failed, shortReason(error, [stage?.home, ROOT, tmpdir(), homedir()])) : result(OUTCOME.Passed);
+}
+
+async function tryBrowser(browser, scenarios, { program, keep, disposable }) {
+  const { driver, find } = DRIVERS[browser];
+  const found = await find({ disposable });
+  if (found.missing) return { browser, version: null, outcome: OUTCOME.Missing, reason: found.missing, scenarios: [] };
+  const results = [];
+  for (const scenario of scenarios) {
+    const result = await tryScenario(scenario, { driver, found, program, keep });
+    results.push(result);
+    console.log(`${result.outcome.padEnd(8)} ${browser} ${scenario.id} (${result.seconds} s)${result.reason ? `: ${result.reason}` : ""}`);
+  }
+  return { browser, version: found.version, outcome: outcomeOf(results), scenarios: results };
+}
+
+async function main() {
+  const options = parseArguments(process.argv.slice(2), SCENARIOS.map(({ id }) => id));
+  if (options.list) {
+    for (const { id, area, title } of SCENARIOS) console.log(`${area.padEnd(13)} ${id.padEnd(16)} ${title}`);
+    return 0;
+  }
+  const program = resolve(options.app ?? process.env.LITTLE_MONKEY_CLI ?? join(ROOT, "src-tauri/target/debug/monkey-cli"));
+  if (!existsSync(program)) throw new UsageError(`There is no ${program}. Build it with "cargo build --bin monkey-cli" in src-tauri, or name one with --app.`);
+  const version = execFileSync(program, ["--version"], { encoding: "utf8", timeout: 60_000 }).trim();
+  const scenarios = SCENARIOS.filter(({ id }) => options.scenarios.includes(id));
+  const started = new Date();
+  const browsers = await Promise.all(options.browsers.map((browser) => tryBrowser(browser, scenarios, { ...options, program })));
+  const problems = problemsOf(browsers, options.require);
+  const report = {
+    schema_version: 1,
+    result: problems.length ? OUTCOME.Failed : OUTCOME.Passed,
+    problems,
+    started_at: started.toISOString(),
+    finished_at: new Date().toISOString(),
+    commit: git("rev-parse", "HEAD"),
+    changed: git("status", "--porcelain") !== "",
+    system: `${process.platform} ${process.arch}`,
+    extension: { version: JSON.parse(readFileSync(join(ROOT, "extensions/little-monkey-chrome/manifest.json"), "utf8")).version },
+    app: { version },
+    required: options.require,
+    scenarios: scenarios.map(({ id, area, title }) => ({ id, area, title })),
+    browsers,
+  };
+  console.log(`\n${textReport(report)}`);
+  if (options.report) writeFileSync(options.report, `${JSON.stringify(report, null, 2)}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdownReport(report)}\n`);
+  return problems.length ? 1 : 0;
+}
+
+// Whoever ends the run must not find its browsers still there.
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => {
+    void Promise.allSettled([...Stage.open].map((stage) => stage.end())).then(() => process.exit(130));
+  });
+}
+
+main().then((code) => { process.exitCode = code; }, (error) => {
+  if (!(error instanceof UsageError)) throw error;
+  console.error(`${error.message}\n\n${USAGE}`);
+  process.exitCode = 2;
+});
