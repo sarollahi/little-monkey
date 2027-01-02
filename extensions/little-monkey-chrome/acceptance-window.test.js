@@ -176,6 +176,17 @@ it("begins a chat with a message, and connects it to the tab first", async () =>
   expect(bound).toEqual(tauri.bound);
 });
 
+it("keeps the chat of a panel that has not heard of it yet", async () => {
+  await both({ op: "open" });
+  await both({ op: "send", text: "apple", chat: null });
+  await both({ op: "open", chat: null });
+  await both({ op: "model", chat: null, choice: "ollama:second" });
+  expect(tauri.views.p).toMatchObject({ messages: [{ role: "user", text: "apple" }], choice: { model: "ollama:second" } });
+  await both({ op: "close" });
+  await both({ op: "open", chat: null });
+  expect(tauri.views.p.chat).toBe(null);
+});
+
 it("keeps a message that it could not connect, and says why", async () => {
   tauri.refuse = "Browser session disconnected";
   await both({ op: "send", text: "apple", scope: SCOPE });

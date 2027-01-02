@@ -69,7 +69,8 @@ export class Panels {
     return this.models.find(({ key }) => key === (own ?? this.app).model);
   }
 
-  carryOut({ panel, op, chat, text, scope, choice }) {
+  carryOut({ panel, op, chat: named, text, scope, choice }) {
+    const chat = named ?? this.open.get(panel) ?? null;
     const known = (chat && this.chats.get(chat)) || null;
     if (op === "close") {
       this.open.delete(panel);
@@ -77,7 +78,7 @@ export class Panels {
       if (this.ownModels) this.failures.delete(panel);
       return;
     }
-    this.open.set(panel, chat ?? null);
+    this.open.set(panel, chat);
     const place = this.ownModels ? panel : "";
     this.failures.delete(place);
     const own = this.ownOf(panel, known?.id);
