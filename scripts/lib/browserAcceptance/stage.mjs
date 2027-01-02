@@ -60,14 +60,24 @@ class Chat {
 export class Stage {
   /** Those that have not ended, for the case that somebody ends the run. */
   static open = new Set();
+  static over = false;
+
+  /** Ends all of them, and none can start after that. */
+  static async endAll() {
+    Stage.over = true;
+    await Promise.allSettled([...Stage.open].map((stage) => stage.end()));
+  }
 
   static async start({ driver, found, program }) {
+    if (Stage.over) throw new Error("The run was ended");
     const stage = new Stage();
     try {
-      stage.app = new AppSide({ program, home: stage.home });
+      stage.app = new AppSide({ program, home: stage.home, data: driver.data });
       stage.site = await startSite();
       stage.model = await startModel();
       stage.window = new AppWindow(stage.app, { models: MODELS, address: stage.model.url });
+      // Somebody may have ended the run meanwhile.
+      if (Stage.over) throw new Error("The run was ended");
       stage.browser = new driver(found, stage.app);
       await stage.browser.start();
     } catch (error) {
@@ -83,7 +93,8 @@ export class Stage {
   }
 
   async end({ keep = false } = {}) {
-    Stage.open.delete(this);
+    if (!Stage.open.delete(this)) return;
+    if (this.app) this.app.over = true;
     // What still runs would write into the folder.
     await this.browser?.close();
     await this.window?.close();

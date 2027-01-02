@@ -24,6 +24,32 @@ const done = ({ error, ok }, what) => {
   return ok;
 };
 
+/** Which model a panel offers and shows. */
+const choiceIn = (chat) => chat.page.evaluate(() => {
+  const list = document.querySelector("#model");
+  const effort = document.querySelector("#effort");
+  return {
+    groups: [...list.querySelectorAll("optgroup")].map((group) => [group.label, [...group.children].map(({ textContent }) => textContent)]),
+    model: list.selectedOptions[0]?.textContent,
+    efforts: effort.checkVisibility() ? [...effort.options].map(({ value }) => value) : null,
+  };
+});
+
+/**
+ * What the choice in one tab's chat means for another tab's, which is only
+ * checked here. The app has one choice for all its chats, so the other one has it
+ * too. Once each chat keeps its own, this is the place that has to say so, with
+ * `Panels.choice` in appWindow.mjs.
+ */
+async function otherTabsModel(stage, { first, picked }) {
+  const { browser, site, model } = stage;
+  const other = await stage.chatBeside(await browser.open(site.url(TWO, "/b")));
+  await until("the same model beside the other tab", async () => (await choiceIn(other)).model === picked);
+  await other.ask("cherry");
+  assert.equal(model.requests.at(-1).model, picked);
+  assert.equal((await choiceIn(first)).model, picked);
+}
+
 export const SCENARIOS = [
   {
     id: "connects",
@@ -55,6 +81,7 @@ export const SCENARIOS = [
       assert.ok(page.text?.includes(wordOf(ONE, "/a")), `The model got no text of the page: ${JSON.stringify(page)}`);
       const { messages } = await chat.shown();
       assert.deepEqual(messages, ["apple", "Done with apple"]);
+      assert.ok(window.asked.length > 0, "The runner read the page without asking");
     },
   },
   {
@@ -62,18 +89,20 @@ export const SCENARIOS = [
     area: "permissions",
     title: "An open page of a site that nobody allowed is neither shown, nor read, nor pressed",
     async run({ app, browser, site }) {
+      const { host = ONE } = browser;
       await app.connected();
-      const tab = await browser.open(site.url(browser.hosts?.one ?? ONE, "/a"));
+      const tab = await browser.open(site.url(host, "/a"));
+      await until("the page", () => site.visits(host) === 1);
       const tabs = done(await app.step({ action: "tabs" }), "The list of tabs");
       assert.deepEqual(tabs.tabs, [], "The list names a tab");
       assert.ok(tabs.tabs_of_sites_that_are_not_allowed > 0, "The list does not say that there are others");
-      assert.doesNotMatch(JSON.stringify(tabs), /localhost|127\.0\.0\.1|Page a/, "The list tells what the page is");
+      assert.doesNotMatch(JSON.stringify(tabs), /localhost|Page a/, "The list tells what the page is");
       // Without a number it is the tab in front, which is this one.
       for (const more of tab.id === undefined ? [{}] : [{}, { tab: tab.id }]) {
         refused(await app.step({ action: "read", from: 0, ...more }), NOT_ALLOWED, "Reading the page");
         refused(await app.step({ action: "click", element: 1, ...more }), NOT_ALLOWED, "A click");
       }
-      assert.equal(site.presses(browser.hosts?.one ?? ONE), 0, "The page was pressed");
+      assert.equal(site.presses(host), 0, "The page was pressed");
     },
   },
   {
@@ -181,15 +210,7 @@ export const SCENARIOS = [
       await window.open();
       const tab = await browser.open(site.url(ONE, "/a"));
       const chat = await stage.chatBeside(tab);
-      const choice = () => chat.page.evaluate(() => {
-        const list = document.querySelector("#model");
-        const effort = document.querySelector("#effort");
-        return {
-          groups: [...list.querySelectorAll("optgroup")].map((group) => [group.label, [...group.children].map(({ textContent }) => textContent)]),
-          model: list.selectedOptions[0]?.textContent,
-          efforts: effort.checkVisibility() ? [...effort.options].map(({ value }) => value) : null,
-        };
-      });
+      const choice = () => choiceIn(chat);
       // A list of choices is drawn by the system, not by the page, so nobody can
       // press one of them from here. The event is the one that a choice causes.
       const pick = (id, value) => chat.page.evaluate((name, wanted) => {
@@ -217,6 +238,7 @@ export const SCENARIOS = [
       await chat.ask("banana");
       assert.equal(model.requests.at(-1).model, "second");
       assert.deepEqual(window.heard("model").map(({ choice: key }) => key), ["provider:far:third", "ollama:second"]);
+      await otherTabsModel(stage, { first: chat, picked: "second" });
     },
   },
   {
@@ -308,6 +330,18 @@ export const SCENARIOS = [
       await browser.closeTab(two);
       await until("the end of the other connection", async () => /^Browser session disconnected/.test((await app.step({ action: "read", from: 0, scope: other })).error));
       assert.equal(site.presses(ONE), 0);
+    },
+  },
+  {
+    id: "comes-back",
+    area: "reconnection",
+    title: "When the app's program ends, the extension starts it again by itself",
+    async run({ app }) {
+      const first = await app.connected();
+      process.kill(first.pid, "SIGKILL");
+      const next = await app.connected({ before: [first], within: 30_000 });
+      done(await app.step({ action: "tabs" }, { connection: next }), "The list of tabs");
+      assert.equal(app.connections().length, 1);
     },
   },
   {

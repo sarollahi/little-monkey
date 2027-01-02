@@ -83,8 +83,11 @@ export function wordOf(host, page) {
  * out of the envelope in which the runner hands over what is not to be trusted. */
 function readRequest({ messages }) {
   const from = messages.findLastIndex(({ role }) => role === "user");
+  // The runner adds below it what the connected tab shows.
+  const [text, ...added] = (messages[from]?.content ?? "").split("\n");
   return {
-    text: messages[from]?.content ?? "",
+    text,
+    added: added.join("\n"),
     results: messages.slice(from + 1).filter(({ role }) => role === "tool").map(({ content }) => {
       const inside = /--- BEGIN UNTRUSTED DATA ---\n(.*)\n--- END UNTRUSTED DATA ---/s.exec(content)?.[1] ?? content;
       try {
@@ -115,8 +118,8 @@ export async function startModel() {
     }
     if (request.url !== "/api/chat") return response.writeHead(404).end();
     const asked = JSON.parse(await body(request));
-    const { text, results } = readRequest(asked);
-    requests.push({ model: asked.model, text, results });
+    const { text, added, results } = readRequest(asked);
+    requests.push({ model: asked.model, text, added, results });
     const steps = [...plans].find(([word]) => text.includes(word))?.[1] ?? [];
     const step = steps[results.length];
     const message = step

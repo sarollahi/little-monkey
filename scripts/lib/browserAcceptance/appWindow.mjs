@@ -67,15 +67,19 @@ export class Panels {
     }
   }
 
-  views() {
-    const choice = {
+  /** All chats share it, so it is the same in each panel. */
+  choice() {
+    return {
       models: this.models.map(({ key, name, where, group }) => ({ key, name, where, group })),
       model: this.model,
       loading: false,
       efforts: this.chosen().efforts ?? [],
       effort: this.effort,
     };
-    return Object.fromEntries([...this.open].map(([panel, id]) => [panel, { ...this.view(id), choice }]));
+  }
+
+  views() {
+    return Object.fromEntries([...this.open].map(([panel, id]) => [panel, { ...this.view(id), choice: this.choice() }]));
   }
 
   view(id) {
@@ -164,6 +168,7 @@ export class AppWindow {
    * for itself, so one of them, with a home of its own, lends its name.
    */
   async open() {
+    this.app.refuseWhenOver();
     const home = join(this.app.home, `window-${randomUUID().slice(0, 8)}`);
     mkdirSync(home);
     const env = { ...this.app.env, HOME: home, XDG_DATA_HOME: join(home, "data") };

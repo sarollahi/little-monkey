@@ -66,8 +66,9 @@ function once(program, args, options) {
 
 export class AppSide {
   /** `home` is a folder of this run's own. Nothing of the user's is in reach of
-   * the program: it finds its data through these variables. */
-  constructor({ program, home }) {
+   * the program: it finds its data through these variables. Only Safari's program
+   * cannot be told, so `data` names the folder that it uses. */
+  constructor({ program, home, data }) {
     this.program = program;
     this.home = home;
     this.facts = bridgeFacts();
@@ -84,11 +85,12 @@ export class AppSide {
     };
     for (const name of ["data", "config", "cache", "run", "work"]) mkdirSync(join(home, name), { recursive: true, mode: 0o700 });
     this.work = realpathSync(join(home, "work"));
-    this.data = process.platform === "darwin"
+    this.data = data ?? (process.platform === "darwin"
       ? join(home, "Library/Application Support", IDENTIFIER)
-      : join(home, "data", IDENTIFIER);
+      : join(home, "data", IDENTIFIER));
     this.directory = join(this.data, "chrome");
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+    if (data) return;
     // Without these settings `daemon approve` takes no answer. There is no service
     // here: each turn is a program that this starts.
     mkdirSync(join(this.data, "daemon"), { mode: 0o700 });
@@ -124,6 +126,10 @@ export class AppSide {
     this.manifest = join(hostsFolder, `${host}.json`);
     this.host = { name: host, description: "Little Monkey", path: this.program, type: "stdio", ...allowed };
     this.install();
+  }
+
+  setUpSafari() {
+    mkdirSync(join(this.directory, "safari"), { recursive: true });
   }
 
   /** As if the app were installed, or not there at all. */
@@ -187,6 +193,7 @@ export class AppSide {
    * daemon approve`.
    */
   async turn({ chat, text, history = [], model, decide, onEvent = () => {} }) {
+    this.refuseWhenOver();
     const turn = randomUUID();
     const recipe = desktopRecipe({ chat, turn, text, history, model });
     const file = join(this.home, `turn-${turn}.json`);
@@ -230,6 +237,11 @@ export class AppSide {
     } catch {
       throw new Error(`The runner ended with ${await code} and no result: ${stderr.trim().slice(-600) || last}`);
     }
+  }
+
+  /** Nothing is started once its folder is about to go. */
+  refuseWhenOver() {
+    if (this.over) throw new Error("The scenario has ended");
   }
 
   async close() {

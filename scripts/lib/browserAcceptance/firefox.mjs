@@ -85,28 +85,41 @@ class Page {
     Object.assign(this, { browser, id });
   }
 
-  run(data) {
+  /**
+   * The browser may still move a page to another place while it opens, and then
+   * nobody there answers any more. So it first asks whether anybody is there, and
+   * an unanswered question is an error soon enough to ask again.
+   */
+  run(data, within = 15_000) {
     return this.browser.inBrowser(`${FIND_PAGES}
-      const [origin, id, data, script] = args;
+      const [origin, id, data, script, within] = args;
+      const { clearTimeout, setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
       const page = pagesOf(origin).find((one) => one.browsingContext.id === id);
       if (!page) throw new Error("The page is closed");
       const manager = page.messageManager;
-      if (!page.acceptance) {
-        manager.loadFrameScript("data:application/javascript;charset=utf-8," + encodeURIComponent(script), false);
-        page.acceptance = true;
-      }
-      const number = String(Math.random());
-      const { value, error } = await new Promise((done) => {
+      const ask = (question, patience) => new Promise((done, failed) => {
+        const number = String(Math.random());
         const listen = ({ data: answer }) => {
           if (answer.id !== number) return;
-          manager.removeMessageListener("acceptance:done", listen);
-          done(answer);
+          stop();
+          if (answer.error) failed(new Error(answer.error));
+          else done(answer.value);
         };
+        const stop = () => {
+          clearTimeout(timer);
+          manager.removeMessageListener("acceptance:done", listen);
+        };
+        const timer = setTimeout(() => { stop(); failed(new Error("The page did not answer")); }, patience);
         manager.addMessageListener("acceptance:done", listen);
-        manager.sendAsyncMessage("acceptance:run", { ...data, id: number });
+        manager.sendAsyncMessage("acceptance:run", { ...question, id: number });
       });
-      if (error) throw new Error(error);
-      return value;`, this.browser.origin, this.id, data, IN_PAGE).then(JSON.parse);
+      const there = () => ask({ code: "1" }, 1000).catch(() => null);
+      if (page.acceptance !== manager || !await there()) {
+        manager.loadFrameScript("data:application/javascript;charset=utf-8," + encodeURIComponent(script), false);
+        if (!await there()) throw new Error("The page does not answer yet");
+        page.acceptance = manager;
+      }
+      return ask(data, within);`, this.browser.origin, this.id, data, IN_PAGE, within).then(JSON.parse);
   }
 
   evaluate(action, ...args) {
@@ -248,7 +261,7 @@ export class Firefox extends Tabs {
   async extensionPage(name, known) {
     const id = await until(`the extension's ${name}`, async () => (await this.pagesOf(name)).find((one) => !known.includes(one)));
     const page = new Page(this, id);
-    await until(`the text of ${name}`, () => page.evaluate(() => document.readyState === "complete" && document.body.innerText.trim().length > 0));
+    await until(`the text of ${name}`, () => page.run({ code: "document.readyState === 'complete' && document.body.innerText.trim().length > 0" }, 2_000));
     return page;
   }
 
@@ -286,16 +299,18 @@ export class Firefox extends Tabs {
   /** Says `allow` or `deny` to the browser's own question, and returns its text. */
   answerBrowser(answer) {
     return until(`the answer "${answer}" to the browser's own question`, () => this.inBrowser(`
+      // Not of the window: that one may close once it has its answer.
+      const { setTimeout } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
       for (const window of Services.wm.getEnumerator("navigator:browser")) {
         const shown = window.document.getElementById("addon-webext-permissions-notification");
         const panel = shown?.closest("panel");
         if (panel?.state !== "open") continue;
         const text = shown.textContent.replace(/\\s+/g, " ").trim();
         // It ignores a click that comes right after it has appeared.
-        await new Promise((done) => window.setTimeout(done, 700));
+        await new Promise((done) => setTimeout(done, 700));
         (args[0] === "allow" ? shown.button : shown.secondaryButton).click();
-        await new Promise((done) => window.setTimeout(done, 200));
-        return panel.state === "open" ? null : [text];
+        await new Promise((done) => setTimeout(done, 200));
+        return !window.closed && panel.state === "open" ? null : [text];
       }
       return null;`, answer));
   }

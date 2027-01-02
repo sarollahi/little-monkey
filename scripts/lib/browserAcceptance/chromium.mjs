@@ -77,6 +77,7 @@ export class Chromium extends Tabs {
   async start() {
     this.desktop = new Desktop(join(this.app.home, "bus"), this.app.env);
     await this.desktop.start();
+    if (this.closed) throw new Error("The run was ended");
     this.app.register("chrome", join(this.profile, "NativeMessagingHosts"));
     this.child = spawn(this.program, [
       // Without a window, so nothing of this is ever seen on the user's screen.
@@ -207,6 +208,7 @@ export class Chromium extends Tabs {
   }
 
   async close() {
+    this.closed = true;
     if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
       void this.send("Browser.close").catch(() => {});
       if (!await Promise.race([this.exited.then(() => true), sleep(5_000)])) this.child.kill("SIGKILL");

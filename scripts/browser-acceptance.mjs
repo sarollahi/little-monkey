@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { Chromium, findChromium } from "./lib/browserAcceptance/chromium.mjs";
 import { Firefox, findFirefox } from "./lib/browserAcceptance/firefox.mjs";
-import { OUTCOME, USAGE, UsageError, markdownReport, outcomeOf, parseArguments, problemsOf, shortReason, textReport } from "./lib/browserAcceptance/results.mjs";
+import { EXIT_CODE, OUTCOME, USAGE, UsageError, markdownReport, outcomeOf, parseArguments, problemsOf, resultOf, shortReason, textReport } from "./lib/browserAcceptance/results.mjs";
 import { Safari, findSafari } from "./lib/browserAcceptance/safari.mjs";
 import { SCENARIOS } from "./lib/browserAcceptance/scenarios.mjs";
 import { Stage } from "./lib/browserAcceptance/stage.mjs";
@@ -54,16 +54,24 @@ async function tryScenario(scenario, { driver, found, program, keep }) {
   return error ? result(OUTCOME.Failed, shortReason(error, [stage?.home, ROOT, tmpdir(), homedir()])) : result(OUTCOME.Passed);
 }
 
-async function tryBrowser(browser, scenarios, { program, keep, disposable }) {
+async function tryBrowser(browser, scenarios, { program, keep, disposable, jobs }) {
   const { driver, find } = DRIVERS[browser];
   const found = await find({ disposable });
   if (found.missing) return { browser, version: null, outcome: OUTCOME.Missing, reason: found.missing, scenarios: [] };
-  const results = [];
-  for (const scenario of scenarios) {
-    const result = await tryScenario(scenario, { driver, found, program, keep });
-    results.push(result);
-    console.log(`${result.outcome.padEnd(8)} ${browser} ${scenario.id} (${result.seconds} s)${result.reason ? `: ${result.reason}` : ""}`);
+  if (found.untested) {
+    const skipped = scenarios.map(({ id }) => ({ id, outcome: OUTCOME.Skipped, reason: found.untested, seconds: 0 }));
+    return { browser, version: found.version, outcome: outcomeOf(skipped), scenarios: skipped };
   }
+  const results = [];
+  const waiting = scenarios.map((scenario, at) => ({ scenario, at }));
+  const work = async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const result = await tryScenario(next.scenario, { driver, found, program, keep });
+      results[next.at] = result;
+      console.log(`${result.outcome.padEnd(8)} ${browser} ${result.id} (${result.seconds} s)${result.reason ? `: ${result.reason}` : ""}`);
+    }
+  };
+  await Promise.all(Array.from({ length: driver.oneAtATime ? 1 : jobs }, work));
   return { browser, version: found.version, outcome: outcomeOf(results), scenarios: results };
 }
 
@@ -80,9 +88,10 @@ async function main() {
   const started = new Date();
   const browsers = await Promise.all(options.browsers.map((browser) => tryBrowser(browser, scenarios, { ...options, program })));
   const problems = problemsOf(browsers, options.require);
+  const result = resultOf(browsers, problems);
   const report = {
     schema_version: 1,
-    result: problems.length ? OUTCOME.Failed : OUTCOME.Passed,
+    result,
     problems,
     started_at: started.toISOString(),
     finished_at: new Date().toISOString(),
@@ -98,13 +107,13 @@ async function main() {
   console.log(`\n${textReport(report)}`);
   if (options.report) writeFileSync(options.report, `${JSON.stringify(report, null, 2)}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdownReport(report)}\n`);
-  return problems.length ? 1 : 0;
+  return EXIT_CODE[result];
 }
 
 // Whoever ends the run must not find its browsers still there.
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
-    void Promise.allSettled([...Stage.open].map((stage) => stage.end())).then(() => process.exit(130));
+    void Stage.endAll().then(() => process.exit(130));
   });
 }
 

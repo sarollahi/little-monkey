@@ -13,10 +13,14 @@ export const USAGE = `Usage: node scripts/browser-acceptance.mjs [options]
   --browsers <names>     ${BROWSERS.join(", ")} (default: all)
   --scenarios <names>    only these (default: all; --list shows them)
   --require <names>      browsers that have to be here, and of which something has to pass
+  --jobs <number>        scenarios at the same time in each browser, 1 to 8 (default: 2)
   --report <file>        writes the evidence there, as JSON
   --keep                 leaves the folders of failed scenarios behind, to look into
   --confirm-disposable   for Safari: this computer is thrown away afterwards
-  --list                 shows the scenarios and ends`;
+  --list                 shows the scenarios and ends
+
+Ends with 0 if something passed and nothing failed, 1 if something failed or a
+required browser was not tested, 2 if it was called wrongly, 3 if nothing was tested.`;
 
 /** Somebody asked for something that does not exist. */
 export class UsageError extends Error {}
@@ -29,9 +33,14 @@ function names(option, value, known) {
   return known.filter((name) => chosen.includes(name));
 }
 
+function number(option, value, most) {
+  if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > most) throw new UsageError(`${option} needs a number from 1 to ${most}`);
+  return Number(value);
+}
+
 /** `scenarios`: the ids of all there are. */
 export function parseArguments(argv, scenarios) {
-  const options = { app: null, browsers: BROWSERS, scenarios, require: [], report: null, keep: false, disposable: false, list: false };
+  const options = { app: null, browsers: BROWSERS, scenarios, require: [], jobs: 2, report: null, keep: false, disposable: false, list: false };
   for (let at = 0; at < argv.length; at += 1) {
     const option = argv[at];
     const value = () => {
@@ -41,6 +50,7 @@ export function parseArguments(argv, scenarios) {
     };
     if (option === "--app") options.app = value();
     else if (option === "--report") options.report = value();
+    else if (option === "--jobs") options.jobs = number(option, value(), 8);
     else if (option === "--browsers") options.browsers = names(option, value(), BROWSERS);
     else if (option === "--require") options.require = names(option, value(), BROWSERS);
     else if (option === "--scenarios") options.scenarios = names(option, value(), scenarios);
@@ -60,7 +70,7 @@ export function outcomeOf(scenarios) {
   return scenarios.some(({ outcome }) => outcome === OUTCOME.Passed) ? OUTCOME.Passed : OUTCOME.Skipped;
 }
 
-/** Why the run does not count as a pass. Empty when it does. */
+/** Why the run failed. Empty when nothing did. */
 export function problemsOf(browsers, required = []) {
   const problems = browsers.filter(({ outcome }) => outcome === OUTCOME.Failed)
     .map(({ browser, reason, scenarios }) => `${NAMES[browser]} failed: ${reason ?? scenarios.filter(({ outcome }) => outcome === OUTCOME.Failed).map(({ id }) => id).join(", ")}`);
@@ -69,10 +79,16 @@ export function problemsOf(browsers, required = []) {
     if (!found || found.outcome === OUTCOME.Missing) problems.push(`${NAMES[name]} is required and was not tested: ${found?.reason ?? "it did not run"}`);
     else if (found.outcome === OUTCOME.Skipped) problems.push(`${NAMES[name]} is required and passed nothing: every scenario was skipped`);
   }
-  // Otherwise a computer without browsers would always be fine.
-  if (!problems.length && !browsers.some(({ outcome }) => outcome === OUTCOME.Passed)) problems.push("No browser passed anything");
   return problems;
 }
+
+/** A run in which nothing was tried is no pass, and has a number of its own. */
+export function resultOf(browsers, problems) {
+  if (problems.length) return OUTCOME.Failed;
+  return browsers.some(({ outcome }) => outcome === OUTCOME.Passed) ? OUTCOME.Passed : OUTCOME.Skipped;
+}
+
+export const EXIT_CODE = { [OUTCOME.Passed]: 0, [OUTCOME.Failed]: 1, [OUTCOME.Skipped]: 3 };
 
 /** In one line, without the folders of the person who ran it. */
 export function shortReason(error, folders = []) {
