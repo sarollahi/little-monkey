@@ -1452,6 +1452,7 @@ fn desktop_chat_options(
         // Set by the caller, which knows the chat and where it came from.
         chat_search: None,
         beside_the_app: false,
+        app_status: false,
         browser_sites: Vec::new(),
         chat_id: String::new(),
         checkpoint: None,
@@ -5437,6 +5438,7 @@ async fn run_inner(
             options.chat_search = desktop_chat_search(snapshot, crate::app_data_dir());
             // Nobody here would see, or stop, what such a run leaves behind.
             options.beside_the_app = true;
+            options.app_status = true;
             options.chat_id = snapshot.session_id.clone();
             options.checkpoint = snapshot.checkpoint.clone();
             options.recovery = Some(Arc::new(crate::target_recovery::TargetRecovery::new(
@@ -5472,6 +5474,7 @@ async fn run_inner(
         if recipe.placed_run.is_none() {
             options.system = crate::effective_system(cli, &state, options.system.as_deref());
             options.browser_sites = recipe.browser_sites.clone();
+            options.app_status = crate::app_status_tool::is_scheduled();
         }
         options
     };

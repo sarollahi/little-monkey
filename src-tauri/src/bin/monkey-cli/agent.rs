@@ -9,7 +9,7 @@
 //! inside the model's context window.
 
 use std::io::Write;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use little_monkey_lib::channels::mutation::{MutationOutcome, MUTATION_VERIFICATION_NAME};
 use little_monkey_lib::chat_search;
@@ -27,7 +27,7 @@ use little_monkey_lib::AppState;
 
 use crate::app_status_tool;
 use crate::app_work_tool;
-use crate::background_shell_tool;
+use crate::background_shell_tool::{self, CommandList, SubagentCommands};
 use crate::browser_panel_tool;
 use crate::chrome_tool;
 use crate::simulator_tool;
@@ -467,6 +467,15 @@ fn subagent_tool_definitions(profile: CliSubagentProfile) -> Vec<serde_json::Val
         .collect()
 }
 
+/// What a subagent (`task`, `workflow`) may do, which is less than its turn.
+pub(crate) struct Subagent {
+    profile: CliSubagentProfile,
+    /// Whether it may ask what the app is doing, as its turn may.
+    app_status: bool,
+    /// The background commands it started, if it may start any.
+    commands: Option<Arc<SubagentCommands>>,
+}
+
 /// Separate, allowlisted subagent dispatcher. Explore never reaches a
 /// mutation arm. Code adds only write/edit/shell, threads the parent's
 /// checkpoint through every mutation, and reuses the same permission gate.
@@ -475,11 +484,12 @@ fn subagent_tool_definitions(profile: CliSubagentProfile) -> Vec<serde_json::Val
 async fn execute_subagent_tool_call(
     state: &AppState,
     perms: &mut TerminalPermissions,
-    profile: CliSubagentProfile,
+    subagent: &Subagent,
     name: &str,
     raw_arguments: &str,
     checkpoint_id: Option<&str>,
 ) -> String {
+    let profile = subagent.profile;
     if !perms.tool_allowed(name) {
         return serde_json::json!({
             "error": format!("Tool \"{name}\" is not allowed by the frozen autonomous node contract")
@@ -524,6 +534,17 @@ async fn execute_subagent_tool_call(
         "edit_file" if profile.is_code() => tools_cli::edit_file(state, perms, &args, checkpoint_id)
             .await
             .map(serde_json::Value::String),
+        "run_shell" | "shell_output" | "shell_kill"
+            if subagent.commands.is_some()
+                && (name != "run_shell" || args["run_in_background"] == true) =>
+        {
+            let commands = subagent.commands.as_ref().expect("just checked");
+            match name {
+                "run_shell" => commands.start(state, perms, &args, checkpoint_id).await,
+                "shell_output" => commands.output(state, &args).await,
+                _ => commands.kill(state, &args).await,
+            }
+        }
         "run_shell" if profile.is_code() => tools_cli::run_shell(
             state,
             perms,
@@ -532,6 +553,9 @@ async fn execute_subagent_tool_call(
             checkpoint_id,
         )
         .await,
+        name if subagent.app_status && app_status_tool::NAMES.contains(&name) => {
+            app_status_tool::run(state, perms, name, &args).await
+        }
         other => Err(format!(
             "Tool \"{other}\" is unavailable to this {:?} subagent; subagents cannot use memory, network, MCP, plans, or further delegation.",
             profile
@@ -562,6 +586,7 @@ async fn execute_subagent_tool_call(
 /// or the provider that errors out still yields a well-formed tool message
 /// for the parent's history (the transcript-validity invariant: every
 /// `task` tool_call must get a matching tool result).
+#[allow(clippy::too_many_arguments)]
 async fn run_subagent_turn(
     client: &reqwest::Client,
     target: &Target,
@@ -575,10 +600,67 @@ async fn run_subagent_turn(
     usage: &mut UsageSnapshot,
     parent_mutated_files: &mut std::collections::HashSet<String>,
 ) -> String {
+    let mut tools_vec = subagent_tool_definitions(profile);
+    if options.app_status {
+        tools_vec.extend(app_status_tool::definitions());
+    }
+    tools_vec.retain(|tool| {
+        tool["function"]["name"]
+            .as_str()
+            .is_some_and(|name| perms.tool_allowed(name))
+    });
+    let has_commands = profile.is_code()
+        && options.beside_the_app
+        && options.remote_workspace.is_none()
+        && background_shell_tool::offer_to_subagent(&mut tools_vec, perms);
+    let subagent = Subagent {
+        profile,
+        app_status: options.app_status,
+        commands: has_commands.then(Arc::default),
+    };
+    let report = run_subagent_rounds(
+        client,
+        target,
+        options,
+        state,
+        perms,
+        description,
+        prompt,
+        &subagent,
+        tools_vec,
+        checkpoint_id,
+        usage,
+        parent_mutated_files,
+    )
+    .await;
+    if let Some(commands) = &subagent.commands {
+        commands.stop_rest().await;
+    }
+    report
+}
+
+/// The rounds of [`run_subagent_turn`], which cleans up after them however they
+/// end.
+#[allow(clippy::too_many_arguments)]
+async fn run_subagent_rounds(
+    client: &reqwest::Client,
+    target: &Target,
+    options: &chat::ChatOptions,
+    state: &AppState,
+    perms: &mut TerminalPermissions,
+    description: &str,
+    prompt: &str,
+    subagent: &Subagent,
+    mut tools_vec: Vec<serde_json::Value>,
+    checkpoint_id: Option<&str>,
+    usage: &mut UsageSnapshot,
+    parent_mutated_files: &mut std::collections::HashSet<String>,
+) -> String {
+    let profile = subagent.profile;
     let capability = if profile.is_code() {
         "You may read, write, edit, and run shell commands through the normal permission gate. Every file mutation is captured in the parent turn's checkpoint."
     } else {
-        "You have read-only tools only (read_file, list_dir, glob, grep); you cannot mutate the workspace."
+        "You have read-only tools only; you cannot mutate the workspace."
     };
     let system = format!(
         "You are a subagent completing one scoped task: \"{description}\". {capability} You cannot use network, MCP, memory, plans, or delegate to another subagent. Investigate, then reply with a final report; your reply is returned to the coordinating agent, not shown directly to the user. Do not ask questions — if blocked, report what you found and why you stopped."
@@ -587,14 +669,26 @@ async fn run_subagent_turn(
         serde_json::json!({ "role": "system", "content": system }),
         serde_json::json!({ "role": "user", "content": prompt }),
     ];
-    let tools_vec = subagent_tool_definitions(profile);
+    // Last, because a program may use what is offered by now. So it can do what
+    // this subagent can, and nothing that only its turn can.
+    let program_tools = program_tool::offer(&mut tools_vec, perms);
     let native = target.is_native();
     let permission_scope = workspace::primary_root_canon(state)
         .map(|root| root.to_string_lossy().to_string())
         .unwrap_or_else(|_| "workspace-unavailable".to_string());
 
-    let mut budget = ContextBudget::new(&options.context, &tools_vec);
+    let mut budget = ContextBudget::new(&options.context, &tools_vec).with_commands(
+        subagent.commands.as_ref().and_then(|commands| {
+            CommandList::for_subagent(state, &tools_vec, commands.clone())
+        }),
+    );
     let mut turn_start = history.len() - 1;
+    // A subagent has no MCP server and no page or picture of its own, and its turn
+    // learns of its edits through `parent_mutated_files`.
+    let mcp_registry = tools_def::McpToolRegistry(Default::default());
+    let mut observed = ObservedMutations::default();
+    let mut page_check = page_check::PageCheck::default();
+    let mut picture = None;
     for round_index in 0..MAX_SUBAGENT_ITERATIONS {
         let result = match next_reply(
             client,
@@ -619,7 +713,20 @@ async fn run_subagent_turn(
             serde_json::json!({ "role": "assistant", "content": result.content });
 
         if result.tool_calls.is_empty() {
-            return truncate_report(&result.content);
+            // The report may say what a command is doing that is over by now.
+            let news = match &subagent.commands {
+                Some(commands) => commands.news().await,
+                None => None,
+            };
+            let Some(news) = news else {
+                return truncate_report(&result.content);
+            };
+            if round_index + 1 == MAX_SUBAGENT_ITERATIONS {
+                return truncate_report(&format!("{news}\n\n{}", result.content));
+            }
+            history.push(assistant_message);
+            history.push(serde_json::json!({ "role": "system", "content": news }));
+            continue;
         }
 
         assistant_message["tool_calls"] = serde_json::json!(result
@@ -640,90 +747,56 @@ async fn run_subagent_turn(
         history.push(assistant_message);
 
         for (call_index, call) in result.tool_calls.iter().enumerate() {
-            usage.tool_calls = match usage.tool_calls.checked_add(1) {
-                Some(value) => value,
-                None => {
-                    return serde_json::json!({ "error": "tool call usage counter overflow" })
-                        .to_string()
-                }
-            };
-            if let Err(error) = record_usage(perms, usage) {
-                return serde_json::json!({ "error": error }).to_string();
-            }
-            statusln!(
-                options,
-                "\n[subagent tool] {}({})",
-                call.name,
-                call.arguments
-            );
-            let observed_tool_call_id = safe_protocol_id(
+            let call_id = safe_protocol_id(
                 "subagent-tool",
                 &format!("{description}-{}-{}", round_index + 1, call_index + 1),
             );
-            let tool_name = safe_protocol_id("tool", &call.name);
-            let (arguments, arguments_sha256) =
-                redacted_tool_arguments(&call.name, &call.arguments);
-            if let Err(error) = emit_run_event(
-                perms,
-                RunEvent::ToolProposed {
-                    tool_call_id: observed_tool_call_id.clone(),
-                    tool_name,
-                    arguments,
-                    arguments_sha256,
-                    mutation: is_mutating_tool(&call.name),
-                },
-            ) {
-                return serde_json::json!({ "error": error }).to_string();
-            }
-            if let Err(error) = emit_run_event(
-                perms,
-                RunEvent::ToolStarted {
-                    tool_call_id: observed_tool_call_id.clone(),
-                },
-            ) {
-                return serde_json::json!({ "error": error }).to_string();
-            }
-            perms.begin_tool_call(
-                &observed_tool_call_id,
-                &call.name,
-                &call.arguments,
-                &permission_scope,
-            );
-            let started = std::time::Instant::now();
-            let content = execute_subagent_tool_call(
+            let context = CallContext {
+                client,
+                target,
+                options,
                 state,
-                perms,
-                profile,
-                &call.name,
-                &call.arguments,
                 checkpoint_id,
-            )
-            .await;
-            perms.finish_tool_call();
-            if profile.is_code()
-                && matches!(call.name.as_str(), "write_file" | "edit_file")
-                && is_successful_mutation_result(&content)
-            {
-                if let Some(path) = tool_call_path_arg(&call.arguments) {
-                    parent_mutated_files.insert(path);
-                }
-            }
-            let duration_ms = u64::try_from(started.elapsed().as_millis())
-                .unwrap_or(7 * 24 * 60 * 60 * 1_000)
-                .min(7 * 24 * 60 * 60 * 1_000);
-            if let Err(error) = emit_run_event(
-                perms,
-                RunEvent::ToolFinished {
-                    tool_call_id: observed_tool_call_id,
-                    outcome: tool_outcome(&content),
-                    output_excerpt: None,
-                    output_sha256: Some(sha256_hex(content.as_bytes())),
-                    duration_ms,
-                },
-            ) {
-                return serde_json::json!({ "error": error }).to_string();
-            }
-            statusln!(options, "[subagent tool result] {}", preview(&content, 300));
+                mcp_entries: &[],
+                mcp_registry: &mcp_registry,
+                attached_stacks: &[],
+                permission_scope: &permission_scope,
+                local_peer: None,
+                subagent: Some(subagent),
+            };
+            let mut effects = CallEffects {
+                perms: &mut *perms,
+                usage: &mut *usage,
+                observed: &mut observed,
+                mutated_files: &mut *parent_mutated_files,
+                page_check: &mut page_check,
+                picture: &mut picture,
+            };
+            let made = if call.name == program_tool::NAME && !program_tools.is_empty() {
+                program_tool::run(
+                    &context,
+                    &mut effects,
+                    &call_id,
+                    &call.arguments,
+                    &program_tools,
+                )
+                .await
+            } else {
+                run_call(
+                    &context,
+                    &mut effects,
+                    &call_id,
+                    &call.name,
+                    &call.arguments,
+                    false,
+                )
+                .await
+                .map(|answer| answer.content)
+            };
+            let content = match made {
+                Ok(content) => content,
+                Err(error) => return serde_json::json!({ "error": error }).to_string(),
+            };
 
             let model_content = protect_tool_result(&call.name, &content);
 
@@ -1207,10 +1280,11 @@ async fn run_cli_workflow(
                     agent.prompt, context)
             };
             statusln!(options, "\n[workflow: {} / {}] starting…", phase.title, agent.description);
-            let report = run_subagent_turn(
+            // Boxed for the same reason as in `execute_tool_call`.
+            let report = Box::pin(run_subagent_turn(
                 client, target, options, state, perms, &agent.description,
                 &prompt, profile, checkpoint_id, usage, mutated_files,
-            ).await;
+            )).await;
             let failed = report.trim().is_empty()
                 || turn_limits::stopped_early(&report)
                 || serde_json::from_str::<serde_json::Value>(&report).ok()
@@ -1558,7 +1632,9 @@ async fn execute_tool_call(
             Err(error) => return serde_json::json!({ "error": error }).to_string(),
         };
         statusln!(options, "\n[subagent: {description}] starting…");
-        let report = run_subagent_turn(
+        // Boxed, because a subagent makes its own calls through `run_call`, which
+        // is what got here.
+        let report = Box::pin(run_subagent_turn(
             client,
             target,
             options,
@@ -1570,7 +1646,7 @@ async fn execute_tool_call(
             checkpoint_id,
             usage,
             mutated_files,
-        )
+        ))
         .await;
         statusln!(options, "[subagent: {description}] done.");
         return report;
@@ -1643,6 +1719,7 @@ async fn execute_tool_call(
                 args["command"].as_str().unwrap_or_default(),
                 args["cwd"].as_str(),
                 args["accept_connections"] == true,
+                false,
                 checkpoint_id,
             )
             .await
@@ -1855,7 +1932,7 @@ async fn execute_tool_call(
             )
             .and_then(|chat| serde_json::to_value(chat).map_err(|e| e.to_string())),
         },
-        name if options.beside_the_app && app_status_tool::NAMES.contains(&name) => {
+        name if options.app_status && app_status_tool::NAMES.contains(&name) => {
             app_status_tool::run(state, perms, name, &args).await
         }
         name if options.beside_the_app && app_work_tool::NAMES.contains(&name) => {
@@ -2255,6 +2332,8 @@ pub(crate) struct CallContext<'a> {
     attached_stacks: &'a [String],
     permission_scope: &'a str,
     local_peer: Option<&'a crate::local_peer_collaboration::LocalPeerRun>,
+    /// The subagent that makes the call, if it is not the turn itself.
+    subagent: Option<&'a Subagent>,
 }
 
 /// What tool calls change in the turn around them.
@@ -2303,7 +2382,8 @@ pub(crate) fn begin_call(
             tool_call_id: id.to_string(),
         },
     )?;
-    statusln!(context.options, "\n[tool] {name}({raw_arguments})");
+    let whose = context.subagent.map_or("", |_| "subagent ");
+    statusln!(context.options, "\n[{whose}tool] {name}({raw_arguments})");
     Ok(std::time::Instant::now())
 }
 
@@ -2330,7 +2410,8 @@ pub(crate) fn finish_call(
         },
     )?;
     record_usage(effects.perms, effects.usage)?;
-    statusln!(context.options, "[tool result] {}", preview(content, 300));
+    let whose = context.subagent.map_or("", |_| "subagent ");
+    statusln!(context.options, "[{whose}tool result] {}", preview(content, 300));
     Ok(())
 }
 
@@ -2359,6 +2440,18 @@ pub(crate) async fn run_call(
                 ToolOutcome::Failed,
             ),
         }
+    } else if let Some(subagent) = context.subagent {
+        let content = execute_subagent_tool_call(
+            context.state,
+            effects.perms,
+            subagent,
+            name,
+            raw_arguments,
+            context.checkpoint_id,
+        )
+        .await;
+        let outcome = tool_outcome(&content);
+        (content, outcome)
     } else {
         let content = execute_tool_call(
             context.client,
@@ -2677,8 +2770,10 @@ async fn run_tool_loop(
         tools_vec.extend(browser_panel_tool::definition(options.sees_pictures()));
         browser = begin_browser_turn(&options.chat_id).await?;
         tools_vec.extend(simulator_tool::definition());
-        tools_vec.extend(app_status_tool::definitions());
         tools_vec.extend(app_work_tool::definitions(options));
+    }
+    if options.app_status {
+        tools_vec.extend(app_status_tool::definitions());
     }
     if options.beside_the_app || !options.browser_sites.is_empty() {
         tools_vec.extend(chrome_tool::definition(
@@ -2996,6 +3091,7 @@ async fn run_tool_loop(
                 attached_stacks,
                 permission_scope: &permission_scope,
                 local_peer: local_peer.as_ref(),
+                subagent: None,
             };
             let mut effects = CallEffects {
                 perms: &mut *perms,
@@ -3575,11 +3671,17 @@ mod tests {
                 r#"{"description":"d","prompt":"p","profile":"explore"}"#,
             ),
             ("remember", r#"{"text":"x"}"#),
+            ("list_runs", "{}"),
+            ("shell_kill", r#"{"id":"x"}"#),
         ] {
             let content = execute_subagent_tool_call(
                 &state,
                 &mut perms,
-                CliSubagentProfile::Explore,
+                &Subagent {
+                    profile: CliSubagentProfile::Explore,
+                    app_status: false,
+                    commands: None,
+                },
                 name,
                 args,
                 None,
@@ -3611,7 +3713,11 @@ mod tests {
         let result = execute_subagent_tool_call(
             &state,
             &mut perms,
-            CliSubagentProfile::Code,
+            &Subagent {
+                profile: CliSubagentProfile::Code,
+                app_status: false,
+                commands: None,
+            },
             "write_file",
             r#"{"path":"child.txt","content":"from child"}"#,
             None,
