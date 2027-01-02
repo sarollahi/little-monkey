@@ -320,7 +320,7 @@ export class Firefox extends Tabs {
   async close() {
     if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
       this.child.kill();
-      if (!await Promise.race([this.exited.then(() => true), sleep(8_000)])) this.child.kill("SIGKILL");
+      if (!await Promise.race([this.exited.then(() => true), sleep(8_000, false, { ref: false })])) this.child.kill("SIGKILL");
       await this.exited;
     }
     this.socket?.destroy();

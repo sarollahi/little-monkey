@@ -214,6 +214,10 @@ test("ends with the number that the usage promises, and writes the evidence", (t
   assert.equal(run(...safari, "--require", "safari").status, 1);
   assert.equal(run("--app", join(folder, "nothing"), "--browsers", "safari").status, 2);
   assert.equal(run("--browsers", "netscape").status, 2);
+  writeFileSync(program, "#!/bin/sh\necho a library is missing >&2\nexit 127\n");
+  const broken = run(...safari);
+  assert.equal(broken.status, 2);
+  assert.match(broken.stderr, /does not run here: a library is missing$/m);
   assert.match(run("--list").stdout, /^connection +whole-turn /m);
 });
 

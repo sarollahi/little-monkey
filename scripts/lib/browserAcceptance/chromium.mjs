@@ -205,7 +205,7 @@ export class Chromium extends Tabs {
     this.closed = true;
     if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
       void this.send("Browser.close").catch(() => {});
-      if (!await Promise.race([this.exited.then(() => true), sleep(5_000)])) this.child.kill("SIGKILL");
+      if (!await Promise.race([this.exited.then(() => true), sleep(5_000, false, { ref: false })])) this.child.kill("SIGKILL");
       await this.exited;
     }
     this.desktop?.close();

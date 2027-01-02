@@ -5,7 +5,7 @@
  *
  *     node scripts/browser-acceptance.mjs --browsers chrome,firefox --require chrome
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -103,6 +103,12 @@ async function tryBrowser(browser, scenarios, { program, keep, disposable, slots
   return { browser, version: found.version, outcome: outcomeOf(done), scenarios: done };
 }
 
+function versionOf(program) {
+  const { status, stdout, stderr, error } = spawnSync(program, ["--version"], { encoding: "utf8", timeout: 60_000 });
+  if (status !== 0) throw new UsageError(`${program} does not run here: ${shortReason(error ?? (stderr.trim() || `it ended with ${status}`))}`);
+  return stdout.trim();
+}
+
 async function main() {
   const options = parseArguments(process.argv.slice(2), SCENARIOS.map(({ id }) => id));
   if (options.list) {
@@ -111,7 +117,7 @@ async function main() {
   }
   const program = resolve(options.app ?? process.env.LITTLE_MONKEY_CLI ?? join(ROOT, "src-tauri/target/debug/monkey-cli"));
   if (!existsSync(program)) throw new UsageError(`There is no ${program}. Build it with "cargo build --bin monkey-cli" in src-tauri, or name one with --app.`);
-  const version = execFileSync(program, ["--version"], { encoding: "utf8", timeout: 60_000 }).trim();
+  const version = versionOf(program);
   const scenarios = SCENARIOS.filter(({ id }) => options.scenarios.includes(id));
   const started = new Date();
   const slots = new Slots(options.jobs);
