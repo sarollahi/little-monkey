@@ -9,6 +9,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use little_monkey_lib::app_paths;
@@ -24,6 +25,10 @@ const TALKS_TO_A_CHILD: &str = r#"
 require("child_process").execFileSync(process.execPath, ["-v"]);
 "#;
 
+/// Set in the process that plays a turn, to the project it works in.
+const TURN: &str = "LM_TEST_DEV_SERVER_TURN";
+const NAME: &str = "a_saved_server_starts_answers_and_stops";
+
 struct Project(PathBuf);
 
 impl Drop for Project {
@@ -38,10 +43,19 @@ impl Drop for Project {
     }
 }
 
-fn start(project: &Path, command: &str) -> RunnerShell {
+fn start(project: &Path, command: &str, ends_with_caller: bool) -> RunnerShell {
     let program = Path::new(env!("CARGO_BIN_EXE_monkey-cli"));
     let data = app_paths::data_dir().unwrap();
-    runner_shell::start(&data, program, command, project, project, true).unwrap()
+    runner_shell::start(
+        &data,
+        program,
+        command,
+        project,
+        project,
+        true,
+        ends_with_caller,
+    )
+    .unwrap()
 }
 
 fn page(port: u16) -> Option<String> {
@@ -74,6 +88,11 @@ fn a_saved_server_starts_answers_and_stops() {
         eprintln!("skipped: this is not a CI machine");
         return;
     }
+    if let Some(project) = std::env::var_os(TURN) {
+        let task = start(Path::new(&project), "node server.js 0", true);
+        println!("TIED {}", task.id);
+        return;
+    }
     let home = PathBuf::from(std::env::var_os("USERPROFILE").unwrap());
     let project = home.join(format!("lm-dev-server-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&project).unwrap();
@@ -87,7 +106,7 @@ fn a_saved_server_starts_answers_and_stops() {
     };
 
     let before = Instant::now();
-    let task = start(&project.0, &format!("node server.js {port}"));
+    let task = start(&project.0, &format!("node server.js {port}"), false);
     println!("started after {:?}", before.elapsed());
     let output = || runner_shell::output(&data, &task, 0).unwrap().text;
     let answer = wait_for("the page", || {
@@ -103,11 +122,38 @@ fn a_saved_server_starts_answers_and_stops() {
     wait_for("the port to close", || page(port).is_none().then_some(()));
 
     // The words by which `start_dev_server` knows a server that needs a terminal.
-    let refused = start(&project.0, "node child.js");
+    let refused = start(&project.0, "node child.js", false);
     let refused = wait_for("the end of the second", || {
         let now = runner_shell::get(&data, &refused.id).unwrap();
         (!now.is_running()).then_some(now)
     });
     let said = runner_shell::output(&data, &refused, 0).unwrap().text;
     assert!(said.contains("spawn") && said.contains(" EPERM"), "{said}");
+
+    // What a turn's subagent starts ends after the turn, and nobody has to stop it.
+    let turn = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME, "--nocapture"])
+        .env(TURN, &project.0)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&turn.stdout).into_owned();
+    let tied = said
+        .split_whitespace()
+        .skip_while(|word| !word.ends_with("TIED"))
+        .nth(1)
+        .unwrap_or_else(|| {
+            panic!(
+                "the turn started nothing: {said}\n{}",
+                String::from_utf8_lossy(&turn.stderr)
+            )
+        });
+    let tied = wait_for("the end of the tied server", || {
+        let now = runner_shell::get(&data, tied).unwrap();
+        (!now.is_running()).then_some(now)
+    });
+    assert_eq!(tied.status, BackgroundShellStatus::Killed);
+    assert_eq!(
+        tied.reason.as_deref(),
+        Some("what started this command has ended")
+    );
 }
